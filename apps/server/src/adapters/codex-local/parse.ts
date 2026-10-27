@@ -78,7 +78,14 @@ interface CodexItem {
   output?: unknown;
 }
 
-export function createCodexStreamParser(emit: Emit) {
+/**
+ * `model` is the one the adapter asked codex for. Codex's own JSON stream never says: `thread.started` carries a
+ * thread id and `turn.completed` carries three token counts, and that is all. It was hardcoded `null` here, so
+ * every Codex run reached `priceUsage` unpriceable and a Codex-only company could never trip its budget cap:
+ * one walk counted 26 Claude runs at $70.16 and ignored 153 Codex runs. Null stays null when the operator left
+ * the model empty and codex used its CLI default, which is a thing nobody here can know.
+ */
+export function createCodexStreamParser(emit: Emit, model: string | null = null) {
   let buffer = "";
   const state: CodexParseResult = { sessionId: null, usage: null, summary: null, started: false, terminal: false, failureCode: null, failureMessage: null, retryNotBefore: null, records: 0 };
 
@@ -89,7 +96,7 @@ export function createCodexStreamParser(emit: Emit) {
     const cached = nonNegInt(u.cached_input_tokens) ?? 0;
     const output = nonNegInt(u.output_tokens);
     if (input === null || output === null || cached > input) return null; // Paperclip validates the triple before trusting it
-    return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: 0, model: null, provider: "openai" }; // codex counts cache hits inside input_tokens
+    return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: 0, model, provider: "openai" }; // codex counts cache hits inside input_tokens
   }
 
   function fail(raw: string): void {

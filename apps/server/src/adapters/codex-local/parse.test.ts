@@ -19,6 +19,25 @@ describe("codex JSONL parser", () => {
     expect(events[1]![1]).toMatchObject({ tool: "command_execution", input: "cat README.md" });
     expect(events[3]![1]).toMatchObject({ tool: "comment_on_task" });
   });
+
+  /**
+   * The model was hardcoded null here, so every Codex run reached `priceUsage` unpriceable and a Codex-only
+   * company could never trip its budget cap: one walk counted 26 Claude runs at $70.16 and ignored 153 Codex
+   * runs. Codex's own stream never says which model ran, so the adapter's configured one is the only source.
+   */
+  it("prices against the model the adapter asked for, which the stream itself never names", () => {
+    expect(fixture).not.toContain("model");
+    const p = createCodexStreamParser(() => {}, "gpt-5-codex");
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ model: "gpt-5-codex", provider: "openai" });
+  });
+
+  /** An operator who left the model empty got the CLI's default, which is a thing nobody here can know. */
+  it("leaves the model null when nobody chose one", () => {
+    const p = createCodexStreamParser(() => {}, null);
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ model: null });
+  });
   it("handles chunk boundaries inside a line", () => {
     const p = createCodexStreamParser(() => {});
     p.feed('{"type":"thread.started","thr');

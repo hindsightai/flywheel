@@ -203,6 +203,7 @@
     "tasksInProgress": "Work in hand",
     "tasksSub": "{inProgress} running, {review} in review, {blocked} blocked",
     "monthSpend": "Month spend",
+    "unpricedRuns": "{count, plural, one {# run this month is not in this figure} other {# runs this month are not in this figure}}",
     "unlimited": "No monthly budget set",
     "ofBudget": "of {budget} budget",
     "pendingApprovals": "Pending approvals",

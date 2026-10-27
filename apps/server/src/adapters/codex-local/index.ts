@@ -67,13 +67,17 @@ async function helloProbe(path: string, timeoutMs: number) {
   return { ...s, timedOut: r.aborted, exitCode: r.exitCode, raw: out };
 }
 
+/** The model the operator chose, or null when they left it empty and codex used its own CLI default. */
+const modelOf = (config: CodexConfig): string | null => (typeof config.model === "string" && config.model.length > 0 ? config.model : null);
+
 export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | undefined } = {}): AdapterModule {
   const binary = (config: CodexConfig) => resolveOnPath(config.command ?? "codex");
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
 
   /** One spawn of the CLI; the stale-session fallback in execute() may call it twice. The charter leads the prompt only on a fresh thread (no flag for it in codex exec). */
   async function runOnce(ctx: AdapterExecutionContext, config: CodexConfig, path: string, cwd: string, forceFreshSession: boolean): Promise<{ r: SpawnResult; s: CodexParseResult }> {
-    const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data));
+    // The model the adapter asked for, so the usage it parses can be priced. Codex's stream never says which.
+    const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config));
     let sessionAnnounced = false;
     const resumed = shouldResumeCodex(ctx.session, cwd, forceFreshSession);
     const prompt = ctx.systemPrompt && !resumed ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt;
@@ -92,7 +96,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
         const s = parser.result();
         if (s.sessionId && !sessionAnnounced) {
           sessionAnnounced = true;
-          await ctx.onSession(s.sessionId, typeof config.model === "string" ? config.model : null);
+          await ctx.onSession(s.sessionId, modelOf(config));
         }
       },
       onStderr: (chunk) => ctx.onLog("stderr", chunk),
@@ -139,7 +143,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       ];
     },
     async detectModel(config) {
-      return typeof config.model === "string" && config.model ? config.model : null;
+      return modelOf(config as CodexConfig);
     },
     async execute(ctx) {
       const config = ctx.config as CodexConfig;

@@ -22,6 +22,14 @@ export const Overview = z
     errored: Count,
     pendingApprovals: Count,
     spendMonthCents: Count,
+    /**
+     * How many of this month's runs the figure above does not include, because nothing could price them.
+     *
+     * "Month spend $70.16 of $2,500.00" counted 26 Claude runs and silently left out 153 Codex ones, so a
+     * Codex-only company could never reach its cap and the tile read as a full account of the month. A number
+     * that leaves things out has to say how many.
+     */
+    unpricedRunsMonth: Count,
     /** The company's own monthly policy, or null when it has none ("Unlimited"). */
     budgetMonthCents: Count.nullable(),
     /** The latest runs, live first, with who ran them and on what. */

@@ -137,4 +137,22 @@ describe("OverviewPage", () => {
     // Three charts, one label each.
     await waitFor(() => expect(screen.getAllByText("10/23")).toHaveLength(3));
   });
+
+  /**
+   * "Month spend $70.16 of $2,500.00" counted 26 Claude runs and silently left out 153 Codex ones, so a
+   * Codex-only company could never reach its cap and the tile read as a full account of the month.
+   */
+  it("says how many of the month's runs the spend figure does not include, and drops the budget line to do it", async () => {
+    mockFetch(routes(overview({ spendMonthCents: 7016, budgetMonthCents: 250000, unpricedRunsMonth: 153 })));
+    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByText("153 runs this month are not in this figure")).toBeInTheDocument();
+    expect(screen.queryByText(/of .2,500.00/)).toBeNull();
+  });
+
+  it("says nothing extra when everything this month could be priced", async () => {
+    mockFetch(routes(overview({ spendMonthCents: 7016, budgetMonthCents: 250000, unpricedRunsMonth: 0 })));
+    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByText(/of .2,500.00/)).toBeInTheDocument();
+    expect(screen.queryByText(/not in this figure/)).toBeNull();
+  });
 });

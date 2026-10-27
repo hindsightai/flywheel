@@ -67,6 +67,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
         errored,
         pendingApprovals: pending.items.length,
         spendMonthCents: Math.round(spend.costCents),
+        unpricedRunsMonth: spend.unpricedEventCount,
         budgetMonthCents: monthly ? monthly.amountCents : null,
         recentRuns: recentRuns.items,
         moreRuns: Math.max(0, weekRuns - recentRuns.items.length),

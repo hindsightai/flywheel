@@ -56,6 +56,7 @@ describe("Overview", () => {
       budgetMonthCents: null,
       recentRuns: [],
       moreRuns: 0,
+      unpricedRunsMonth: 0,
     };
     expect(Overview.parse(full).awaitingYou).toBe(1);
     expect(Overview.safeParse({ ...full, recentRuns: undefined }).success).toBe(false);

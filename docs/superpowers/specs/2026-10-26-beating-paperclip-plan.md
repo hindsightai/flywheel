@@ -154,9 +154,21 @@ whether anybody took a reading, while the same row says "Not measured".
 "Month spend $70.16 of $2,500.00" counted 26 Claude runs and ignored 153 Codex runs. A Codex-only company can
 never trip its cap.
 
-- Capture the model in `codex-local/parse.ts` instead of hardcoding null.
-- Add OpenAI rows to the rate card.
-- Until both land, the spend tile says what it cannot see.
+**Done:**
+
+- `codex-local/parse.ts` hardcoded `model: null`, so every Codex run reached `priceUsage` unpriceable. Codex's
+  own JSON stream never names a model — `thread.started` carries a thread id and `turn.completed` three token
+  counts — so the adapter's configured model is the only source, and it is threaded in. It stays null when the
+  operator left the field empty and codex used its CLI default, which nothing here can know.
+- The spend tile says what it cannot see: `Overview.unpricedRunsMonth` is the count of the month's runs the
+  figure leaves out, and the tile shows it in place of the budget line and turns warning when it is above zero.
+
+**Still open, and it needs the Boss:**
+
+- The OpenAI rate card rows. I will not write prices from memory; that is the same fault as an invented target
+  date, and it would make the cap bind on numbers nobody chose. `RATE_CARD.openai` needs real figures: input,
+  cached input, cache write and output cents per million, for each model the company runs, and a version string.
+  Until they exist, Codex runs price as `unpriced` and the tile says so rather than understating the month.
 
 ### 3.3 Eighteen warnings on a two-minute-old board
 

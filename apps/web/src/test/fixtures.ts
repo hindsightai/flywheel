@@ -494,6 +494,7 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
     errored: 0,
     pendingApprovals: 1,
     spendMonthCents: 1234,
+    unpricedRunsMonth: 0,
     budgetMonthCents: null,
     recentRuns: [liveRunItem(), { run: run(), agent: { id: ids.writer, name: "Wren Ito", slug: "writer" }, task: taskSummary(task({ status: "done" })) }],
     moreRuns: 7,

@@ -84,7 +84,17 @@ export function OverviewPage() {
           icon={<ListChecks />}
           iconBadgeClassName="bg-info/10 text-info"
         />
-        <StatTile label={t("monthSpend")} value={formatMoney(data.spendMonthCents)} sub={data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })} icon={<Coins />} iconBadgeClassName="bg-success/10 text-success" />
+        {/*
+          A number that leaves things out says how many. "Month spend $70.16 of $2,500.00" counted 26 Claude runs
+          and silently left out 153 Codex ones, so the tile read as a full account of a month it had not seen.
+        */}
+        <StatTile
+          label={t("monthSpend")}
+          value={formatMoney(data.spendMonthCents)}
+          sub={data.unpricedRunsMonth > 0 ? t("unpricedRuns", { count: data.unpricedRunsMonth }) : data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })}
+          icon={<Coins />}
+          iconBadgeClassName={data.unpricedRunsMonth > 0 ? "bg-warning/10 text-warning" : "bg-success/10 text-success"}
+        />
         <StatTile label={t("pendingApprovals")} value={data.pendingApprovals} sub={t("approvalsSub")} icon={<Gavel />} iconBadgeClassName="bg-warning/10 text-warning" />
       </div>
       <OverviewCharts companyId={company.id} createdAt={company.createdAt} />
