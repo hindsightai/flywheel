@@ -43,7 +43,7 @@
     "pipelines": "Pipelines",
     "projects": "Projects",
     "goals": "Objectives",
-    "artifacts": "Artifacts",
+    "artifacts": "Deliverables",
     "status": "Status",
     "activity": "Activity",
     "costs": "Costs",
@@ -2652,7 +2652,7 @@
     "experimentalHint": "Each of these turns on a surface that is still being built.",
     "flag": {
       "enableAgentChat": "Chat with an agent directly",
-      "enableBoardChat": "Board-room chat and artifacts",
+      "enableBoardChat": "Board-room chat and deliverables",
       "enableStatusCards": "Status cards and summaries",
       "enableDecisions": "Decision inbox and queues",
       "enableRoutines": "Routines",
@@ -2753,7 +2753,7 @@
     "loading": "Loading…"
   },
   "artifacts": {
-    "title": "Artifacts",
+    "title": "Deliverables",
     "subtitle": "Everything the agents produced.",
     "all": "All",
     "kind": {
@@ -2763,13 +2763,13 @@
       "text": "Text",
       "file": "Files"
     },
-    "search": "Search artifacts",
+    "search": "Search deliverables",
     "searchPlaceholder": "Search",
     "arrange": "Arrange",
     "group": "Group by task",
     "ungroup": "Show as one list",
     "noTask": "Not from a task",
-    "count": "{count} artifacts",
+    "count": "{count, plural, one {# deliverable} other {# deliverables}}",
     "empty": "Nothing produced yet",
     "emptyHint": "The guide, the report, the deck: what an agent hands over lands here. Its working notes stay on the task that made them.",
     "download": "Download",

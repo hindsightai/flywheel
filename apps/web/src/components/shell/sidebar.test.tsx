@@ -44,6 +44,12 @@ describe("Sidebar", () => {
     expect(within(nav).getByRole("link", { name: "Objectives" })).toHaveAttribute("href", "/c/acme/goals");
     // The label is the Boss's word, so "Goals" must be gone from the rail entirely, not merely moved.
     expect(within(nav).queryByRole("link", { name: "Goals" })).toBeNull();
+    /*
+     * The label is the only half that changes. The record stays an artifact in the data and in the API, and the
+     * route stays /artifacts, so a link the Boss saved still opens.
+     */
+    expect(within(nav).getByRole("link", { name: "Deliverables" })).toHaveAttribute("href", "/c/acme/artifacts");
+    expect(within(nav).queryByRole("link", { name: "Artifacts" })).toBeNull();
     const work = NAV_ITEMS.filter((item) => item.group === "work").map((item) => item.id);
     expect(work.slice(0, 2)).toEqual(["artifacts", "goals"]);
     expect(FOLDED_ITEMS.map((item) => item.id)).not.toContain("goals");
