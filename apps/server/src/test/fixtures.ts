@@ -22,6 +22,7 @@ import {
   type Task,
   type WakeReason,
   type WakeupRequest,
+  type WorkstreamInput,
 } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
@@ -744,6 +745,32 @@ export function defaultTeamHires(keyResults: readonly OwnableKeyResult[]): OrgPr
 }
 
 /**
+ * P11c D3: the default team's operational layer. One bounded workstream per number, plus one repeating workstream
+ * on the first number, which is the weekly reading of it.
+ *
+ * Every caller of `proposeDefaultTeam` goes through this, so the layer is the default rather than something each
+ * test spells out. It must stay under the route's ceiling. The video tree has four numbers, so the ceiling is six
+ * and this builds five. The first number carries two, which is the per-number limit. If a fixture tree grows, this
+ * is the function that fails first and this is where to fix it.
+ */
+export function defaultTeamWorkstreams(keyResults: readonly OwnableKeyResult[], hires: readonly OrgProposalHireInput[]): WorkstreamInput[] {
+  const lead = hires.find((hire) => hire.lead === true) ?? hires[0];
+  const ownerOf = (keyResultId: string): string => hires.find((hire) => hire.ownsKeyResultId === keyResultId)?.name ?? lead?.name ?? "";
+  const streams: WorkstreamInput[] = keyResults.map((kr) => ({
+    name: `Move ${kr.metric}`,
+    kind: "project",
+    deliverable: `The week-one work that moves ${kr.metric}`,
+    movesKeyResultId: kr.id,
+    ownerName: ownerOf(kr.id),
+  }));
+  const first = keyResults[0];
+  if (first) {
+    streams.push({ name: `Read ${first.metric}`, kind: "routine", deliverable: `A weekly reading of ${first.metric}`, cadence: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, movesKeyResultId: first.id, ownerName: ownerOf(first.id) });
+  }
+  return streams;
+}
+
+/**
  * P11b D2: a project plan as the Chief sends it. The plan names the one thing the company hands over, so it carries
  * a deliverable and no numbers, and one hire leads it.
  *
@@ -758,6 +785,9 @@ export async function proposeProjectPlan(ctx: TestContext, token: string, over: 
       { name: "Battlecard Lead", title: "Battlecard Lead", lead: true, mission: "Writes the three cards and gets them checked." },
       { name: "Competitor Analyst", title: "Competitor Analyst", mission: "Reads each competitor and hands the lead the facts." },
     ],
+    // P11c D3: one bounded piece of work, naming no number, because a project has none. It names no owner either,
+    // so a caller that overrides the hires does not have to rewrite the layer as well.
+    workstreams: [{ name: "The three battlecards", kind: "project", deliverable: "A battlecard for each of the three named competitors" }] satisfies WorkstreamInput[],
     ...over,
   };
   const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", body, asAgent(token));
@@ -767,7 +797,10 @@ export async function proposeProjectPlan(ctx: TestContext, token: string, over: 
 
 /** `propose_team` with the default video team over the tree's numbers; returns the pending `org_proposal` approval. */
 export async function proposeDefaultTeam(ctx: TestContext, token: string, keyResults: readonly OwnableKeyResult[], over: Record<string, unknown> = {}): Promise<Approval> {
-  const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { templateKey: "video_production", hires: defaultTeamHires(keyResults), ...over }, asAgent(token));
+  // The layer names its owners, so it is built from the hires the caller actually sends. A caller that overrides
+  // `hires` would otherwise get a layer naming people who are not on the proposal, which the route refuses.
+  const hires = (over.hires as OrgProposalHireInput[] | undefined) ?? defaultTeamHires(keyResults);
+  const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { templateKey: "video_production", hires, workstreams: defaultTeamWorkstreams(keyResults, hires), ...over }, asAgent(token));
   if (res.status !== 201) throw new Error(`proposeDefaultTeam: answered ${res.status}: ${await res.text()}`);
   return ((await res.json()) as { approval: Approval }).approval;
 }

@@ -1,9 +1,10 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { newId, type Database } from "@hindsight-os/db";
-import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, ShapeChoice, ShapeChosen, type Actor, type Agent, type ApprovalSubject, type KeyResult, type Task } from "@hindsight-os/shared";
+import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, ShapeChoice, ShapeChosen, WORKSTREAMS_MAX, type Actor, type Agent, type ApprovalSubject, type KeyResult, type Task, type Workstream } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { listAssumptions } from "../repos/assumptions";
 import { lockCompany } from "../repos/companies";
 import { listSubtreeGoals } from "../repos/goals";
 import { listProjects } from "../repos/projects";
@@ -16,6 +17,7 @@ import type { KeyResultService } from "../services/key-results";
 import type { OkrTreeService } from "../services/okr-tree";
 import { chiefOwnTask, PROPOSABLE_FROM, RESEARCH_TASK, secondTaskFor, type OrientationRow, type OrientationService } from "../services/orientation";
 import { deriveProjectKey, type ProjectService } from "../services/projects";
+import { describeSchedule, ScheduleError, validateSchedule } from "../services/routine-schedule";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import { errorResponse } from "./responses";
@@ -76,7 +78,7 @@ const proposeRoute = createRoute({
   request: { body: { required: true, content: { "application/json": { schema: OrgProposalRequest } } } },
   responses: {
     201: { description: "The proposal, pending the Boss", content: { "application/json": { schema: OrgProposalResult } } },
-    400: errorResponse("A hire owns a key result that is not on the draft goal, or a project's plan names no deliverable"),
+    400: errorResponse("A hire owns a key result that is not on the draft goal, or the operational layer is wrong"),
     401: errorResponse("No or invalid agent key"),
     403: errorResponse("Missing claim, or the caller is not the Chief of Staff"),
     404: errorResponse("The company has no orientation"),
@@ -354,6 +356,81 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
       else if (claimed.has(hire.ownsKeyResultId)) fields.push({ path, message: "Another hire on this proposal already owns that key result" });
       else claimed.add(hire.ownsKeyResultId);
     }
+    /*
+     * P11c D3: the operational layer. Nothing tied a number to the work that moves it, so a board of four numbers
+     * sat over a company with no stated way of reaching any of them. These checks are the tie, held here because
+     * every one of them reads the shape or a row.
+     */
+    const streams = body.workstreams ?? [];
+    if (streams.length === 0) fields.push({ path: "workstreams", message: "A plan says how the work gets done; give one piece of work per number, plus the reading of it" });
+    /*
+     * The ceiling on what one click starts. Every workstream opens a project and a wake, so a four-number tree with
+     * two pieces of work each is eight projects and eight runs at once on a live company, with no way back. P10c
+     * already found four projects unreadable. One per number plus the reading, with one spare, is six.
+     *
+     * A project shape has no numbers, so the formula would give it two, and a tactical job of three or four steps
+     * is a real plan. It keeps the plain eight.
+     */
+    const ceiling = shape === "project" ? WORKSTREAMS_MAX : Math.min(WORKSTREAMS_MAX, tree.length + 2);
+    if (streams.length > ceiling) fields.push({ path: "workstreams", message: `A plan the Boss approves in one click holds at most ${ceiling} pieces of work; this one has ${streams.length}` });
+    const perNumber = new Map<string, number>();
+    const hireNames = new Set(body.hires.map((hire) => hire.name));
+    // Read once. A workstream may name a guess it tests, and a settled guess needs no test.
+    const openGuesses = new Map((await listAssumptions(deps.db, p.companyId)).filter((row) => row.status === "open").map((row) => [row.id, row.statement]));
+    const covered = new Set<string>();
+    const filled: Workstream[] = [];
+    for (const [index, stream] of streams.entries()) {
+      const at = (field: string) => `workstreams.${index}.${field}`;
+      if (stream.ownerName && !hireNames.has(stream.ownerName)) fields.push({ path: at("ownerName"), message: "No hire on this proposal has that name" });
+      if (stream.testsAssumptionId && !openGuesses.has(stream.testsAssumptionId)) fields.push({ path: at("testsAssumptionId"), message: "Not an open guess of this company" });
+      let describes: string | null = null;
+      if (stream.kind === "routine") {
+        if (!stream.cadence) fields.push({ path: at("cadence"), message: "Work that repeats says how often; a routine with no cadence never runs" });
+        if (stream.byDate) fields.push({ path: at("byDate"), message: "Work that repeats does not end on a day" });
+        if (stream.cadence) {
+          try {
+            validateSchedule(stream.cadence);
+            describes = describeSchedule(stream.cadence);
+          } catch (err) {
+            // Refused here rather than at approval: a cadence that cannot fire would roll the whole decision back
+            // after the Boss has clicked.
+            fields.push({ path: at("cadence"), message: err instanceof ScheduleError ? err.message : "This cadence cannot run" });
+          }
+        }
+      } else if (stream.cadence) {
+        fields.push({ path: at("cadence"), message: "Bounded work has no cadence; make it repeat or drop the cadence" });
+      }
+      if (shape === "project") {
+        if (stream.movesKeyResultId) fields.push({ path: at("movesKeyResultId"), message: "A project has no key results; nothing here moves a number" });
+      } else if (!stream.movesKeyResultId) {
+        fields.push({ path: at("movesKeyResultId"), message: "Every piece of work on an initiative's plan moves one number" });
+      } else if (!keyResultIds.has(stream.movesKeyResultId)) {
+        fields.push({ path: at("movesKeyResultId"), message: "Not a key result of the agreed objective" });
+      } else {
+        covered.add(stream.movesKeyResultId);
+        // Two is the work and the reading of it. A third project on one number is a folder with a metric for a name.
+        const already = (perNumber.get(stream.movesKeyResultId) ?? 0) + 1;
+        perNumber.set(stream.movesKeyResultId, already);
+        if (already === 3) {
+          const metric = tree.find((kr) => kr.id === stream.movesKeyResultId)?.metric ?? stream.movesKeyResultId;
+          fields.push({ path: at("movesKeyResultId"), message: `${metric} already has two pieces of work; that is the work and the reading of it` });
+        }
+      }
+      filled.push({ ...stream, cadenceDescribes: describes, testsAssumption: stream.testsAssumptionId ? (openGuesses.get(stream.testsAssumptionId) ?? null) : null });
+    }
+    if (shape !== "project" && streams.length > 0) {
+      // Every number a hire answers for has stated work behind it. The battlecard company passed the old gate with
+      // "pages per battlecard, at most 1", and that number read green at zero with no battlecard made.
+      for (const [index, hire] of body.hires.entries()) {
+        if (!hire.ownsKeyResultId || covered.has(hire.ownsKeyResultId)) continue;
+        const metric = tree.find((kr) => kr.id === hire.ownsKeyResultId)?.metric ?? hire.ownsKeyResultId;
+        fields.push({ path: `hires.${index}.ownsKeyResultId`, message: `No piece of work moves ${metric}; a number with no work behind it is a wish` });
+      }
+      // Projects move a number and routines keep it moving. A plan with nothing repeating has nobody reading it again.
+      if (!streams.some((stream) => stream.kind === "routine")) {
+        fields.push({ path: "workstreams", message: "Nothing on this plan repeats; one piece of work has to keep the numbers being read" });
+      }
+    }
     if (fields.length > 0) throw new ValidationError("Request validation failed", { fields });
 
     const requestedBy: Actor = { kind: "agent", id: chief.id };
@@ -370,7 +447,9 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
       keyResults,
       // D2: a project has no board, so it says what it hands over and how she gets there instead.
       deliverable: body.deliverable ?? null,
-      approach: body.approach ?? [],
+      // The cadence in words and the guess in words are the server's, like the key results: the plan then says what
+      // the rows say, and the page never has to show an identifier.
+      workstreams: filled,
       notDoing: body.notDoing,
     };
     const approval = await deps.db.transaction(async (tx) => {

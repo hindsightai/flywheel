@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { keyResults as keyResultsTable } from "@hindsight-os/db";
-import type { Approval, DecompositionStarted, GoalDetail, GoalTree, GoalTreeNode, KeyResult, OrientationShape, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
+import type { Approval, ApprovalSubject, DecompositionStarted, GoalDetail, GoalTree, GoalTreeNode, KeyResult, OrientationShape, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
 import { decisionOf } from "../services/okr-tree";
 import {
   aChiefAtResearch,
@@ -9,6 +9,7 @@ import {
   asAgent,
   createCompany,
   defaultTeamHires,
+  defaultTeamWorkstreams,
   flattenTree,
   hireAgent,
   proposeDefaultTeam,
@@ -450,7 +451,8 @@ describe("POST /agents/me/org-proposals (propose_team)", () => {
     expect(await pendingProposals(company.id)).toHaveLength(0);
 
     expect((await agree(token)).status).toBe(200);
-    const res = await propose(token, { templateKey: "video_production", budgetCents: 5000, hires: defaultTeamHires(numbers) });
+    const teamHires = defaultTeamHires(numbers);
+    const res = await propose(token, { templateKey: "video_production", budgetCents: 5000, hires: teamHires, workstreams: defaultTeamWorkstreams(numbers, teamHires) });
     expect(res.status).toBe(201);
     const { approval } = (await res.json()) as { approval: Approval };
     expect(approval).toMatchObject({ kind: "org_proposal", status: "pending", title: "Team proposal", rationale: "The team to deliver the agreed objective", requestedBy: { kind: "agent", id: chief.id }, payload: { goalId: goal.id, conversationTaskId } });
@@ -511,10 +513,131 @@ describe("POST /agents/me/org-proposals (propose_team)", () => {
   it("the objective defaults to the agreed root's title and a hire may own no key result", async () => {
     const { token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
     const hires = defaultTeamHires(keyResults).slice(0, 2).map((h) => ({ ...h, ownsKeyResultId: null }));
-    const res = await propose(token, { hires });
+    const res = await propose(token, { hires, workstreams: defaultTeamWorkstreams(keyResults, hires) });
     expect(res.status).toBe(201);
     const { approval } = (await res.json()) as { approval: Approval };
     expect(approval.subject).toMatchObject({ kind: "org_proposal", objective: VIDEO_OBJECTIVE, budgetCents: 0, templateKey: null });
+  });
+
+  /**
+   * D3: the plan says how. An initiative's plan ties each number to the work that moves it, and at least one piece
+   * of that work repeats, because a number nobody reads again is not measured.
+   */
+  describe("the operational layer on an initiative's plan", () => {
+    it("carries the layer onto the subject, with the cadence in words the server wrote", async () => {
+      const { company, token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+      const hires = defaultTeamHires(keyResults);
+      const res = await propose(token, { hires, workstreams: defaultTeamWorkstreams(keyResults, hires) });
+      expect(res.status).toBe(201);
+      const { approval } = (await res.json()) as { approval: Approval };
+      const subject = approval.subject as Extract<ApprovalSubject, { kind: "org_proposal" }>;
+      expect(subject.workstreams?.length).toBeGreaterThanOrEqual(2);
+      const repeating = subject.workstreams!.filter((stream) => stream.kind === "routine");
+      expect(repeating.length).toBeGreaterThan(0);
+      // The words are the server's, from the same function a routine's own page reads.
+      expect(repeating[0]!.cadenceDescribes).toBe("Every Monday at 09:00");
+      expect(subject.workstreams!.every((stream) => stream.movesKeyResultId !== null)).toBe(true);
+      expect(company.id).toBeDefined();
+    });
+
+    it("refuses a plan with no workstreams", async () => {
+      const { token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+      expect((await propose(token, { hires: defaultTeamHires(keyResults), workstreams: [] })).status).toBe(400);
+    });
+
+    /**
+     * The ceiling on what one click starts. Four numbers, two pieces of work each, is eight projects and eight runs
+     * at once on a live company, with no way back. P10c already found four projects unreadable.
+     */
+    it("refuses more work than the tree has numbers plus two, and more than two against one number", async () => {
+      const { token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+      expect(keyResults.length).toBe(4);
+      const hires = defaultTeamHires(keyResults);
+      const one = defaultTeamWorkstreams(keyResults, hires)[0]!;
+      // Six is the ceiling for a four-number tree, so seven is refused.
+      const seven = Array.from({ length: 7 }, (_item, index) => ({ ...one, name: `Stream ${index}`, movesKeyResultId: keyResults[index % keyResults.length]!.id }));
+      const res = await propose(token, { hires, workstreams: seven });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toMatch(/at most 6/);
+
+      // Three against the first number, inside the plan's own ceiling, is still refused.
+      const crowded = [...defaultTeamWorkstreams(keyResults, hires), { ...one, name: "A third on the same number" }];
+      expect(crowded).toHaveLength(6);
+      expect(crowded.filter((stream) => stream.movesKeyResultId === keyResults[0]!.id)).toHaveLength(3);
+      const second = await propose(token, { hires, workstreams: crowded });
+      expect(second.status).toBe(400);
+      expect(await second.text()).toContain(keyResults[0]!.metric);
+    });
+
+    it("takes the plan at the ceiling: one piece of work per number, plus its reading", async () => {
+      const { token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+      const hires = defaultTeamHires(keyResults);
+      expect((await propose(token, { hires, workstreams: defaultTeamWorkstreams(keyResults, hires) })).status).toBe(201);
+    });
+
+    it("refuses a number with no work behind it, and names which number", async () => {
+      const { token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+      const hires = defaultTeamHires(keyResults);
+      const streams = defaultTeamWorkstreams(keyResults, hires).filter((stream) => stream.movesKeyResultId !== keyResults[0]!.id);
+      const res = await propose(token, { hires, workstreams: streams });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toContain(keyResults[0]!.metric);
+    });
+
+    it("refuses a plan where nothing repeats", async () => {
+      const { token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+      const hires = defaultTeamHires(keyResults);
+      const bounded = defaultTeamWorkstreams(keyResults, hires).map((stream) => ({ ...stream, kind: "project" as const, cadence: null }));
+      const res = await propose(token, { hires, workstreams: bounded });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toMatch(/repeats/i);
+    });
+
+    it("refuses a cadence that can never fire, before anything is written", async () => {
+      const { company, token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+      const hires = defaultTeamHires(keyResults);
+      const streams = defaultTeamWorkstreams(keyResults, hires).map((stream) => (stream.kind === "routine" ? { ...stream, cadence: { kind: "cron" as const, expression: "0 9 31 2 *", timeZone: "UTC" } } : stream));
+      expect((await propose(token, { hires, workstreams: streams })).status).toBe(400);
+      expect((await ctx.services.approvals.list(company.id, "all")).items.filter((a) => a.kind === "org_proposal")).toHaveLength(0);
+    });
+
+    it("refuses an owner nobody proposed, a key result off the tree, and a guess that is already settled", async () => {
+      const { company, token, keyResults, chief } = await aChiefCompanyWithAgreedOkr(ctx);
+      const hires = defaultTeamHires(keyResults);
+      const streams = defaultTeamWorkstreams(keyResults, hires);
+      expect((await propose(token, { hires, workstreams: streams.map((stream, index) => (index === 0 ? { ...stream, ownerName: "Nobody At All" } : stream)) })).status).toBe(400);
+      expect((await propose(token, { hires, workstreams: streams.map((stream, index) => (index === 0 ? { ...stream, movesKeyResultId: UNKNOWN_ID } : stream)) })).status).toBe(400);
+      const guess = await ctx.services.evidence.recordAssumption(company.id, { statement: "Three competitors is the whole set." }, { actor: { kind: "agent", id: chief.id } });
+      await ctx.services.evidence.resolveAssumption(company.id, guess.id, { status: "confirmed" });
+      expect((await propose(token, { hires, workstreams: streams.map((stream, index) => (index === 0 ? { ...stream, testsAssumptionId: guess.id } : stream)) })).status).toBe(400);
+    });
+
+    it("carries an open guess onto the plan in words, so the page shows no identifier", async () => {
+      const { company, token, keyResults, chief } = await aChiefCompanyWithAgreedOkr(ctx);
+      const hires = defaultTeamHires(keyResults);
+      const guess = await ctx.services.evidence.recordAssumption(company.id, { statement: "Weekly posting is what returns a viewer." }, { actor: { kind: "agent", id: chief.id } });
+      const streams = defaultTeamWorkstreams(keyResults, hires).map((stream, index) => (index === 0 ? { ...stream, testsAssumptionId: guess.id } : stream));
+      const res = await propose(token, { hires, workstreams: streams });
+      expect(res.status).toBe(201);
+      const subject = ((await res.json()) as { approval: Approval }).approval.subject as Extract<ApprovalSubject, { kind: "org_proposal" }>;
+      expect(subject.workstreams![0]!.testsAssumption).toBe("Weekly posting is what returns a viewer.");
+    });
+  });
+});
+
+/** D2 and D3: a project's plan carries the same layer and names no number, because it has none. */
+describe("the operational layer on a project's plan", () => {
+  it("takes workstreams with no key result, and refuses one that names a number", async () => {
+    const { token } = await aChiefAtResearch(ctx, undefined, "project");
+    const plan = { objective: "Win more deals against our closest competitor", deliverable: "A battlecard for each of the three named competitors", hires: PROJECT_HIRES, workstreams: [{ name: "The three battlecards", kind: "project" as const, deliverable: "A battlecard for each of the three named competitors", ownerName: PROJECT_HIRES[0]!.name, byDate: "2027-04-01" }] };
+    expect((await propose(token, plan)).status).toBe(201);
+    expect((await propose(token, { ...plan, workstreams: [{ ...plan.workstreams[0]!, movesKeyResultId: UNKNOWN_ID }] })).status).toBe(400);
+  });
+
+  it("does not insist a project's plan repeats: three cards written once is a whole plan", async () => {
+    const { token } = await aChiefAtResearch(ctx, undefined, "project");
+    const res = await propose(token, { objective: "Win more deals against our closest competitor", deliverable: "A battlecard for each of the three named competitors", hires: PROJECT_HIRES, workstreams: [{ name: "The three battlecards", kind: "project" as const, deliverable: "A battlecard for each of the three named competitors" }] });
+    expect(res.status).toBe(201);
   });
 });
 
@@ -526,9 +649,10 @@ describe("propose_team for a project", () => {
   const plan = {
     objective: "Win more deals against our closest competitor",
     deliverable: "A battlecard for each of the three named competitors",
-    approach: ["Read their public pricing and docs", "Interview two of our sellers", "Write the cards and have them checked"],
     notDoing: ["No pricing changes. The cards describe what we already sell."],
     hires: PROJECT_HIRES,
+    // P11c D3: the plan says how. One bounded piece of work, naming no number, because a project has none.
+    workstreams: [{ name: "The three battlecards", kind: "project" as const, deliverable: "A battlecard for each of the three named competitors", ownerName: PROJECT_HIRES[0]!.name, byDate: "2027-04-01" }],
   };
 
   it("takes the plan straight out of research, with no tree and nothing agreed", async () => {
@@ -536,7 +660,7 @@ describe("propose_team for a project", () => {
     const res = await propose(token, plan);
     expect(res.status).toBe(201);
     const { approval } = (await res.json()) as { approval: Approval };
-    expect(approval.subject).toMatchObject({ kind: "org_proposal", shape: "project", objective: plan.objective, deliverable: plan.deliverable, approach: plan.approach, keyResults: [], notDoing: plan.notDoing });
+    expect(approval.subject).toMatchObject({ kind: "org_proposal", shape: "project", objective: plan.objective, deliverable: plan.deliverable, keyResults: [], notDoing: plan.notDoing });
     expect(approval.payload).toMatchObject({ goalId: null });
     expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "team", draftGoalId: null, agreedAt: null });
     expect(await goals(company.id)).toHaveLength(0);
@@ -615,7 +739,8 @@ describe("one owner per number", () => {
       { name: "Ada Vance", title: "Showrunner", lead: true, mission: `Own ${first.metric}.`, ownsKeyResultId: first.id },
       { name: "Bo Ferrer", title: "Channel Analyst", mission: `Own ${first.metric} too.`, ownsKeyResultId: first.id },
     ];
-    const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { hires }, asAgent(token));
+    const workstreams = [{ name: `Read ${first.metric}`, kind: "routine" as const, deliverable: `A weekly reading of ${first.metric}`, cadence: { kind: "cron" as const, expression: "0 9 * * 1", timeZone: "UTC" }, movesKeyResultId: first.id }];
+    const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { hires, workstreams }, asAgent(token));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: { details: { fields: [{ path: "hires.1.ownsKeyResultId" }] } } });
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals`)).json()) as { items: unknown[] }).items).toHaveLength(0);
