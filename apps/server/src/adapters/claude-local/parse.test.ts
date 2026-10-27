@@ -12,12 +12,32 @@ describe("claude stream-json parser", () => {
     expect(r.sessionId).toBe("2a48f336-5708-440b-ac15-e465e9c77e10");
     expect(r.model).toBe("claude-fable-5-1");
     expect(r.apiKeySource).toBe("none");
-    expect(r.usage).toEqual({ inputTokens: 900, outputTokens: 80, cachedInputTokens: 300, cacheWriteTokens: 300, model: "claude-fable-5-1", provider: "anthropic" });
+    expect(r.usage).toEqual({ inputTokens: 900, outputTokens: 80, cachedInputTokens: 300, cacheWriteTokens: 300, model: "claude-fable-5-1", provider: "anthropic", billing: "subscription" });
     expect(r.costCents).toBe(4); // 0.0373 USD rounds to 4 cents
     expect(r.summary).toBe("Posted the hook as a comment.");
     expect(r.isError).toBe(false);
     expect(r.numTurns).toBe(3);
     expect(events.map((e) => (e as [string])[0])).toEqual(["system", "assistant", "tool_use", "tool_result", "assistant", "usage"]);
+  });
+  /**
+   * `apiKeySource: "none"` is the CLI saying the user's own login paid for this run. Every run event on the
+   * Boss's instance says it, and each was booked at an API list price he was never charged.
+   */
+  it("reads the user's own login as a subscription, from the fixture's own init record", () => {
+    expect(fixture).toContain('"apiKeySource":"none"');
+    const p = createClaudeStreamParser(() => {});
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ billing: "subscription" });
+  });
+  it("reads a named key as billed by the API", () => {
+    const p = createClaudeStreamParser(() => {});
+    for (const line of fixture.replace('"apiKeySource":"none"', '"apiKeySource":"ANTHROPIC_API_KEY"').split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ billing: "api" });
+  });
+  it("reports no billing when the init record names no key source", () => {
+    const p = createClaudeStreamParser(() => {});
+    for (const line of fixture.replace(',"apiKeySource":"none"', "").split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ billing: null });
   });
   it("handles chunk boundaries inside a line", () => {
     const p = createClaudeStreamParser(() => {});
