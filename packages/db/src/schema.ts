@@ -45,6 +45,8 @@ export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abando
 export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task", "routine", "pipeline", "case"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
+/** D5: how a project is scheduled. `asap` is the default; `by_date` holds a day the world fixed; `recurring` repeats. */
+export const projectScheduleKind = hos.enum("project_schedule_kind", ["asap", "by_date", "recurring"]);
 export const taskStatus = hos.enum("task_status", ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"]);
 export const taskRelationKind = hos.enum("task_relation_kind", ["blocks", "relates_to", "duplicates"]);
 export const taskActivityKind = hos.enum("task_activity_kind", [
@@ -518,6 +520,13 @@ export const projects = hos.table(
     leadId: uuid("lead_id"),
     startDate: date("start_date"),
     targetDate: date("target_date"),
+    /**
+     * D5: how this project is scheduled.
+     *
+     * Every row that predates this phase takes the default. A row carrying a target date is restated as
+     * `by_date` by the same migration, because somebody had already chosen that day.
+     */
+    scheduleKind: projectScheduleKind("schedule_kind").notNull().default("asap"),
     /** P10c R9/R10: the project this one is part of. One level only; the service refuses a parent that has a parent. */
     parentProjectId: uuid("parent_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
     /** P10c R11: what the project hands over. Empty on the projects that this phase did not create. */

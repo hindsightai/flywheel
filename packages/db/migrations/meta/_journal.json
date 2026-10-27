@@ -449,6 +449,13 @@
       "when": 1793488848131,
       "tag": "0063_a_company_can_be_a_project",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1793575248131,
+      "tag": "0064_a_project_says_how_it_is_scheduled",
+      "breakpoints": true
     }
   ]
 }
