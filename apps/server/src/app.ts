@@ -391,6 +391,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     costs,
     agents,
     runs,
+    governance,
     setProjectPause: async (companyId, projectId, reason) => void (await setProjectPauseReason(deps.db, companyId, projectId, reason)),
     setCompanyPause: async (companyId, reason) => void (await setCompanyPauseReason(deps.db, companyId, reason)),
   });

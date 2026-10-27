@@ -99,6 +99,72 @@ describe("budgets", () => {
     expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toMatchObject({ code: "budget_hard_stop" });
   });
 
+  /**
+   * The inbox's answer is the operator's main door, so it has to hold the same line as the budget route.
+   *
+   * `resolveIncident` used to resume the scope itself, with no second look at the scope's other caps. The agent
+   * read active while admission refused every one of its wakes.
+   */
+  it("answers one incident with a raise and leaves work stopped under another cap", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "day", amountCents: 400 });
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, windowKind: "month", amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id); // books 500 cents
+    const incidents = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { id: string; thresholdKind: string; windowKind: string }[];
+    const month = incidents.find((i) => i.thresholdKind === "hard" && i.windowKind === "month")!;
+
+    // The operator answers the month question. The day cap still stops this agent.
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${month.id}/resolve`, { action: "raise_budget_and_resume", amountCents: 250_000 })).status).toBe(200);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toMatchObject({ code: "budget_hard_stop" });
+  });
+
+  /**
+   * An answered question stays answered. Nothing the operator does elsewhere asks it again.
+   *
+   * Reconsidering every policy opened an incident for every one of them that read hard stop.
+   * `budget_incidents_open_unique` is partial on `status = 'open'`, so it stops a second open row and not a new
+   * one after the operator answered the first. Editing the company budget put the agent's answered question back
+   * in the inbox.
+   */
+  it("does not ask an answered budget question again when another policy is edited", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id); // books 500 cents
+    const hard = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { id: string; thresholdKind: string }[]).find((i) => i.thresholdKind === "hard")!;
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${hard.id}/resolve`, { action: "keep_paused" })).status).toBe(200);
+
+    // The operator now sets the company budget. The agent's question was answered and must stay answered.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 100_000 });
+    const open = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { scopeId: string; thresholdKind: string }[]).filter(
+      (i) => i.scopeId === agent.id && i.thresholdKind === "hard",
+    );
+    expect(open).toHaveLength(0);
+  });
+
+  /**
+   * A resume has to reach every place the stop was written, or the work comes back in parts.
+   *
+   * The pause, the parked wakes, the open incident and the task's own sentence all say the budget stopped this
+   * work. `resumeScope` lifted the first two. `provider` read the open incident and restated `budget_hard_stop`
+   * on every covering task at the next recompute, so the task still said the budget stopped it.
+   */
+  it("resolves the open incident and clears the task's sentence when the limit is raised", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, task.id)).id); // books 500 cents
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason.code).toBe("budget_hard_stop");
+
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 250_000 });
+    const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json();
+    expect((overview.incidents as { thresholdKind: string }[]).filter((i) => i.thresholdKind === "hard")).toHaveLength(0);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+  });
+
   it("warns at the warn percent and hard-stops at the limit, pausing the agent for budget", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };

@@ -157,7 +157,13 @@ describe("the acts", () => {
     expect((await raised.json()).action).toMatchObject({ action: "raised_budget", params: { amountCents: 660, previousAmountCents: 600, percent: 10 } });
     const after = await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json();
     expect(after.policies[0].amountCents).toBe(660);
-    expect(await agentOf(companyId, writer.id)).toMatchObject({ status: "active" });
+    /**
+     * Two runs spent 1000 cents and the raise reaches 660, so the agent is still over its limit and stays
+     * stopped. The resume used to run whatever the new number was: the agent read active while admission refused
+     * every one of its wakes.
+     */
+    expect(await agentOf(companyId, writer.id)).toMatchObject({ status: "paused", pauseReason: "budget" });
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId, agentId: writer.id, projectId: null })).toMatchObject({ code: "budget_hard_stop" });
     // The budget's resume must not touch a supervisor pause either way; and a second raise in the window is refused.
     await finishRun(ctx, (await startRun(ctx, companyId, writer.id, null)).id);
     const again = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json()).incidents.find((i: { thresholdKind: string; status: string }) => i.thresholdKind === "hard" && i.status === "open");

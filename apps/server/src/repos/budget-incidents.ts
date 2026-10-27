@@ -58,6 +58,21 @@ export async function listOpenIncidents(db: Executor, companyId: string, scope: 
     .orderBy(asc(budgetIncidents.createdAt), asc(budgetIncidents.id));
 }
 
+/**
+ * One policy's open hard incidents, closed because the limit now allows the work.
+ *
+ * The incident is the question the inbox asks, and `provider` reads it to tell a task why it stopped. An
+ * incident left open after a resume restates `budget_hard_stop` on every covering task at the next recompute.
+ * Returns the rows it closed, so the caller can say how many.
+ */
+export async function resolveOpenHardIncidentsForPolicy(db: Executor, policyId: string): Promise<IncidentRow[]> {
+  return db
+    .update(budgetIncidents)
+    .set({ status: "resolved", resolution: "raise_budget_and_resume", resolvedAt: new Date() })
+    .where(and(eq(budgetIncidents.policyId, policyId), eq(budgetIncidents.status, "open"), eq(budgetIncidents.thresholdKind, "hard")))
+    .returning();
+}
+
 /** The operator answered the one question; the row is the record of which answer. */
 export async function resolveIncident(db: Executor, id: string, resolution: "keep_paused" | "raise_budget_and_resume"): Promise<IncidentRow> {
   const [row] = await db.update(budgetIncidents).set({ status: "resolved", resolution, resolvedAt: new Date() }).where(eq(budgetIncidents.id, id)).returning();

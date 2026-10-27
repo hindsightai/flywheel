@@ -10,10 +10,11 @@ import { findCompanyById } from "../repos/companies";
 import { findProject } from "../repos/projects";
 import type { RunRow } from "../repos/runs";
 import { releaseBudgetParkedWakes } from "../repos/wakes";
-import { findTask } from "../repos/tasks";
+import { findTask, listTasksBlockedByCodes } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
 import type { AgentService } from "./agents";
 import type { CostService } from "./costs";
+import type { GovernanceBlockers } from "./governance-blockers";
 
 export interface BudgetServiceDeps {
   db: Database;
@@ -22,6 +23,8 @@ export interface BudgetServiceDeps {
   agents: Pick<AgentService, "pause" | "resume">;
   /** Both finish hooks: `onFinished` settles inside the transaction, `afterFinished` evaluates once it has committed. */
   runs: Pick<RunService, "onFinished" | "afterFinished">;
+  /** A resume clears the budget sentence it put on the covering tasks, through the one writer of those columns. */
+  governance: Pick<GovernanceBlockers, "release">;
   /** Project and company pausing lives here rather than in their services: a budget is the only thing that pauses them. */
   setProjectPause(companyId: string, projectId: string, reason: "budget" | null): Promise<void>;
   setCompanyPause(companyId: string, reason: "budget" | null): Promise<void>;
@@ -31,6 +34,21 @@ export interface BudgetServiceDeps {
 export function suggestedAmountCents(observed: number, limit: number): number {
   const raised = Math.max(observed * 1.25, limit + 100);
   return Math.ceil(raised / 100) * 100;
+}
+
+/** The three sentences a budget writes on a task. A resume clears these and nothing else. */
+const BUDGET_BLOCKED_CODES: readonly BlockedReasonCode[] = ["budget_hard_stop", "budget_would_exceed", "budget_unpriced"];
+
+/**
+ * The tasks one scope answers for. `provider` and a resume read this same rule.
+ *
+ * They have to agree. `provider` decides which task a scope's open incident speaks for, and a resume decides
+ * which task's sentence that scope may clear. A task either side missed keeps a sentence nobody lifts.
+ */
+function coversTask(scope: { scopeKind: string; scopeId: string }, task: { projectId: string | null; assigneeKind: string | null; assigneeId: string | null }): boolean {
+  if (scope.scopeKind === "company") return true;
+  if (scope.scopeKind === "project") return task.projectId !== null && task.projectId === scope.scopeId;
+  return task.assigneeKind === "agent" && task.assigneeId === scope.scopeId;
 }
 
 /** Spent + held against the limit: `ok`, `warning` past the warn percent, `hard_stop` at or over the limit. */
@@ -72,7 +90,14 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     else await deps.setCompanyPause(row.companyId, "budget");
   }
 
-  /** Resuming lifts only a budget pause: an agent the operator paused by hand stays paused. */
+  /**
+   * Resuming lifts only a budget pause: an agent the operator paused by hand stays paused.
+   *
+   * Four places carry one stop, and a resume that lifts some of them brings the work back in parts. The scope's
+   * own pause, the parked wakes, the policy's open hard incident, and the sentence on every task that incident
+   * covers. `provider` reads the incident, so an incident left open restates `budget_hard_stop` on the next
+   * recompute and the task still says a budget it is now inside stopped it.
+   */
   async function resumeScope(row: policies.PolicyRow): Promise<void> {
     if (row.scopeKind === "agent") await deps.agents.resume(row.companyId, row.scopeId, { onlyPauseReason: "budget" });
     else if (row.scopeKind === "project") await deps.setProjectPause(row.companyId, row.scopeId, null);
@@ -81,6 +106,29 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     // run. A raise is the other way out of it, and it has to take effect now rather than at the window's end.
     const released = await releaseBudgetParkedWakes(db, row.companyId);
     if (released > 0) deps.log.info("budget raise released parked wakes", { companyId: row.companyId, released });
+    // The limit now allows the work, so the question this policy asked has its answer.
+    const closed = await incidents.resolveOpenHardIncidentsForPolicy(db, row.id);
+    for (const task of await listTasksBlockedByCodes(db, row.companyId, BUDGET_BLOCKED_CODES)) {
+      if (!coversTask(row, task)) continue;
+      await db.transaction((tx) => deps.governance.release(tx, { companyId: row.companyId, taskId: task.id, codes: BUDGET_BLOCKED_CODES, resolvedBy: "operator" }));
+    }
+    if (closed.length > 0) deps.log.info("budget resume closed its hard incidents", { companyId: row.companyId, policyId: row.id, closed: closed.length });
+  }
+
+  /**
+   * The stop itself, without the question that goes with new spending.
+   *
+   * `reconsider` needs this half alone. Asking the question belongs to a booked cost: an incident is one question
+   * the operator answers once, and `budget_incidents_open_unique` is partial on `status = 'open'`, so it stops a
+   * second open row and not a new one after the answer. Opening one here put an answered question back in the
+   * inbox every time the operator edited any budget of the company.
+   */
+  async function applyHardStop(row: policies.PolicyRow, observedCents: number): Promise<void> {
+    // Already paused for this budget: pausing again would cancel runs that are already cancelled, and a cancel is
+    // itself a finish, so the second pass is also what keeps the cascade of finishes from re-entering forever.
+    if (!row.hardStopEnabled || (await pausedForBudget(row))) return;
+    await pauseScope(row);
+    deps.log.warn("budget hard stop", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
   }
 
   /**
@@ -107,12 +155,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       amountLimitCents: row.amountCents,
       amountObservedCents: String(observedCents),
     });
-    // Already paused for this budget: pausing again would cancel runs that are already cancelled, and a cancel is
-    // itself a finish, so the second pass is also what keeps the cascade of finishes from re-entering forever.
-    if (state === "hard_stop" && row.hardStopEnabled && !(await pausedForBudget(row))) {
-      await pauseScope(row);
-      deps.log.warn("budget hard stop", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
-    }
+    if (state === "hard_stop") await applyHardStop(row, observedCents);
   }
 
   /**
@@ -158,7 +201,8 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       return;
     }
     const { observedCents, heldCents } = await observe(db, row, now);
-    if (stateOf(row, observedCents, heldCents) === "hard_stop") return await evaluate(row, now);
+    // The stop only. An edit is not new spending, so it asks no new question.
+    if (stateOf(row, observedCents, heldCents) === "hard_stop") return await applyHardStop(row, observedCents);
     if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now))) {
       await resumeScope(row);
       deps.log.info("budget raised; scope resumed", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
@@ -337,7 +381,14 @@ export function createBudgetService(deps: BudgetServiceDeps) {
       };
     },
 
-    /** The one question a budget incident asks, with its two answers. */
+    /**
+     * The one question a budget incident asks, with its two answers.
+     *
+     * The raise goes through `reconsiderCompany`, which is the door the budget route uses. This path used to
+     * resume the scope itself, from the policy row it read before the raise, and with no look at the scope's
+     * other caps. It is the operator's main path, through the inbox and through the Chief of Staff, so the agent
+     * came back active while admission refused every one of its wakes under a second cap.
+     */
     async resolveIncident(companyId: string, id: string, input: BudgetIncidentResolve): Promise<BudgetIncident> {
       const row = await incidents.findIncident(db, companyId, id);
       if (!row) throw new NotFoundError("Budget incident not found", { incidentId: id });
@@ -358,7 +409,8 @@ export function createBudgetService(deps: BudgetServiceDeps) {
           unpricedUsagePolicy: policy.unpricedUsagePolicy,
           isActive: true,
         });
-        await resumeScope(policy);
+        // Every policy, read again after the raise: the row above is the one from before it.
+        await reconsiderCompany(companyId, new Date());
       }
       const resolved = await incidents.resolveIncident(db, id, input.action);
       return {
@@ -379,13 +431,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     async provider(tx: Executor, companyId: string, taskId: string) {
       const task = await findTask(tx, companyId, taskId);
       if (!task) return null;
-      const agentId = task.assigneeKind === "agent" ? task.assigneeId : null;
-      const covers = (row: incidents.IncidentRow): boolean => {
-        if (row.scopeKind === "company") return true;
-        if (row.scopeKind === "project") return task.projectId !== null && row.scopeId === task.projectId;
-        return agentId !== null && row.scopeId === agentId;
-      };
-      const open = (await incidents.listOpenIncidents(tx, companyId)).find((row) => row.thresholdKind === "hard" && covers(row));
+      const open = (await incidents.listOpenIncidents(tx, companyId)).find((row) => row.thresholdKind === "hard" && coversTask(row, task));
       if (!open) return null;
       return { code: "budget_hard_stop" as const, params: { scope: await scopeName(tx, companyId, open.scopeKind, open.scopeId), window: open.windowKind }, since: open.createdAt };
     },

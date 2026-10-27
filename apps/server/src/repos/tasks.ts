@@ -234,6 +234,19 @@ export async function listOpenTasksForAgent(db: Executor, companyId: string, age
     .orderBy(asc(tasks.id));
 }
 
+/**
+ * Every task the company stopped for one of these codes. The budget resume reads it to clear its own sentences:
+ * raising a limit has to reach the task card, and nothing else knows which tasks a lifted budget covers.
+ */
+export async function listTasksBlockedByCodes(db: Executor, companyId: string, codes: readonly string[]): Promise<TaskRow[]> {
+  if (codes.length === 0) return [];
+  return db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), inArray(tasks.blockedReasonCode, [...codes])))
+    .orderBy(asc(tasks.id));
+}
+
 export async function clearTaskBlockedByCode(db: Executor, companyId: string, agentId: string, code: string): Promise<string[]> {
   const rows = await db
     .update(tasks)
