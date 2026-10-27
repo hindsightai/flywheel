@@ -802,6 +802,11 @@ Append the numbers to `docs/superpowers/specs/2026-10-27-chief-walk-findings.md`
 - **No per-harness override in settings.** Detection is the whole of it here. If a CLI ever reports its billing wrongly, add the override then, with the evidence.
 - **No change to the $25 default.** An included run books zero, so a subscription company never approaches the cap, and the rail stays intact for an operator on an API key. Changing the number would hide the mechanism rather than fix it.
 
+- **No change to the Costs page.** Task 8 covered the Overview tile and the task rail. The `/costs` page's summary
+  panel and breakdown table still print `$0.00` rows for included usage, with nothing to say a plan paid for them.
+  `CostSummary.includedEventCount` exists for it, so this is small. Left out because Task 8's files did not reach
+  it, and the live walk should say whether it matters before more copy gets written.
+
 - **No fix for a watch-only cap that stops a task.** Found during Task 7 and left alone on purpose. `evaluate` opens
   a **hard** incident for a policy whose `hardStopEnabled` is false, once that policy passes its limit. `provider`
   then stamps `budget_blocked` on every covering task, while `checkAdmission` allows those same runs. So a cap the
