@@ -227,7 +227,9 @@ export function ApprovalSubject({
                 </>
               );
               return (
-                <li key={hire.roleKey ?? index} data-testid="org-proposal-hire" className="py-2 first:pt-0 last:pb-0" {...(selection ? { "data-on": on } : {})}>
+                // The key carries the position: a custom team may reuse one `roleKey`, and two children with the
+                // same key is a thing React may duplicate or drop.
+                <li key={`${hire.roleKey ?? "hire"}-${index}`} data-testid="org-proposal-hire" className="py-2 first:pt-0 last:pb-0" {...(selection ? { "data-on": on } : {})}>
                   {selection ? (
                     <label className="flex cursor-pointer items-start gap-3">
                       <Checkbox className="mt-0.5" checked={on} aria-label={hire.name} onCheckedChange={() => selection.toggle(hire.name)} />

@@ -434,6 +434,20 @@ describe("POST /agents/me/org-proposals (propose_team)", () => {
     expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "team_pending", proposalApprovalId: null });
   });
 
+  /**
+   * The Boss approves a proposal hire by hire, and a ticked hire is named rather than numbered, so two hires
+   * with one name make a tick ambiguous: hiring both is not what he asked for. Two agents in one company
+   * sharing a name is unreadable on every other page besides.
+   */
+  it("rejects two hires that share a name, and names the second one's field", async () => {
+    const { company, token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+    const hires = defaultTeamHires(keyResults);
+    const twins = await propose(token, { hires: [hires[0], { ...hires[1], name: hires[0]!.name }] });
+    expect(twins.status).toBe(400);
+    expect(JSON.stringify(await twins.json())).toContain("hires.1.name");
+    expect(await pendingProposals(company.id)).toHaveLength(0);
+  });
+
   it("a second propose_team cancels the first pending proposal", async () => {
     const { company, token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
     const first = await proposeDefaultTeam(ctx, token, keyResults);

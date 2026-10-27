@@ -44,7 +44,14 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
   const subject = approval.subject;
   if (subject.kind !== "org_proposal") return null;
   const hires = subject.hires;
-  const hireKey = (index: number) => hires[index]?.roleKey ?? String(index);
+  /**
+   * The row's identity, and it has to be unique.
+   *
+   * It used to be the hire's `roleKey` alone. A custom team is free to reuse one — the Chief proposed two hires
+   * both keyed `researcher` — and React then saw two children with the same key, which it is allowed to
+   * duplicate or drop. The position is what makes a row distinct on a list that never reorders.
+   */
+  const hireKey = (index: number) => `${hires[index]?.roleKey ?? "hire"}-${index}`;
   const isOut = (index: number) => benched.has(hireKey(index));
   const benchedNames = hires.filter((_, index) => isOut(index)).map((hire) => hire.name);
   const onBoardNames = hires.filter((_, index) => !isOut(index)).map((hire) => hire.name);

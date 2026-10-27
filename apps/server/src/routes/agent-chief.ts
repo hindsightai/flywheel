@@ -258,13 +258,20 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     // One owner who can move it: a number owned twice has nobody answering for it, and approval would open two
     // projects against the one key result. The doctrine says one, so the proposal is where that is held.
     const claimed = new Set<string>();
+    // The Boss approves this proposal hire by hire, and a ticked hire is named rather than numbered: two hires
+    // with one name would make a tick ambiguous, and hiring both is not what he asked for. Two agents in one
+    // company sharing a name is unreadable on every page besides.
+    const named = new Set<string>();
     const fields = body.hires.flatMap((hire, index) => {
+      const out: { path: string; message: string }[] = [];
+      if (named.has(hire.name)) out.push({ path: `hires.${index}.name`, message: "Another hire on this proposal already has that name" });
+      named.add(hire.name);
       const path = `hires.${index}.ownsKeyResultId`;
-      if (!hire.ownsKeyResultId) return [];
-      if (!keyResultIds.has(hire.ownsKeyResultId)) return [{ path, message: "Not a key result of the agreed objective" }];
-      if (claimed.has(hire.ownsKeyResultId)) return [{ path, message: "Another hire on this proposal already owns that key result" }];
+      if (!hire.ownsKeyResultId) return out;
+      if (!keyResultIds.has(hire.ownsKeyResultId)) return [...out, { path, message: "Not a key result of the agreed objective" }];
+      if (claimed.has(hire.ownsKeyResultId)) return [...out, { path, message: "Another hire on this proposal already owns that key result" }];
       claimed.add(hire.ownsKeyResultId);
-      return [];
+      return out;
     });
     if (fields.length > 0) throw new ValidationError("Request validation failed", { fields });
 

@@ -50,6 +50,20 @@ describe("TeamBoard", () => {
     expect(within(cards[0]!).getByRole("button", { name: "Bench" })).toBeInTheDocument();
   });
 
+  /**
+   * React may duplicate or drop children that share a key. A custom team is free to reuse a `roleKey` — the
+   * Chief proposed two hires both keyed `researcher` — and the board keyed its rows off that alone, so the
+   * console filled with warnings and a row could vanish.
+   */
+  it("renders every hire when two of them share a roleKey", () => {
+    mockFetch(routes());
+    const base = proposal.subject as Extract<typeof proposal.subject, { kind: "org_proposal" }>;
+    const twins = base.hires.map((hire, index) => ({ ...hire, roleKey: index < 2 ? "researcher" : hire.roleKey }));
+    renderWithProviders(<TeamBoard approval={orgProposalApproval({ subject: { ...base, hires: twins } })} companyId={ids.company} />);
+    expect(hires()).toHaveLength(4);
+    expect(hires().map((card) => within(card).getByTestId("hire-mark").textContent)).toEqual(["Hired", "Hired", "Hired", "Hired"]);
+  });
+
   it("says no budget when none is set and falls back to 'Owns a key result' without the draft's key results", () => {
     mockFetch(routes());
     const subject = { ...proposal.subject, budgetCents: 0 } as typeof proposal.subject;
