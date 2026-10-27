@@ -1,4 +1,4 @@
-import type { RunUsage } from "@hindsight-os/shared";
+import type { RunBilling, RunUsage } from "@hindsight-os/shared";
 import type { AdapterFailureCode } from "../contract";
 
 export interface ClaudeParseResult {
@@ -104,7 +104,7 @@ function zoneOffsetMs(at: Date, zone: string): number {
 }
 
 /** The CLI says `"none"` when the user's login paid. Anything else names the key, which means the API bills it. */
-const billingOf = (apiKeySource: string | null): "subscription" | "api" | null => (apiKeySource === null ? null : apiKeySource === "none" ? "subscription" : "api");
+const billingOf = (apiKeySource: string | null): RunBilling | null => (apiKeySource === null ? null : apiKeySource === "none" ? "subscription" : "api");
 
 export function createClaudeStreamParser(emit: Emit) {
   let buffer = "";
