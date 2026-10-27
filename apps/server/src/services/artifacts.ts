@@ -160,11 +160,21 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
 
     async get(companyId: string, artifactId: string): Promise<Artifact> {
       const [row] = await db
-        .select({ artifact: artifacts, asset: assets, taskIdentifier: tasks.identifier, taskTitle: tasks.title, agentName: agents.name })
+        .select({
+          artifact: artifacts,
+          asset: assets,
+          taskIdentifier: tasks.identifier,
+          taskTitle: tasks.title,
+          agentName: agents.name,
+          // The same 600 characters the gallery takes. One read of one deliverable must say what the card says.
+          documentBody: sql<string | null>`left(${documentRevisions.body}, 600)`,
+        })
         .from(artifacts)
         .leftJoin(assets, eq(assets.id, artifacts.assetId))
         .leftJoin(tasks, eq(tasks.id, artifacts.taskId))
         .leftJoin(agents, eq(agents.id, artifacts.producedByAgentId))
+        .leftJoin(documents, eq(documents.id, artifacts.documentId))
+        .leftJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
         .where(and(eq(artifacts.companyId, companyId), eq(artifacts.id, artifactId)))
         .limit(1);
       if (!row) throw new NotFoundError("Artifact not found", { artifactId });

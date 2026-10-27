@@ -212,4 +212,28 @@ describe("the artifact gallery", () => {
     expect((await ctx.request("DELETE", `${base()}/artifacts/${created.id}`)).status).toBe(204);
     expect((await (await ctx.request("GET", `${base()}/artifacts`)).json()).total).toBe(0);
   });
+
+  /**
+   * The gallery card shows a document's opening lines, because a title and a grey mark look the same on every card.
+   * One deliverable fetched by id must say the same thing, because the project page shows exactly one.
+   */
+  it("gives one deliverable the same opening lines the gallery gives it", async () => {
+    const agent = await hireAgent(ctx, companyId, { role: "researcher", name: "Reader" });
+    const task = await createTask(ctx, companyId, { title: "Find out what is true" });
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const written = await ctx.request(
+      "POST",
+      `/api/v1/agents/me/documents`,
+      { ownerKind: "task", ownerId: task.id, key: "what-i-found", title: "What I found", body: "Two facts and a guess." },
+      boundAgent(agent.apiKey.token, run.id),
+    );
+    const handed = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "What I found", documentId: (await written.json()).id }, boundAgent(agent.apiKey.token, run.id));
+    const { id } = await handed.json();
+
+    const one = await (await ctx.request("GET", `${base()}/artifacts/${id}`)).json();
+    expect(one).toMatchObject({ kind: "document", title: "What I found", preview: "Two facts and a guess." });
+    // The gallery and the single read answer the same question, so they must answer it the same way.
+    const gallery = await (await ctx.request("GET", `${base()}/artifacts`)).json();
+    expect(gallery.items[0].preview).toBe(one.preview);
+  });
 });
