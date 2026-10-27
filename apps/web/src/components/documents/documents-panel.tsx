@@ -18,7 +18,24 @@ import { NewDocumentDialog } from "@/components/documents/new-document-dialog";
  * the owner's documents on the left, the selected one on the right; stacked below `lg`.
  * Its buttons are `outline`: every page that mounts it already carries the view's gradient action.
  */
-export function DocumentsPanel({ ownerKind, ownerId, heading, openDocumentId }: { ownerKind: DocumentOwnerKind; ownerId: string; heading?: string | undefined; openDocumentId?: string | undefined }) {
+export function DocumentsPanel({
+  ownerKind,
+  ownerId,
+  heading,
+  openDocumentId,
+  layout = "wide",
+}: {
+  ownerKind: DocumentOwnerKind;
+  ownerId: string;
+  heading?: string | undefined;
+  openDocumentId?: string | undefined;
+  /**
+   * `narrow` is the task's right column, beside the conversation. A 240px list down the side of a 560px panel
+   * leaves the document 300px to be read in, so the list goes above it as a row and the document takes the width.
+   * The caller names the panel there, so this drops its own heading too.
+   */
+  layout?: "wide" | "narrow" | undefined;
+}) {
   const company = useCompany();
   const t = useTranslations("documents");
   const documents = useDocuments(company.id, { ownerKind, ownerId });
@@ -49,14 +66,18 @@ export function DocumentsPanel({ ownerKind, ownerId, heading, openDocumentId }: 
     );
   }
 
+  const narrow = layout === "narrow";
   return (
     <section data-testid="documents-panel" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[16px] font-semibold tracking-tight">{heading ?? t("title")}</h2>
+        {narrow ? <span /> : <h2 className="text-[16px] font-semibold tracking-tight">{heading ?? t("title")}</h2>}
         {newButton}
       </div>
-      <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
-        <nav aria-label={t("list")} className="flex flex-col gap-1 lg:border-r lg:border-border/60 lg:pr-4">
+      <div className={cn("grid gap-5", !narrow && "lg:grid-cols-[240px_1fr]")}>
+        <nav
+          aria-label={t("list")}
+          className={cn("gap-1", narrow ? "flex flex-row flex-wrap border-b border-border/60 pb-3" : "flex flex-col lg:border-r lg:border-border/60 lg:pr-4")}
+        >
           {list.map((doc) => (
             <button
               key={doc.id}
@@ -64,12 +85,13 @@ export function DocumentsPanel({ ownerKind, ownerId, heading, openDocumentId }: 
               aria-current={doc.id === selected ? "true" : undefined}
               onClick={() => setSelectedId(doc.id)}
               className={cn(
-                "flex flex-col items-start gap-0.5 rounded-[10px] px-3 py-2 text-left transition-colors hover:bg-accent",
+                "rounded-[10px] px-3 py-2 text-left transition-colors hover:bg-accent",
+                narrow ? "text-[12px] leading-[17px]" : "flex flex-col items-start gap-0.5",
                 doc.id === selected ? "bg-accent/60 text-foreground" : "text-muted-foreground",
               )}
             >
-              <span className="text-[13px] font-medium leading-[19px]">{doc.title}</span>
-              <span className="font-mono text-[11px] text-muted-foreground">{doc.key}</span>
+              <span className={narrow ? "font-medium" : "text-[13px] font-medium leading-[19px]"}>{doc.title}</span>
+              {narrow ? null : <span className="font-mono text-[11px] text-muted-foreground">{doc.key}</span>}
             </button>
           ))}
         </nav>

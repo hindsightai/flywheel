@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { FileText, Globe, Link2, ListChecks, MoreHorizontal, Paperclip, PanelRight, Trash2 } from "lucide-react";
+import { FileText, Globe, Link2, ListChecks, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { TaskDetail } from "@hindsight-os/shared";
@@ -211,24 +211,42 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
         <div className="flex min-w-0 flex-1 flex-col gap-6">
           <TaskConversation companyId={companyId} task={task} slug={slug} />
         </div>
-        <div className={cn(!railOpen && "lg:hidden")}>
-          <TaskRail task={task} companyId={companyId} slug={slug} />
-        </div>
+        {/*
+          A deliverable is read beside the work that made it. Paperclip keeps the conversation on the left and
+          opens the document in a panel on the right; this opened a sheet over the whole page, so the Boss could
+          read the thing or the thread it came out of, never both. The document takes the right column, which is
+          where the rail was, and closing it gives the rail back.
+        */}
+        {panel === "documents" ? (
+          <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2 lg:sticky lg:top-14 lg:w-[460px] xl:w-[560px]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[13px] font-medium text-muted-foreground">{panelLabel.documents}</h2>
+              <IconButton aria-label={t("closeDocuments")} title={t("closeDocuments")} onClick={() => setPanel(null)}>
+                <X className="size-4" aria-hidden />
+              </IconButton>
+            </div>
+            <DocumentsPanel ownerKind="task" ownerId={task.id} openDocumentId={requestedDocument} layout="narrow" />
+          </aside>
+        ) : (
+          <div className={cn(!railOpen && "lg:hidden")}>
+            <TaskRail task={task} companyId={companyId} slug={slug} />
+          </div>
+        )}
       </div>
 
-      <Sheet open={panel !== null} onOpenChange={(open) => (open ? null : setPanel(null))}>
+      {/* Files is a list and the browser is the work itself; neither is read against the thread, so both stay sheets. */}
+      <Sheet open={panel !== null && panel !== "documents"} onOpenChange={(open) => (open ? null : setPanel(null))}>
         {/*
           A live browser is the one panel that is the work, not a reference beside it: the Boss signs in on it with
           his own mouse. 672px squeezes a 1280px page into half of itself, so the browser takes the window.
         */}
         <SheetContent side="right" className={cn("w-full overflow-y-auto", panel === "browser" ? "sm:max-w-[min(97vw,1420px)]" : "sm:max-w-2xl")}>
-          {panel ? (
+          {panel && panel !== "documents" ? (
             <>
               <SheetHeader>
                 <SheetTitle>{panelLabel[panel]}</SheetTitle>
               </SheetHeader>
               <div className="mt-4">
-                {panel === "documents" ? <DocumentsPanel ownerKind="task" ownerId={task.id} openDocumentId={requestedDocument} /> : null}
                 {panel === "files" ? <TaskAttachments companyId={companyId} taskId={task.id} /> : null}
                 {panel === "browser" ? <TaskBrowserPanel companyId={companyId} taskId={task.id} browserId={requestedBrowser} /> : null}
               </div>

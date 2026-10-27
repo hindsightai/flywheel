@@ -114,11 +114,18 @@ plan depends on that being done again; it is recorded here so the next person do
 
 ### 2.2 Read a deliverable beside the work that made it
 
-Paperclip keeps the conversation on the left and opens the document in a tabbed right panel with a revision
-line and a comment count. Hindsight navigates to a dialog.
+**Done.** Paperclip keeps the conversation on the left and opens the document in a right panel with a revision
+line. This opened a sheet over the whole page, so the Boss could read the thing or the thread it came out of,
+never both.
 
-- Open a document in the task's right rail as a tab, not a dialog.
-- Carry revision and comment count on it.
+- The document takes the right column, which is where the rail was, and closing it gives the rail back. Files
+  and the browser stay sheets: a file list is not read against the thread, and the browser is the work itself.
+- `DocumentsPanel` gained a `narrow` layout for that column. Its 240px list down the side left the document
+  300px to be read in, so the list goes above it as a row of chips and the document takes the width.
+- The revision line was already there: `Revision 2 · by Battlecard Production · Oct 26, 2026, 3:14 PM`, with
+  History beside it.
+- **No comment count.** Documents in this product have no comments: there is no table, no route and no schema
+  for them. Adding one is a feature, not a label, and it is not in this plan.
 
 ### 2.3 Link every identifier, everywhere (the Boss's own report)
 

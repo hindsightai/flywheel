@@ -355,16 +355,28 @@ describe("TaskPage", () => {
       expect(await screen.findByRole("article", { name: "Finished" })).toBeInTheDocument();
     });
 
-    it("keeps documents, files and the browser in sheets off the conversation, and groups the rail", async () => {
+    /**
+     * A deliverable is read beside the work that made it. The document used to open in a sheet over the whole
+     * page, so the Boss could read the thing or the thread it came out of, never both. It takes the right
+     * column now, which is where the rail was, and closing it gives the rail back.
+     */
+    it("opens a document beside the conversation, in place of the rail, and never over it", async () => {
       const user = userEvent.setup();
       mockFetch([...shared(), ...liveTask(), { path: `${base}/documents?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } }, { path: new RegExp(`${base}/documents`), body: { items: [] } }]);
       open();
       await screen.findByRole("heading", { name: "Write the script" });
       expect(screen.queryByRole("dialog")).toBeNull();
       await user.click(screen.getByRole("button", { name: "Documents" }));
-      expect(await screen.findByRole("dialog", { name: "Documents" })).toBeInTheDocument();
-      await user.keyboard("{Escape}");
-      const rail = screen.getByRole("complementary", { name: "Properties" });
+
+      const panel = await screen.findByTestId("task-document-panel");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      // The conversation is still there to read the document against.
+      expect(screen.getByRole("heading", { name: "Write the script" })).toBeInTheDocument();
+      // The rail is what the document replaced, so the two never fight for the same column.
+      expect(screen.queryByRole("complementary", { name: "Properties" })).toBeNull();
+
+      await user.click(within(panel).getByRole("button", { name: "Close the document panel" }));
+      const rail = await screen.findByRole("complementary", { name: "Properties" });
       const groups = within(rail).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
       expect(groups).toEqual(["Work", "Relationships", "Monitor", "About"]);
       await user.click(within(rail).getByRole("tab", { name: /Subtasks/ }));
@@ -376,8 +388,9 @@ describe("TaskPage", () => {
       mockFetch([...shared(), ...liveTask(), { path: `${base}/tasks/${ids.task1}/browsers`, body: { items: [] } }, { path: new RegExp(`${base}/documents`), body: { items: [] } }]);
       open();
       await screen.findByRole("heading", { name: "Write the script" });
-      await user.click(screen.getByRole("button", { name: "Documents" }));
-      expect(await screen.findByRole("dialog", { name: "Documents" })).toHaveClass("sm:max-w-2xl");
+      // Files is a list and the browser is the work itself; neither is read against the thread, so both stay sheets.
+      await user.click(screen.getByRole("button", { name: "Files" }));
+      expect(await screen.findByRole("dialog", { name: "Files" })).toHaveClass("sm:max-w-2xl");
       await user.keyboard("{Escape}");
       await user.click(screen.getByRole("button", { name: "Browser" }));
       const sheet = await screen.findByRole("dialog", { name: "Browser" });
