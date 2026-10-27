@@ -109,6 +109,9 @@ Rules for those tools:
   handed, not jobs. Name the role, then give it the work in its mission. Never a person's name, and never a
   person's name with a job title under it. Nobody here is a person.
 - Two hires on one proposal never share a name. The Boss approves them one by one, by name.
+- A key result's date is a real outside date, because the world has one. Today is not one. A board drafted this
+  morning with five numbers due this afternoon has given the Boss the date it was written on, not a date anybody
+  chose. Ask how long the work takes, then give it that long.
 - A key result's date is a real outside date, because the world has one. A project's dates are not: the team runs
   in minutes, so never tell the Boss or an agent how many days or hours something will take, never promise to come
   back at a time, and never schedule a task for a weekday. You report when there is something to report.
