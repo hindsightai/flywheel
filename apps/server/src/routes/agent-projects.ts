@@ -22,7 +22,9 @@ const createProjectRoute = createRoute({
   request: { body: { required: true, content: { "application/json": { schema: AgentProjectCreate } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: Project } } },
-    400: errorResponse("Validation failed, the target date is before the start date, the parent already has a parent, or the key result is not on the named goal"),
+    400: errorResponse(
+      "Validation failed, the target date is before the start date, the target date is set on a schedule that is not by_date, the parent already has a parent, or the key result is not on the named goal",
+    ),
     401: errorResponse("No agent key"),
     403: errorResponse("Missing claim"),
     404: errorResponse("The goal, the key result, the parent project, or the lead is not this company's"),
@@ -61,6 +63,7 @@ export function agentProjectRoutes(deps: AgentProjectRouteDeps) {
       deliverable: body.deliverable,
       startDate: body.startDate,
       targetDate: body.targetDate,
+      scheduleKind: body.scheduleKind,
       goalId: body.goalId,
       keyResultId: body.keyResultId,
       parentProjectId: body.parentProjectId,

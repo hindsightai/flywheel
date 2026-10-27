@@ -1,6 +1,6 @@
 import { and, asc, count, eq, notInArray, sql } from "drizzle-orm";
 import { projects, tasks, type Executor } from "@hindsight-os/db";
-import type { ActorKind, Project, ProjectStatus } from "@hindsight-os/shared";
+import type { ActorKind, Project, ProjectScheduleKind, ProjectStatus } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type ProjectRow = typeof projects.$inferSelect;
@@ -16,6 +16,8 @@ export interface ProjectChanges {
   leadId?: string | null;
   startDate?: string | null;
   targetDate?: string | null;
+  /** D5: how the project is scheduled. The caller chooses it; this only writes it. */
+  scheduleKind?: ProjectScheduleKind;
   /** P10c R9, R10: the project this one is part of. The one-level rule is the service's; this only writes it. */
   parentProjectId?: string | null;
   /** P10c R11, R12: what the project hands over, and the artifact that satisfies it. */
@@ -37,6 +39,7 @@ export function toProject(row: ProjectRow): Project {
     lead: toActor(row.leadKind, row.leadId),
     startDate: row.startDate,
     targetDate: row.targetDate,
+    scheduleKind: row.scheduleKind,
     parentProjectId: row.parentProjectId,
     deliverable: row.deliverable,
     deliverableArtifactId: row.deliverableArtifactId,

@@ -146,7 +146,7 @@ describe("a project with a parent and a deliverable", () => {
   it("still opens a project with a key and a name alone", async () => {
     const company = await aCompany();
     const old = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "OLD", name: "Production" }));
-    expect(old).toMatchObject({ startDate: null, targetDate: null, deliverable: "", parentProjectId: null, deliverableArtifactId: null });
+    expect(old).toMatchObject({ startDate: null, targetDate: null, scheduleKind: "asap", deliverable: "", parentProjectId: null, deliverableArtifactId: null });
   });
 
   /** R9, R10, R11: a project opened before the phase is given an end by hand, and the same two rules apply. */

@@ -164,6 +164,18 @@ describe("an agent opens a project for the work that moves one key result", () =
     expect((await opened(chief.token, bounded({ name: "Production", startDate: "2026-10-24", targetDate: "2026-10-24" }))).targetDate).toBe("2026-10-24");
   });
 
+  /**
+   * D5. The rule holds here and nowhere else. A model that invents a month is the fault the walk on 2026-10-24
+   * found, and the board then reported that month to the Boss as a day somebody had chosen.
+   */
+  it("refuses an agent a target date unless the schedule says by_date, and names the field", async () => {
+    const chief = await aChiefCompany(ctx);
+    const refused = await open(chief.token, bounded({ name: "Production", scheduleKind: "asap" }));
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: { details: { fields: { path: string }[] } } }).error.details.fields.map((field) => field.path)).toContain("targetDate");
+    expect((await opened(chief.token, bounded({ name: "Production" }))).scheduleKind).toBe("by_date");
+  });
+
   /** R9, R10, R11: the deliverable and the dates land on the row, and a sub-project is one level deep. */
   it("keeps the deliverable, the dates and the parent on the project it opened", async () => {
     const chief = await aChiefCompany(ctx);

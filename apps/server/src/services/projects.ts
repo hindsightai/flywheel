@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectStatus } from "@hindsight-os/shared";
+import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -104,6 +104,8 @@ export interface AgentProjectInput {
   startDate: string;
   /** P10c R15 reversed: null when nothing outside fixes the day. An invented month is worse than no date. */
   targetDate: string | null;
+  /** D5: `asap` unless the caller said the world fixed the day. The shared shape defaults it and checks it. */
+  scheduleKind: ProjectScheduleKind;
   goalId?: string | null | undefined;
   keyResultId?: string | null | undefined;
   parentProjectId?: string | null | undefined;
@@ -222,6 +224,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
         leadId: lead.id,
         startDate: input.startDate,
         targetDate: input.targetDate,
+        scheduleKind: input.scheduleKind,
         parentProjectId: input.parentProjectId,
         deliverable: input.deliverable,
         deliverableArtifactId: input.deliverableArtifactId,
@@ -268,6 +271,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
           // P10c R13: the agent door required all three, so none of them is null here.
           startDate: input.startDate,
           targetDate: input.targetDate,
+          scheduleKind: input.scheduleKind,
           parentProjectId: input.parentProjectId ?? null,
           deliverable: input.deliverable,
           deliverableArtifactId: null,
@@ -293,6 +297,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
         if (patch.status !== undefined) changes.status = patch.status;
         if (patch.startDate !== undefined) changes.startDate = patch.startDate;
         if (patch.targetDate !== undefined) changes.targetDate = patch.targetDate;
+        if (patch.scheduleKind !== undefined) changes.scheduleKind = patch.scheduleKind;
         if (patch.lead !== undefined) {
           await validateActor(tx, companyId, patch.lead, "lead");
           const lead = actorPair(patch.lead);

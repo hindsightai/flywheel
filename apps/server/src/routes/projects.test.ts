@@ -67,6 +67,12 @@ describe("POST .../projects", () => {
     expect((await post({ key: "OPS", name: "Operations" }, other.id)).res.status).toBe(201);
   });
 
+  /** A project a person opens says `asap` unless they chose otherwise. */
+  it("creates an asap project by default and takes the kind the caller gives", async () => {
+    expect((await post({ key: "SKD", name: "Schedules" })).body).toMatchObject({ scheduleKind: "asap", targetDate: null });
+    expect((await post({ key: "BYD", name: "By a day", scheduleKind: "by_date", targetDate: "2026-12-31" })).body).toMatchObject({ scheduleKind: "by_date", targetDate: "2026-12-31" });
+  });
+
   it("404s for an unknown company, a lead outside the company, or a goal outside the company", async () => {
     expect((await post({ key: "OPS", name: "x" }, UNKNOWN_ID)).res.status).toBe(404);
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
@@ -124,6 +130,26 @@ describe("PATCH .../projects/{id}", () => {
     });
     const cleared = await (await ctx.request("PATCH", `${base()}/${project.id}`, { lead: null, goalId: null })).json();
     expect(cleared).toMatchObject({ lead: null, goalId: null });
+  });
+
+  /**
+   * D5. The Boss sets the pair he wants. He is looking at the project, so a date he typed is a date he meant, and
+   * the kind he picked is the kind he meant. The product keeps both and shows both.
+   */
+  it("takes a schedule kind, and keeps whatever pair of kind and date the Boss sends", async () => {
+    const project = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
+    const path = `${base()}/${project.id}`;
+    expect(((await (await ctx.request("GET", path)).json()) as { scheduleKind: string }).scheduleKind).toBe("asap");
+
+    expect(await (await ctx.request("PATCH", path, { scheduleKind: "by_date", targetDate: "2026-12-31" })).json()).toMatchObject({ scheduleKind: "by_date", targetDate: "2026-12-31" });
+
+    // Back to asap with the date still stored. The product does not argue with him, and the page shows both.
+    expect(await (await ctx.request("PATCH", path, { scheduleKind: "asap" })).json()).toMatchObject({ scheduleKind: "asap", targetDate: "2026-12-31" });
+
+    // And he can clear the date on its own.
+    expect(await (await ctx.request("PATCH", path, { targetDate: null })).json()).toMatchObject({ scheduleKind: "asap", targetDate: null });
+
+    expect(await (await ctx.request("PATCH", path, { scheduleKind: "recurring" })).json()).toMatchObject({ scheduleKind: "recurring" });
   });
 
   it("rejects an empty patch, a key change, a foreign lead or goal, and an unknown project", async () => {
