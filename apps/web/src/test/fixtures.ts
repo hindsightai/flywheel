@@ -52,6 +52,7 @@ import type {
   Task,
   TaskActivity,
   TaskComment,
+  TaskCost,
   TaskDetail,
   TaskInteraction,
   SessionResponse,
@@ -495,6 +496,7 @@ export function overview(overrides: Partial<Overview> = {}): Overview {
     pendingApprovals: 1,
     spendMonthCents: 1234,
     unpricedRunsMonth: 0,
+    includedRunsMonth: 0,
     budgetMonthCents: null,
     recentRuns: [liveRunItem(), { run: run(), agent: { id: ids.writer, name: "Wren Ito", slug: "writer" }, task: taskSummary(task({ status: "done" })) }],
     moreRuns: 7,
@@ -997,6 +999,11 @@ export function costSummary(overrides: Partial<CostSummary> = {}): CostSummary {
     runCount: 7,
     ...overrides,
   };
+}
+
+/** What one task and its subtasks cost. Every event here was priced, so a test asks for the other cases. */
+export function taskCost(overrides: Partial<TaskCost> = {}): TaskCost {
+  return { taskId: ids.task1, costCents: 1000, runCount: 2, inputTokens: 1200, outputTokens: 500, unpricedEventCount: 0, includedEventCount: 0, ...overrides };
 }
 
 export function costRow(overrides: Partial<CostBreakdownRow> = {}): CostBreakdownRow {

@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import type { TaskDetail } from "@hindsight-os/shared";
+import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { agent, api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, run, secondTask, task, taskDetail, thread, writer } from "@/test/fixtures";
+import { agent, api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -396,6 +396,33 @@ describe("TaskPage", () => {
       const sheet = await screen.findByRole("dialog", { name: "Browser" });
       expect(sheet).toHaveClass("sm:max-w-[min(97vw,1420px)]");
       expect(sheet).not.toHaveClass("sm:max-w-2xl");
+    });
+  });
+
+  /** The rail's cost row holds one standard: usage the figure does not count never reads as a zero. */
+  describe("the cost row", () => {
+    const costRoute = (cost: TaskCost): MockRoute => ({ path: `${base}/tasks/${ids.task1}/cost`, body: cost });
+    const rail = () => screen.findByRole("complementary", { name: "Properties" });
+
+    it("prints the money when every event was priced", async () => {
+      mockFetch([...shared(), ...liveTask(), costRoute(taskCost({ costCents: 1000 }))]);
+      open();
+      expect(await within(await rail()).findByText("$10.00")).toBeInTheDocument();
+    });
+
+    /** $0.00 beside a task that ran looks broken. A plan the Boss already bought paid for those runs. */
+    it("says the plan paid for the runs instead of reading zero", async () => {
+      mockFetch([...shared(), ...liveTask(), costRoute(taskCost({ costCents: 0, runCount: 3, unpricedEventCount: 0, includedEventCount: 3 }))]);
+      open();
+      const pane = await rail();
+      expect(await within(pane).findByText("Included in your plan")).toBeInTheDocument();
+      expect(within(pane).queryByText("$0.00")).toBeNull();
+    });
+
+    it("still says nothing could price the usage, even when a plan paid for some of it", async () => {
+      mockFetch([...shared(), ...liveTask(), costRoute(taskCost({ costCents: 0, unpricedEventCount: 2, includedEventCount: 1 }))]);
+      open();
+      expect(await within(await rail()).findByText("Not priced")).toBeInTheDocument();
     });
   });
 });

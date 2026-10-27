@@ -150,7 +150,7 @@ export async function breakdownCostEvents(db: Executor, companyId: string, by: C
  * `execute` over postgres-js hands back the rows themselves, so `rows[0]` is the row, not `result.rows[0]`.
  */
 export async function sumForTaskSubtree(db: Executor, companyId: string, taskId: string): Promise<Omit<TaskCost, "taskId">> {
-  const rows = await db.execute<{ cost_cents: string; run_count: number; input_tokens: number; output_tokens: number; unpriced_event_count: number }>(sql`
+  const rows = await db.execute<{ cost_cents: string; run_count: number; input_tokens: number; output_tokens: number; unpriced_event_count: number; included_event_count: number }>(sql`
     with recursive subtree as (
       select root.id
         from ${tasks} root
@@ -165,7 +165,8 @@ export async function sumForTaskSubtree(db: Executor, companyId: string, taskId:
            count(distinct e.run_id)::int as run_count,
            coalesce(sum(e.input_tokens), 0)::int as input_tokens,
            coalesce(sum(e.output_tokens), 0)::int as output_tokens,
-           (count(*) filter (where e.status = 'unpriced'))::int as unpriced_event_count
+           (count(*) filter (where e.status = 'unpriced'))::int as unpriced_event_count,
+           (count(*) filter (where e.status = 'included'))::int as included_event_count
       from ${costEvents} e
       join subtree on subtree.id = e.task_id
      where e.company_id = ${companyId}
@@ -177,6 +178,7 @@ export async function sumForTaskSubtree(db: Executor, companyId: string, taskId:
     inputTokens: row?.input_tokens ?? 0,
     outputTokens: row?.output_tokens ?? 0,
     unpricedEventCount: row?.unpriced_event_count ?? 0,
+    includedEventCount: row?.included_event_count ?? 0,
   };
 }
 

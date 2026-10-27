@@ -25,13 +25,18 @@ const NONE = "none";
 /** The chip-styled trigger: no border until hovered, the value right-aligned, so the rail reads as facts not a form. */
 const CHIP = "h-7 w-auto max-w-full justify-end gap-1 border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border hover:bg-accent/60";
 
-/** What this task and its subtasks have cost. Usage that could not be priced says so; it never reads as a zero. */
+/**
+ * What this task and its subtasks have cost. Usage the figure does not count says so; it never reads as a zero.
+ * Usage nothing could price reads "Not priced". Usage a subscription paid for reads "Included in your plan".
+ */
 function TaskCostRow({ companyId, taskId }: { companyId: string; taskId: string }) {
   const t = useTranslations("task");
   const cost = useTaskCost(companyId, taskId);
   if (!cost.data) return null;
-  const priced = cost.data.costCents > 0 || cost.data.unpricedEventCount === 0;
-  return <PropertyRow label={t("cost")}>{priced ? formatMoney(cost.data.costCents) : t("costNotPriced")}</PropertyRow>;
+  const { costCents, unpricedEventCount, includedEventCount } = cost.data;
+  if (costCents === 0 && unpricedEventCount > 0) return <PropertyRow label={t("cost")}>{t("costNotPriced")}</PropertyRow>;
+  if (costCents === 0 && includedEventCount > 0) return <PropertyRow label={t("cost")}>{t("costIncluded")}</PropertyRow>;
+  return <PropertyRow label={t("cost")}>{formatMoney(costCents)}</PropertyRow>;
 }
 
 /**

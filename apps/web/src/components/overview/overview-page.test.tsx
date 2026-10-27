@@ -155,4 +155,22 @@ describe("OverviewPage", () => {
     expect(await screen.findByText(/of .2,500.00/)).toBeInTheDocument();
     expect(screen.queryByText(/not in this figure/)).toBeNull();
   });
+
+  /**
+   * A tile reading $0.00 beside a working company looks broken. It is not: a plan the Boss already bought paid
+   * for those runs, and the tile says so and says how many.
+   */
+  it("says what the subscription covered instead of reading zero for no reason", async () => {
+    mockFetch(routes(overview({ spendMonthCents: 0, includedRunsMonth: 565, unpricedRunsMonth: 0, budgetMonthCents: 250000 })));
+    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByText("565 runs included in your plan")).toBeInTheDocument();
+  });
+
+  /** The unpriced count comes first: a figure that leaves runs out is the more urgent fact. */
+  it("warns about unpriced runs before it names the plan", async () => {
+    mockFetch(routes(overview({ spendMonthCents: 0, includedRunsMonth: 565, unpricedRunsMonth: 4, budgetMonthCents: 250000 })));
+    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByText("4 runs this month are not in this figure")).toBeInTheDocument();
+    expect(screen.queryByText(/included in your plan/)).toBeNull();
+  });
 });

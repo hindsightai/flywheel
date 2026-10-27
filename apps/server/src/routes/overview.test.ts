@@ -56,8 +56,9 @@ describe("GET .../overview", () => {
       errored: 0,
       pendingApprovals: 0,
       spendMonthCents: 0,
-      // Nothing ran, so nothing was left out of that figure: the tile has nothing extra to say.
+      // Nothing ran, so nothing was left out of that figure and no plan paid for anything: the tile has nothing extra to say.
       unpricedRunsMonth: 0,
+      includedRunsMonth: 0,
       budgetMonthCents: null,
       recentRuns: [],
       moreRuns: 0,

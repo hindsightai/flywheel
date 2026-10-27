@@ -85,5 +85,7 @@ export const CostBreakdown = z.object({ by: CostBreakdownBy, from: z.iso.datetim
 export type CostBreakdown = z.infer<typeof CostBreakdown>;
 
 /** The task and its subtasks. */
-export const TaskCost = z.object({ taskId: Id, costCents: Cents, runCount: z.number().int(), inputTokens: Tokens, outputTokens: Tokens, unpricedEventCount: z.number().int() }).meta({ id: "TaskCost" });
+export const TaskCost = z
+  .object({ taskId: Id, costCents: Cents, runCount: z.number().int(), inputTokens: Tokens, outputTokens: Tokens, unpricedEventCount: z.number().int(), includedEventCount: z.number().int() })
+  .meta({ id: "TaskCost" });
 export type TaskCost = z.infer<typeof TaskCost>;

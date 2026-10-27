@@ -87,11 +87,15 @@ export function OverviewPage() {
         {/*
           A number that leaves things out says how many. "Month spend $70.16 of $2,500.00" counted 26 Claude runs
           and silently left out 153 Codex ones, so the tile read as a full account of a month it had not seen.
+
+          A zero says why it is zero. The operator pays one subscription price, so a run on it adds nothing to the
+          figure, and "$0.00" beside 565 runs reads as a broken tile. The sub-line names the plan and the count.
+          The unpriced warning still comes first, because a figure that leaves runs out is the more urgent fact.
         */}
         <StatTile
           label={t("monthSpend")}
           value={formatMoney(data.spendMonthCents)}
-          sub={data.unpricedRunsMonth > 0 ? t("unpricedRuns", { count: data.unpricedRunsMonth }) : data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })}
+          sub={data.unpricedRunsMonth > 0 ? t("unpricedRuns", { count: data.unpricedRunsMonth }) : data.includedRunsMonth > 0 ? t("includedRuns", { count: data.includedRunsMonth }) : data.budgetMonthCents === null ? t("unlimited") : t("ofBudget", { budget: formatMoney(data.budgetMonthCents) })}
           icon={<Coins />}
           iconBadgeClassName={data.unpricedRunsMonth > 0 ? "bg-warning/10 text-warning" : "bg-success/10 text-success"}
         />

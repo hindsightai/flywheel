@@ -30,6 +30,13 @@ export const Overview = z
      * that leaves things out has to say how many.
      */
     unpricedRunsMonth: Count,
+    /**
+     * How many of this month's runs a subscription paid for, so they cost zero.
+     *
+     * A tile reading "$0.00" beside a company that ran 565 times looks broken. The figure is right, because the
+     * operator pays one plan price and no run adds to it. The count says why the figure is zero.
+     */
+    includedRunsMonth: Count,
     /** The company's own monthly policy, or null when it has none ("Unlimited"). */
     budgetMonthCents: Count.nullable(),
     /** The latest runs, live first, with who ran them and on what. */
