@@ -173,6 +173,8 @@ export const RunUsage = z
     cacheWriteTokens: z.number().int().nonnegative().default(0),
     model: z.string().nullable(),
     provider: z.string().nullable(),
+    /** How the run was paid for, as its own CLI reported it. Absent when the adapter cannot tell. */
+    billing: z.enum(["subscription", "api"]).nullable().optional(),
   })
   .meta({ id: "RunUsage" });
 export type RunUsage = z.infer<typeof RunUsage>;

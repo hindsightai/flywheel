@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
 
-export const CostStatus = z.enum(["reported", "estimated", "unpriced"]);
+/** `included`: a subscription already paid for it, so there is no marginal cost. `unpriced`: nothing could price it. */
+export const CostStatus = z.enum(["reported", "estimated", "unpriced", "included"]);
 export type CostStatus = z.infer<typeof CostStatus>;
 
 const Tokens = z.number().int().min(0);

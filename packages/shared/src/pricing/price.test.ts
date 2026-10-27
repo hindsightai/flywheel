@@ -30,3 +30,29 @@ describe("priceUsage", () => {
     expect(priceUsage({ provider: null, model: null, reportedCostCents: null, ...usage }).status).toBe("unpriced");
   });
 });
+
+/**
+ * A run the Boss's subscription already paid for costs him nothing more. It is zero because it is free, which
+ * is a different fact from zero because nothing could price it, and the budget reads the two differently.
+ */
+describe("a subscription run", () => {
+  const tokens = { inputTokens: 1000, outputTokens: 500, cachedInputTokens: 0, cacheWriteTokens: 0 };
+
+  it("is included at zero, whatever the adapter said it would have cost", () => {
+    const priced = priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", billing: "subscription", reportedCostCents: 243 });
+    expect(priced).toEqual({ status: "included", costCents: 0, pricing: null });
+  });
+
+  it("is included even when nothing could have priced it", () => {
+    expect(priceUsage({ ...tokens, provider: "openai", model: null, billing: "subscription", reportedCostCents: null }).status).toBe("included");
+  });
+
+  it("leaves an API-key run priced exactly as before", () => {
+    expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", billing: "api", reportedCostCents: 243 })).toMatchObject({ status: "reported", costCents: 243 });
+    expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", billing: "api", reportedCostCents: null }).status).toBe("estimated");
+  });
+
+  it("prices a run whose billing nothing reported the way it always did", () => {
+    expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", reportedCostCents: 243 }).status).toBe("reported");
+  });
+});

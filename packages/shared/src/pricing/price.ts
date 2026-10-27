@@ -1,6 +1,6 @@
 import { findRate, RATE_CARD, type Rate } from "./rate-card";
 
-export type CostStatusValue = "reported" | "estimated" | "unpriced";
+export type CostStatusValue = "reported" | "estimated" | "unpriced" | "included";
 
 /** `provider` and `model` are nullable because P2's `RunUsage` has them nullable (the fake harness reports both; a bootstrap failure neither). */
 export interface UsageToPrice {
@@ -12,6 +12,8 @@ export interface UsageToPrice {
   cacheWriteTokens: number;
   /** P2's `FinishInput.costCents` / `Run.costCents`: the adapter's integer cents, or null when it does not price. */
   reportedCostCents: number | null;
+  /** How the run was paid for. A subscription has already been paid, so the run adds nothing to a budget. */
+  billing?: "subscription" | "api" | null | undefined;
 }
 
 export interface AppliedPricing extends Rate {
@@ -25,8 +27,14 @@ export interface PricedUsage {
   pricing: AppliedPricing | null;
 }
 
-/** Adapter-reported cost first, then the rate card, otherwise unpriced at zero. */
+/** A subscription run first, then the adapter-reported cost, then the rate card, otherwise unpriced at zero. */
 export function priceUsage(usage: UsageToPrice): PricedUsage {
+  /*
+   * Asked before anything else, because it settles the question the rest of this function is for. The CLI's own
+   * cost is an API list price, and under a subscription the operator is not charged it: counting it stopped a
+   * company every twenty minutes on money nobody spent.
+   */
+  if (usage.billing === "subscription") return { status: "included", costCents: 0, pricing: null };
   if (usage.reportedCostCents !== null) return { status: "reported", costCents: usage.reportedCostCents, pricing: null };
   if (!usage.provider || !usage.model) return { status: "unpriced", costCents: 0, pricing: null };
   const rate = findRate(usage.provider, usage.model);
