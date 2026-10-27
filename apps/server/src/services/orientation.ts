@@ -1,6 +1,20 @@
 import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { chiefOrientations, taskActivity, type Database, type Executor } from "@hindsight-os/db";
-import { AGENT_ROLE_HEARTBEATS, HeartbeatPolicy, type Actor, type Approval, type Assumption, type ChiefState, type Finding, type GoalDetail, type KeyResult, type OrientationStage, type TaskCreate } from "@hindsight-os/shared";
+import {
+  AGENT_ROLE_HEARTBEATS,
+  HeartbeatPolicy,
+  type Actor,
+  type Approval,
+  type Assumption,
+  type ChiefState,
+  type Finding,
+  type GoalDetail,
+  type KeyResult,
+  type OrientationShape,
+  type OrientationStage,
+  type ShapeChoice,
+  type TaskCreate,
+} from "@hindsight-os/shared";
 import { toBlockedReason } from "../db/blocked";
 import { isUniqueViolation } from "../db/errors";
 import { listPendingAccessRequests, toAccessRequest } from "../repos/access-requests";
@@ -58,6 +72,8 @@ export interface OrientationPromptKeyResult {
 /** What `prompt.ts` renders as the `## Orientation` section: the stage, the boards as data, and the Boss's recent board edits. */
 export interface OrientationPrompt {
   stage: OrientationStage;
+  /** P11b D1: initiative or project, as the Chief picked it at the handoff. Null until she picks. */
+  shape: OrientationShape | null;
   questionsAsked: number;
   draft: { objective: string; keyResults: OrientationPromptKeyResult[] } | null;
   /** `role` is the hire's title; `benched` is always false here (benching is a message, not a stored state). */
@@ -77,11 +93,33 @@ export interface OrientationPrompt {
  * research task exists — from `research`, or from `okr` as a redraft the Boss asked for. `objective` and `details`
  * are refused: at those two stages she has not found out what the objective takes, so a number would be a guess
  * with no source behind it.
+ *
+ * P11b D1: and only an initiative has numbers at all. A project reaching `draft_okr_tree` is a company inventing a
+ * key result to pass a gate, which is the fault this shape removes.
+ *
+ * `draftableFrom` adds `team` for one state only: the Chief switched a project to an initiative while her project
+ * plan sat on the desk, so the company is an initiative at `team` with no draft goal. An initiative that reached
+ * `team` the ordinary way holds a draft goal, so it still gets the refusal.
  */
 const DRAFTABLE: readonly OrientationStage[] = ["research", "okr"];
+const draftableFrom = (row: OrientationRow): readonly OrientationStage[] => (row.draftGoalId === null ? [...DRAFTABLE, "team"] : DRAFTABLE);
 const AGREED: readonly OrientationStage[] = ["team_pending", "team", "running", "complete"];
-/** Every stage before the Boss has said yes, which is what a team proposal's refusal is about (not what is draftable). */
+/**
+ * Every stage before the Boss has said yes, which is what a team proposal's refusal is about (not what is draftable).
+ * It keeps `details`, so an initiative that proposes too early still reads "a team comes after the OKR". A project
+ * never passes through `okr` at all.
+ */
 const BEFORE_AGREEMENT: readonly OrientationStage[] = ["objective", "details", "research", "okr"];
+/**
+ * P11b D1: where the Chief may still change the shape. Before the handoff she has not picked, and after the Boss has
+ * approved the team the company is running on it.
+ */
+const RESHAPEABLE: readonly OrientationStage[] = ["research", "okr", "team"];
+/**
+ * P11b D2: where a proposal may come from, by shape. A project proposes straight out of research. `propose_team` is
+ * the one approval gate for both shapes, and this is it.
+ */
+export const PROPOSABLE_FROM = (shape: OrientationShape | null): readonly OrientationStage[] => (shape === "project" ? ["research", "okr", "team"] : ["team_pending", "team"]);
 const RECENT_EDIT_WINDOW_MS = 60 * 60 * 1000;
 
 /**
@@ -101,6 +139,14 @@ export const RESEARCH_TASK = (objective: string): { title: string; description: 
 });
 export const DRAFT_TREE_TASK = { title: "Draft the objective tree", description: "Draft the objective tree with `draft_okr_tree`; every key result needs a basis." } as const;
 export const PROPOSE_TEAM_TASK = { title: "Propose the team", description: "Propose the team with `propose_team`; one owner per leading key result." } as const;
+/**
+ * P11b D2: the second task of a project-shaped company, where an initiative gets `DRAFT_TREE_TASK`. A project has no
+ * key results, so the thing she owes after the research is the plan itself.
+ */
+export const PLAN_TASK = { title: "Write the plan", description: "Write the plan with `propose_team`: the deliverable, how you get there, who does it, and what you are not doing." } as const;
+
+/** Which of the two the second task is, by shape. The handoff opens it and `setShape` retitles it. */
+export const secondTaskFor = (shape: OrientationShape): { title: string; description: string } => (shape === "project" ? PLAN_TASK : DRAFT_TREE_TASK);
 
 /** One of those three as a task create: hers, actionable now, in the project the breakdown runs in. */
 export function chiefOwnTask(chiefAgentId: string, projectId: string | null, text: { title: string; description: string }): TaskCreate {
@@ -332,10 +378,13 @@ export function createOrientationService(deps: OrientationServiceDeps) {
      *
      * The one transition that is not about what the Boss said — it is about her taking the work on — and the gate
      * `DRAFTABLE` now stands behind: no tree before the research task that pays for it exists.
+     *
+     * P11b D1: she also says which of the two shapes this company is, and why. The Boss is never asked to classify
+     * his own request, so the choice is hers and the reason is what he argues with.
      */
-    async onResearchStarted(companyId: string, projectId: string, executor?: Executor): Promise<OrientationRow> {
+    async onResearchStarted(companyId: string, projectId: string, choice: ShapeChoice, executor?: Executor): Promise<OrientationRow> {
       return within(executor, (tx) =>
-        transition(tx, companyId, ["details"], "research", { objectiveProjectId: projectId, researchStartedAt: new Date() }, (stage) =>
+        transition(tx, companyId, ["details"], "research", { objectiveProjectId: projectId, researchStartedAt: new Date(), shape: choice.shape, shapeBecause: choice.because }, (stage) =>
           stage === "objective"
             ? "The Boss has not told you what he wants yet; ask before you break it down"
             : `The orientation is at ${stage}; the breakdown starts from details`,
@@ -343,11 +392,45 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       );
     },
 
+    /**
+     * P11b D1: the Boss overruled her. The shape and her reason are rewritten, and at `research` her second task is
+     * retitled to the one the new shape needs.
+     *
+     * Retitled rather than closed and reopened, because the `blocks` relation from the research task is what frees
+     * it, and a replacement task would not carry it. A stale task is not harmless: it wakes her and sends her to a
+     * tool that refuses her.
+     */
+    async setShape(companyId: string, choice: ShapeChoice, executor?: Executor): Promise<OrientationRow> {
+      return within(executor, async (tx) => {
+        // `transition` writes the stage it is given, so the current one keeps the company where it is. Read it once,
+        // inside this transaction, and let the `from` list do the whole guard.
+        const current = await require(tx, companyId);
+        const row = await transition(tx, companyId, RESHAPEABLE, current.stage, { shape: choice.shape, shapeBecause: choice.because }, (stage) =>
+          stage === "objective" || stage === "details"
+            ? "You have not started the breakdown yet; pick the shape when you call start_decomposition"
+            : `The orientation is at ${stage}; the shape is settled once the Boss has approved the team`,
+        );
+        if (row.stage === "research") {
+          const want = secondTaskFor(choice.shape);
+          const stale = secondTaskFor(choice.shape === "project" ? "initiative" : "project");
+          const open = await listTasks(tx, companyId, { status: ["todo", "in_progress", "in_review"], assignee: { kind: "agent", id: row.chiefAgentId } }, 50);
+          const hers = open.find((task) => task.title === stale.title);
+          if (hers) await updateTask(tx, companyId, hers.id, { title: want.title, description: want.description });
+        }
+        return row;
+      });
+    },
+
     /** The Chief drafted (or redrafted) the OKR board: `research|okr → okr`. After agreement the board is closed to her. */
     async onDraft(companyId: string, goalId: string, executor?: Executor): Promise<OrientationRow> {
       return within(executor, async (tx) => {
         if (!(await findGoal(tx, companyId, goalId))) throw new NotFoundError("Goal not found", { companyId, goalId });
-        return transition(tx, companyId, DRAFTABLE, "okr", { draftGoalId: goalId }, (stage) =>
+        // D1: a project carries no key results. Inventing one to pass this gate is the fault the second shape removes.
+        const current = await require(tx, companyId);
+        if (current.shape === "project") {
+          throw new ConflictError("This company is a project; it has one deliverable and no key results. Call set_shape first if the Boss wants it measured", { stage: current.stage, shape: current.shape });
+        }
+        return transition(tx, companyId, draftableFrom(current), "okr", { draftGoalId: goalId }, (stage) =>
           AGREED.includes(stage)
             ? "The objective is agreed; ask the Boss before reopening it"
             : stage === "objective" || stage === "details"
@@ -366,6 +449,9 @@ export function createOrientationService(deps: OrientationServiceDeps) {
      */
     async onAgreed(companyId: string, executor?: Executor): Promise<OrientationRow> {
       return within(executor, async (tx) => {
+        // D1: a project has no board, so there is nothing here for the Boss to agree to.
+        const current = await require(tx, companyId);
+        if (current.shape === "project") throw new ConflictError("This company is a project; there is no board to agree. Put the plan on the desk with propose_team", { stage: current.stage });
         const row = await transition(tx, companyId, ["okr"], "team_pending", { agreedAt: new Date() }, (stage) => `The objective can only be agreed from okr; the orientation is at ${stage}`);
         if (!row.draftGoalId) throw new ConflictError("The orientation has no draft objective to agree to", { stage: row.stage });
         const subtree = await listSubtreeGoals(tx, companyId, row.draftGoalId);
@@ -384,22 +470,27 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       });
     },
 
-    /** The Chief proposed a team: `team_pending|team → team` (a re-proposal after a bench or a decline stays at `team`). */
+    /**
+     * The Chief proposed a team: `team_pending|team → team` (a re-proposal after a bench or a decline stays at `team`).
+     * P11b D2: a project proposes straight out of `research`, because it has no board to agree first.
+     */
     async onProposal(companyId: string, approvalId: string, executor?: Executor): Promise<OrientationRow> {
       return within(executor, async (tx) => {
         if (!(await findApproval(tx, companyId, approvalId))) throw new NotFoundError("Approval not found", { companyId, approvalId });
-        const row = await transition(tx, companyId, ["team_pending", "team"], "team", { proposalApprovalId: approvalId }, (stage) =>
+        const current = await require(tx, companyId);
+        const row = await transition(tx, companyId, PROPOSABLE_FROM(current.shape), "team", { proposalApprovalId: approvalId }, (stage) =>
           BEFORE_AGREEMENT.includes(stage) ? "The objective is not agreed yet; a team comes after the OKR" : `The orientation is at ${stage}; a proposal is not expected here`,
         );
         /*
-         * The task that asked for this is done, because this is the thing it asked for.
+         * The task that asked for this is done, because this is the thing it asked for. Which task that is depends on
+         * the shape: an initiative's third task is "Propose the team", and a project's second is "Write the plan".
          *
          * "Propose the team" stayed open after the team was proposed and approved. It was still the Chief's
          * actionable task, so ten minutes later the Boss's inbox had one line under "Needs you": a task telling
          * him the Chief was waiting on him to reply about proposing a team she had already proposed and he had
          * already approved.
          */
-        await closeChiefTask(tx, companyId, row, PROPOSE_TEAM_TASK.title);
+        await closeChiefTask(tx, companyId, row, current.shape === "project" ? PLAN_TASK.title : PROPOSE_TEAM_TASK.title);
         return row;
       });
     },
@@ -448,6 +539,8 @@ export function createOrientationService(deps: OrientationServiceDeps) {
         chief,
         conversationTaskId: row.conversationTaskId,
         stage: row.stage,
+        shape: row.shape,
+        shapeBecause: row.shapeBecause,
         draftGoal,
         proposal,
         liveRunId: runId,
@@ -477,6 +570,7 @@ export function createOrientationService(deps: OrientationServiceDeps) {
       ]);
       return {
         stage: row.stage,
+        shape: row.shape,
         questionsAsked: row.questionsAsked,
         draft: goal
           ? {

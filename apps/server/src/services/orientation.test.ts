@@ -1,5 +1,6 @@
-import { AGENT_ROLE_HEARTBEATS, ProjectCreate, type ApprovalSubject, type Task } from "@hindsight-os/shared";
+import { AGENT_ROLE_HEARTBEATS, ProjectCreate, type ApprovalSubject, type OrientationShape, type Task } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
+import { DRAFT_TREE_TASK, PLAN_TASK } from "./orientation";
 import { createCompanyWithoutChief, createGoal, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -26,7 +27,8 @@ afterAll(() => ctx.close());
 
 const orientation = () => ctx.services.orientation;
 const begin = () => orientation().create({ companyId, chiefAgentId: chiefId, conversationTaskId });
-const aDraft = async () => (await createGoal(ctx, companyId, { title: "Become the channel runners come back to", status: "draft" })).id;
+/** A draft goal. The title is a parameter because a goal slug is unique per company, and one test drafts twice. */
+const aDraft = async (title = "Become the channel runners come back to") => (await createGoal(ctx, companyId, { title, status: "draft" })).id;
 const anOrgProposal = (subject: Record<string, unknown> = { kind: "org_proposal", hires: [] }) =>
   ctx.services.approvals.create(companyId, { kind: "org_proposal", title: "Team proposal", rationale: "", payload: {}, subject: subject as unknown as ApprovalSubject, taskIds: [] }, { kind: "agent", id: chiefId });
 
@@ -34,12 +36,15 @@ const anOrgProposal = (subject: Record<string, unknown> = { kind: "org_proposal"
 const aProject = async (key = "OBJ") =>
   (await ctx.services.projects.create(companyId, ProjectCreate.parse({ key, name: "The objective", status: "active", lead: { kind: "agent", id: chiefId } }))).id;
 
-/** Walks the machine to `research`, which is where a tree may first be drafted; returns the project id. */
-async function toResearch(): Promise<string> {
+/**
+ * Walks the machine to `research`, which is where a tree may first be drafted; returns the project id. The shape is
+ * what the Chief picked at the handoff, and an initiative is the path every test here walked before P11b.
+ */
+async function toResearch(shape: OrientationShape = "initiative"): Promise<string> {
   await begin();
   await orientation().onChiefAsked(companyId);
   const projectId = await aProject();
-  await orientation().onResearchStarted(companyId, projectId);
+  await orientation().onResearchStarted(companyId, projectId, { shape, because: "The Boss said so." });
   return projectId;
 }
 
@@ -233,7 +238,7 @@ describe("orientation: onResearchStarted", () => {
     await begin();
     await orientation().onChiefAsked(companyId);
     const projectId = await aProject();
-    const row = await orientation().onResearchStarted(companyId, projectId);
+    const row = await orientation().onResearchStarted(companyId, projectId, { shape: "initiative", because: "He wants this measured every week." });
     expect(row).toMatchObject({ stage: "research", objectiveProjectId: projectId });
     expect(row.researchStartedAt).toBeInstanceOf(Date);
   });
@@ -241,11 +246,12 @@ describe("orientation: onResearchStarted", () => {
   it("refuses from objective, and a second time once the breakdown has started", async () => {
     await begin();
     const projectId = await aProject();
-    await expect(orientation().onResearchStarted(companyId, projectId)).rejects.toThrow(/has not told you what he wants yet/);
+    const choice = { shape: "initiative", because: "He wants this measured every week." } as const;
+    await expect(orientation().onResearchStarted(companyId, projectId, choice)).rejects.toThrow(/has not told you what he wants yet/);
     await orientation().onChiefAsked(companyId);
-    await orientation().onResearchStarted(companyId, projectId);
+    await orientation().onResearchStarted(companyId, projectId, choice);
     const again = await aProject("OBJB");
-    await expect(orientation().onResearchStarted(companyId, again)).rejects.toBeInstanceOf(ConflictError);
+    await expect(orientation().onResearchStarted(companyId, again, choice)).rejects.toBeInstanceOf(ConflictError);
     expect(await orientation().find(companyId)).toMatchObject({ stage: "research", objectiveProjectId: projectId });
   });
 });
@@ -369,7 +375,7 @@ describe("orientation: forPrompt", () => {
     await orientation().onBossMessage(companyId, "Running videos.");
     await orientation().onChiefAsked(companyId);
     await orientation().onBossMessage(companyId, "About 400 subscribers.");
-    expect(await orientation().forPrompt(companyId)).toEqual({ stage: "details", questionsAsked: 1, draft: null, proposal: null, recentEdits: [], evidence: { findings: 0, assumptions: 0 } });
+    expect(await orientation().forPrompt(companyId)).toEqual({ stage: "details", shape: null, questionsAsked: 1, draft: null, proposal: null, recentEdits: [], evidence: { findings: 0, assumptions: 0 } });
   });
 
   it("lists the draft's objective and key results, and the proposal's hires by name and title", async () => {
@@ -387,6 +393,7 @@ describe("orientation: forPrompt", () => {
     await orientation().onProposal(companyId, approval.id);
     expect(await orientation().forPrompt(companyId)).toEqual({
       stage: "team",
+      shape: "initiative",
       questionsAsked: 0,
       draft: { objective: "Become the channel runners come back to", keyResults: [{ metric: "Subscribers", current: 0, target: 1000, unit: "count", dueDate: "2027-04-01", owner: null, stale: false, unmeasured: false }] },
       proposal: { hires: [{ name: "Mara", role: "Showrunner", benched: false }, { name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production" },
@@ -460,3 +467,105 @@ describe("the Chief's own propose-team task", () => {
   });
 });
 
+
+/**
+ * D1 and D2: a project reaches a running team without an OKR tree.
+ *
+ * Before this, the only path to `running` ran through `okr`, so a company that just needed one thing made had to
+ * invent a number to pass the gate. The battlecard company invented "pages per battlecard, at most 1". That
+ * number measures the format of the thing, and it read green at zero with no battlecard made.
+ */
+describe("orientation: the project path", () => {
+  it("records the shape and the sentence under it at the handoff", async () => {
+    await begin();
+    await orientation().onChiefAsked(companyId);
+    const projectId = await aProject();
+    const row = await orientation().onResearchStarted(companyId, projectId, { shape: "project", because: "He asked for one set of battlecards." });
+    expect(row).toMatchObject({ stage: "research", shape: "project", shapeBecause: "He asked for one set of battlecards." });
+  });
+
+  it("reaches team from research, with no draft goal and nothing agreed", async () => {
+    await toResearch("project");
+    const approval = await anOrgProposal();
+    const row = await orientation().onProposal(companyId, approval.id);
+    expect(row).toMatchObject({ stage: "team", draftGoalId: null, agreedAt: null, proposalApprovalId: approval.id });
+    await orientation().onTeamApproved(companyId);
+    expect(await orientation().find(companyId)).toMatchObject({ stage: "running" });
+  });
+
+  it("refuses a tree for a project, and says which company this is", async () => {
+    await toResearch("project");
+    const goalId = await aDraft();
+    await expect(orientation().onDraft(companyId, goalId)).rejects.toBeInstanceOf(ConflictError);
+    await expect(orientation().onDraft(companyId, goalId)).rejects.toThrow(/this company is a project/i);
+  });
+
+  /**
+   * Walked to `okr` as an initiative first, because `onAgreed` already transitions only from `["okr"]` and so
+   * refuses `research` today. Asserting it at `research` would pass before the change and prove nothing.
+   */
+  it("refuses an agreement once the shape is a project, even with a draft on the board", async () => {
+    await toOkr();
+    await orientation().setShape(companyId, { shape: "project", because: "He only wants the one thing made." });
+    await expect(orientation().onAgreed(companyId)).rejects.toBeInstanceOf(ConflictError);
+    await expect(orientation().onAgreed(companyId)).rejects.toThrow(/there is no board to agree/i);
+  });
+
+  it("still refuses a proposal from research for an initiative, because a team comes after the numbers", async () => {
+    await toResearch();
+    const approval = await anOrgProposal();
+    await expect(orientation().onProposal(companyId, approval.id)).rejects.toThrow(/a team comes after the OKR/);
+  });
+
+  /**
+   * The Boss overrules her in conversation. Switching at `research` swaps the second of her two tasks, because the
+   * stale one would wake her and send her to a tool that refuses her.
+   */
+  it("switches the shape at research and retitles her second task", async () => {
+    await toResearch("project");
+    const plan = await createTask(ctx, companyId, { title: PLAN_TASK.title, assignee: { kind: "agent", id: chiefId } });
+    const row = await orientation().setShape(companyId, { shape: "initiative", because: "He wants this measured every week." });
+    expect(row).toMatchObject({ shape: "initiative", shapeBecause: "He wants this measured every week." });
+    const after = await ctx.services.tasks.get(companyId, plan.id);
+    expect(after).toMatchObject({ title: DRAFT_TREE_TASK.title, description: DRAFT_TREE_TASK.description });
+  });
+
+  it("refuses a switch before the handoff, because she has not picked a shape yet", async () => {
+    await begin();
+    await expect(orientation().setShape(companyId, { shape: "project", because: "He only wants the one thing made." })).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it("refuses a switch once the Boss has approved the team, because the company is running on it", async () => {
+    await toRunning();
+    await expect(orientation().setShape(companyId, { shape: "project", because: "He only wants the one thing made." })).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  /**
+   * The one state a switch at `team` can reach that nothing else can: an initiative holding no draft goal, with a
+   * project plan on the desk. Before the widening of `DRAFTABLE` the company was stuck there. `draft_okr_tree`
+   * refused, because `DRAFTABLE` was `["research", "okr"]`, and `propose_team` passed the stage check and then
+   * threw "no agreed objective". Her brief tells her to make exactly this switch, so it has to lead somewhere.
+   */
+  it("leaves a way out of a project-to-initiative switch at team", async () => {
+    await toResearch("project");
+    const proposal = await anOrgProposal();
+    await orientation().onProposal(companyId, proposal.id);
+    await orientation().setShape(companyId, { shape: "initiative", because: "He wants a weekly number on it." });
+    expect(await orientation().find(companyId)).toMatchObject({ stage: "team", shape: "initiative", draftGoalId: null });
+    const goalId = await aDraft();
+    const row = await orientation().onDraft(companyId, goalId);
+    expect(row).toMatchObject({ stage: "okr", draftGoalId: goalId });
+  });
+
+  it("still refuses a redraft of an initiative that already has an agreed board", async () => {
+    await toTeam();
+    const goalId = await aDraft("Become the channel runners recommend");
+    await expect(orientation().onDraft(companyId, goalId)).rejects.toThrow(/already agreed|ask the Boss before reopening/i);
+  });
+
+  it("carries the shape to the home page and to her brief", async () => {
+    await toResearch("project");
+    expect(await orientation().state(companyId)).toMatchObject({ shape: "project", shapeBecause: expect.any(String) });
+    expect(await orientation().forPrompt(companyId)).toMatchObject({ shape: "project" });
+  });
+});

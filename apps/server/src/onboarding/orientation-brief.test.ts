@@ -4,6 +4,7 @@ import { orientationBrief, STARTER_OBJECTIVES } from "./orientation-brief";
 
 const at = (stage: OrientationPrompt["stage"], rest: Partial<OrientationPrompt> = {}): OrientationPrompt => ({
   stage,
+  shape: null,
   questionsAsked: 0,
   draft: null,
   proposal: null,
