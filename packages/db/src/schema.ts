@@ -1245,6 +1245,8 @@ export const companyOnboarding = hos.table("company_onboarding", {
  * rather than advised in a skill. Kept in step with OrientationStage in packages/shared/src/api/chief.ts.
  */
 export const orientationStage = hos.enum("orientation_stage", ["objective", "details", "research", "okr", "team_pending", "team", "running", "complete"]);
+/** P11b D1: the two shapes a company can take. Kept in step with OrientationShape in packages/shared/src/api/shapes.ts. */
+export const orientationShape = hos.enum("orientation_shape", ["initiative", "project"]);
 /** One row per company with a Chief: the stage machine's state, and the ids the home page is drawn from. */
 export const chiefOrientations = hos.table("chief_orientations", {
   companyId: uuid("company_id")
@@ -1257,6 +1259,15 @@ export const chiefOrientations = hos.table("chief_orientations", {
     .notNull()
     .references(() => tasks.id, { onDelete: "cascade" }),
   stage: orientationStage("stage").notNull().default("objective"),
+  /**
+   * P11b D1: initiative or project, as the Chief picked it at the handoff. Null until she picks.
+   *
+   * No default. A default would say every company born before this column was an initiative, and nobody decided
+   * that. Null is the truthful answer for a company whose Chief has not picked yet.
+   */
+  shape: orientationShape("shape"),
+  /** Her one sentence saying why that shape, so the Boss can argue with the reason and not only the label. */
+  shapeBecause: text("shape_because"),
   questionsAsked: integer("questions_asked").notNull().default(0),
   draftGoalId: uuid("draft_goal_id").references(() => goals.id, { onDelete: "set null" }),
   /** P10b: the project her own research and drafting tasks live in, opened at the handoff so the breakdown runs under the cost guards like any other work. */
