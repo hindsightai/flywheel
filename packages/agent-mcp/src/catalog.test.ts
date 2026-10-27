@@ -311,3 +311,28 @@ describe("the supervisor's act tools (P7)", () => {
   });
 });
 
+/**
+ * P11c D3: the plan answers how. A model that is not told the field exists sends four questions and never the
+ * fifth, and the server then refuses every proposal it writes.
+ */
+it("asks propose_team for the operational layer, and says what each kind of work is", () => {
+  const tool = CATALOG.find((entry) => entry.name === "propose_team")!;
+  expect(Object.keys(tool.input).sort()).toContain("workstreams");
+  expect(tool.description).toContain("workstreams");
+  expect(tool.description).toContain("project");
+  expect(tool.description).toContain("routine");
+  expect(tool.description).toMatch(/cadence/i);
+  expect(tool.description).toMatch(/moves/i);
+  const parsed = z.object(tool.input).safeParse({
+    hires: [
+      { name: "Lead", title: "Lead", mission: "Leads it.", lead: true },
+      { name: "Analyst", title: "Analyst", mission: "Reads it." },
+    ],
+    workstreams: [
+      { name: "Move returning viewers", kind: "project", deliverable: "The week-one work that moves returning viewers", movesKeyResultId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f40", ownerName: "Lead" },
+      { name: "Read returning viewers", kind: "routine", deliverable: "A weekly reading of returning viewers", cadence: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, movesKeyResultId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f40" },
+    ],
+  });
+  expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+});
+
