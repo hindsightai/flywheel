@@ -41,6 +41,12 @@ const aKeyResult = (over: Record<string, unknown> = {}) => ({ metric: "Subscribe
 const aNode = (over: Record<string, unknown> = {}) => ({ title: "Publish every week without fail", why: "A channel nobody can predict is a channel nobody comes back to", ...over });
 const aTree = (over: Record<string, unknown> = {}) => ({ objective: { title: VIDEO_OBJECTIVE, decision: "as_is" }, children: [aNode({ keyResults: [aKeyResult()] })], research: {}, ...over });
 
+/** D2: the two hires on a project's plan. Neither owns a key result, because a project has none. */
+const PROJECT_HIRES = [
+  { name: "Ada Vance", title: "Competitive Analyst", lead: true, mission: "Read what each named competitor sells and at what price.", ownsKeyResultId: null },
+  { name: "Bo Ferrer", title: "Sales Writer", mission: "Write each card and have a seller check it.", ownsKeyResultId: null },
+];
+
 const goals = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/goals`)).json()) as { items: { id: string; title: string; status: string; parentGoalId: string | null }[] }).items;
 const tree = async (companyId: string) => ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/goals/tree`)).json()) as GoalTree).roots;
 /** Every key result row of the company, however it got there: what proves a redraft left no orphan behind. */
@@ -507,6 +513,56 @@ describe("POST /agents/me/org-proposals (propose_team)", () => {
     expect(res.status).toBe(201);
     const { approval } = (await res.json()) as { approval: Approval };
     expect(approval.subject).toMatchObject({ kind: "org_proposal", objective: VIDEO_OBJECTIVE, budgetCents: 0, templateKey: null });
+  });
+});
+
+/**
+ * D2: a project's plan is shorter and it is the same object. It names what gets handed over and how she gets
+ * there. It names no key results, because there are none, and the Boss approves it once.
+ */
+describe("propose_team for a project", () => {
+  const plan = {
+    objective: "Win more deals against our closest competitor",
+    deliverable: "A battlecard for each of the three named competitors",
+    approach: ["Read their public pricing and docs", "Interview two of our sellers", "Write the cards and have them checked"],
+    notDoing: ["No pricing changes. The cards describe what we already sell."],
+    hires: PROJECT_HIRES,
+  };
+
+  it("takes the plan straight out of research, with no tree and nothing agreed", async () => {
+    const { company, token } = await aChiefAtResearch(ctx, undefined, "project");
+    const res = await propose(token, plan);
+    expect(res.status).toBe(201);
+    const { approval } = (await res.json()) as { approval: Approval };
+    expect(approval.subject).toMatchObject({ kind: "org_proposal", shape: "project", objective: plan.objective, deliverable: plan.deliverable, approach: plan.approach, keyResults: [], notDoing: plan.notDoing });
+    expect(approval.payload).toMatchObject({ goalId: null });
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "team", draftGoalId: null, agreedAt: null });
+    expect(await goals(company.id)).toHaveLength(0);
+  });
+
+  it("closes her plan task, because the plan is the thing that task asked for", async () => {
+    const { company, token } = await aChiefAtResearch(ctx, undefined, "project");
+    await propose(token, plan);
+    const open = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks?status=todo`)).json()) as { items: { title: string }[] }).items;
+    expect(open.map((task) => task.title)).not.toContain("Write the plan");
+  });
+
+  it("refuses a project plan with no deliverable, and one that names a key result", async () => {
+    const { token } = await aChiefAtResearch(ctx, undefined, "project");
+    const { deliverable: _deliverable, ...noDeliverable } = plan;
+    expect((await propose(token, noDeliverable)).status).toBe(400);
+    expect((await propose(token, { ...plan, hires: [{ ...plan.hires[0]!, ownsKeyResultId: UNKNOWN_ID }, plan.hires[1]!] })).status).toBe(400);
+  });
+
+  it("refuses a project plan with no objective: there is no agreed goal to borrow a title from", async () => {
+    const { token } = await aChiefAtResearch(ctx, undefined, "project");
+    const { objective: _objective, ...noObjective } = plan;
+    expect((await propose(token, noObjective)).status).toBe(400);
+  });
+
+  it("refuses a deliverable on an initiative's proposal: the key results are how we will know", async () => {
+    const { token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+    expect((await propose(token, { hires: defaultTeamHires(keyResults), deliverable: "A battlecard set" })).status).toBe(400);
   });
 });
 

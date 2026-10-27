@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { newId, type Database } from "@hindsight-os/db";
-import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, ShapeChoice, ShapeChosen, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage, type Task } from "@hindsight-os/shared";
+import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, ShapeChoice, ShapeChosen, type Actor, type Agent, type ApprovalSubject, type KeyResult, type Task } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -14,7 +14,7 @@ import type { ApprovalService } from "../services/approvals";
 import type { GoalService } from "../services/goals";
 import type { KeyResultService } from "../services/key-results";
 import type { OkrTreeService } from "../services/okr-tree";
-import { chiefOwnTask, RESEARCH_TASK, secondTaskFor, type OrientationRow, type OrientationService } from "../services/orientation";
+import { chiefOwnTask, PROPOSABLE_FROM, RESEARCH_TASK, secondTaskFor, type OrientationRow, type OrientationService } from "../services/orientation";
 import { deriveProjectKey, type ProjectService } from "../services/projects";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
@@ -76,11 +76,11 @@ const proposeRoute = createRoute({
   request: { body: { required: true, content: { "application/json": { schema: OrgProposalRequest } } } },
   responses: {
     201: { description: "The proposal, pending the Boss", content: { "application/json": { schema: OrgProposalResult } } },
-    400: errorResponse("A hire owns a key result that is not on the draft goal"),
+    400: errorResponse("A hire owns a key result that is not on the draft goal, or a project's plan names no deliverable"),
     401: errorResponse("No or invalid agent key"),
     403: errorResponse("Missing claim, or the caller is not the Chief of Staff"),
     404: errorResponse("The company has no orientation"),
-    409: errorResponse("The Boss has not agreed the objective yet"),
+    409: errorResponse("An initiative's objective is not agreed yet, or a project has not finished its research"),
   },
 });
 
@@ -120,7 +120,6 @@ export interface AgentChiefRouteDeps {
   db: Database;
 }
 
-const AGREED: readonly OrientationStage[] = ["team_pending", "team", "running", "complete"];
 const DEFAULT_RATIONALE = "The team to deliver the agreed objective";
 
 /**
@@ -309,14 +308,32 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     await deps.trust.requireClaims(p, ["org:propose"]);
     const { chief, orientation } = await requireChief(p);
     const body = c.req.valid("json");
+    const shape = orientation.shape ?? "initiative";
     // Checked before anything is written, in the Chief's words; the transition inside the transaction is the race guard.
-    if (!AGREED.includes(orientation.stage)) throw new ConflictError("The Boss has not agreed the objective yet", { stage: orientation.stage });
-    if (orientation.stage !== "team_pending" && orientation.stage !== "team") throw new ConflictError(`The orientation is at ${orientation.stage}; a proposal is not expected here`, { stage: orientation.stage });
-    if (!orientation.draftGoalId) throw new ConflictError("The orientation has no agreed objective to propose a team for", { stage: orientation.stage });
-    const goal = await deps.goals.get(p.companyId, orientation.draftGoalId);
+    if (!PROPOSABLE_FROM(shape).includes(orientation.stage)) {
+      throw new ConflictError(
+        shape === "project"
+          ? `The orientation is at ${orientation.stage}; the plan goes on the desk once you have found out what this takes`
+          : "The Boss has not agreed the objective yet",
+        { stage: orientation.stage, shape },
+      );
+    }
+
+    const fields: { path: string; message: string }[] = [];
+    if (shape === "project") {
+      // D2: the deliverable is the whole point of a project, and the objective cannot be borrowed from a goal
+      // that does not exist.
+      if (!body.deliverable) fields.push({ path: "deliverable", message: "A project's plan names the one thing it hands over" });
+      if (!body.objective) fields.push({ path: "objective", message: "A project has no agreed objective to take a title from; give one" });
+    } else {
+      if (body.deliverable) fields.push({ path: "deliverable", message: "An initiative's key results are how we will know; a deliverable belongs to a project" });
+      if (!orientation.draftGoalId) throw new ConflictError("The orientation has no agreed objective to propose a team for", { stage: orientation.stage });
+    }
+    const goal = shape === "project" ? null : await deps.goals.get(p.companyId, orientation.draftGoalId!);
     // P10b: a hire owns a number, and the numbers are on the tree's leaves rather than on the root objective, so the
     // key results of the whole agreed tree are what a proposal may name — not the root's own (it has none).
-    const tree = await treeKeyResults(p.companyId, orientation.draftGoalId);
+    // D2: a project has no tree, so no hire may name a number.
+    const tree: KeyResult[] = shape === "project" ? [] : await treeKeyResults(p.companyId, orientation.draftGoalId!);
     const keyResultIds = new Set(tree.map((kr) => kr.id));
     // One owner who can move it: a number owned twice has nobody answering for it, and approval would open two
     // projects against the one key result. The doctrine says one, so the proposal is where that is held.
@@ -325,17 +342,16 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     // with one name would make a tick ambiguous, and hiring both is not what he asked for. Two agents in one
     // company sharing a name is unreadable on every page besides.
     const named = new Set<string>();
-    const fields = body.hires.flatMap((hire, index) => {
-      const out: { path: string; message: string }[] = [];
-      if (named.has(hire.name)) out.push({ path: `hires.${index}.name`, message: "Another hire on this proposal already has that name" });
+    for (const [index, hire] of body.hires.entries()) {
+      if (named.has(hire.name)) fields.push({ path: `hires.${index}.name`, message: "Another hire on this proposal already has that name" });
       named.add(hire.name);
       const path = `hires.${index}.ownsKeyResultId`;
-      if (!hire.ownsKeyResultId) return out;
-      if (!keyResultIds.has(hire.ownsKeyResultId)) return [...out, { path, message: "Not a key result of the agreed objective" }];
-      if (claimed.has(hire.ownsKeyResultId)) return [...out, { path, message: "Another hire on this proposal already owns that key result" }];
-      claimed.add(hire.ownsKeyResultId);
-      return out;
-    });
+      if (!hire.ownsKeyResultId) continue;
+      if (shape === "project") fields.push({ path, message: "A project has no key results; nobody owns one" });
+      else if (!keyResultIds.has(hire.ownsKeyResultId)) fields.push({ path, message: "Not a key result of the agreed objective" });
+      else if (claimed.has(hire.ownsKeyResultId)) fields.push({ path, message: "Another hire on this proposal already owns that key result" });
+      else claimed.add(hire.ownsKeyResultId);
+    }
     if (fields.length > 0) throw new ValidationError("Request validation failed", { fields });
 
     const requestedBy: Actor = { kind: "agent", id: chief.id };
@@ -344,11 +360,15 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
     const keyResults = tree.map((kr) => ({ id: kr.id, metric: kr.metric, current: kr.current, target: kr.target, unit: kr.unit, direction: kr.direction, dueDate: kr.dueDate }));
     const subject: ApprovalSubject = {
       kind: "org_proposal",
-      objective: body.objective ?? goal.title,
+      shape,
+      objective: body.objective ?? goal!.title,
       budgetCents: body.budgetCents,
       templateKey: body.templateKey,
       hires: body.hires,
       keyResults,
+      // D2: a project has no board, so it says what it hands over and how she gets there instead.
+      deliverable: body.deliverable ?? null,
+      approach: body.approach ?? [],
       notDoing: body.notDoing,
     };
     const approval = await deps.db.transaction(async (tx) => {
@@ -362,7 +382,7 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
       const created = await deps.approvals.createWithin(
         tx,
         p.companyId,
-        { kind: "org_proposal", title: "Team proposal", rationale: body.rationale ?? DEFAULT_RATIONALE, payload: { goalId: goal.id, conversationTaskId: orientation.conversationTaskId }, subject, taskIds: [] },
+        { kind: "org_proposal", title: "Team proposal", rationale: body.rationale ?? DEFAULT_RATIONALE, payload: { goalId: goal?.id ?? null, conversationTaskId: orientation.conversationTaskId }, subject, taskIds: [] },
         requestedBy,
       );
       await deps.orientation.onProposal(p.companyId, created.id, tx);
