@@ -98,6 +98,20 @@ export function firstTaskText(keyResult: OwnedKeyResultRow): { title: string; de
 }
 
 /**
+ * P11b D2: the first task of a project-shaped company's lead.
+ *
+ * One task, on one project, for the lead. The other hires get their work from the Chief in conversation, which is
+ * what her charter already says about a hire that owns no number. Until the operational layer lands, this is what
+ * keeps the company from standing still after the Boss says yes.
+ */
+export function planFirstTaskText(deliverable: string): { title: string; description: string } {
+  return {
+    title: `Deliver: ${deliverable}`,
+    description: "The Boss approved this plan. Hand the deliverable over on this project, then tell the Chief it is ready.",
+  };
+}
+
+/**
  * Which hires the Boss actually approved, and which he left off.
  *
  * Paperclip's approval is seven checkboxes and a button reading "start on the checked scope", so unchecking something
@@ -149,6 +163,9 @@ export function declineComment(decisionNote: string, next: "rejected" | "revisio
  * that owns a key result now gets its project (named after the metric, keyed off that name, on the key result's own
  * goal, led by the hire) and one first task in it, assigned to the hire with its `assigned` wake. A hire that owns no
  * number gets neither: the Chief gives it work in conversation.
+ *
+ * P11b D2: a project plan hands out no numbers, so approval opens one project carrying the deliverable the Boss
+ * read, led by the lead hire, with one task in it. Without that the team is hired idle.
  *
  * A decline (or a request for revision) is written to the conversation task as the Boss's comment, which is what wakes
  * the Chief with the reason; the approval row itself stays as `decide()` left it.
@@ -229,6 +246,8 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
     const takenProjectKeys = new Set((await listProjects(tx, companyId)).map((row) => row.key));
     const harness = AgentHarnessPatch.safeParse(chief.harness);
     const hired: string[] = [];
+    // D2: the lead's agent id is needed after the loop, and a hire is named rather than numbered on the proposal.
+    const hiredByName = new Map<string, string>();
     for (const hire of chosen) {
       const role = templateRole(hire.templateKey ?? subject.templateKey, hire.roleKey);
       const charter = composeHireCharter({
@@ -244,11 +263,52 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
         by,
       );
       hired.push(agent.id);
+      hiredByName.set(hire.name, agent.id);
       if (!hire.ownsKeyResultId) continue;
       await deps.keyResults.setOwnerWithin(tx, companyId, hire.ownsKeyResultId, { kind: "agent", id: agent.id });
       const keyResult = await deps.findKeyResult(tx, companyId, hire.ownsKeyResultId);
       if (!keyResult) throw new NotFoundError("Key result not found", { companyId, keyResultId: hire.ownsKeyResultId });
       await openFirstProject(tx, companyId, company.taskKey, takenProjectKeys, agent.id, keyResult, by);
+    }
+    /*
+     * P11b D2: a project plan gives nobody a number to own, so the loop above opened no project and no task. Two
+     * agents were hired, no wake fired, and the home page moved to the running view over a company doing nothing.
+     *
+     * One project, carrying the deliverable the Boss just read, led by the lead hire. No target date: the charter
+     * forbids a project date this company invented, and `asap` is what a null date says out loud.
+     */
+    if (subject.shape === "project" && subject.deliverable) {
+      const lead = chosen.find((hire) => hire.lead) ?? chosen[0];
+      const leadId = lead ? hiredByName.get(lead.name) : undefined;
+      if (leadId) {
+        const owner: Actor = { kind: "agent", id: leadId };
+        const project = await deps.projects.createWithin(tx, companyId, {
+          // The key comes from the company's name. The objective is a sentence, and `objectiveWords` once made
+          // `IWCBCA` of one. `deriveProjectKey` walks candidates, so the handoff holding the first key costs nothing.
+          key: deriveProjectKey(company.name, takenProjectKeys, company.taskKey),
+          name: subject.objective,
+          summary: "",
+          status: "active",
+          goalId: null,
+          keyResultId: null,
+          lead: owner,
+          startDate: new Date().toISOString().slice(0, 10),
+          targetDate: null,
+          scheduleKind: "asap",
+          parentProjectId: null,
+          deliverable: subject.deliverable,
+          deliverableArtifactId: null,
+        });
+        takenProjectKeys.add(project.key);
+        const text = planFirstTaskText(subject.deliverable);
+        // Not silent: the `assigned` wake is what starts the lead's first run.
+        await deps.tasks.createWithin(
+          tx,
+          companyId,
+          { title: text.title, description: text.description, status: "todo", priority: 0, assignee: owner, projectId: project.id, parentTaskId: null, goalId: null, dueDate: null },
+          by,
+        );
+      }
     }
     // She proposed four and the Boss took two: she is woken by this approval and would otherwise delegate to people
     // who were never created. The comment goes on the conversation she talks to him on, in her own thread.

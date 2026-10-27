@@ -1,5 +1,5 @@
 import type { Agent, GoalTreeNode, Project, Task, TaskComment, ThreadItem } from "@hindsight-os/shared";
-import { aChiefCompanyWithAgreedOkr, defaultTeamHires, proposeDefaultTeam, treeKeyResults, wakesFor } from "../test/fixtures";
+import { aChiefAtResearch, aChiefCompanyWithAgreedOkr, defaultTeamHires, proposeDefaultTeam, proposeProjectPlan, treeKeyResults, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { chooseHires, hireProjectBounds as bounds, partialApprovalComment } from "./org-proposals";
 
@@ -271,6 +271,74 @@ describe("the org proposal decision (P10a Task 10)", () => {
     // Still open: the Boss reads it again rather than losing the proposal to his own stale page.
     const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals/${proposal.id}`)).json()) as { status: string };
     expect(after.status).toBe("pending");
+  });
+});
+
+/**
+ * P11b D2: the Boss approves the plan and the work starts.
+ *
+ * A project plan gives no hire a number to own, and the initiative path opens a project only for a hire that owns
+ * one. So approval hired two agents with nothing in hand, fired no wake, and moved the home page to the running
+ * view over a company doing nothing.
+ */
+describe("approving a project plan (P11b D2)", () => {
+  const DELIVERABLE = "A battlecard for each of the three named competitors";
+
+  it("opens the one project and the lead's first task when the Boss approves a project plan", async () => {
+    const { company, token, project: planProject } = await aChiefAtResearch(ctx, undefined, "project");
+    const approval = await proposeProjectPlan(ctx, token);
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await decide(company.id, approval.id, "approve", "")).status).toBe(200);
+
+    const opened = (await projectsOf(company.id)).filter((p) => p.id !== planProject.id);
+    expect(opened).toHaveLength(1);
+    const plan = opened[0]!;
+    const hires = (await agentsOf(company.id)).filter((a) => a.role === "general");
+    const lead = hires.find((a) => a.name === "Battlecard Lead")!;
+    const analyst = hires.find((a) => a.name === "Competitor Analyst")!;
+    // No number to hang it on, and no target date: she may not invent a day, and `asap` is what a null day says.
+    expect(plan).toMatchObject({ status: "active", goalId: null, keyResultId: null, targetDate: null, scheduleKind: "asap", deliverable: DELIVERABLE, parentProjectId: null });
+    expect(plan.startDate).toBe(today);
+    expect(plan.key).toMatch(/^[A-Z]{2,6}$/);
+    expect(plan.lead).toEqual({ kind: "agent", id: lead.id });
+
+    const tasks = await tasksIn(company.id, plan.id);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]!).toMatchObject({ title: `Deliver: ${DELIVERABLE}`, assignee: { kind: "agent", id: lead.id } });
+    expect(tasks[0]!.description).toContain("Hand the deliverable over on this project");
+
+    // The wake is what makes it run. Without it the lead sits on a task nobody told it about.
+    expect(await assignedWakes(company.id, lead.id)).toHaveLength(1);
+    // The other hire gets its work from the Chief in conversation, which her charter already says.
+    expect(await wakesFor(ctx, company.id, analyst.id)).toHaveLength(0);
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ stage: "running" });
+  });
+
+  it("gives the project to the first hire when the plan names no lead", async () => {
+    const { company, token, project: planProject } = await aChiefAtResearch(ctx, undefined, "project");
+    const approval = await proposeProjectPlan(ctx, token, {
+      hires: [
+        { name: "Writer", title: "Writer", mission: "Writes the cards." },
+        { name: "Reader", title: "Reader", mission: "Reads the competitors." },
+      ],
+    });
+    expect((await decide(company.id, approval.id, "approve", "")).status).toBe(200);
+
+    const opened = (await projectsOf(company.id)).filter((p) => p.id !== planProject.id);
+    expect(opened).toHaveLength(1);
+    const writer = (await agentsOf(company.id)).find((a) => a.name === "Writer")!;
+    expect(opened[0]!.lead).toEqual({ kind: "agent", id: writer.id });
+    expect(await assignedWakes(company.id, writer.id)).toHaveLength(1);
+  });
+
+  it("opens no extra project on an initiative: one project per owned number stays the rule", async () => {
+    const { company, token, keyResults, project: objectiveProject } = await aChiefCompanyWithAgreedOkr(ctx);
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults);
+    expect((await decide(company.id, proposal.id, "approve", "")).status).toBe(200);
+
+    const opened = (await projectsOf(company.id)).filter((p) => p.id !== objectiveProject.id);
+    expect(opened).toHaveLength(keyResults.length);
+    expect(opened.every((p) => p.keyResultId !== null)).toBe(true);
   });
 });
 

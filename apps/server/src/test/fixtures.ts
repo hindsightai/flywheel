@@ -743,6 +743,28 @@ export function defaultTeamHires(keyResults: readonly OwnableKeyResult[]): OrgPr
   });
 }
 
+/**
+ * P11b D2: a project plan as the Chief sends it. The plan names the one thing the company hands over, so it carries
+ * a deliverable and no numbers, and one hire leads it.
+ *
+ * Returns the bare `Approval`, exactly as `proposeDefaultTeam` does, so neither call site destructures.
+ */
+export async function proposeProjectPlan(ctx: TestContext, token: string, over: Record<string, unknown> = {}): Promise<Approval> {
+  const body = {
+    objective: "Win more deals against our closest competitor",
+    deliverable: "A battlecard for each of the three named competitors",
+    notDoing: ["No pricing changes. The cards describe what we already sell."],
+    hires: [
+      { name: "Battlecard Lead", title: "Battlecard Lead", lead: true, mission: "Writes the three cards and gets them checked." },
+      { name: "Competitor Analyst", title: "Competitor Analyst", mission: "Reads each competitor and hands the lead the facts." },
+    ],
+    ...over,
+  };
+  const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", body, asAgent(token));
+  if (res.status !== 201) throw new Error(`proposeProjectPlan: answered ${res.status}: ${await res.text()}`);
+  return ((await res.json()) as { approval: Approval }).approval;
+}
+
 /** `propose_team` with the default video team over the tree's numbers; returns the pending `org_proposal` approval. */
 export async function proposeDefaultTeam(ctx: TestContext, token: string, keyResults: readonly OwnableKeyResult[], over: Record<string, unknown> = {}): Promise<Approval> {
   const res = await ctx.request("POST", "/api/v1/agents/me/org-proposals", { templateKey: "video_production", hires: defaultTeamHires(keyResults), ...over }, asAgent(token));
