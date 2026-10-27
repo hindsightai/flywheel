@@ -39,7 +39,7 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...capped, wake: { reason: "continuation", taskId: "t" } })).toMatchObject({ kind: "refuse", code: "daily_run_cap" });
   });
   it("still refuses a person's wake on the operator's budget policy", () => {
-    const refused = decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 100 } }, costTodayCents: 900, budget: { code: "budget_hard_stop", params: {} } });
+    const refused = decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 100 } }, costTodayCents: 900, budget: { code: "budget_hard_stop", params: {}, retryAt: new Date("2026-11-01T00:00:00.000Z") } });
     expect(refused).toMatchObject({ kind: "refuse", code: "budget_hard_stop", keep: true, agentLevel: true });
   });
   it("drops a wake for a task checked out by another agent, naming the other agent", () => {
@@ -79,19 +79,35 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 0 })).toMatchObject({ kind: "refuse", code: "nothing_actionable", keep: false, agentLevel: true });
     expect(decideAdmission({ ...base, wake: { reason: "timer", taskId: null }, task: null, actionableTasks: 1 })).toEqual({ kind: "admit" });
   });
-  it("answers a budget hard stop with budget_hard_stop and keeps the wake", () => {
-    const decision = decideAdmission({ ...base, budget: { code: "budget_hard_stop", params: { scope: "Writer", window: "month" } } });
-    expect(decision).toEqual({ kind: "refuse", code: "budget_hard_stop", params: { agent: "Writer", scope: "Writer", window: "month" }, keep: true, agentLevel: true });
+  /**
+   * A kept wake with no time on it is due for ever, and `claimDueWakes` takes the fifty oldest due wakes on
+   * every tick. Fifty budget refusals sat at the head of the queue admitting nothing and hiding every wake
+   * behind them: one company over its cap stopped every company on the instance, and a company created hours
+   * later never ran its Chief at all. Every budget refusal carries the end of its own window.
+   */
+  it("answers a budget hard stop with budget_hard_stop, keeps the wake, and parks it until the window rolls", () => {
+    const retryAt = new Date("2026-11-01T00:00:00.000Z");
+    const decision = decideAdmission({ ...base, budget: { code: "budget_hard_stop", params: { scope: "Writer", window: "month" }, retryAt } });
+    expect(decision).toEqual({ kind: "refuse", code: "budget_hard_stop", params: { agent: "Writer", scope: "Writer", window: "month" }, keep: true, agentLevel: true, notBefore: retryAt });
   });
 
-  it("answers a reservation that would exceed the budget, and unpriced usage under block", () => {
-    const wouldExceed = decideAdmission({ ...base, budget: { code: "budget_would_exceed", params: { scope: "Acme", window: "month" } } });
-    expect(wouldExceed).toMatchObject({ kind: "refuse", code: "budget_would_exceed", keep: true, agentLevel: true });
-    expect(decideAdmission({ ...base, budget: { code: "budget_unpriced", params: { scope: "Acme", window: "month" } } })).toMatchObject({ kind: "refuse", code: "budget_unpriced", keep: true });
+  it("answers a reservation that would exceed the budget, and unpriced usage under block, each parked the same way", () => {
+    const retryAt = new Date("2026-11-01T00:00:00.000Z");
+    const wouldExceed = decideAdmission({ ...base, budget: { code: "budget_would_exceed", params: { scope: "Acme", window: "month" }, retryAt } });
+    expect(wouldExceed).toMatchObject({ kind: "refuse", code: "budget_would_exceed", keep: true, agentLevel: true, notBefore: retryAt });
+    expect(decideAdmission({ ...base, budget: { code: "budget_unpriced", params: { scope: "Acme", window: "month" }, retryAt } })).toMatchObject({
+      kind: "refuse",
+      code: "budget_unpriced",
+      keep: true,
+      notBefore: retryAt,
+    });
   });
 
-  it("an agent paused for budget answers budget_hard_stop, not agent_paused", () => {
-    expect(decideAdmission({ ...base, agent: { ...base.agent, status: "paused", pauseReason: "budget" } })).toMatchObject({ code: "budget_hard_stop", keep: true, agentLevel: true });
+  it("an agent paused for budget answers budget_hard_stop, not agent_paused, and is parked too", () => {
+    const paused = decideAdmission({ ...base, agent: { ...base.agent, status: "paused", pauseReason: "budget" } });
+    expect(paused).toMatchObject({ code: "budget_hard_stop", keep: true, agentLevel: true });
+    // Parked past the month it is counted in, so it cannot sit due at the head of the queue.
+    expect(paused.kind === "refuse" && paused.notBefore && paused.notBefore.getTime() > base.now.getTime()).toBe(true);
     expect(decideAdmission({ ...base, agent: { ...base.agent, status: "paused", pauseReason: "manual" } })).toMatchObject({ code: "agent_paused", keep: false });
   });
 
@@ -100,7 +116,7 @@ describe("decideAdmission", () => {
       ...base,
       agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, maxDailyCostCents: 100 } },
       costTodayCents: 500,
-      budget: { code: "budget_hard_stop", params: {} },
+      budget: { code: "budget_hard_stop", params: {}, retryAt: new Date("2026-11-01T00:00:00.000Z") },
     });
     expect(both.kind === "refuse" && both.code).toBe("daily_cost_cap");
   });

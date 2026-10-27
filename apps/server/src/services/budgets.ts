@@ -9,6 +9,7 @@ import * as reservations from "../repos/budget-reservations";
 import { findCompanyById } from "../repos/companies";
 import { findProject } from "../repos/projects";
 import type { RunRow } from "../repos/runs";
+import { releaseBudgetParkedWakes } from "../repos/wakes";
 import { findTask } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
 import type { AgentService } from "./agents";
@@ -76,6 +77,10 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     if (row.scopeKind === "agent") await deps.agents.resume(row.companyId, row.scopeId, { onlyPauseReason: "budget" });
     else if (row.scopeKind === "project") await deps.setProjectPause(row.companyId, row.scopeId, null);
     else await deps.setCompanyPause(row.companyId, null);
+    // A budget refusal parks its wake until the window rolls, so the queue is not starved by work that cannot
+    // run. A raise is the other way out of it, and it has to take effect now rather than at the window's end.
+    const released = await releaseBudgetParkedWakes(db, row.companyId);
+    if (released > 0) deps.log.info("budget raise released parked wakes", { companyId: row.companyId, released });
   }
 
   /**
@@ -145,16 +150,26 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     async checkAdmission(
       tx: Executor,
       input: { companyId: string; agentId: string; projectId: string | null },
-    ): Promise<{ code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams } | null> {
+    ): Promise<{ code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams; retryAt: Date } | null> {
       const now = new Date();
       for (const row of await policies.listCovering(tx, input.companyId, { agentId: input.agentId, projectId: input.projectId })) {
         if (row.amountCents <= 0) continue;
         if (!row.hardStopEnabled) continue;
         const { observedCents, heldCents, unpricedEventCount } = await observe(tx, row, now);
         const params = { scope: await scopeName(tx, input.companyId, row.scopeKind, row.scopeId), window: row.windowKind };
-        if (observedCents + heldCents >= row.amountCents) return { code: "budget_hard_stop", params };
-        if (observedCents + heldCents + row.reservationCents > row.amountCents) return { code: "budget_would_exceed", params };
-        if (row.unpricedUsagePolicy === "block" && unpricedEventCount > 0) return { code: "budget_unpriced", params };
+        /*
+         * When it is worth asking again: the end of the window this policy counts in.
+         *
+         * A budget refusal keeps its wake pending rather than killing it, so the work resumes when the Boss
+         * raises the cap. With no time on it the wake stayed due for ever, and `claimDueWakes` takes the fifty
+         * oldest due wakes on every tick: fifty of these at the head of the queue admitted nothing and hid every
+         * wake behind them. One company over its cap stopped every company on the instance. Resolving the
+         * incident clears this, so a raise still takes effect at once rather than at the window's end.
+         */
+        const retryAt = utcWindow(row.windowKind, now).end;
+        if (observedCents + heldCents >= row.amountCents) return { code: "budget_hard_stop", params, retryAt };
+        if (observedCents + heldCents + row.reservationCents > row.amountCents) return { code: "budget_would_exceed", params, retryAt };
+        if (row.unpricedUsagePolicy === "block" && unpricedEventCount > 0) return { code: "budget_unpriced", params, retryAt };
       }
       return null;
     },

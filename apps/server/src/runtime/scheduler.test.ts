@@ -27,6 +27,39 @@ describe("scheduler tick", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).status).toBe("in_progress");
   });
 
+  /**
+   * One company over its cap stopped every company on the instance.
+   *
+   * A budget refusal keeps its wake rather than killing it, so the work resumes when the Boss raises the cap.
+   * With no time on it the wake stayed due for ever, and `claimDueWakes` takes the oldest due wakes on every
+   * tick: the budget-blocked company's wakes sat at the head of the queue admitting nothing and hiding every
+   * wake behind them. A company created hours later never ran its Chief at all, and nothing said why.
+   */
+  it("a company over its budget parks its own wakes and never starves another company's", async () => {
+    const broke = await hireAgent(ctx, companyId, { name: "Spent", title: "Spent" });
+    await createTask(ctx, companyId, { title: "Blocked", assignee: { kind: "agent", id: broke.id }, status: "todo" });
+    // A hard stop before a penny is spent: every run reserves more than the whole cap, so none can be admitted.
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/budgets`, { scopeKind: "agent", scopeId: broke.id, amountCents: 1, reservationCents: 100 })).status).toBe(200);
+
+    const first = await ctx.runtime.tick();
+    expect(first).toMatchObject({ claimed: 1, admitted: 0, refused: 1 });
+    // Kept, so a raise can still start it, but parked past now so it cannot sit due at the head of the queue.
+    const [parked] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, broke.id));
+    expect(parked?.status).toBe("pending");
+    expect(parked?.refusedCode).toMatch(/^budget_/);
+    expect(parked?.notBefore && parked.notBefore.getTime()).toBeGreaterThan(Date.now());
+
+    // A second company, created after the first went over, runs normally.
+    const other = (await createCompany(ctx, { name: "Second", slug: "second" })).id;
+    const fresh = await hireAgent(ctx, other, { name: "Writer", title: "Writer" });
+    await createTask(ctx, other, { title: "Work", assignee: { kind: "agent", id: fresh.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const second = await ctx.runtime.tick();
+    expect(second).toMatchObject({ admitted: 1 });
+    // And the parked wake is not even claimed again: it is no longer due.
+    expect(second.claimed).toBe(1);
+  });
+
   it("holds a second task behind a full slot with slot_full, then admits it when the first run ends", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const me = { kind: "agent", id: agent.id };

@@ -1,3 +1,5 @@
+import { and, eq } from "drizzle-orm";
+import { agentWakeupRequests } from "@hindsight-os/db";
 import { createCompany, createProject, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -129,6 +131,12 @@ describe("budgets", () => {
     const resumed = await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json();
     expect(resumed).toMatchObject({ status: "active", pauseReason: null });
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).policies as { amountCents: number }[])[0]!.amountCents).toBe(5000);
+    /**
+     * A budget refusal parks its wake until the window rolls, so fifty of them cannot sit due at the head of the
+     * claim and starve every other company. A raise is the other way out of it, and it takes effect now.
+     */
+    const parked = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, company.id), eq(agentWakeupRequests.status, "pending")));
+    for (const wake of parked.filter((w) => w.refusedCode?.startsWith("budget_"))) expect(wake.notBefore).toBeNull();
   });
 
   it("scopes the incidents to the scope asked for, and keeps every one of them when nothing is asked", async () => {
@@ -182,6 +190,17 @@ describe("budgets", () => {
     await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual", taskId: task.id });
     await ctx.runtime.tick();
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason.code).toBe("budget_would_exceed");
+
+    /**
+     * The refused wake is kept so a raise can still start it, and parked so it cannot sit due at the head of
+     * the claim for ever: fifty of those starved every other company on the instance.
+     */
+    const pending = async () =>
+      (await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, company.id), eq(agentWakeupRequests.status, "pending")))).filter((w) => w.refusedCode?.startsWith("budget_"));
+    const parked = await pending();
+    expect(parked.length).toBeGreaterThan(0);
+    for (const wake of parked) expect(wake.notBefore && wake.notBefore.getTime()).toBeGreaterThan(Date.now());
+
   });
 
   it("settles the hold of a run the hard stop itself cancelled, and does not pause or open an incident a second time", async () => {

@@ -110,3 +110,23 @@ export async function refusePendingWakesForAgent(db: Executor, companyId: string
     .where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, agentId), inArray(agentWakeupRequests.status, ["pending", "deferred"])))
     .returning();
 }
+
+/**
+ * Bring a company's budget-parked wakes forward, so a raised cap starts the work now instead of at the end of
+ * the window the refusal was counted in. Only the wakes that budget itself parked: a wake waiting on a daily cap
+ * or a throttle is waiting on something this raise did not change.
+ */
+export async function releaseBudgetParkedWakes(db: Executor, companyId: string): Promise<number> {
+  const rows = await db
+    .update(agentWakeupRequests)
+    .set({ notBefore: null })
+    .where(
+      and(
+        eq(agentWakeupRequests.companyId, companyId),
+        eq(agentWakeupRequests.status, "pending"),
+        inArray(agentWakeupRequests.refusedCode, ["budget_hard_stop", "budget_would_exceed", "budget_unpriced"]),
+      ),
+    )
+    .returning({ id: agentWakeupRequests.id });
+  return rows.length;
+}

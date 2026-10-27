@@ -1,4 +1,4 @@
-import type { AgentHarness, BlockedReasonCode, BlockedReasonParams, HeartbeatPolicy, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import { utcWindow, type AgentHarness, type BlockedReasonCode, type BlockedReasonParams, type HeartbeatPolicy, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 export interface AdmissionSnapshot {
   /**
@@ -15,7 +15,8 @@ export interface AdmissionSnapshot {
   runsToday: number;
   costTodayCents: number;
   /** From `budgets.checkAdmission`: the first covering policy that refuses, or null. Loaded under the claim lock. */
-  budget: { code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams } | null;
+  /** `retryAt` is the end of the window the policy counts in: when it is worth asking again without a raise. */
+  budget: { code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams; retryAt: Date } | null;
   task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; /** The agent that wrote the task, when one did: a person's answer on it reaches them. */ authorAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null } | null;
   /** Timer wakes only: assigned todo/in_progress tasks (Paperclip's hasActionableTimerWork). */
   actionableTasks?: number | undefined;
@@ -71,7 +72,9 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   if (s.agent.status === "pending_approval") return { kind: "refuse", code: "hire_pending_approval", params: agentParams, keep: false, agentLevel: true };
   if (s.agent.status === "paused" || s.agent.pausedAt) {
     // A budget hard stop reads as a budget stop, with the two buttons the incident offers, not as "resume the agent".
-    if (s.agent.pauseReason === "budget") return { kind: "refuse", code: "budget_hard_stop", params: { ...agentParams, scope: s.agent.name, window: "month" }, keep: true, agentLevel: true };
+    // Same fault, same fix: kept, but not due again until the month it is counted in has rolled.
+    if (s.agent.pauseReason === "budget")
+      return { kind: "refuse", code: "budget_hard_stop", params: { ...agentParams, scope: s.agent.name, window: "month" }, keep: true, agentLevel: true, notBefore: utcWindow("month", s.now).end };
     return { kind: "refuse", code: "agent_paused", params: agentParams, keep: false, agentLevel: true };
   }
   if (s.agent.lastError) return { kind: "refuse", code: "agent_error", params: { ...agentParams, detail: s.agent.lastError }, keep: false, agentLevel: true };
@@ -111,7 +114,16 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   if (!byPerson && policy.maxDailyRuns !== null && s.runsToday >= policy.maxDailyRuns) return { kind: "refuse", code: "daily_run_cap", params: { ...agentParams, cap: policy.maxDailyRuns }, keep: true, agentLevel: true };
   if (!byPerson && policy.maxDailyCostCents !== null && s.costTodayCents >= policy.maxDailyCostCents) return { kind: "refuse", code: "daily_cost_cap", params: { ...agentParams, cap: policy.maxDailyCostCents / 100 }, keep: true, agentLevel: true };
   // The caps are the agent's own policy and are checked first, so their sentence wins when both apply.
-  if (s.budget) return { kind: "refuse", code: s.budget.code, params: { ...agentParams, ...s.budget.params }, keep: true, agentLevel: true };
+  /*
+   * A budget refusal keeps its wake and waits for the window to roll.
+   *
+   * It used to keep the wake with no time on it, so the wake stayed due for ever. `claimDueWakes` takes the
+   * fifty oldest due wakes on every tick, so fifty of these sat at the head of the queue admitting nothing and
+   * hiding every wake behind them: one company over its cap stopped every company on the instance, and a brand
+   * new company's Chief never ran. Resolving the incident clears `notBefore`, so a raise still takes effect at
+   * once rather than at the window's end.
+   */
+  if (s.budget) return { kind: "refuse", code: s.budget.code, params: { ...agentParams, ...s.budget.params }, keep: true, agentLevel: true, notBefore: s.budget.retryAt };
 
   if (s.task && THROTTLED.includes(s.wake.reason) && s.noProgressStreak >= REWAKE_STREAK_THRESHOLD && s.lastRunFinishedAt) {
     const until = new Date(s.lastRunFinishedAt.getTime() + rewakeCooldownMs(s.noProgressStreak));
