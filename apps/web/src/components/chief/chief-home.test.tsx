@@ -9,6 +9,7 @@ import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-f
 import { renderWithProviders } from "@/test/render";
 import { THEME_STORAGE_KEY } from "@/lib/theme-init-script";
 import { ChiefHome, GRIN_MS, isRunning, moodFor } from "./chief-home";
+import { IDLE_THREAD_MS, LIVE_THREAD_MS } from "./chief-stage";
 
 jest.mock("@/lib/run-stream", () => ({ useRunStream: jest.fn() }));
 const useRunStream = jest.requireMock("@/lib/run-stream").useRunStream as jest.Mock;
@@ -342,6 +343,28 @@ describe("ChiefHome", () => {
     await userEvent.type(box, "Two videos a week{Meta>}{Enter}{/Meta}");
     await waitFor(() => expect(box).toHaveValue(""));
     await waitFor(() => expect(pollEvery(client)).toBe(2000));
+  });
+
+  /**
+   * The Boss answered her question, she went off and worked for minutes, and the page sat on the last thing she
+   * had said before his answer. A reload brought in two messages and the live work board at once. There was
+   * nothing wrong with the company: the conversation was simply never asking for her next line.
+   */
+  const threadEvery = async (live: boolean) => {
+    mockFetch(routes(chiefState({ stage: "okr", ...(live ? { liveRunId: ids.run1 } : { liveRunId: null }) })));
+    const { client } = renderHome();
+    await screen.findByRole("textbox", { name: "Message Chief" });
+    const query = client.getQueryCache().find({ queryKey: queryKeys.thread(ids.company, ids.task1) });
+    return (query?.options as { refetchInterval?: number } | undefined)?.refetchInterval;
+  };
+
+  it("asks for her next line briskly while she is running", async () => {
+    expect(await threadEvery(true)).toBe(LIVE_THREAD_MS);
+  });
+
+  // It still asks while she is idle, because a run can start without the Boss doing anything, but slowly.
+  it("asks slowly while she is not running", async () => {
+    expect(await threadEvery(false)).toBe(IDLE_THREAD_MS);
   });
 
   it("sends a company without a Chief on to the dashboard", async () => {

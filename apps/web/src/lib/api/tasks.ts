@@ -152,8 +152,20 @@ export function useTasksByIds(companyId: string, taskIds: string[]) {
   });
 }
 
-export function useThread(companyId: string, taskId: string) {
-  return useQuery({ queryKey: queryKeys.thread(companyId, taskId), queryFn: ({ signal }) => fetchThread(companyId, taskId, signal) });
+/**
+ * A task's conversation. `refetchInterval` is what keeps it live while somebody is working on the other side.
+ *
+ * It had none, so the Chief's page only ever changed when the Boss sent something or reloaded: he answered her
+ * question, she went off and worked for minutes, and the page sat on the last thing she had said before his
+ * answer. A reload brought in two messages and the live work board at once. There was nothing wrong with the
+ * company; the page was simply not asking.
+ */
+export function useThread(companyId: string, taskId: string, options: { refetchInterval?: number | false } = {}) {
+  return useQuery({
+    queryKey: queryKeys.thread(companyId, taskId),
+    queryFn: ({ signal }) => fetchThread(companyId, taskId, signal),
+    refetchInterval: options.refetchInterval ?? false,
+  });
 }
 
 function invalidateCompany(queryClient: ReturnType<typeof useQueryClient>, companyId: string) {

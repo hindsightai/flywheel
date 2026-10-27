@@ -57,10 +57,16 @@ export interface ChiefStageProps {
  * process puts a stepper above it and the current step's board below it; the Chief of Staff view puts the team
  * strip above it and nothing else.
  */
+/** How often her conversation asks for her next line: briskly while she is running, slowly while she is not. */
+export const LIVE_THREAD_MS = 3_000;
+export const IDLE_THREAD_MS = 20_000;
+
 export function ChiefStage({ companyId, state, grinUntil = 0, onActed, desk }: ChiefStageProps) {
   const t = useTranslations("chief.game");
   const harnesses = useHarnesses(companyId);
-  const thread = useThread(companyId, state.conversationTaskId);
+  // While she is working, her next line is the thing the Boss is waiting for, so the conversation asks for it.
+  // Idle, it asks slowly: a company nobody is running has nothing new to say.
+  const thread = useThread(companyId, state.conversationTaskId, { refetchInterval: state.liveRunId !== null ? LIVE_THREAD_MS : IDLE_THREAD_MS });
   const harness = state.chief.harness;
   const harnessLabel = harness ? (harnesses.data?.items.find((item) => item.kind === harness.kind)?.label ?? harness.kind) : null;
   const mood = moodFor({ stage: state.stage, turns: spokenTurns(thread.data?.items ?? []), grinUntil });
