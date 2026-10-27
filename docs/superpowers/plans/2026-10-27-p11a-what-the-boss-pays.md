@@ -597,6 +597,7 @@ cd apps/server && npx vitest run src/routes/budgets.test.ts --maxWorkers=2
 **Files:**
 - Modify: `packages/shared/src/api/overview.ts`, `apps/server/src/services/overview.ts`
 - Modify: `apps/web/src/components/overview/overview-page.tsx`, `apps/web/src/messages/en.json`, `apps/web/src/test/fixtures.ts`
+- Modify: `apps/web/src/components/tasks/task-rail.tsx:33`
 - Test: `apps/web/src/components/overview/overview-page.test.tsx`, `apps/server/src/routes/overview.test.ts`
 
 - [ ] **Step 1: Write the failing web test**
@@ -635,7 +636,21 @@ cd apps/web && npx jest
 cd ../server && npx vitest run src/routes/overview.test.ts --maxWorkers=2
 ```
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Say it on the task rail too**
+
+The company tile is not the only place a subscription run reads as a bare zero. `apps/web/src/components/tasks/task-rail.tsx:33` decides whether a task's cost is known:
+
+```ts
+const priced = cost.data.costCents > 0 || cost.data.unpricedEventCount === 0;
+```
+
+A task whose every run was included has `costCents` 0 and `unpricedEventCount` 0. The rail calls that priced and prints `$0.00`. The number is true, and it tells the Boss nothing. Task 6 put `includedEventCount` on `CostSummary`, so use it: when the cost is zero and `includedEventCount` is above zero, print the included line instead of the money.
+
+The rail's own comment at line 28 says usage that could not be priced never reads as a zero. Hold that same standard here, and update the comment to name both cases.
+
+Write the test first, in `apps/web/src/components/tasks/task-rail.test.tsx` if it exists, otherwise beside the component's existing tests. Drive it with a `taskCost` fixture of `costCents` 0, `unpricedEventCount` 0 and `includedEventCount` above zero. Watch it print `$0.00` and fail, then change the component.
+
+- [ ] **Step 6: Commit**
 
 ---
 
