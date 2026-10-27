@@ -83,7 +83,12 @@ P11b Task 7 before Task 4 so you delete the right lines.
   ```bash
   psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select count(*) from hindsight_os.runs where status in ('running','queued');"
   ```
-  Wait for `0`.
+  Record the number. **Do not wait for `0`. It never comes.** A measured attempt waited 25 minutes and the count
+  rose from 2 to 3: this instance starts a run about every five minutes and a run lasts 3 to 20 minutes. Instead:
+  write every source file your task needs in one pass, so the watcher restarts once rather than once per file.
+  The runtime recovers what it orphans. `apps/server/src/index.ts:87` and `apps/server/src/runtime/recovery.ts:14`
+  reconcile orphaned runs at boot and retry each once, and a measured restart produced three `orphaned` failures
+  and three replacement runs within thirty seconds. Report the count you saw before and after.
 - **Never run the whole `apps/server` suite.** `apps/server/vitest.config.ts` sets `fileParallelism: false`, the suite
   holds database integration tests, and it takes over ten minutes. Run only the files each task names. Task 11 is the
   one place that runs it all, in three shards.
