@@ -697,7 +697,9 @@ Write the test first, in `apps/web/src/components/tasks/task-rail.test.tsx` if i
 
 ## Task 9: restate the spend that was never spent
 
-**Stop here and ask the Boss before running this.** It rewrites `cost_events`. The codebase's standing rule is that a cost event keeps the rates it was priced with, so a rate-card change never rewrites the past. This is a different case: the product recorded money he was never charged, and two of his companies are stopped because of it. He decides.
+**Tell the Boss before running this, because it rewrites his data.** There is no rule against restating the ledger: an earlier version of this plan claimed one and the claim was false. The repository says the opposite. `usage-receipts.ts:10` keeps every adapter receipt verbatim and calls the ledger derived, so the ledger can be re-derived from evidence that does not change. The invariant that does exist is that the ledger never drifts from the runs it bills, and restating a run's own event does not break it.
+
+What stays true: this writes to real rows, so run the count first and show him the number.
 
 It is a script and not a migration, because Postgres refuses a new enum value inside the transaction that created it, and Drizzle runs every pending migration in one. A migration writing `'included'` would fail on any database that had not already applied Task 2.
 
