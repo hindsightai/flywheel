@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { newId, type Database } from "@hindsight-os/db";
-import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, ShapeChoice, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage, type Task } from "@hindsight-os/shared";
+import { DecompositionStarted, OkrAgreed, OkrTreeDraft, OkrTreeResult, OrgProposalRequest, OrgProposalResult, ShapeChoice, ShapeChosen, type Actor, type Agent, type ApprovalSubject, type KeyResult, type OrientationStage, type Task } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -84,11 +84,31 @@ const proposeRoute = createRoute({
   },
 });
 
+/**
+ * P11b D1: the Boss overruled her, so she changes the shape herself. It is a tool of its own, because a shape that
+ * changed as a side effect of `propose_team` or `draft_okr_tree` would change without the Boss reading it.
+ */
+const shapeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/shape",
+  tags,
+  summary: "set_shape: record that this company is an initiative or a project, and say why on the conversation",
+  request: { body: { required: true, content: { "application/json": { schema: ShapeChoice } } } },
+  responses: {
+    200: { description: "The shape now recorded, the stage, and what she said", content: { "application/json": { schema: ShapeChosen } } },
+    400: errorResponse("No shape, or a shape with no reason"),
+    401: errorResponse("No or invalid agent key"),
+    403: errorResponse("Missing claim, or the caller is not the Chief of Staff"),
+    404: errorResponse("The company has no orientation"),
+    409: errorResponse("The breakdown has not started, or the Boss has already approved the team"),
+  },
+});
+
 export interface AgentChiefRouteDeps {
   principal: PrincipalResolver;
   trust: TrustService;
   agents: Pick<AgentService, "get">;
-  orientation: Pick<OrientationService, "find" | "onAgreed" | "onProposal" | "onResearchStarted">;
+  orientation: Pick<OrientationService, "find" | "onAgreed" | "onProposal" | "onResearchStarted" | "setShape">;
   goals: Pick<GoalService, "get">;
   keyResults: Pick<KeyResultService, "list">;
   /** P10b: the board is a tree now, and this service is the whole of how one is written (D12). */
@@ -263,6 +283,25 @@ export function agentChiefRoutes(deps: AgentChiefRouteDeps) {
       return { project: opened, tasks: [research, second] satisfies Task[] };
     });
     return c.json({ project, tasks, line: DECOMPOSITION_LINE, shapeLine }, 201);
+  });
+
+  /**
+   * P11b D1: the Boss overrules her. The stored shape and the sentence she says land in one transaction, because a
+   * changed shape nobody told the Boss about is a company that quietly stopped being what he read it was.
+   */
+  app.openapi(shapeRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["objectives:write"]);
+    const { chief, orientation } = await requireChief(p);
+    const choice = c.req.valid("json");
+    const line = SHAPE_LINE(choice);
+    const actor: Actor = { kind: "agent", id: chief.id };
+    const row = await deps.db.transaction(async (tx) => {
+      const changed = await deps.orientation.setShape(p.companyId, choice, tx);
+      await deps.tasks.addCommentInTx(tx, p.companyId, orientation.conversationTaskId, { body: line }, actor);
+      return changed;
+    });
+    return c.json({ shape: choice.shape, stage: row.stage, line }, 200);
   });
 
   app.openapi(proposeRoute, async (c) => {

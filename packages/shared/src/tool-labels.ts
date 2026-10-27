@@ -57,6 +57,7 @@ const COMPANY: Record<string, string> = {
   record_finding: "Recorded a finding",
   draft_okr_tree: "Put the objective tree on the desk",
   start_decomposition: "Started the breakdown",
+  set_shape: "Changed the shape of the company",
   mark_okr_agreed: "Marked the objective agreed",
   propose_team: "Proposed a team",
   record_fact: "Recorded a fact",

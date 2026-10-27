@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { keyResults as keyResultsTable } from "@hindsight-os/db";
-import type { Approval, DecompositionStarted, GoalDetail, GoalTree, GoalTreeNode, KeyResult, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
+import type { Approval, DecompositionStarted, GoalDetail, GoalTree, GoalTreeNode, KeyResult, OrientationShape, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
 import { decisionOf } from "../services/okr-tree";
 import {
   aChiefAtResearch,
@@ -51,8 +51,8 @@ const pendingProposals = async (companyId: string) => (await ctx.services.approv
  * A chief company at `research` with the two findings already on its record, so a tree may rest a number on one —
  * which is where a tree may first be drafted at all now (P10b Task 8).
  */
-async function aChiefWithFindings() {
-  const base = await aChiefAtResearch(ctx);
+async function aChiefWithFindings(over: { shape?: OrientationShape } = {}) {
+  const base = await aChiefAtResearch(ctx, undefined, over.shape ?? "initiative");
   const findings = await recordVideoFindings(ctx, base.company.id, base.chief.id);
   return { ...base, findingIds: findings.map((finding) => finding.id) };
 }
@@ -561,5 +561,70 @@ describe("one owner per number", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: { details: { fields: [{ path: "hires.1.ownsKeyResultId" }] } } });
     expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals`)).json()) as { items: unknown[] }).items).toHaveLength(0);
+  });
+});
+
+/**
+ * D1: the Boss overrules her. He reads "This is a project" and says he wants it measured, so she changes it and
+ * says so. The change is a tool call and not a side effect of some other tool, because the Boss has to see it.
+ */
+describe("POST /agents/me/shape (set_shape)", () => {
+  const setShape = (token: string, body: unknown) => ctx.request("POST", "/api/v1/agents/me/shape", body, asAgent(token));
+  const approve = (companyId: string, approvalId: string) => ctx.request("POST", `/api/v1/companies/${companyId}/approvals/${approvalId}/approve`, { decisionNote: "" });
+  const findingIdsFor = async (companyId: string) => (await ctx.services.evidence.listFindings(companyId)).map((finding) => finding.id);
+
+  it("changes the shape, retitles her second task, and says the new sentence on the conversation", async () => {
+    const { company, token, conversationTaskId } = await aChiefAtDetails();
+    const started = await startDecomposition(ctx, token, { shape: "project", because: "One set of battlecards." });
+    const res = await setShape(token, { shape: "initiative", because: "He wants a weekly number on it." });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ shape: "initiative", stage: "research" });
+
+    expect(await ctx.services.orientation.find(company.id)).toMatchObject({ shape: "initiative", shapeBecause: "He wants a weekly number on it." });
+    const second = await ctx.services.tasks.get(company.id, started.tasks[1]!.id);
+    expect(second).toMatchObject({ title: "Draft the objective tree", status: "todo" });
+    expect((await comments(company.id, conversationTaskId)).map((comment) => comment.body)).toContainEqual(expect.stringContaining("This is an initiative"));
+  });
+
+  it("unblocks the tree it used to refuse", async () => {
+    const { company, token } = await aChiefWithFindings({ shape: "project" });
+    expect((await draft(token, videoTree(await findingIdsFor(company.id)))).status).toBe(409);
+    expect((await setShape(token, { shape: "initiative", because: "He wants a weekly number on it." })).status).toBe(200);
+    expect((await draft(token, videoTree(await findingIdsFor(company.id)))).status).toBe(201);
+  });
+
+  it("is refused before the handoff, and refused once the team is approved", async () => {
+    // Its own name, because the running company below takes the fixture default.
+    const early = await aChiefCompany(ctx, { name: "Acme Early", slug: "acme-early" });
+    expect((await setShape(early.token, { shape: "project", because: "x" })).status).toBe(409);
+
+    const running = await aChiefCompanyWithAgreedOkr(ctx);
+    const proposal = await proposeDefaultTeam(ctx, running.token, running.keyResults);
+    expect((await approve(running.company.id, proposal.id)).status).toBe(200);
+    expect((await setShape(running.token, { shape: "project", because: "x" })).status).toBe(409);
+  });
+
+  /**
+   * The switch at `team` leaves her an initiative with no board, and her brief sends her to draft one. The route
+   * has to let her, or the only answer she has to a Boss who declined her plan is a dead end.
+   */
+  it("leaves the tree open after a switch at team", async () => {
+    const { company, chief, token } = await aChiefAtResearch(ctx, undefined, "project");
+    // Her plan reaches the desk, which is what puts a project at `team`. `propose_team` carries a project plan from
+    // Task 6 on, so the proposal is made through the orientation service here.
+    const plan = await ctx.services.approvals.create(company.id, { kind: "generic", title: "The plan", rationale: "", payload: {}, subject: { kind: "unrenderable" }, taskIds: [] }, { kind: "agent", id: chief.id });
+    expect(await ctx.services.orientation.onProposal(company.id, plan.id)).toMatchObject({ stage: "team", shape: "project", draftGoalId: null });
+
+    expect((await setShape(token, { shape: "initiative", because: "He wants a weekly number on it." })).status).toBe(200);
+    await recordVideoFindings(ctx, company.id, chief.id);
+    expect((await draft(token, videoTree(await findingIdsFor(company.id)))).status).toBe(201);
+  });
+
+  it("is the Chief's alone, needs the claim, and needs a reason", async () => {
+    const { company, token } = await aChiefAtResearch(ctx);
+    expect((await setShape(token, { shape: "project" })).status).toBe(400);
+    const plain = (await hireAgent(ctx, company.id, { role: "engineer", name: "Builder", harness: { kind: "fake", config: {} } })) as { apiKey: { token: string } };
+    expect(((await (await setShape(plain.apiKey.token, { shape: "project", because: "x" })).json()) as { error: { code: string } }).error.code).toBe("missing_claim");
+    expect((await ctx.request("POST", "/api/v1/agents/me/shape", { shape: "project", because: "x" })).status).toBe(401);
   });
 });
