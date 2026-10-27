@@ -2,7 +2,7 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
 import { findActiveAgentByRole, listAgentsHiredForProject } from "../repos/agents";
@@ -12,6 +12,7 @@ import * as repo from "../repos/projects";
 import { listOpenTasksForAgent } from "../repos/tasks";
 import { validateActor } from "./actors";
 import { requireGoal } from "./goals";
+import { sentences } from "./sentences";
 
 export interface ProjectServiceDeps {
   db: Database;
@@ -327,6 +328,43 @@ export function createProjectService(deps: ProjectServiceDeps) {
         if (!updated) throw new NotFoundError("Project not found", { companyId, projectId: id });
         // P10c R21, R22: the work is over, so the hands hired for it go — after their open tasks are handed back.
         if (CLOSED_STATUSES.includes(updated.status) && !CLOSED_STATUSES.includes(current.status)) await retireTempsOf(tx, companyId, updated);
+        return updated;
+      });
+      return repo.toProject(row);
+    },
+
+    /**
+     * P11d D4: the agent that leads a project says which artifact satisfies its promise.
+     *
+     * The first attach wins. A second attach of the same id answers the same way, because a run can retry and a
+     * retry must not fail. A second attach of a different id is refused, and the refusal carries the id already
+     * there, so the agent reports the clash on its task. The project page leads with the thing, so a swap on a
+     * later run would show the Boss something he did not choose. Only the operator replaces or clears it.
+     *
+     * Two checks, and both are needed. The lead is who owns the project: `createDerivingKey` makes the opening
+     * agent the lead unless it names another. The company scope is `requireDeliverableArtifact`, which already
+     * answers a stranger's id with the field name. `findProject` is company-scoped, so another company's project
+     * is simply not found.
+     */
+    async attachDeliverable(companyId: string, id: string, artifactId: string, by: { agentId: string }): Promise<Project> {
+      await requireCompany(companyId);
+      const row = await db.transaction(async (tx) => {
+        const current = await repo.findProject(tx, companyId, id);
+        if (!current) throw new NotFoundError("Project not found", { companyId, projectId: id });
+        if (current.leadKind !== "agent" || current.leadId !== by.agentId) {
+          throw new ForbiddenError(sentences.notProjectLead(), { code: "not_project_lead", projectId: id });
+        }
+        if (current.deliverableArtifactId === artifactId) return current;
+        if (current.deliverableArtifactId !== null) {
+          throw new ConflictError("This project already hands over a deliverable. Ask the operator to change it.", {
+            field: "artifactId",
+            projectId: id,
+            deliverableArtifactId: current.deliverableArtifactId,
+          });
+        }
+        await requireDeliverableArtifact(tx, companyId, artifactId);
+        const updated = await repo.updateProject(tx, companyId, id, { deliverableArtifactId: artifactId });
+        if (!updated) throw new NotFoundError("Project not found", { companyId, projectId: id });
         return updated;
       });
       return repo.toProject(row);

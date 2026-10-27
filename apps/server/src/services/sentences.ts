@@ -9,6 +9,8 @@ export const sentences = {
   /** A missing claim. `verb` comes from CLAIM_VERBS below, so one claim always reads the same way. */
   notAllowed: (agent: string, verb: string) => `${agent} is not allowed to ${verb}.`,
   outsideBoundary: (agent: string) => `${agent} is only allowed to work on the tasks you listed for it.`,
+  /** The reader is an agent, so the sentence gives it the rule. The lead attaches; a teammate reports. */
+  notProjectLead: () => "Only the agent that leads this project can attach its deliverable.",
   /** The operator surface: an agent key reached a route that is not on its allowlist. The reader is a machine, so the sentence names exactly what was refused. */
   operatorOnly: (method: string, path: string) => `${method} ${path} is the operator's: an agent key cannot call it.`,
   assignmentBlocked: (agent: string) => `${agent} does not take work assigned from outside.`,

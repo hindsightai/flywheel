@@ -1,5 +1,5 @@
 import type { Company, KeyResult, Project } from "@hindsight-os/shared";
-import { aChiefCompany, aChiefCompanyWithAgreedOkr, asAgent, createGoal, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { aChiefCompany, aChiefCompanyWithAgreedOkr, asAgent, boundAgent, createGoal, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -201,5 +201,92 @@ describe("an agent opens a project for the work that moves one key result", () =
     expect((await ctx.request("POST", "/api/v1/agents/me/projects", bounded({ name: "Subscribers" }))).status).toBe(401);
     expect((await open("hos_not_a_key", bounded({ name: "Subscribers" }))).status).toBe(401);
     expect(await listProjects(chief.company.id)).toEqual([]);
+  });
+});
+
+/**
+ * P11d D4: the front door leads with the thing, so somebody has to be able to put the thing there. No agent route
+ * patched a project at all, so the only pairing of the promise and the thing was the Boss doing it by hand.
+ */
+describe("attaching the deliverable", () => {
+  /** One artifact of the company, through the operator door, so each test below is about the attach and not the making. */
+  const anArtifact = async (companyId: string, title: string): Promise<{ id: string }> =>
+    (await (await ctx.request("POST", `/api/v1/companies/${companyId}/artifacts`, { kind: "text", title, assetId: null, documentId: null, body: "It is live.", taskId: null })).json()) as { id: string };
+
+  const attach = (token: string, projectId: string, artifactId: string) =>
+    ctx.request("POST", `/api/v1/agents/me/projects/${projectId}/deliverable`, { artifactId }, asAgent(token));
+
+  it("attaches what the agent handed over to the project it leads", async () => {
+    const { company, chief, token } = await aChiefCompany(ctx);
+    const project = await opened(token, bounded({ name: "Launch the channel" }));
+    // The real path: the thing arrives through `hand_over`, which is the one call here that needs a run binding.
+    const run = await startRun(ctx, company.id, chief.id, null);
+    const handed = (await (await ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "The channel", body: "It is live." }, boundAgent(token, run.id))).json()) as { id: string };
+
+    const out = await attach(token, project.id, handed.id);
+    expect(out.status, await out.clone().text()).toBe(200);
+    expect(await out.json()).toMatchObject({ id: project.id, deliverableArtifactId: handed.id });
+  });
+
+  /** A run can retry, so the same id twice is the same answer twice. */
+  it("takes the same artifact twice and changes nothing", async () => {
+    const { company, token } = await aChiefCompany(ctx);
+    const project = await opened(token, bounded({ name: "Launch the channel" }));
+    const thing = await anArtifact(company.id, "The channel");
+    expect((await attach(token, project.id, thing.id)).status).toBe(200);
+
+    const again = await attach(token, project.id, thing.id);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ deliverableArtifactId: thing.id });
+  });
+
+  /**
+   * The project page leads with the thing. A swap on a later run would show the Boss something he did not choose,
+   * and nothing on the page would say why. So the first attach wins and the refusal names what is already there.
+   */
+  it("refuses a second, different artifact and names the one already attached", async () => {
+    const { company, token } = await aChiefCompany(ctx);
+    const project = await opened(token, bounded({ name: "Launch the channel" }));
+    const first = await anArtifact(company.id, "The channel");
+    const second = await anArtifact(company.id, "A draft");
+    expect((await attach(token, project.id, first.id)).status).toBe(200);
+
+    const out = await attach(token, project.id, second.id);
+    expect(out.status).toBe(409);
+    expect(await out.json()).toMatchObject({ error: { details: { deliverableArtifactId: first.id } } });
+    // The project still hands over what it handed over.
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/projects/${project.id}`)).json()) as Project;
+    expect(after.deliverableArtifactId).toBe(first.id);
+  });
+
+  /** Ownership is the lead. A teammate reports the thing to the lead, and the lead attaches it. */
+  it("refuses an agent that does not lead the project", async () => {
+    const { company, token } = await aChiefCompany(ctx);
+    const project = await opened(token, bounded({ name: "Launch the channel" }));
+    const thing = await anArtifact(company.id, "The channel");
+    const other = (await hireAgent(ctx, company.id, { role: "engineer", name: "Other" })) as { apiKey: { token: string } };
+
+    const out = await attach(other.apiKey.token, project.id, thing.id);
+    expect(out.status).toBe(403);
+    expect(await out.json()).toMatchObject({ error: { code: "not_project_lead" } });
+  });
+
+  /** Another company's artifact is not an artifact, and a 404 is not a hint that the id exists. */
+  it("refuses an artifact that is not this company's", async () => {
+    const { token } = await aChiefCompany(ctx);
+    const elsewhere = await aChiefCompany(ctx, { name: "Other Co", slug: "other-co" });
+    const project = await opened(token, bounded({ name: "Launch the channel" }));
+    const theirs = await anArtifact(elsewhere.company.id, "Theirs");
+    expect((await attach(token, project.id, theirs.id)).status).toBe(404);
+  });
+
+  /** And another company's project is simply not found, which `findProject` already answers (spec section 5). */
+  it("refuses a project that is not this company's, and an id that is nobody's", async () => {
+    const { company, token } = await aChiefCompany(ctx);
+    const elsewhere = await aChiefCompany(ctx, { name: "Other Co", slug: "other-co" });
+    const theirProject = await opened(elsewhere.token, bounded({ name: "Their work" }));
+    const mine = await anArtifact(company.id, "Mine");
+    expect((await attach(token, theirProject.id, mine.id)).status).toBe(404);
+    expect((await attach(token, UNKNOWN_ID, mine.id)).status).toBe(404);
   });
 });

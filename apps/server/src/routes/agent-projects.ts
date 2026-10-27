@@ -1,9 +1,10 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { AgentProjectCreate, Project } from "@hindsight-os/shared";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { AgentProjectCreate, Id, Project } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ProjectService } from "../services/projects";
 import type { TrustService } from "../services/trust";
+import { IdParam } from "./params";
 import { errorResponse } from "./responses";
 
 const tags = ["Agent (projects)"];
@@ -32,10 +33,35 @@ const createProjectRoute = createRoute({
   },
 });
 
+/** Local and unnamed on purpose: a schema with a `.meta` id becomes a component, and `openapi.test.ts` pins that list. */
+const AttachDeliverableBody = z.object({ artifactId: Id });
+
+/**
+ * P11d D4: the agent that leads a project names the artifact that satisfies its promise.
+ *
+ * No claim, which matches `hand_over` and `report_key_result`: claims gate kinds of power, and saying which of your
+ * own company's things finishes your own project is not one. The lead rule in the service is the limit. The
+ * boundary is asked as well, so an agent under review cannot reach a project the operator did not list for it.
+ */
+const attachDeliverableRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/projects/{id}/deliverable",
+  tags,
+  summary: "attach_deliverable: name the artifact that satisfies this project's deliverable",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: AttachDeliverableBody } } } },
+  responses: {
+    200: { description: "The project, with the deliverable attached", content: { "application/json": { schema: Project } } },
+    401: errorResponse("No agent key"),
+    403: errorResponse("The agent does not lead this project, or the project is outside its boundary"),
+    404: errorResponse("The project or the artifact is not this company's"),
+    409: errorResponse("The project already hands over a different deliverable"),
+  },
+});
+
 export interface AgentProjectRouteDeps {
   principal: PrincipalResolver;
   trust: TrustService;
-  projects: Pick<ProjectService, "createDerivingKey">;
+  projects: Pick<ProjectService, "createDerivingKey" | "attachDeliverable">;
 }
 
 /**
@@ -71,6 +97,15 @@ export function agentProjectRoutes(deps: AgentProjectRouteDeps) {
       lead: { kind: "agent", id: body.leadAgentId ?? p.agentId },
     });
     return c.json(project, 201);
+  });
+
+  app.openapi(attachDeliverableRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    const { id } = c.req.valid("param");
+    // The boundary as well as the lead. `assertInsideBoundary` returns early for an agent with no boundary, so it
+    // answers whether the operator listed this project. The service answers whether the agent owns it.
+    await deps.trust.assertInsideBoundary(p, { projectId: id });
+    return c.json(await deps.projects.attachDeliverable(p.companyId, id, c.req.valid("json").artifactId, { agentId: p.agentId }), 200);
   });
 
   return app;
