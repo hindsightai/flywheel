@@ -5,6 +5,7 @@ import { KeyResultDirection, KeyResultUnit } from "./key-results";
 import { Actor } from "./actors";
 import { OrientationShape } from "./shapes";
 import { TaskSummary } from "./tasks";
+import { WORKSTREAMS_MAX, Workstream } from "./workstreams";
 
 /** P10a: `org_proposal` is the Chief of Staff's team proposal; the hires are created on approval, so a decline leaves nothing behind. */
 export const ApprovalKind = z.enum(["hire_agent", "budget_override", "generic", "tool_action", "org_proposal"]);
@@ -98,12 +99,17 @@ export const ApprovalSubject = z
        * alternative has not made one. Empty when she named none.
        */
       notDoing: z.array(z.string().trim().min(1).max(200)).max(5).default([]),
+      /**
+       * P11c D3: how we will deliver it. The fourth question the plan answers, after what we are trying to do, how
+       * we will know, and before who will do it and what we are not doing.
+       *
+       * Absent on a proposal written before this layer existed, which is how those still read.
+       */
+      workstreams: z.array(Workstream).max(WORKSTREAMS_MAX).optional(),
       /** P11b D1: which shape this plan is for. Absent on a proposal written before the two shapes existed. */
       shape: OrientationShape.nullable().optional(),
       /** D2: the one thing a tactical project hands over. Null for an initiative, where the key results say it. */
       deliverable: z.string().trim().max(200).nullable().optional(),
-      /** D2: how she gets there, in her words. Absent for an initiative, where the agreed tree says it. */
-      approach: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
     }),
     /** The honest fallback: the requester sent nothing renderable, and the card says so. */
     z.object({ kind: z.literal("unrenderable") }),

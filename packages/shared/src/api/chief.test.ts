@@ -123,8 +123,8 @@ describe("OrgProposalRequest", () => {
     { name: "Competitor Analyst", title: "Competitor Analyst", mission: "Reads the competitors and feeds the cards." },
   ];
 
-  it("takes a deliverable and an approach for a project", () => {
-    const parsed = OrgProposalRequest.safeParse({ objective: "Win more deals against our closest competitor", hires, deliverable: "A battlecard for each of the three competitors", approach: ["Read their public pricing", "Interview two sellers", "Write and review the cards"] });
+  it("takes a deliverable for a project", () => {
+    const parsed = OrgProposalRequest.safeParse({ objective: "Win more deals against our closest competitor", hires, deliverable: "A battlecard for each of the three competitors" });
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
   });
 

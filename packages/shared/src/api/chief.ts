@@ -10,6 +10,7 @@ import { GoalDetail } from "./goals";
 import { Project } from "./projects";
 import { OrientationShape } from "./shapes";
 import { Task } from "./tasks";
+import { WORKSTREAMS_MAX, Workstream } from "./workstreams";
 
 /**
  * P10a: where the Chief of Staff's orientation stands. The stage lives on the server (`chief_orientations.stage`) and
@@ -117,13 +118,19 @@ export const OrgProposalRequest = z
      */
     notDoing: z.array(z.string().trim().min(1).max(200)).max(5).default([]),
     /**
+     * P11c D3: how the work gets done. One to eight pieces of work, each with a deliverable and, for an
+     * initiative, the number it moves. The route holds the rules, because they depend on the shape and a Zod
+     * schema cannot read the orientation.
+     *
+     * Optional rather than defaulted: a `.default()` makes the field required in the inferred output type.
+     */
+    workstreams: z.array(Workstream).max(WORKSTREAMS_MAX).optional(),
+    /**
      * D2: the one thing this project hands over. Required for a project and refused for an initiative, where the
      * key results on the agreed tree are the answer. Optional here and checked in the route, because the shape
      * lives on the orientation and a Zod shape cannot read it.
      */
     deliverable: z.string().trim().min(1).max(200).nullable().optional(),
-    /** D2: how she gets there, two or three steps. Sent only for a project. */
-    approach: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
   })
   .meta({ id: "OrgProposalRequest" });
 export type OrgProposalRequest = z.infer<typeof OrgProposalRequest>;

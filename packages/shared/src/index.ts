@@ -14,6 +14,7 @@ export * from "./api/access-requests";
 export * from "./api/okr-tree";
 export * from "./api/structure";
 export * from "./api/shapes";
+export * from "./api/workstreams";
 export * from "./api/chief";
 export * from "./api/projects";
 export * from "./api/tasks";
