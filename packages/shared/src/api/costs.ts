@@ -62,6 +62,8 @@ export const CostSummary = z
     eventCount: z.number().int(),
     estimatedEventCount: z.number().int(),
     unpricedEventCount: z.number().int(),
+    /** A subscription paid for these, so they cost zero. They are never a reason to stop the work. */
+    includedEventCount: z.number().int(),
     inputTokens: Tokens,
     cachedInputTokens: Tokens,
     cacheWriteTokens: Tokens,

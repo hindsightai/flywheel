@@ -989,6 +989,7 @@ export function costSummary(overrides: Partial<CostSummary> = {}): CostSummary {
     eventCount: 7,
     estimatedEventCount: 7,
     unpricedEventCount: 0,
+    includedEventCount: 0,
     inputTokens: 1200,
     cachedInputTokens: 300,
     cacheWriteTokens: 0,

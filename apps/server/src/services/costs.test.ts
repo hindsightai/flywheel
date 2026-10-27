@@ -53,6 +53,9 @@ describe("costs", () => {
     expect(events[0]).toMatchObject({ costCents: 0, status: "included" });
     const summary = await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/summary`)).json();
     expect(summary).toMatchObject({ costCents: 0, eventCount: 1 });
+    // `unpriced` means nothing could price it, which under `block` stops the work. `included` must never be
+    // mistaken for it: a company on a subscription cannot be stopped for want of a price.
+    expect(summary).toMatchObject({ includedEventCount: 1, unpricedEventCount: 0 });
   });
 
   it("still books an API-key run at the price the adapter reported", async () => {
