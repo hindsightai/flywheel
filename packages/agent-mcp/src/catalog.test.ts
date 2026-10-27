@@ -11,7 +11,7 @@ describe("tool catalog", () => {
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "draft_okr_tree", "start_decomposition", "set_shape", "mark_okr_agreed", "propose_team",
       "record_fact", "record_assumption", "resolve_assumption", "amend_key_result", "report_key_result",
-      "create_project",
+      "create_project", "attach_deliverable",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -109,6 +109,29 @@ describe("tool catalog", () => {
         body: { name: "Pitch the ten brands", deliverable: "Ten pitches sent and three replies read", startDate: "2026-10-24", targetDate: "2026-11-21" },
       },
     ]);
+  });
+
+  /**
+   * P11d D4: the route exists, and a model reaches a route only through this catalog. The description carries the
+   * two rules a model cannot read off the schema: the lead attaches, and the first attach wins.
+   */
+  it("attach_deliverable needs no claim, writes, and says the lead attaches once", async () => {
+    const attach = CATALOG.find((t) => t.name === "attach_deliverable")!;
+    expect(attach.stub).toBeUndefined();
+    expect(attach.claims).toEqual([]);
+    expect(attach.sideEffect).toBe("write");
+    expect(Object.keys(attach.input).sort()).toEqual(["artifactId", "projectId"]);
+    expect(attach.description).toContain("you lead");
+    expect(attach.description).toContain("The first attach wins");
+
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof attach.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await attach.call(z.object(attach.input).parse({ projectId: "p1", artifactId: "a1" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/projects/p1/deliverable", body: { artifactId: "a1" } }]);
   });
 
   /** P10c R20: a temp is an agent hired for one project; the tool is where the Chief says which project. */

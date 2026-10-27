@@ -33,6 +33,11 @@ it("names the P10b evidence tools and the reading of a number", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_create_project").label).toBe("Created a project");
 });
 
+/** P11d D4: the call that points a project at the thing it handed over reads as that in a transcript. */
+it("names the attach of a deliverable", () => {
+  expect(describeToolCall("hos_attach_deliverable")).toEqual({ label: "Attached the deliverable", known: true, raw: "hos_attach_deliverable" });
+});
+
 /** P10b D7: the two doors read as what they are — one asks for a value, the other for an account. */
 it("names the account ask beside the credential ask", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_request_credential").label).toBe("Asked for a credential");
