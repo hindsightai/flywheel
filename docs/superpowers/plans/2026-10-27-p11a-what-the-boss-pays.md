@@ -158,9 +158,18 @@ export function priceUsage(usage: UsageToPrice): PricedUsage {
 ```bash
 cd packages/shared && npx vitest run --maxWorkers=2
 cd "$(git rev-parse --show-toplevel)"
-npx tsc -p packages/shared/tsconfig.json --noEmit && npx tsc -p apps/server/tsconfig.json --noEmit
+npx tsc -p packages/shared/tsconfig.json --noEmit
+npx tsc -p apps/server/tsconfig.json --noEmit
 ```
-Expected: all tests pass, and no typecheck output. If the typecheck names a `RunUsage` literal, `billing` was declared required. Go back and make it `.nullable().optional()`.
+Expected: all tests pass, and `packages/shared` typechecks with no output.
+
+`apps/server` does not typecheck clean after this task, and it must not. It reports exactly one error:
+
+```
+apps/server/src/services/costs.ts(74,7): error TS2322: Type 'CostStatusValue' is not assignable to type '"reported" | "estimated" | "unpriced"'.
+```
+
+That narrow union is the Drizzle `cost_status` enum at `packages/db/src/schema.ts:124`. Task 2 adds `included` to it and clears this error. Do not widen the column type here, and do not cast the value to silence it: Task 2 owns that file and its generated migration. Any other error is yours. If the typecheck names a `RunUsage` literal, `billing` was declared required. Go back and make it `.nullable().optional()`.
 
 - [ ] **Step 5: Commit**
 
