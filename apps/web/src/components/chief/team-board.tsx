@@ -52,6 +52,11 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
    * duplicate or drop. The position is what makes a row distinct on a list that never reorders.
    */
   const hireKey = (index: number) => `${hires[index]?.roleKey ?? "hire"}-${index}`;
+  /**
+   * P11b D2: the one thing a project hands over. An initiative sends none: its key results are how we will know,
+   * and the agreed tree above this board already says them.
+   */
+  const deliverable = subject.deliverable ?? null;
   const isOut = (index: number) => benched.has(hireKey(index));
   const benchedNames = hires.filter((_, index) => isOut(index)).map((hire) => hire.name);
   const onBoardNames = hires.filter((_, index) => !isOut(index)).map((hire) => hire.name);
@@ -93,6 +98,12 @@ export function TeamBoard({ approval, companyId, keyResults = [], onActed }: Tea
         <h2 className="text-[15px] font-medium leading-[21px] text-foreground">{approval.title}</h2>
         {subject.budgetCents > 0 ? <p className="text-[12px] leading-[17px] tabular-nums text-muted-foreground">{t("team.budget", { amount: formatMoney(subject.budgetCents) })}</p> : null}
       </div>
+      {deliverable ? (
+        <section className="flex flex-col gap-1" data-testid="team-deliverable">
+          <h3 className="text-[12px] font-medium leading-[17px] text-muted-foreground">{t("team.handOver")}</h3>
+          <p className="text-[13px] leading-[19px] text-foreground">{deliverable}</p>
+        </section>
+      ) : null}
       <ul aria-label={t("team.hires")} className="grid gap-2 sm:grid-cols-2">
         {hires.map((hire, index) => {
           const isBenched = benched.has(hireKey(index));

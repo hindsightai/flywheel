@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import type { ChiefState, TaskThread } from "@hindsight-os/shared";
-import { accessRequest, activity, api, assumption, chiefState, comment, company, draftTreeRoutes, finding, harnessList, ids, orgProposalApproval, secondTask, taskDetail, toolConnection } from "@/test/fixtures";
+import { accessRequest, activity, api, assumption, chiefState, comment, company, draftTreeRoutes, finding, harnessList, ids, orgProposalApproval, projectPlanApproval, secondTask, taskDetail, toolConnection } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { OnboardingProcess, PROCESS_STEPS, stepForStage } from "./onboarding-process";
+import { OnboardingProcess, stepForStage, stepsFor } from "./onboarding-process";
 
 jest.mock("@/lib/run-stream", () => ({ useRunStream: jest.fn(() => ({ events: [], transport: "sse" })) }));
 
@@ -28,16 +28,33 @@ const stepStates = () => within(screen.getByTestId("process-stepper")).getAllByR
 const PLACEHOLDER = /not set|—|placeholder|nobody yet|no key results|no team/i;
 
 describe("stepForStage", () => {
-  it("maps every orientation stage onto one of the five steps", () => {
-    expect(stepForStage("objective")).toBe("objective");
-    expect(stepForStage("details")).toBe("objective");
-    expect(stepForStage("research")).toBe("research");
-    expect(stepForStage("okr")).toBe("keyResults");
-    expect(stepForStage("team_pending")).toBe("team");
-    expect(stepForStage("team")).toBe("team");
-    expect(stepForStage("running")).toBe("go");
-    expect(stepForStage("complete")).toBe("go");
-    expect(PROCESS_STEPS).toEqual(["objective", "research", "keyResults", "team", "go"]);
+  it("maps every orientation stage onto one of the five initiative steps", () => {
+    expect(stepForStage("objective", "initiative")).toBe("objective");
+    expect(stepForStage("details", "initiative")).toBe("objective");
+    expect(stepForStage("research", "initiative")).toBe("research");
+    expect(stepForStage("okr", "initiative")).toBe("keyResults");
+    expect(stepForStage("team_pending", "initiative")).toBe("team");
+    expect(stepForStage("team", "initiative")).toBe("team");
+    expect(stepForStage("running", "initiative")).toBe("go");
+    expect(stepForStage("complete", "initiative")).toBe("go");
+    expect(stepsFor("initiative")).toEqual(["objective", "research", "keyResults", "team", "go"]);
+  });
+
+  /**
+   * D2: a project has no key results, so it has no key-results step. Four steps, and the plan is the third.
+   * A null shape is every company before the handoff, which is still on step one either way.
+   */
+  it("gives a project four steps and calls the third one the plan", () => {
+    expect(stepsFor("project")).toEqual(["objective", "research", "plan", "go"]);
+    expect(stepForStage("objective", "project")).toBe("objective");
+    expect(stepForStage("details", "project")).toBe("objective");
+    expect(stepForStage("research", "project")).toBe("research");
+    expect(stepForStage("team", "project")).toBe("plan");
+    expect(stepForStage("team_pending", "project")).toBe("plan");
+    expect(stepForStage("okr", "project")).toBe("plan");
+    expect(stepForStage("running", "project")).toBe("go");
+    expect(stepForStage("complete", "project")).toBe("go");
+    expect(stepsFor(null)).toEqual(["objective", "research", "keyResults", "team", "go"]);
   });
 });
 
@@ -197,5 +214,52 @@ describe("OnboardingProcess", () => {
     renderProcess(chiefState({ stage: "team", proposal: orgProposalApproval(), accessRequests: [] }));
     await waitFor(() => expect(screen.getByTestId("team-board")).toBeInTheDocument());
     expect(screen.queryByRole("region", { name: "Your team" })).toBeNull();
+  });
+
+  /** The project path never passes `okr` or `team_pending`, so the plan is what sits on the desk at `team`. */
+  it("at team on a project: three of four, the plan on the desk, and no agreed-objective line", async () => {
+    mockFetch(routes());
+    renderProcess(chiefState({ stage: "team", shape: "project", shapeBecause: "One set of battlecards.", proposal: projectPlanApproval(), accessRequests: [] }));
+    expect(screen.getByTestId("process-stepper")).toHaveTextContent("3 of 4");
+    // A done step shows a tick in place of its number, so the first two read as the name alone.
+    expect(within(screen.getByTestId("process-stepper")).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Objective", "Research", "3Plan", "4Go"]);
+    expect(stepStates()).toEqual(["done", "done", "current", "todo"]);
+    const board = await screen.findByTestId("team-board");
+    expect(board).toHaveTextContent("What we hand over");
+    expect(board).toHaveTextContent("A battlecard for each of the three named competitors");
+    expect(screen.queryByTestId("okr-summary")).toBeNull();
+    expect(screen.queryByTestId("okr-board")).toBeNull();
+    expect(within(board).getByRole("button", { name: "Approve the team" })).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-process")).not.toHaveTextContent(PLACEHOLDER);
+  });
+
+  /**
+   * D1: she names her choice and says why, and the Boss reads it on the page as well as in the conversation. Her
+   * reason is stored on the orientation, so the page is where it stops being a message he has scrolled past.
+   */
+  it("names the shape and her reason under the steps", () => {
+    mockFetch(routes());
+    renderProcess(chiefState({ stage: "research", shape: "project", shapeBecause: "He asked for one set of battlecards.", draftGoal: null, accessRequests: [] }));
+    const line = screen.getByTestId("process-shape");
+    expect(line).toHaveTextContent("This company is a project: one job, with one thing to hand you.");
+    expect(line).toHaveTextContent("He asked for one set of battlecards.");
+  });
+
+  it("says nothing about the shape before she has picked one", () => {
+    mockFetch(routes());
+    renderProcess(chiefState({ stage: "objective", shape: null, shapeBecause: null, draftGoal: null, accessRequests: [] }));
+    expect(screen.queryByTestId("process-shape")).toBeNull();
+    expect(screen.getByTestId("process-stepper")).toHaveTextContent("1 of 5");
+  });
+
+  /** An initiative's board is untouched: the numbers are still how we will know. */
+  it("at team on an initiative the agreed objective and the owned numbers are still there", async () => {
+    mockFetch(routes());
+    renderProcess(chiefState({ stage: "team", shape: "initiative", proposal: orgProposalApproval(), accessRequests: [] }));
+    expect(screen.getByTestId("process-stepper")).toHaveTextContent("4 of 5");
+    expect(await screen.findByTestId("okr-summary")).toHaveTextContent("Agreed objective");
+    const board = await screen.findByTestId("team-board");
+    expect(board).not.toHaveTextContent("What we hand over");
+    await waitFor(() => expect(within(board).getAllByTestId("team-hire")[0]).toHaveTextContent("Owns Returning viewers per video"));
   });
 });

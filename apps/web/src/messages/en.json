@@ -3727,6 +3727,7 @@
       "sendDecline": "Decline",
       "keepLooking": "Keep looking",
       "hired": "Hired",
+      "handOver": "What we hand over",
       "orphanedNumbers": "{names} owned a number. Leave them off and that number has no owner."
     },
     "teamNow": {
@@ -3748,8 +3749,13 @@
         "objective": "Objective",
         "research": "Research",
         "keyResults": "Key results",
+        "plan": "Plan",
         "team": "Team",
         "go": "Go"
+      },
+      "shape": {
+        "initiative": "This company is an initiative: it runs on, and we measure it.",
+        "project": "This company is a project: one job, with one thing to hand you."
       },
       "agreedObjective": "Agreed objective"
     },

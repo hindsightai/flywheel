@@ -350,6 +350,12 @@
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
+.shapeLine {
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--muted-foreground);
+}
 .steps {
   display: flex;
   flex-wrap: wrap;

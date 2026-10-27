@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, chiefState, comment, ids, orgProposalApproval } from "@/test/fixtures";
+import { api, chiefState, comment, ids, orgProposalApproval, projectPlanApproval } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TeamBoard } from "./team-board";
@@ -115,6 +115,28 @@ describe("TeamBoard", () => {
     expect(calls.some((call) => call.url.endsWith("/chief/messages"))).toBe(false);
     // Theo Park owned a number and is off the board: the cost is named rather than left to be discovered.
     expect(screen.getByTestId("team-orphaned")).toHaveTextContent("Theo Park owned a number. Leave them off and that number has no owner.");
+  });
+
+  /**
+   * D2: a project has no key results, so the board says the one thing it hands over. An initiative hands over
+   * nothing: its key results are how we will know, and the agreed tree above the board already says them.
+   */
+  it("a project plan says what we hand over, above the hires", () => {
+    mockFetch(routes());
+    renderWithProviders(<TeamBoard approval={projectPlanApproval()} companyId={ids.company} />);
+    const board = screen.getByTestId("team-board");
+    const handOver = within(board).getByTestId("team-deliverable");
+    expect(handOver).toHaveTextContent("What we hand over");
+    expect(handOver).toHaveTextContent("A battlecard for each of the three named competitors");
+    expect(handOver.compareDocumentPosition(screen.getByRole("list", { name: "Hires" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hires()).toHaveLength(2);
+    expect(board).not.toHaveTextContent("Owns");
+  });
+
+  it("an initiative's board says nothing about a deliverable", () => {
+    mockFetch(routes());
+    renderBoard();
+    expect(screen.queryByTestId("team-deliverable")).toBeNull();
   });
 
   it("Decline opens a one-line reason and passes it as the decision note; Keep looking closes it", async () => {
