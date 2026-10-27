@@ -31,7 +31,7 @@
 
 ## Two things that will catch you out
 
-**`billing` must be optional on `RunUsage`.** `cacheWriteTokens` uses `.default(0)`, which makes it *required* in the inferred output type, and that is why all twenty-one files holding a `RunUsage` literal name it. Declaring `billing` the same way breaks every one of them, including the annotated fixture at `apps/server/src/test/fixtures.ts:104` and the whole-object `toEqual` assertions at `claude-local/parse.test.ts:15` and `codex-local/parse.test.ts:14`. Declare it `.nullable().optional()` and none of that happens.
+**`billing` must be optional on `RunUsage`.** `cacheWriteTokens` uses `.default(0)`, which makes it *required* in the inferred output type, and that is why every one of the eleven `RunUsage` literals in the repository names it. Declaring `billing` the same way breaks every one of them, including the annotated fixture at `apps/server/src/test/fixtures.ts:104` and the whole-object `toEqual` assertions at `claude-local/parse.test.ts:15` and `codex-local/parse.test.ts:14`. Declare it `.nullable().optional()` and none of that happens.
 
 **A new enum value cannot be used in the transaction that created it.** Drizzle runs every pending migration in one transaction, and Postgres refuses this:
 ```
@@ -157,6 +157,7 @@ export function priceUsage(usage: UsageToPrice): PricedUsage {
 
 ```bash
 cd packages/shared && npx vitest run --maxWorkers=2
+cd "$(git rev-parse --show-toplevel)"
 npx tsc -p packages/shared/tsconfig.json --noEmit && npx tsc -p apps/server/tsconfig.json --noEmit
 ```
 Expected: all tests pass, and no typecheck output. If the typecheck names a `RunUsage` literal, `billing` was declared required. Go back and make it `.nullable().optional()`.
@@ -182,41 +183,63 @@ git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" comm
 
 ## Task 2: the database accepts the new status
 
+**Do not hand-write the migration.** Drizzle's `readMigrationFiles` walks `packages/db/migrations/meta/_journal.json`,
+so a `.sql` file with no journal entry is never applied. The journal holds 62 entries ending at
+`0061_a_count_can_be_exact`, and the precedent commit for it touched three files: the SQL, `meta/0061_snapshot.json`
+and `meta/_journal.json`. `scripts/check-migrations.mjs` does not catch a missing journal entry, so the only sign
+would be Step 4 reporting three labels instead of four, with nothing to say why.
+
 **Files:**
 - Modify: `packages/db/src/schema.ts:124`
-- Create: `packages/db/migrations/0062_a_subscription_run_is_included.sql`
+- Generate: `packages/db/migrations/0062_a_subscription_run_is_included.sql`, `meta/0062_snapshot.json`, `meta/_journal.json`
 
-- [ ] **Step 1: Write the migration**
-
-```sql
--- A run a subscription paid for books zero and says why. `unpriced` keeps its own meaning: nothing could
--- price it. The budget and the spend tile read the two differently, so they are two values.
---
--- Nothing may write 'included' in a migration that could still be pending beside this one. Postgres refuses a
--- new enum value inside the transaction that created it, and Drizzle runs every pending migration in one.
-ALTER TYPE "hindsight_os"."cost_status" ADD VALUE IF NOT EXISTS 'included';
-```
-
-- [ ] **Step 2: Match the schema**
+- [ ] **Step 1: Change the schema first, because the generator reads it**
 
 `packages/db/src/schema.ts:124`:
 ```ts
 export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unpriced", "included"]);
 ```
 
-- [ ] **Step 3: Apply and verify**
+- [ ] **Step 2: Generate the migration**
+
+```bash
+pnpm --filter @hindsight-os/db generate
+git status --porcelain packages/db/migrations
+```
+Expected: three paths changed, a new `00NN_*.sql`, a new `meta/00NN_snapshot.json`, and `meta/_journal.json`.
+
+- [ ] **Step 3: Give it the plan's name and read what it wrote**
+
+Rename the generated `.sql` to `0062_a_subscription_run_is_included.sql`, and set the matching entry's `tag` in
+`meta/_journal.json` to `0062_a_subscription_run_is_included`. Then read the SQL. It must be only:
+
+```sql
+ALTER TYPE "hindsight_os"."cost_status" ADD VALUE 'included';
+```
+
+If it holds anything else, the generator picked up an unrelated schema drift. Stop and find out why before
+applying it. Add this comment at the top of the file:
+
+```sql
+-- Nothing may write 'included' in a migration that could still be pending beside this one. Postgres refuses a
+-- new enum value inside the transaction that created it, and Drizzle runs every pending migration in one. That
+-- is why the restatement in Task 9 is a script.
+```
+
+- [ ] **Step 4: Apply and verify**
 
 ```bash
 pnpm db:migrate
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select enumlabel from pg_enum e join pg_type t on t.oid=e.enumtypid where t.typname='cost_status' order by e.enumsortorder;"
 node scripts/check-migrations.mjs
 ```
-Expected: four labels ending in `included`, and the migration check passing.
+Expected: four labels ending in `included`, and the migration check passing. Three labels means the journal entry
+is missing or misnamed.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit all three files**
 
 ```bash
-git add packages/db/src/schema.ts packages/db/migrations/0062_a_subscription_run_is_included.sql
+git add packages/db/src/schema.ts packages/db/migrations/0062_a_subscription_run_is_included.sql packages/db/migrations/meta/0062_snapshot.json packages/db/migrations/meta/_journal.json
 git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" commit -m "feat(db): cost_status gains included"
 ```
 
@@ -502,8 +525,10 @@ it("resumes every scope the company's numbers now allow, from one raise", async 
 });
 ```
 
-`costEvents` is exported from `@hindsight-os/db`, `cost_cents` is numeric so the update takes a string, and
-`budgets.test.ts` already queries `ctx.db` with drizzle at lines 138 and 199. `createCompany` deletes the
+Add `costEvents` to the existing `@hindsight-os/db` import in `budgets.test.ts`, which today imports only
+`agentWakeupRequests`; `eq` is already imported. `cost_cents` is numeric, so the update takes a string, and
+`budgets.test.ts` already queries `ctx.db` with drizzle at lines 138 and 199. This task needs Task 2 applied
+first, because the test database must accept the `included` label. `createCompany` deletes the
 policies the create wrote (`test/fixtures.ts:70`), so the two PUTs are the only policies in play.
 
 - [ ] **Step 3: Run it and watch it fail**
