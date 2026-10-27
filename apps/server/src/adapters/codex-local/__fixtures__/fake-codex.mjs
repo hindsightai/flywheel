@@ -3,11 +3,28 @@
 // FAKE_CODEX_FIXTURE: the .jsonl to replay (default events.jsonl beside this file). FAKE_CODEX_RECORD: where to write {argv, stdin, env}.
 // FAKE_CODEX_EXIT: exit code (default 0). FAKE_CODEX_DELAY_MS: pause between lines (default 0), so an abort can land mid-replay.
 // FAKE_CODEX_STALE_RESUME=1: when argv carries `resume`, behave like a CLI that no longer has the thread (stderr only, exit 1, no stream).
-import { readFileSync, writeFileSync } from "node:fs";
+// FAKE_CODEX_LOGIN: the method `login status` reports (default ChatGPT; "none" answers signed out). FAKE_CODEX_LOGIN_COUNT: a file that counts the asks.
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// `codex login status` reads no stdin and must answer before the replay below waits for one. The real CLI writes
+// the line to stderr, so this does too. FAKE_CODEX_LOGIN names the method ("none" is a CLI that is signed out);
+// FAKE_CODEX_LOGIN_COUNT is a file this appends to once per ask. Both come from the parent env, because execFile
+// passes no env of its own.
+if (process.argv[2] === "login") {
+  if (process.env.FAKE_CODEX_LOGIN_COUNT) appendFileSync(process.env.FAKE_CODEX_LOGIN_COUNT, "1");
+  const method = process.env.FAKE_CODEX_LOGIN ?? "ChatGPT";
+  if (method === "none") {
+    process.stderr.write("Not logged in. Run codex login.\n");
+    process.exit(1);
+  }
+  process.stderr.write(`Logged in using ${method}\n`);
+  process.exit(0);
+}
+
 const fixture = process.env.FAKE_CODEX_FIXTURE ?? join(here, "events.jsonl");
 const delay = Number(process.env.FAKE_CODEX_DELAY_MS ?? "0");
 let stdin = "";

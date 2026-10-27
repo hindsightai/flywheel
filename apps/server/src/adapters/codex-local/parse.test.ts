@@ -11,7 +11,7 @@ describe("codex JSONL parser", () => {
     const r = p.result();
     expect(r.sessionId).toBe("01a153c1-ec55-7c11-a90e-fb0eda657b1c");
     expect(r.summary).toBe("Posted the hook as a comment.");
-    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, cacheWriteTokens: 0, model: null, provider: "openai" });
+    expect(r.usage).toEqual({ inputTokens: 1200, outputTokens: 80, cachedInputTokens: 300, cacheWriteTokens: 0, model: null, provider: "openai", billing: null });
     expect(r.started).toBe(true);
     expect(r.terminal).toBe(true);
     expect(r.failureCode).toBeNull();
@@ -37,6 +37,30 @@ describe("codex JSONL parser", () => {
     const p = createCodexStreamParser(() => {}, null);
     for (const line of fixture.split("\n")) p.feed(`${line}\n`);
     expect(p.result().usage).toMatchObject({ model: null });
+  });
+
+  /**
+   * Codex's stream never says who pays, the same way it never names the model. `codex login status` is the only
+   * source, so the adapter passes the billing to the parser beside the model.
+   */
+  it("takes the billing the adapter learned from the login, because the stream never says", () => {
+    expect(fixture).not.toContain("ChatGPT");
+    const p = createCodexStreamParser(() => {}, "gpt-5-codex", "subscription");
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ model: "gpt-5-codex", billing: "subscription" });
+  });
+
+  it("reports api billing when the login used a key", () => {
+    const p = createCodexStreamParser(() => {}, "gpt-5-codex", "api");
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ billing: "api" });
+  });
+
+  /** The login check can fail or time out. Then nobody knows who pays, and the run says so. */
+  it("leaves the billing null when the login method was not established", () => {
+    const p = createCodexStreamParser(() => {}, null, null);
+    for (const line of fixture.split("\n")) p.feed(`${line}\n`);
+    expect(p.result().usage).toMatchObject({ billing: null });
   });
   it("handles chunk boundaries inside a line", () => {
     const p = createCodexStreamParser(() => {});

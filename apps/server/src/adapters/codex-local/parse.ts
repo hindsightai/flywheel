@@ -84,8 +84,12 @@ interface CodexItem {
  * every Codex run reached `priceUsage` unpriceable and a Codex-only company could never trip its budget cap:
  * one walk counted 26 Claude runs at $70.16 and ignored 153 Codex runs. Null stays null when the operator left
  * the model empty and codex used its CLI default, which is a thing nobody here can know.
+ *
+ * `billing` is the same kind of fact and comes the same way. The stream never says who pays, so the adapter asks
+ * `codex login status` and passes the answer to this parser. A subscription run then prices as `included` at zero.
+ * Null means the login check did not answer, and pricing treats the run as it always did.
  */
-export function createCodexStreamParser(emit: Emit, model: string | null = null) {
+export function createCodexStreamParser(emit: Emit, model: string | null = null, billing: "subscription" | "api" | null = null) {
   let buffer = "";
   const state: CodexParseResult = { sessionId: null, usage: null, summary: null, started: false, terminal: false, failureCode: null, failureMessage: null, retryNotBefore: null, records: 0 };
 
@@ -96,7 +100,7 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null)
     const cached = nonNegInt(u.cached_input_tokens) ?? 0;
     const output = nonNegInt(u.output_tokens);
     if (input === null || output === null || cached > input) return null; // Paperclip validates the triple before trusting it
-    return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: 0, model, provider: "openai" }; // codex counts cache hits inside input_tokens
+    return { inputTokens: input - cached, outputTokens: output, cachedInputTokens: cached, cacheWriteTokens: 0, model, provider: "openai", billing }; // codex counts cache hits inside input_tokens
   }
 
   function fail(raw: string): void {

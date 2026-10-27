@@ -52,6 +52,14 @@ async function codexLoginStatus(path: string, timeoutMs: number): Promise<{ stat
   }
 }
 
+/**
+ * Who pays for this run. `codexLoginStatus` puts the method in `account`: "ChatGPT" is the subscription the
+ * operator already bought, and "an API key" is billed per token. `detail` is null on a signed-in machine, so
+ * reading it would report nothing for every healthy run. A method this adapter does not know stays null, and
+ * pricing then treats the run as it always did.
+ */
+export const billingOf = (account: string | null): "subscription" | "api" | null => (account === null ? null : /chatgpt/i.test(account) ? "subscription" : /api key/i.test(account) ? "api" : null);
+
 async function helloProbe(path: string, timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -75,9 +83,10 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
 
   /** One spawn of the CLI; the stale-session fallback in execute() may call it twice. The charter leads the prompt only on a fresh thread (no flag for it in codex exec). */
-  async function runOnce(ctx: AdapterExecutionContext, config: CodexConfig, path: string, cwd: string, forceFreshSession: boolean): Promise<{ r: SpawnResult; s: CodexParseResult }> {
-    // The model the adapter asked for, so the usage it parses can be priced. Codex's stream never says which.
-    const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config));
+  async function runOnce(ctx: AdapterExecutionContext, config: CodexConfig, path: string, cwd: string, forceFreshSession: boolean, billing: "subscription" | "api" | null): Promise<{ r: SpawnResult; s: CodexParseResult }> {
+    // The model the adapter asked for and the login that pays, so the usage it parses can be priced. Codex's
+    // stream says neither.
+    const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config), billing);
     let sessionAnnounced = false;
     const resumed = shouldResumeCodex(ctx.session, cwd, forceFreshSession);
     const prompt = ctx.systemPrompt && !resumed ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt;
@@ -151,13 +160,18 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       if (!path) return failed("configuration", "The codex CLI is not on PATH");
       const cwd = typeof config.cwd === "string" && config.cwd ? config.cwd : ctx.defaultCwd;
       const resumed = shouldResumeCodex(ctx.session, cwd, ctx.forceFreshSession);
-      let attempt = await runOnce(ctx, config, path, cwd, ctx.forceFreshSession);
+      // One `codex login status` per run, before the first spawn, so the stale-session retry below does not ask
+      // twice. It costs one process and about a tenth of a second against a run that lasts minutes, and it spends
+      // no tokens. The adapter does not cache it: the operator can sign in a different way between two runs, and a
+      // stale answer here prices a free run or hides a paid one.
+      const billing = billingOf((await codexLoginStatus(path, probeTimeoutMs)).account);
+      let attempt = await runOnce(ctx, config, path, cwd, ctx.forceFreshSession, billing);
       let resumeFallback = false;
       // A thread codex no longer has: `resume <id>` exits non-zero with stderr only and no record. Once more, fresh (with the charter).
       if (resumed && !ctx.signal.aborted && !attempt.r.spawnError && attempt.r.exitCode !== 0 && attempt.s.records === 0) {
         resumeFallback = true;
         await ctx.onEvent("adapter", { phase: "resume_fallback", sessionId: ctx.session!.id, exitCode: attempt.r.exitCode });
-        attempt = await runOnce(ctx, config, path, cwd, true);
+        attempt = await runOnce(ctx, config, path, cwd, true, billing);
       }
       const { r, s } = attempt;
       if (r.spawnError) return failed("adapter_failed", r.spawnError);

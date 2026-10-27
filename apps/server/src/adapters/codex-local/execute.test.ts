@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeContext } from "../test-support";
-import { createCodexLocalAdapter } from "./index";
+import { billingOf, createCodexLocalAdapter } from "./index";
 
 const fakeCodex = fileURLToPath(new URL("./__fixtures__/fake-codex.mjs", import.meta.url));
 const crashedFixture = fileURLToPath(new URL("./__fixtures__/crashed.jsonl", import.meta.url));
@@ -51,12 +51,84 @@ describe("codex_local execute", () => {
     expect(seen.argv).not.toContain("resume");
     expect(seen.stdin).toBe("You are Wren.\n\nWrite the hook");
   });
+  /**
+   * The login method decides whether the run costs money, and the CLI is the only source. `codex login status`
+   * reads process.env, so these tests set the fake CLI's answer there and put it back after.
+   */
+  const withEnv = async <T>(vars: Record<string, string>, run: () => Promise<T>): Promise<T> => {
+    const before: Record<string, string | undefined> = {};
+    for (const [key, value] of Object.entries(vars)) {
+      before[key] = process.env[key];
+      process.env[key] = value;
+    }
+    try {
+      return await run();
+    } finally {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  };
+
+  it("asks the CLI how it is signed in, so a ChatGPT login books the run as a subscription", async () => {
+    const ctx = makeContext({ config: { command: fakeCodex } });
+    const r = await createCodexLocalAdapter().execute(ctx);
+    expect(r.usage).toMatchObject({ billing: "subscription" });
+  });
+
+  it("reports an API key login as a run the provider bills per token", async () => {
+    const ctx = makeContext({ config: { command: fakeCodex } });
+    const r = await withEnv({ FAKE_CODEX_LOGIN: "an API key" }, () => createCodexLocalAdapter().execute(ctx));
+    expect(r.usage).toMatchObject({ billing: "api" });
+  });
+
+  /** A method nobody recognises, and a check that failed, both mean the same thing: we do not know who pays. */
+  it("leaves the billing null when the login names a method this adapter does not know", async () => {
+    const ctx = makeContext({ config: { command: fakeCodex } });
+    const r = await withEnv({ FAKE_CODEX_LOGIN: "a device code" }, () => createCodexLocalAdapter().execute(ctx));
+    expect(r.usage).toMatchObject({ billing: null });
+  });
+
+  it("leaves the billing null when the login check fails", async () => {
+    const ctx = makeContext({ config: { command: fakeCodex } });
+    const r = await withEnv({ FAKE_CODEX_LOGIN: "none" }, () => createCodexLocalAdapter().execute(ctx));
+    expect(r.usage).toMatchObject({ billing: null });
+  });
+
+  /** One extra process per run is the price of this answer. The stale-session retry must not double it. */
+  it("asks the login once, even when a stale thread forces a second spawn", async () => {
+    const count = join(mkdtempSync(join(tmpdir(), "fake-codex-")), "logins");
+    const ctx = makeContext({ config: { command: fakeCodex }, session: { id: "thr_gone", cwd: null }, env: { FAKE_CODEX_STALE_RESUME: "1" } });
+    const r = await withEnv({ FAKE_CODEX_LOGIN_COUNT: count }, () => createCodexLocalAdapter().execute(ctx));
+    expect(r).toMatchObject({ failureCode: null, result: { resumeFallback: true } });
+    expect(ctx.pids).toHaveLength(2);
+    expect(readFileSync(count, "utf8")).toBe("1");
+  });
+
   it("an abort mid-replay is cancelled", async () => {
     const controller = new AbortController();
     const ctx = makeContext({ config: { command: fakeCodex }, env: { FAKE_CODEX_DELAY_MS: "200" }, signal: controller.signal });
     setTimeout(() => controller.abort(), 300);
     const r = await createCodexLocalAdapter().execute(ctx);
     expect(r.failureCode).toBe("cancelled");
+  });
+});
+
+/**
+ * `codexLoginStatus` puts the method in `account`, and `detail` is null whenever the machine is signed in. Reading
+ * `detail` would report nothing for every healthy run, so this reads `account`.
+ */
+describe("codex_local billing", () => {
+  it("reads the method out of the account line, whatever its case", () => {
+    expect(billingOf("ChatGPT")).toBe("subscription");
+    expect(billingOf("chatgpt")).toBe("subscription");
+    expect(billingOf("an API key")).toBe("api");
+    expect(billingOf("an api key")).toBe("api");
+  });
+  it("answers null for no account and for a method it does not know", () => {
+    expect(billingOf(null)).toBeNull();
+    expect(billingOf("a device code")).toBeNull();
   });
 });
 
