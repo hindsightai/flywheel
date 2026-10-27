@@ -4,7 +4,7 @@
 
 **Goal:** A run paid for by a subscription costs nothing, says so, and never stops the company.
 
-**Architecture:** Both CLIs already report how they were billed. Claude's init record carries `apiKeySource`, where `"none"` means the user's login paid. Codex's `login status` prints "Logged in using ChatGPT". Each adapter puts that on `RunUsage.billing`; `priceUsage` turns a subscription run into a new cost status, `included`, with zero cents. `included` means "free, and we know it"; `unpriced` keeps its existing meaning of "we could not price this". Because an included event books zero, every existing budget check passes through unchanged and a subscription company simply never approaches its cap.
+**Architecture:** Both CLIs already report how they were billed. Claude's init record carries `apiKeySource`, where `"none"` means the user's login paid. Codex's `login status` prints "Logged in using ChatGPT". Each adapter puts that on `RunUsage.billing`, the run finisher carries it into `priceUsage`, and a subscription run books a new cost status, `included`, at zero cents. `included` means "free, and we know it"; `unpriced` keeps its existing meaning of "we could not price this". Because an included event books zero, every existing budget check passes through unchanged and a subscription company never approaches its cap.
 
 **Tech Stack:** TypeScript 5.9 strict with `exactOptionalPropertyTypes`, Zod 4, Drizzle + postgres.js (schema `hindsight_os`), Vitest (server and packages), Jest (web).
 
@@ -29,32 +29,42 @@
   Never add a `Co-Authored-By` trailer of any kind.
 - Writing style for every comment, test name and commit message: Simplified Technical English at about 80%. Sentences under twenty words. Active voice. No em dashes. No "X, not Y". No metaphor.
 
+## Two things that will catch you out
+
+**`billing` must be optional on `RunUsage`.** `cacheWriteTokens` uses `.default(0)`, which makes it *required* in the inferred output type, and that is why all twenty-one files holding a `RunUsage` literal name it. Declaring `billing` the same way breaks every one of them, including the annotated fixture at `apps/server/src/test/fixtures.ts:104` and the whole-object `toEqual` assertions at `claude-local/parse.test.ts:15` and `codex-local/parse.test.ts:14`. Declare it `.nullable().optional()` and none of that happens.
+
+**A new enum value cannot be used in the transaction that created it.** Drizzle runs every pending migration in one transaction, and Postgres refuses this:
+```
+ERROR:  unsafe use of new value "included" of enum type hindsight_os.cost_status
+HINT:  New enum values must be committed before they can be used.
+```
+So nothing that writes `'included'` may live in a migration file that could be pending alongside the one adding it. That is why the restatement in Task 9 is a script and not a migration.
+
 ## File structure
 
 **Shared contract** — what a billed run is, and what pricing answers.
-- Modify `packages/shared/src/api/costs.ts` — add `included` to `CostStatus`; add `includedEventCount` to `CostSummary`.
-- Modify `packages/shared/src/api/runtime.ts` — add `billing` to `RunUsage`.
+- Modify `packages/shared/src/api/costs.ts:4` — `CostStatus` gains `included`; `CostSummary` gains `includedEventCount`.
+- Modify `packages/shared/src/api/runtime.ts:167-177` — `RunUsage` gains an optional `billing`.
 - Modify `packages/shared/src/pricing/price.ts` — a subscription run is `included` at zero.
-- Modify `packages/shared/src/api/overview.ts` — add `includedRunsMonth`.
+- Modify `packages/shared/src/api/overview.ts` — `Overview` gains `includedRunsMonth`.
 
-**Database** — the enum the status column accepts, and the history correction.
-- Modify `packages/db/src/schema.ts:124` — `costStatus` gains `included`.
+**Database** — the enum the status column accepts.
+- Modify `packages/db/src/schema.ts:124`.
 - Create `packages/db/migrations/0062_a_subscription_run_is_included.sql`.
-- Create `packages/db/migrations/0063_restate_subscription_spend.sql`.
 
-**Adapters** — each reports the billing its own CLI names.
-- Modify `apps/server/src/adapters/claude-local/parse.ts` — `apiKeySource` becomes `billing` on the usage.
-- Modify `apps/server/src/adapters/codex-local/index.ts` — thread the login method into the parser.
-- Modify `apps/server/src/adapters/codex-local/parse.ts` — take `billing` beside the `model` added in `978d3b1`.
-
-**Server** — counting, and the resume.
-- Modify `apps/server/src/repos/cost-events.ts` — count included events separately from unpriced ones.
-- Modify `apps/server/src/services/overview.ts` — carry the included count.
-- Modify `apps/server/src/services/budgets.ts` — raising any cap reconsiders every policy in the company.
+**Server** — carrying the billing, counting it, and the resume.
+- Modify `apps/server/src/services/costs.ts:101-109` — the load-bearing line. Without it nothing changes in production.
+- Modify `apps/server/src/adapters/claude-local/parse.ts:118,161`.
+- Modify `apps/server/src/adapters/codex-local/index.ts` and `parse.ts`.
+- Modify `apps/server/src/repos/cost-events.ts:64` — the shared `aggregate`.
+- Modify `apps/server/src/services/overview.ts`.
+- Modify `apps/server/src/services/budgets.ts:258,266`.
 
 **Web** — what the Boss reads.
-- Modify `apps/web/src/components/overview/overview-page.tsx` — the spend tile says what a subscription covered.
-- Modify `apps/web/src/messages/en.json` — the copy.
+- Modify `apps/web/src/components/overview/overview-page.tsx`, `apps/web/src/messages/en.json`, `apps/web/src/test/fixtures.ts:986`.
+
+**One-off** — the correction, outside the migration directory on purpose.
+- Create `scripts/restate-subscription-spend.mjs`.
 
 ---
 
@@ -64,13 +74,13 @@ A subscription run is free and we know it. An unpriced run is one we could not p
 
 **Files:**
 - Modify: `packages/shared/src/api/costs.ts:4`
-- Modify: `packages/shared/src/pricing/price.ts`
 - Modify: `packages/shared/src/api/runtime.ts:167-177`
+- Modify: `packages/shared/src/pricing/price.ts`
 - Test: `packages/shared/src/pricing/price.test.ts`
 
 - [ ] **Step 1: Write the failing test**
 
-In `packages/shared/src/pricing/price.test.ts`, add:
+Append to `packages/shared/src/pricing/price.test.ts`:
 
 ```ts
 /**
@@ -80,7 +90,7 @@ In `packages/shared/src/pricing/price.test.ts`, add:
 describe("a subscription run", () => {
   const tokens = { inputTokens: 1000, outputTokens: 500, cachedInputTokens: 0, cacheWriteTokens: 0 };
 
-  it("is included at zero, whatever the adapter reported it would have cost", () => {
+  it("is included at zero, whatever the adapter said it would have cost", () => {
     const priced = priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", billing: "subscription", reportedCostCents: 243 });
     expect(priced).toEqual({ status: "included", costCents: 0, pricing: null });
   });
@@ -95,7 +105,7 @@ describe("a subscription run", () => {
   });
 
   it("prices a run whose billing nothing reported the way it always did", () => {
-    expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", billing: null, reportedCostCents: 243 }).status).toBe("reported");
+    expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", reportedCostCents: 243 }).status).toBe("reported");
   });
 });
 ```
@@ -109,20 +119,19 @@ Expected: FAIL. TypeScript refuses `billing` on `UsageToPrice`.
 
 - [ ] **Step 3: Add the status and the field**
 
-In `packages/shared/src/api/costs.ts:4`:
+`packages/shared/src/api/costs.ts:4`:
 ```ts
 /** `included`: a subscription already paid for it, so there is no marginal cost. `unpriced`: nothing could price it. */
 export const CostStatus = z.enum(["reported", "estimated", "unpriced", "included"]);
 ```
 
-In `packages/shared/src/api/runtime.ts`, inside `RunUsage`:
+`packages/shared/src/api/runtime.ts`, inside `RunUsage`. **Optional, never defaulted**, for the reason at the top of this plan:
 ```ts
-    /** How the run was paid for, as its own CLI reported it. Null when the adapter cannot tell. */
-    billing: z.enum(["subscription", "api"]).nullable().default(null),
+    /** How the run was paid for, as its own CLI reported it. Absent when the adapter cannot tell. */
+    billing: z.enum(["subscription", "api"]).nullable().optional(),
 ```
 
-In `packages/shared/src/pricing/price.ts`, add `billing` to `UsageToPrice`, widen `CostStatusValue`, and make it the first question `priceUsage` asks:
-
+`packages/shared/src/pricing/price.ts`:
 ```ts
 export type CostStatusValue = "reported" | "estimated" | "unpriced" | "included";
 
@@ -148,16 +157,13 @@ export function priceUsage(usage: UsageToPrice): PricedUsage {
 
 ```bash
 cd packages/shared && npx vitest run --maxWorkers=2
+npx tsc -p packages/shared/tsconfig.json --noEmit && npx tsc -p apps/server/tsconfig.json --noEmit
 ```
-Expected: PASS, all files.
+Expected: all tests pass, and no typecheck output. If the typecheck names a `RunUsage` literal, `billing` was declared required. Go back and make it `.nullable().optional()`.
 
 - [ ] **Step 5: Commit**
 
-```bash
-git add packages/shared/src/api/costs.ts packages/shared/src/api/runtime.ts packages/shared/src/pricing/price.ts packages/shared/src/pricing/price.test.ts
-git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" commit -F /tmp/t1.txt
-```
-with `/tmp/t1.txt`:
+`/tmp/t1.txt`:
 ```
 feat(pricing): a run a subscription paid for is included, not reported
 
@@ -166,6 +172,10 @@ operator is not charged that, so counting it stopped a company every twenty
 minutes on money nobody spent. A subscription run books zero, and books it as
 `included`: free and known to be free, which the budget must tell apart from
 `unpriced`, where nothing could price it at all.
+```
+```bash
+git add packages/shared/src/api/costs.ts packages/shared/src/api/runtime.ts packages/shared/src/pricing/price.ts packages/shared/src/pricing/price.test.ts
+git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" commit -F /tmp/t1.txt
 ```
 
 ---
@@ -178,14 +188,16 @@ minutes on money nobody spent. A subscription run books zero, and books it as
 
 - [ ] **Step 1: Write the migration**
 
-`packages/db/migrations/0062_a_subscription_run_is_included.sql`:
 ```sql
 -- A run a subscription paid for books zero and says why. `unpriced` keeps its own meaning: nothing could
 -- price it. The budget and the spend tile read the two differently, so they are two values.
+--
+-- Nothing may write 'included' in a migration that could still be pending beside this one. Postgres refuses a
+-- new enum value inside the transaction that created it, and Drizzle runs every pending migration in one.
 ALTER TYPE "hindsight_os"."cost_status" ADD VALUE IF NOT EXISTS 'included';
 ```
 
-- [ ] **Step 2: Match the schema to it**
+- [ ] **Step 2: Match the schema**
 
 `packages/db/src/schema.ts:124`:
 ```ts
@@ -197,17 +209,11 @@ export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unp
 ```bash
 pnpm db:migrate
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select enumlabel from pg_enum e join pg_type t on t.oid=e.enumtypid where t.typname='cost_status' order by e.enumsortorder;"
+node scripts/check-migrations.mjs
 ```
-Expected: `reported`, `estimated`, `unpriced`, `included`.
+Expected: four labels ending in `included`, and the migration check passing.
 
-- [ ] **Step 4: Typecheck**
-
-```bash
-npx tsc -p packages/db/tsconfig.json --noEmit && npx tsc -p apps/server/tsconfig.json --noEmit
-```
-Expected: no output.
-
-- [ ] **Step 5: Commit**
+- [ ] **Step 4: Commit**
 
 ```bash
 git add packages/db/src/schema.ts packages/db/migrations/0062_a_subscription_run_is_included.sql
@@ -216,52 +222,119 @@ git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" comm
 
 ---
 
-## Task 3: Claude reports how it was billed
+## Task 3: the billing reaches the pricing
 
-The init record already carries `apiKeySource`, and `"none"` means the user's own login paid for the run. The parser reads it and drops it.
+**This is the task the whole plan turns on.** `onRunFinished` builds the pricing input field by field (`apps/server/src/services/costs.ts:101-109`), so it drops anything the adapters add to the usage. Without this step Tasks 4 and 5 pass every unit test and every real run still books `reported`.
 
 **Files:**
-- Modify: `apps/server/src/adapters/claude-local/parse.ts:118`
+- Modify: `apps/server/src/services/costs.ts:101-109`
+- Test: `apps/server/src/services/costs.test.ts`
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+/**
+ * The finisher copies the usage field by field, so a field the adapters set is dropped unless it is named here.
+ * This is the only place the billing can be lost, and losing it means every run still books a price.
+ */
+it("books a finished subscription run as included at zero", async () => {
+  const company = (await createCompany(ctx)) as { id: string };
+  const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+  const run = await startRun(ctx, company.id, agent.id, null);
+  await finishRun(ctx, run.id, {
+    costCents: 243,
+    usage: { provider: "anthropic", model: "claude-opus-5", inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 500, billing: "subscription" },
+  });
+
+  const summary = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs`)).json()) as { costCents: number; includedEventCount: number; eventCount: number };
+  expect(summary).toMatchObject({ costCents: 0, eventCount: 1 });
+});
+
+it("still books an API-key run at the price the adapter reported", async () => {
+  const company = (await createCompany(ctx)) as { id: string };
+  const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+  const run = await startRun(ctx, company.id, agent.id, null);
+  await finishRun(ctx, run.id, {
+    costCents: 243,
+    usage: { provider: "anthropic", model: "claude-opus-5", inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 500, billing: "api" },
+  });
+  expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs`)).json())).toMatchObject({ costCents: 243 });
+});
+```
+
+Read the top of `apps/server/src/services/costs.test.ts` and match its existing imports and context setup.
+
+- [ ] **Step 2: Run it and watch it fail**
+
+```bash
+cd apps/server && npx vitest run src/services/costs.test.ts --maxWorkers=2
+```
+Expected: FAIL. The first test books 243 cents.
+
+- [ ] **Step 3: Carry the field**
+
+`apps/server/src/services/costs.ts`, in the `usage` object passed to `book`:
+```ts
+          // Named here or lost here: this object is built field by field, so the adapters' billing reaches
+          // pricing only because this line exists. The manual `book()` call below needs nothing, because
+          // `UsageToPrice.billing` is optional and a hand-written event has no CLI to have reported one.
+          billing: usage?.billing ?? null,
+```
+
+- [ ] **Step 4: Run it and watch it pass**
+
+```bash
+cd apps/server && npx vitest run src/services/costs.test.ts --maxWorkers=2
+```
+
+- [ ] **Step 5: Commit**
+
+---
+
+## Task 4: Claude reports how it was billed
+
+The init record already carries `apiKeySource`, captured at `parse.ts:118`. The usage is built in one place, `parse.ts:161`. The fixture `__fixtures__/stream.jsonl` already contains `"apiKeySource":"none"`, so the existing tests will start seeing the new field.
+
+**Files:**
+- Modify: `apps/server/src/adapters/claude-local/parse.ts:161`
 - Test: `apps/server/src/adapters/claude-local/parse.test.ts`
 
 - [ ] **Step 1: Write the failing test**
 
 ```ts
 /**
- * `apiKeySource: "none"` is the CLI saying the user's login paid for this run. Every run on the Boss's instance
- * says it, and each was booked at an API list price he was never charged.
+ * `apiKeySource: "none"` is the CLI saying the user's own login paid for this run. Every run event on the
+ * Boss's instance says it, and each was booked at an API list price he was never charged.
  */
-it("reports a run on the user's own login as paid by a subscription", () => {
+it("reads the user's own login as a subscription, from the fixture's own init record", () => {
+  expect(fixture).toContain('"apiKeySource":"none"');
   const p = createClaudeStreamParser(() => {});
-  p.feed(`${JSON.stringify({ type: "system", subtype: "init", model: "claude-opus-5", apiKeySource: "none" })}\n`);
-  p.feed(`${JSON.stringify({ type: "result", total_cost_usd: 2.43, usage: { input_tokens: 10, output_tokens: 5 } })}\n`);
+  for (const line of fixture.split("\n")) p.feed(`${line}\n`);
   expect(p.result().usage).toMatchObject({ billing: "subscription" });
 });
 
-it("reports a run on an API key as paid by the API", () => {
+it("reads a named key as billed by the API", () => {
   const p = createClaudeStreamParser(() => {});
-  p.feed(`${JSON.stringify({ type: "system", subtype: "init", model: "claude-opus-5", apiKeySource: "ANTHROPIC_API_KEY" })}\n`);
-  p.feed(`${JSON.stringify({ type: "result", total_cost_usd: 2.43, usage: { input_tokens: 10, output_tokens: 5 } })}\n`);
+  for (const line of fixture.replace('"apiKeySource":"none"', '"apiKeySource":"ANTHROPIC_API_KEY"').split("\n")) p.feed(`${line}\n`);
   expect(p.result().usage).toMatchObject({ billing: "api" });
 });
 ```
-
-Read the fixture in `apps/server/src/adapters/claude-local/__fixtures__/` first and match its real record shape rather than the sketch above.
 
 - [ ] **Step 2: Run it and watch it fail**
 
 ```bash
 cd apps/server && npx vitest run src/adapters/claude-local/parse.test.ts --maxWorkers=2
 ```
+Expected: the two new tests fail. **The existing whole-object assertion at `parse.test.ts:15` also fails**, because `toEqual` now sees an extra key. Add `billing: "subscription"` to that expected object; do not loosen it to `toMatchObject`.
 
 - [ ] **Step 3: Carry it onto the usage**
 
-Where `parse.ts` builds `RunUsage`, set `billing` from the captured `apiKeySource`:
 ```ts
 /** The CLI says `"none"` when the user's login paid. Anything else names the key, which means the API bills it. */
 const billingOf = (apiKeySource: string | null): "subscription" | "api" | null =>
   apiKeySource === null ? null : apiKeySource === "none" ? "subscription" : "api";
 ```
+Add `billing: billingOf(state.apiKeySource)` to the object at `parse.ts:161`.
 
 - [ ] **Step 4: Run it and watch it pass**
 
@@ -273,9 +346,16 @@ cd apps/server && npx vitest run src/adapters/claude-local --maxWorkers=2
 
 ---
 
-## Task 4: Codex reports how it was billed
+## Task 5: Codex reports how it was billed
 
-`codexLoginStatus` in `apps/server/src/adapters/codex-local/index.ts:33` already parses "Logged in using ChatGPT" and "Logged in using an API key". The stream itself says nothing, so the adapter threads it in the same way `978d3b1` threaded the model.
+Codex's stream says nothing about billing, so the adapter must ask. `codexLoginStatus` already parses the method, and it puts it in **`account`**, not `detail`:
+
+```ts
+// apps/server/src/adapters/codex-local/index.ts:44
+return { state: "ready", account: line.match(/logged in using ([^\n.]+)/i)?.[1]?.trim() ?? null, detail: null };
+```
+
+`detail` is null whenever the machine is signed in, so reading `detail` would make every healthy run report nothing. `codexLoginStatus` is also called only from `detect()`; the run path never has it. So `execute()` has to ask for it.
 
 **Files:**
 - Modify: `apps/server/src/adapters/codex-local/parse.ts`
@@ -286,8 +366,8 @@ cd apps/server && npx vitest run src/adapters/claude-local --maxWorkers=2
 
 ```ts
 /**
- * Codex's stream never says who pays, any more than it names the model. The adapter asks `codex login status`
- * and that answer is the only source.
+ * Codex's stream never says who pays, any more than it names the model. `codex login status` is the only
+ * source, and the adapter hands the answer in the same way it hands the model.
  */
 it("takes the billing the adapter learned from the login, because the stream never says", () => {
   expect(fixture).not.toContain("ChatGPT");
@@ -303,22 +383,26 @@ it("leaves the billing null when the login method was not established", () => {
 });
 ```
 
+The existing whole-object assertion at `codex-local/parse.test.ts:14` will also need `billing` added.
+
 - [ ] **Step 2: Run it and watch it fail**
 
-```bash
-cd apps/server && npx vitest run src/adapters/codex-local/parse.test.ts --maxWorkers=2
-```
-
-- [ ] **Step 3: Widen the parser and pass it from the adapter**
+- [ ] **Step 3: Widen the parser, and ask the CLI once per run**
 
 `createCodexStreamParser(emit, model = null, billing = null)`, carried onto the usage beside `model`.
 
-In `index.ts`, derive it once from `codexLoginStatus`'s `detail` and give it to `runOnce`:
+In `index.ts`, read the **account**:
 ```ts
 /** "Logged in using ChatGPT" is the subscription; "Logged in using an API key" is billed per token. */
-const billingOf = (detail: string | null): "subscription" | "api" | null =>
-  detail === null ? null : /chatgpt/i.test(detail) ? "subscription" : /api key/i.test(detail) ? "api" : null;
+const billingOf = (account: string | null): "subscription" | "api" | null =>
+  account === null ? null : /chatgpt/i.test(account) ? "subscription" : /api key/i.test(account) ? "api" : null;
 ```
+Resolve it in `execute()` before the first `runOnce` and pass it down, so the stale-session retry does not ask twice:
+```ts
+const login = await codexLoginStatus(path, probeTimeoutMs);
+const billing = billingOf(login.account);
+```
+`codex login status` takes about a tenth of a second, which the comment at `index.ts:21` already records.
 
 - [ ] **Step 4: Run it and watch it pass**
 
@@ -330,67 +414,47 @@ cd apps/server && npx vitest run src/adapters/codex-local --maxWorkers=2
 
 ---
 
-## Task 5: an included run is not an unpriced one
+## Task 6: an included run is not an unpriced one
 
-`apps/server/src/repos/cost-events.ts:68` counts unpriced events with a SQL filter. An included event must not fall into that count, or a company whose `unpricedUsagePolicy` is `block` stops on runs that are known to be free.
+`unpriced` means nothing could price the run, and under `unpricedUsagePolicy: "block"` that is a reason to stop. `included` is not. The two must be counted apart.
 
 **Files:**
-- Modify: `apps/server/src/repos/cost-events.ts:68`
-- Modify: `packages/shared/src/api/costs.ts` (`CostSummary` gains `includedEventCount`)
-- Modify: `apps/server/src/adapters/fake.ts:71,87,138,155` — the fake harness needs a way to be on a subscription
-- Test: `apps/server/src/routes/budgets.test.ts`
-
-**Read this first.** The fake adapter hardcodes its usage at `fake.ts:138` and `fake.ts:155`, and `behave()` takes
-a `FakeBehaviour` with no usage in it. So this task starts by giving `FakeBehaviour` a `billing` field and passing
-it onto the returned usage. Without that there is no way to write the test at all.
+- Modify: `apps/server/src/repos/cost-events.ts:64` (the shared `aggregate`) and `sumCostEvents` at line 77
+- Modify: `packages/shared/src/api/costs.ts` — `CostSummary` gains `includedEventCount`
+- Modify: `apps/web/src/test/fixtures.ts:986` — the typed `costSummary` fixture
+- Test: `apps/server/src/services/costs.test.ts`
 
 - [ ] **Step 1: Write the failing test**
 
-In `apps/server/src/routes/budgets.test.ts`:
-
+Extend the first test from Task 3:
 ```ts
-/**
- * `unpriced` means nothing could price the run, and under `block` that is a reason to stop. `included` means a
- * subscription already paid, which is not. A company on a subscription must never stop for want of a price.
- */
-it("never blocks a subscription run under the unpriced policy, and counts it apart", async () => {
-  const company = (await createCompany(ctx)) as { id: string };
-  const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
-  await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 1000, unpricedUsagePolicy: "block" });
-  ctx.fakeAdapter.behave({ billing: "subscription" });
-  await ctx.runtime.tick();
-  await ctx.runtime.drain();
-
-  const overview = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()) as { policies: { unpricedEventCount: number; state: string }[] };
-  expect(overview.policies[0]).toMatchObject({ unpricedEventCount: 0, state: "ok" });
-  const summary = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs`)).json()) as { includedEventCount: number; costCents: number };
-  expect(summary).toMatchObject({ includedEventCount: 1, costCents: 0 });
-});
+  // `unpriced` means nothing could price it, which under `block` stops the work. `included` must never be
+  // mistaken for it: a company on a subscription cannot be stopped for want of a price.
+  expect(summary).toMatchObject({ includedEventCount: 1, unpricedEventCount: 0 });
 ```
-
-`behave({ billing })` is the knob this task adds. `FakeBehaviour` lives in `apps/server/src/adapters/fake.ts`.
 
 - [ ] **Step 2: Run it and watch it fail**
 
-```bash
-cd apps/server && npx vitest run src/routes/budgets.test.ts --maxWorkers=2
-```
-
 - [ ] **Step 3: Count them apart**
 
-`apps/server/src/repos/cost-events.ts`, beside the existing filter:
+In the `aggregate` object at `apps/server/src/repos/cost-events.ts:64`, beside the existing unpriced filter:
 ```ts
   includedEventCount: sql<number>`(count(*) filter (where ${costEvents.status} = 'included'))::int`,
 ```
-The `unpriced` filter already names its own status, so it excludes `included` with no change. Confirm that by reading it rather than assuming. Carry `includedEventCount` through `CostSummary` and every `toCostSummary` mapping in that file.
+The unpriced filter already names its own status, so it excludes `included` without change. `sumCostEvents` (line 77) and `breakdownCostEvents` (line 122) both select `aggregate`, so carry the new field through `sumCostEvents`'s mapping at lines 84-92. `CostBreakdownRow` and `TaskCost` keep their current shape.
 
 - [ ] **Step 4: Run it and watch it pass**
+
+```bash
+cd apps/server && npx vitest run src/services/costs.test.ts src/routes/budgets.test.ts --maxWorkers=2
+cd ../web && npx jest
+```
 
 - [ ] **Step 5: Commit**
 
 ---
 
-## Task 6: raising any cap reconsiders every policy
+## Task 7: raising any cap reconsiders every policy
 
 `reconsider()` is only ever called with the policy just upserted (`apps/server/src/services/budgets.ts:258,266`). A company carrying a $25 company cap and two $8 agent caps resumes only partly when the company cap is raised.
 
@@ -402,29 +466,27 @@ The `unpriced` filter already names its own status, so it excludes `included` wi
 
 ```ts
 /**
- * A company carries a company cap and a cap for each agent. Raising the company's own cap resumed the company
- * and left every agent over its own cap paused, so the team came back in pieces and nothing said which.
+ * A company carries its own cap and a cap for each agent. Raising the company's cap resumed the company and
+ * left every agent over its own cap paused, so the team came back in pieces and nothing said which.
  */
 it("resumes an agent over its own cap when the company's cap is raised", async () => {
   const company = (await createCompany(ctx)) as { id: string };
   const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
   await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
-  await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 400 });
   await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
   expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
 
-  // One raise, of one policy. Everything the raise unblocks comes back.
+  // One raise, of a different policy. Everything the company's own numbers now allow comes back.
   await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 500_000 });
-  await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 500_000 });
   expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json())).toMatchObject({ status: "active", pauseReason: null });
 });
 ```
 
+Check the existing budget tests for how the hard stop is reached, and match them. If raising the agent's own cap already resumes it, change the test to raise the **company** cap and assert the agent comes back, which is the case that is broken.
+
 - [ ] **Step 2: Run it and watch it fail**
 
 - [ ] **Step 3: Reconsider the company, not the row**
-
-Replace both `await reconsider(row, now)` calls with a pass over every active policy of that company:
 
 ```ts
   /*
@@ -436,9 +498,7 @@ Replace both `await reconsider(row, now)` calls with a pass over every active po
     for (const policy of await policies.listPolicies(db, companyId, {})) await reconsider(policy, now);
   }
 ```
-
-`listPolicies(db, companyId, scope)` is at `apps/server/src/repos/budget-policies.ts:69` and takes an empty scope
-to mean every policy of the company. No new repo function is needed.
+Replace both `await reconsider(row, now)` calls with `await reconsiderCompany(row.companyId, now)`. `listPolicies(db, companyId, scope)` is at `apps/server/src/repos/budget-policies.ts:69` and an empty scope means every policy.
 
 - [ ] **Step 4: Run it and watch it pass**
 
@@ -446,22 +506,19 @@ to mean every policy of the company. No new repo function is needed.
 
 ---
 
-## Task 7: the spend tile says what the subscription covered
+## Task 8: the spend tile says what the subscription covered
 
 **Files:**
-- Modify: `packages/shared/src/api/overview.ts`
-- Modify: `apps/server/src/services/overview.ts`
-- Modify: `apps/web/src/components/overview/overview-page.tsx`
-- Modify: `apps/web/src/messages/en.json`
-- Test: `apps/web/src/components/overview/overview-page.test.tsx`
-- Test: `apps/server/src/routes/overview.test.ts`
+- Modify: `packages/shared/src/api/overview.ts`, `apps/server/src/services/overview.ts`
+- Modify: `apps/web/src/components/overview/overview-page.tsx`, `apps/web/src/messages/en.json`, `apps/web/src/test/fixtures.ts`
+- Test: `apps/web/src/components/overview/overview-page.test.tsx`, `apps/server/src/routes/overview.test.ts`
 
 - [ ] **Step 1: Write the failing web test**
 
 ```ts
 /**
- * A tile reading $0.00 beside a working company looks broken. It is not: the runs were paid for by a plan the
- * Boss already bought, and the tile says so and says how many.
+ * A tile reading $0.00 beside a working company looks broken. It is not: a plan the Boss already bought paid
+ * for those runs, and the tile says so and says how many.
  */
 it("says what the subscription covered instead of reading zero for no reason", async () => {
   mockFetch(routes(overview({ spendMonthCents: 0, includedRunsMonth: 565, unpricedRunsMonth: 0, budgetMonthCents: 250000 })));
@@ -478,9 +535,9 @@ cd apps/web && npx jest src/components/overview
 
 - [ ] **Step 3: Carry the count and say it**
 
-Add `includedRunsMonth: Count` to `Overview`, fill it in `apps/server/src/services/overview.ts` beside `unpricedRunsMonth`, add the fixture field in `apps/web/src/test/fixtures.ts`, and extend the tile's `sub` so it prefers, in order: the unpriced warning, then the included line, then the budget line.
+Add `includedRunsMonth: Count` to `Overview`, fill it in `apps/server/src/services/overview.ts` beside `unpricedRunsMonth`, add it to the `overview()` fixture, and update `apps/server/src/routes/overview.test.ts`'s all-zeros assertion. Extend the tile's `sub` to prefer, in order: the unpriced warning, then the included line, then the budget line.
 
-Copy under `overview` in `en.json`:
+`en.json`, under `overview`:
 ```json
 "includedRuns": "{count, plural, one {# run included in your plan} other {# runs included in your plan}}"
 ```
@@ -488,23 +545,24 @@ Copy under `overview` in `en.json`:
 - [ ] **Step 4: Run it and watch it pass**
 
 ```bash
-cd apps/web && npx jest && cd ../server && npx vitest run src/routes/overview.test.ts --maxWorkers=2
+cd apps/web && npx jest
+cd ../server && npx vitest run src/routes/overview.test.ts --maxWorkers=2
 ```
 
 - [ ] **Step 5: Commit**
 
 ---
 
-## Task 8: restate the spend that was never spent
+## Task 9: restate the spend that was never spent
 
-History is normally never re-priced, because a rate-card change must not rewrite the past. This is a different case: the product recorded money the Boss was never charged, and two of his companies are paused because of it. The correction is deliberate and it is one migration.
+**Stop here and ask the Boss before running this.** It rewrites `cost_events`. The codebase's standing rule is that a cost event keeps the rates it was priced with, so a rate-card change never rewrites the past. This is a different case: the product recorded money he was never charged, and two of his companies are stopped because of it. He decides.
 
-**Stop and read this before running it.** This rewrites `cost_events`. Confirm with the Boss that he wants it before you apply it.
+It is a script and not a migration, because Postgres refuses a new enum value inside the transaction that created it, and Drizzle runs every pending migration in one. A migration writing `'included'` would fail on any database that had not already applied Task 2.
 
 **Files:**
-- Create: `packages/db/migrations/0063_restate_subscription_spend.sql`
+- Create: `scripts/restate-subscription-spend.mjs`
 
-- [ ] **Step 1: Count what it will touch, before writing anything**
+- [ ] **Step 1: Count what it would touch, changing nothing**
 
 ```bash
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -c "
@@ -515,49 +573,52 @@ where e.status = 'reported'
   and exists (select 1 from hindsight_os.run_events v where v.run_id = r.id and v.data->>'apiKeySource' = 'none')
 group by 1;"
 ```
-Expected on the Boss's instance: `claude_local`, about 103 events, about $243.
+Expected on the Boss's instance: `claude_local`, about 103 events, about $243. Show him this before going on.
 
-- [ ] **Step 2: Write the migration**
+- [ ] **Step 2: Write the script**
 
-```sql
--- The product booked an API list price for every run the Boss's own subscription had already paid for. Two of
--- his companies stopped on that money. Each run's own init record says who paid: `apiKeySource` of "none" is
--- the user's login. Those events are restated as included at zero. Nothing else is touched, and a run billed
--- to an API key keeps the price it was given.
-UPDATE hindsight_os.cost_events e
-SET status = 'included', cost_cents = 0, pricing = NULL, pricing_version = NULL
-WHERE e.status = 'reported'
-  AND EXISTS (
-    SELECT 1 FROM hindsight_os.run_events v
-    WHERE v.run_id = e.run_id AND v.data->>'apiKeySource' = 'none'
-  );
+`scripts/restate-subscription-spend.mjs`, following the shape of `scripts/db.mjs`. It takes `--apply`; without it, it only counts and prints.
+
+```js
+// The product booked an API list price for every run the Boss's own subscription had already paid for, and two
+// of his companies stopped on that money. Each run's own init record says who paid: an `apiKeySource` of "none"
+// is the user's login. Those events are restated as included at zero. A run billed to an API key keeps its
+// price. This is a one-off correction of a category error and it is deliberately not a migration.
+const RESTATE = `
+  UPDATE hindsight_os.cost_events e
+  SET status = 'included', cost_cents = 0, pricing = NULL, pricing_version = NULL
+  WHERE e.status = 'reported'
+    AND EXISTS (
+      SELECT 1 FROM hindsight_os.run_events v
+      WHERE v.run_id = e.run_id AND v.data->>'apiKeySource' = 'none'
+    )`;
 ```
 
-- [ ] **Step 3: Apply it and read the result**
+- [ ] **Step 3: Run it dry, then for real**
 
 ```bash
-pnpm db:migrate
+node scripts/restate-subscription-spend.mjs
+node scripts/restate-subscription-spend.mjs --apply
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -c "select status, count(*), round(sum(cost_cents)/100.0,2) as usd from hindsight_os.cost_events group by 1 order by 2 desc;"
 ```
-Expected: no `reported` rows left on this instance, and the `included` count matching step 1.
+Expected: no `reported` rows left on this instance, and the `included` count matching Step 1.
 
-- [ ] **Step 4: Lift the pauses the restated spend caused**
+- [ ] **Step 4: Lift the pauses that spend caused**
 
-For each company still showing `pause_reason = 'budget'`, raise and restore its cap through the API so `reconsiderCompany` runs:
 ```bash
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -c "select slug, pause_reason from hindsight_os.companies where pause_reason is not null;"
 ```
-Then resolve each open incident in the Inbox, or PUT the same cap again. Verify:
+For each, PUT its budget again through the API so Task 7's `reconsiderCompany` runs. Then:
 ```bash
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select count(*) from hindsight_os.companies where pause_reason = 'budget';"
 ```
 Expected: `0`.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Commit the script**
 
 ---
 
-## Task 9: watch it on a live company
+## Task 10: watch it on a live company
 
 The tests prove the arithmetic. This proves the product.
 
@@ -572,16 +633,16 @@ Read each exit code yourself. All green before going on.
 
 - [ ] **Step 2: Make a company and give it real work**
 
-Through the UI at `http://localhost:3200`, with Claude Code as the harness. Give the Chief an objective that takes several runs.
+Through the UI at `http://localhost:3200`, with Claude Code as the harness. Give the Chief an objective that takes several runs. Then make a second one on Codex, so both adapters are exercised.
 
-- [ ] **Step 3: Check the ledger after twenty minutes**
+- [ ] **Step 3: Read the ledger after twenty minutes**
 
 ```bash
 C=$(psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select id from hindsight_os.companies order by created_at desc limit 1")
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -c "select status, count(*), round(sum(cost_cents)/100.0,2) as usd from hindsight_os.cost_events where company_id='$C' group by 1;"
 psql "postgresql://hos:hos@localhost:5440/hindsight_os" -At -c "select coalesce(pause_reason,'running') from hindsight_os.companies where id='$C';"
 ```
-Expected: every event `included` at $0.00, and the company not paused. Before this change the same company reached $41.67 and stopped.
+Expected: every event `included` at $0.00, and the company not paused. Before this change the same company reached $41.67 in twenty minutes and stopped.
 
 - [ ] **Step 4: Read the Overview page**
 
