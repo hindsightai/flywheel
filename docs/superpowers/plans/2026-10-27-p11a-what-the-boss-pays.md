@@ -29,7 +29,7 @@
   Never add a `Co-Authored-By` trailer of any kind.
 - Writing style for every comment, test name and commit message: Simplified Technical English at about 80%. Sentences under twenty words. Active voice. No em dashes. No "X, not Y". No metaphor.
 
-## Two things that will catch you out
+## Three things that will catch you out
 
 **`billing` must be optional on `RunUsage`.** `cacheWriteTokens` uses `.default(0)`, which makes it *required* in the inferred output type, and that is why every one of the eleven `RunUsage` literals in the repository names it. Declaring `billing` the same way breaks every one of them, including the annotated fixture at `apps/server/src/test/fixtures.ts:104` and the whole-object `toEqual` assertions at `claude-local/parse.test.ts:15` and `codex-local/parse.test.ts:14`. Declare it `.nullable().optional()` and none of that happens.
 
@@ -39,6 +39,25 @@ ERROR:  unsafe use of new value "included" of enum type hindsight_os.cost_status
 HINT:  New enum values must be committed before they can be used.
 ```
 So nothing that writes `'included'` may live in a migration file that could be pending alongside the one adding it. That is why the restatement in Task 9 is a script and not a migration.
+
+**The snapshot chain was broken, and commit `868aa11` repaired it.** This already happened, and it blocked Task 2
+on the first attempt. Read it so you understand why Task 2 insists on the generator.
+
+Migrations 0060 and 0061 were hand-written. Both got journal entries, so both applied. But their snapshots were
+copies of `0059_snapshot.json`, so all three files carried the same `id` and the same `prevId`. Drizzle refused
+to generate anything at all:
+```
+Error: [migrations/meta/0059_snapshot.json, migrations/meta/0060_snapshot.json, migrations/meta/0061_snapshot.json]
+are pointing to a parent snapshot: migrations/meta/0059_snapshot.json/snapshot.json which is a collision.
+```
+Worse than the refusal: the chain stopped tracking the schema at 0059, so the next generated migration wanted to
+create `key_result_direction` and `key_results.direction` a second time. Both already exist in the database, so
+`db:migrate` would have failed on "type already exists".
+
+The lesson is not the one the gotcha above teaches. A hand-written migration with a journal entry does apply. What
+it silently breaks is the snapshot after it. `scripts/check-migrations.mjs` does not catch either fault. So use the
+generator, and when `generate` reports "No schema changes, nothing to migrate" against an unedited `schema.ts`,
+that is the proof the chain is honest.
 
 ## File structure
 
