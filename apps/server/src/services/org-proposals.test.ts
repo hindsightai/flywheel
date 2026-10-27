@@ -415,6 +415,57 @@ describe("approving the operational layer", () => {
     expect(said.some((body) => body.includes(dropped) && /now lead/i.test(body))).toBe(true);
   });
 
+  /**
+   * D5 and D3: a repeating piece of work gets its routine, on its own project, with the cadence the Boss read. The
+   * link from a routine to a project has existed since P6b W10 and nothing ever created one from a plan.
+   */
+  it("creates one routine per repeating piece of work, on that work's project, with its cadence", async () => {
+    const { company, token, keyResults } = await aChiefCompanyWithAgreedOkr(ctx);
+    const hires = defaultTeamHires(keyResults);
+    const streams = defaultTeamWorkstreams(keyResults, hires);
+    const proposal = await proposeDefaultTeam(ctx, token, keyResults, { hires, workstreams: streams });
+    // The server filled `cadenceDescribes` onto the subject (Task 5); the sentence on the routine's own trigger
+    // must be the one the Boss actually read, not one recomputed here.
+    const subject = proposal.subject as Extract<ApprovalSubject, { kind: "org_proposal" }>;
+    const repeating = (subject.workstreams ?? []).filter((stream) => stream.kind === "routine");
+    expect(repeating.length).toBeGreaterThan(0);
+    expect((await decide(company.id, proposal.id, "approve", "")).status).toBe(200);
+
+    const team = (await agentsOf(company.id)).filter((a) => a.role === "general");
+    const projects = await projectsOf(company.id);
+    const routines = await ctx.services.routines.list(company.id);
+    // One per repeating workstream, and none for the bounded ones.
+    const fromPlan = routines.filter((routine) => streams.some((stream) => stream.name === routine.name));
+    expect(fromPlan).toHaveLength(repeating.length);
+    for (const stream of repeating) {
+      const routine = fromPlan.find((r) => r.name === stream.name)!;
+      const project = projects.find((p) => p.name === stream.name)!;
+      expect(routine).toMatchObject({ projectId: project.id, enabled: true, skipWhenOpen: true, revisionCount: 1 });
+      expect(routine.agentId).toBe(team.find((agent) => agent.name === stream.ownerName)!.id);
+      expect(routine.triggers).toHaveLength(1);
+      expect(routine.triggers[0]).toMatchObject({ kind: "schedule", enabled: true });
+      // Task 2 made both sentences come out of the same function, so they are equal rather than merely similar.
+      expect(routine.triggers[0]!.describes).toBe(stream.cadenceDescribes);
+      expect(routine.nextDueAt).not.toBeNull();
+      expect(routine.instructions).toContain(stream.deliverable);
+    }
+  });
+
+  /**
+   * A plan with nothing repeating is refused for an initiative, so the bounded case is a project shape. Its one
+   * piece of work hands its deliverable over once, and nothing repeats it.
+   */
+  it("creates no routine for a bounded piece of work", async () => {
+    const { company, token } = await aChiefAtResearch(ctx, undefined, "project");
+    const approval = await proposeProjectPlan(ctx, token);
+    const subject = approval.subject as Extract<ApprovalSubject, { kind: "org_proposal" }>;
+    expect((subject.workstreams ?? []).every((stream) => stream.kind === "project")).toBe(true);
+    expect((await decide(company.id, approval.id, "approve", "")).status).toBe(200);
+    // Asserted by name rather than by count: `onboarding.ts:104` gives every company a weekly refresh routine.
+    const fromPlan = (await ctx.services.routines.list(company.id)).filter((routine) => (subject.workstreams ?? []).some((stream) => stream.name === routine.name));
+    expect(fromPlan).toHaveLength(0);
+  });
+
   /** D2 and D3: a project's plan opens the same way, with no number on any of it. */
   it("opens a project shape's work with no key result and no goal on any project", async () => {
     const { company, token } = await aChiefAtResearch(ctx, undefined, "project");

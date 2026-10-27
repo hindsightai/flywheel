@@ -373,12 +373,19 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const okrTree = createOkrTreeService({ db: deps.db, goals, keyResults, orientation, evidence });
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, orientation });
   tasksRef.current = tasks;
+  /**
+   * Recurring work, and the clock or the webhook that starts it.
+   *
+   * Built on the task service's own transactional create, so a task a routine materialised is
+   * indistinguishable from one anybody asked for by hand — same thread, same approvals, same audit trail.
+   */
+  const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, agents, tasks });
   // P10b D11: the approval also opens each hire's first project and task, so the projects and the tasks are both
   // built above this line — no holder needed, only the order.
-  const orgProposals = createOrgProposalService({ db: deps.db, log: deps.log, agents, keyResults, orientation, tasks, projects, findKeyResult });
+  const orgProposals = createOrgProposalService({ db: deps.db, log: deps.log, agents, keyResults, orientation, tasks, projects, routines, findKeyResult });
   orgProposalsRef.current = orgProposals;
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
@@ -551,13 +558,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const statusCards = createStatusCardService({ db: deps.db });
   // Decisions, their queues, per-person triage, retention, and what was learned from each answer.
   const decisions = createDecisionService({ db: deps.db, registry });
-  /**
-   * Recurring work, and the clock or the webhook that starts it.
-   *
-   * Built on the task service's own transactional create, so a task a routine materialised is
-   * indistinguishable from one anybody asked for by hand — same thread, same approvals, same audit trail.
-   */
-  const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
   /** 60 fires a minute per public address, in this process. The door is unauthenticated; see `routines.ts`. */
   const routineFireLimit = createFireLimiter({ limit: 60, windowMs: 60_000 });
   /** Comment threads on passages of a document — a property of documents, which routines are the first owner to need. */

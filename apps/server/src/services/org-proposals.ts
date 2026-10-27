@@ -10,6 +10,7 @@ import type { AgentService } from "./agents";
 import type { KeyResultService } from "./key-results";
 import type { OrientationService } from "./orientation";
 import { deriveProjectKey, type ProjectService } from "./projects";
+import type { RoutineService } from "./routines";
 import type { TaskService } from "./tasks";
 
 /** What the project and the first task are written from: the number the hire owns, as its row holds it. */
@@ -23,6 +24,13 @@ export interface OrgProposalServiceDeps {
   orientation: Pick<OrientationService, "onTeamApproved">;
   tasks: Pick<TaskService, "addCommentInTx" | "createWithin">;
   projects: Pick<ProjectService, "createWithin">;
+  /**
+   * P11c D3: a repeating piece of work on the plan gets its routine here, in the decision's own transaction. The
+   * service's own `create` opens a transaction and reads the company and the new row outside it, so this is the
+   * transactional one. There are no routine tools in the agent catalog, so this is the only way a plan's routine
+   * can exist.
+   */
+  routines: Pick<RoutineService, "createWithin">;
   /**
    * P10b D11: the number a hire owns, read inside the approval's own transaction. The key-result service's `get`
    * opens its own connection, and the row this reads from has only just had its owner set a line earlier.
@@ -364,6 +372,30 @@ export function createOrgProposalService(deps: OrgProposalServiceDeps) {
         tx,
         companyId,
         { title: text.title, description: text.description, status: "todo", priority: 0, assignee: owner, projectId: project.id, parentTaskId: null, goalId: keyResult?.goalId ?? null, dueDate: null },
+        by,
+      );
+      if (stream.kind !== "routine" || !stream.cadence) continue;
+      /*
+       * D5: the routine is what makes the work repeat, and it sits on this workstream's own project so the project
+       * page can show it. The cadence is the one the Boss read on the plan, and the trigger's own sentence comes
+       * from the same function that wrote `cadenceDescribes`, so the two always agree.
+       */
+      await deps.routines.createWithin(
+        tx,
+        companyId,
+        {
+          name: stream.name,
+          description: `From the plan the Boss approved. It hands over: ${stream.deliverable}`,
+          instructions: `${stream.name} hands over: ${stream.deliverable}. Do it for this run, put it on this project, and report what it reads.`,
+          taskTitle: `${stream.name}: {date}`,
+          agentId: ownerId,
+          projectId: project.id,
+          goalId: keyResult?.goalId ?? null,
+          priority: 0,
+          enabled: true,
+          skipWhenOpen: true,
+          trigger: { kind: "schedule", schedule: stream.cadence, enabled: true },
+        },
         by,
       );
     }
