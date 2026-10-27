@@ -172,6 +172,75 @@ describe("budgets", () => {
   });
 
   /**
+   * The raise has to start the work again when the stop never wrote the pause.
+   *
+   * Admission decides from the live policy and the ledger, and it writes no pause. It refuses the wake, parks it
+   * until the window rolls, and writes the task's sentence. `evaluate` is the one writer of the pause, and it runs
+   * after a run finishes. A cap that refuses every wake lets no run start, so no run finishes and the pause is
+   * never written. A resume that waits for that pause lifts nothing. A live company sat over a $25 cap with four
+   * tasks blocked and four wakes parked to November 1, and the raise to $100 started nothing.
+   */
+  it("releases the parked wakes and clears the sentence when the cap never paused the scope", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    // A cap the booked spend stays under, so the finish evaluates to ok and pauses nothing.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 1000, reservationCents: 600 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id); // books 500 cents
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "active", pauseReason: null });
+
+    // A queued run holds its reservation: 500 spent plus 600 held reaches the limit, so admission reads hard stop.
+    const queued = await ctx.runtime.runs.create(null, { companyId: company.id, agentId: agent.id, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.budgets.hold(ctx.db, queued.id, { companyId: company.id, agentId: agent.id, projectId: null });
+    await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/wakeup`, { reason: "manual", taskId: task.id });
+    await ctx.runtime.tick();
+
+    // The state the operator measured: nothing paused, the wake parked, the task carrying the budget sentence.
+    const parked = async () =>
+      (await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, company.id), eq(agentWakeupRequests.status, "pending")))).filter((w) => w.refusedCode === "budget_hard_stop");
+    expect((await parked()).length).toBeGreaterThan(0);
+    for (const wake of await parked()) expect(wake.notBefore && wake.notBefore.getTime()).toBeGreaterThan(Date.now());
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason.code).toBe("budget_hard_stop");
+    expect(((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).policies as { pausedForBudget: boolean }[])[0]!.pausedForBudget).toBe(false);
+
+    // The operator raises the cap through the Budgets tab.
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 250_000, reservationCents: 600 });
+    for (const wake of await parked()) expect(wake.notBefore).toBeNull();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+    expect(await ctx.services.budgets.checkAdmission(ctx.db, { companyId: company.id, agentId: agent.id, projectId: null })).toBeNull();
+  });
+
+  /**
+   * The inbox's raise answers the same state, through the same door.
+   *
+   * `resolveIncident` routes through `reconsiderEveryPolicy`, so it waited for the same pause. The operator
+   * resumes the agent by hand while the spend is still over the cap. Admission then refuses and parks every wake
+   * from the live policy, and the answer in the inbox lifted none of it.
+   */
+  it("answers the incident with a raise and releases the wakes a lifted pause left parked", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+    const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
+    await finishRun(ctx, (await startRun(ctx, company.id, agent.id, task.id)).id); // books 500 cents
+
+    // The operator resumes the agent by hand. The spend is still over the cap, so admission refuses and parks.
+    await ctx.runtime.agents.resume(company.id, agent.id, { onlyPauseReason: "budget" });
+    await ctx.runtime.tick();
+    const parked = async () =>
+      (await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, company.id), eq(agentWakeupRequests.status, "pending")))).filter((w) => w.refusedCode === "budget_hard_stop");
+    expect((await parked()).length).toBeGreaterThan(0);
+    for (const wake of await parked()) expect(wake.notBefore && wake.notBefore.getTime()).toBeGreaterThan(Date.now());
+    expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "active", pauseReason: null });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason.code).toBe("budget_hard_stop");
+
+    const hard = ((await (await ctx.request("GET", `/api/v1/companies/${company.id}/budgets`)).json()).incidents as { id: string; thresholdKind: string }[]).find((i) => i.thresholdKind === "hard")!;
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/budget-incidents/${hard.id}/resolve`, { action: "raise_budget_and_resume", amountCents: 250_000 })).status).toBe(200);
+    for (const wake of await parked()) expect(wake.notBefore).toBeNull();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+  });
+
+  /**
    * A cap the operator set to watch must never keep work stopped.
    *
    * The resume skips a policy that does not stop at its own limit, because admission skips it too. Without the

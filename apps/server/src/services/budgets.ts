@@ -9,7 +9,7 @@ import * as reservations from "../repos/budget-reservations";
 import { findCompanyById } from "../repos/companies";
 import { findProject } from "../repos/projects";
 import type { RunRow } from "../repos/runs";
-import { releaseBudgetParkedWakes } from "../repos/wakes";
+import { hasBudgetParkedWakes, releaseBudgetParkedWakes } from "../repos/wakes";
 import { findTask, listTasksBlockedByCodes } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
 import type { AgentService } from "./agents";
@@ -205,17 +205,53 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   }
 
   /**
+   * Whether a budget still holds work in this company, read once per pass.
+   *
+   * Admission decides from the live policy and the ledger, and it writes no pause. So a cap holds every wake of a
+   * scope the stored flag never names: the refusal parks the wake until the window rolls and writes the task's
+   * sentence, no run starts, so no run finishes, so `evaluate`, the one writer of that flag, never runs. A resume
+   * that waits for the flag lifts nothing, and the operator's raise does nothing at all. A live company sat over a
+   * $25 cap with four tasks blocked and four wakes parked to November 1, and the raise to $100 started no run.
+   *
+   * These are the three rows a stop leaves behind. They are read once for the whole pass rather than once per
+   * policy, because `reconsiderEveryPolicy` walks every policy of the company and a company with no budget
+   * trouble must not pay per policy for this.
+   */
+  async function budgetHoldsWork(companyId: string): Promise<boolean> {
+    if (await hasBudgetParkedWakes(db, companyId)) return true;
+    if ((await listTasksBlockedByCodes(db, companyId, BUDGET_BLOCKED_CODES)).length > 0) return true;
+    return (await incidents.listOpenIncidents(db, companyId)).some((row) => row.thresholdKind === "hard");
+  }
+
+  /**
+   * Lift the stop when nothing this scope answers for still asks for it.
+   *
+   * The stored pause is one of the four places a stop is written, and admission writes none of them. So a resume
+   * asks for either: the pause, or work a budget still holds. `resumeScope` is the precise half. It is safe with
+   * nothing to clean, and it clears only this scope's own incidents and the tasks this scope covers.
+   */
+  async function liftStop(row: policies.PolicyRow, now: Date, all: readonly policies.PolicyRow[], holdsWork: boolean): Promise<boolean> {
+    if (!holdsWork && !(await pausedForBudget(row))) return false;
+    if (await stillStoppedByAnother(row, now, all)) return false;
+    await resumeScope(row);
+    return true;
+  }
+
+  /**
    * Every policy of the company, after the operator edits any one of them.
    *
    * One run stops two scopes, because every covering policy is evaluated. Lifting both pauses took one raise per
    * scope. Take a company with a $25 company cap and two $8 agent caps. Only the raised scope came back.
    *
-   * The list is read once here and passed down. The operator raises a cap while every scope is paused. That is
-   * the state where each pass needs it.
+   * The list and the held work are read once here and passed down. The operator raises a cap while every scope is
+   * paused. That is the state where each pass needs them. The first resume of the pass clears what it covers, so
+   * a later policy reads `holdsWork` as true and resumes a scope with nothing left to clean. That costs the four
+   * queries of `resumeScope` and changes no row.
    */
   async function reconsiderEveryPolicy(companyId: string, now: Date): Promise<void> {
     const all = await policies.listPolicies(db, companyId, {});
-    for (const policy of all) await reconsider(policy, now, all);
+    const holdsWork = await budgetHoldsWork(companyId);
+    for (const policy of all) await reconsider(policy, now, all, holdsWork);
   }
 
   /**
@@ -226,17 +262,16 @@ export function createBudgetService(deps: BudgetServiceDeps) {
    * the Boss raised his company's budget to $2,500 and watched the team stay stopped. The sentence the product
    * shows says "work resumes... when you raise the limit", so raising it has to be what resumes the work.
    */
-  async function reconsider(row: policies.PolicyRow, now: Date, all: readonly policies.PolicyRow[]): Promise<void> {
+  async function reconsider(row: policies.PolicyRow, now: Date, all: readonly policies.PolicyRow[], holdsWork: boolean): Promise<void> {
     if (!stops(row)) {
-      // This budget stops nothing, so neither does its pause.
-      if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now, all))) await resumeScope(row);
+      // This budget stops nothing, so neither does anything it stopped.
+      await liftStop(row, now, all, holdsWork);
       return;
     }
     const { observedCents, heldCents } = await observe(db, row, now);
     // The stop only. An edit is not new spending, so it asks no new question.
     if (stateOf(row, observedCents, heldCents) === "hard_stop") return await applyHardStop(row, observedCents);
-    if ((await pausedForBudget(row)) && !(await stillStoppedByAnother(row, now, all))) {
-      await resumeScope(row);
+    if (await liftStop(row, now, all, holdsWork)) {
       deps.log.info("budget reconsidered; scope resumed", { companyId: row.companyId, scopeKind: row.scopeKind, scopeId: row.scopeId, observedCents, amountCents: row.amountCents });
     }
   }

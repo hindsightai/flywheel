@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { agentWakeupRequests, type Executor } from "@hindsight-os/db";
 import type { WakeupRequest } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -111,6 +111,9 @@ export async function refusePendingWakesForAgent(db: Executor, companyId: string
     .returning();
 }
 
+/** The refusals a budget parks a wake for. The release and the check that there is something to release read this one list. */
+const BUDGET_PARK_CODES = ["budget_hard_stop", "budget_would_exceed", "budget_unpriced"];
+
 /**
  * Bring a company's budget-parked wakes forward, so a raised cap starts the work now instead of at the end of
  * the window the refusal was counted in. Only the wakes that budget itself parked: a wake waiting on a daily cap
@@ -120,13 +123,29 @@ export async function releaseBudgetParkedWakes(db: Executor, companyId: string):
   const rows = await db
     .update(agentWakeupRequests)
     .set({ notBefore: null })
+    .where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.status, "pending"), inArray(agentWakeupRequests.refusedCode, BUDGET_PARK_CODES)))
+    .returning({ id: agentWakeupRequests.id });
+  return rows.length;
+}
+
+/**
+ * Whether a budget still parks a wake in this company: one row is enough.
+ *
+ * A raise asks this before it does the work of a resume. A wake the release already brought forward carries
+ * `notBefore = null`, so it is not counted: the question is whether anything is left to release.
+ */
+export async function hasBudgetParkedWakes(db: Executor, companyId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: agentWakeupRequests.id })
+    .from(agentWakeupRequests)
     .where(
       and(
         eq(agentWakeupRequests.companyId, companyId),
         eq(agentWakeupRequests.status, "pending"),
-        inArray(agentWakeupRequests.refusedCode, ["budget_hard_stop", "budget_would_exceed", "budget_unpriced"]),
+        isNotNull(agentWakeupRequests.notBefore),
+        inArray(agentWakeupRequests.refusedCode, BUDGET_PARK_CODES),
       ),
     )
-    .returning({ id: agentWakeupRequests.id });
-  return rows.length;
+    .limit(1);
+  return rows.length > 0;
 }
