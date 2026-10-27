@@ -61,7 +61,7 @@ So nothing that writes `'included'` may live in a migration file that could be p
 - Modify `apps/server/src/services/budgets.ts:258,266`.
 
 **Web** — what the Boss reads.
-- Modify `apps/web/src/components/overview/overview-page.tsx`, `apps/web/src/messages/en.json`, `apps/web/src/test/fixtures.ts:986`.
+- Modify `apps/web/src/components/overview/overview-page.tsx`, `apps/web/src/messages/en.json`, `apps/web/src/test/fixtures.ts:984`.
 
 **One-off** — the correction, outside the migration directory on purpose.
 - Create `scripts/restate-subscription-spend.mjs`.
@@ -246,7 +246,7 @@ it("books a finished subscription run as included at zero", async () => {
     usage: { provider: "anthropic", model: "claude-opus-5", inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 500, billing: "subscription" },
   });
 
-  const summary = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs`)).json()) as { costCents: number; includedEventCount: number; eventCount: number };
+  const summary = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/summary`)).json()) as { costCents: number; includedEventCount: number; eventCount: number };
   expect(summary).toMatchObject({ costCents: 0, eventCount: 1 });
 });
 
@@ -258,7 +258,7 @@ it("still books an API-key run at the price the adapter reported", async () => {
     costCents: 243,
     usage: { provider: "anthropic", model: "claude-opus-5", inputTokens: 1000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 500, billing: "api" },
   });
-  expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs`)).json())).toMatchObject({ costCents: 243 });
+  expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/costs/summary`)).json())).toMatchObject({ costCents: 243 });
 });
 ```
 
@@ -421,7 +421,7 @@ cd apps/server && npx vitest run src/adapters/codex-local --maxWorkers=2
 **Files:**
 - Modify: `apps/server/src/repos/cost-events.ts:64` (the shared `aggregate`) and `sumCostEvents` at line 77
 - Modify: `packages/shared/src/api/costs.ts` — `CostSummary` gains `includedEventCount`
-- Modify: `apps/web/src/test/fixtures.ts:986` — the typed `costSummary` fixture
+- Modify: `apps/web/src/test/fixtures.ts:984` — the typed `costSummary` fixture
 - Test: `apps/server/src/services/costs.test.ts`
 
 - [ ] **Step 1: Write the failing test**
@@ -462,47 +462,99 @@ cd ../web && npx jest
 - Modify: `apps/server/src/services/budgets.ts:258,266`
 - Test: `apps/server/src/routes/budgets.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Understand what actually reproduces this**
+
+`reconsider` decides from one policy row and never consults the scope's other rows (`budgets.ts:126-139`), and
+`pauseScope` and `resumeScope` touch only that row's own scope (`budgets.ts:69-84`). A company pause does not
+reach its agents: `app.ts:395` calls `setCompanyPauseReason`, which writes one company row. So raising policy A
+lifts a pause held by policy B only when B's own numbers already allow it, and a raise never changes B's numbers.
+
+One state satisfies that, and it is the state Task 9 creates: the spend falls to zero while the pauses are still
+set. Then one raise anywhere in the company should bring back everything the company's numbers now allow, and
+today only the raised scope comes back. That is the test.
+
+- [ ] **Step 2: Write the failing test**
+
+In `apps/server/src/routes/budgets.test.ts`:
 
 ```ts
 /**
- * A company carries its own cap and a cap for each agent. Raising the company's cap resumed the company and
- * left every agent over its own cap paused, so the team came back in pieces and nothing said which.
+ * One run can stop two scopes, because every covering policy is evaluated. Lifting them took a raise for each,
+ * so the team came back in pieces and nothing said which piece was missing. Task 9 is where this bites: the
+ * spend is restated to zero and the pauses stay until somebody raises each scope by hand.
  */
-it("resumes an agent over its own cap when the company's cap is raised", async () => {
+it("resumes every scope the company's numbers now allow, from one raise", async () => {
   const company = (await createCompany(ctx)) as { id: string };
   const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
+  await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "company", scopeId: company.id, amountCents: 400 });
   await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 400 });
-  await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id);
+  await finishRun(ctx, (await startRun(ctx, company.id, agent.id, null)).id); // books 500 cents
+  expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).pauseReason).toBe("budget");
   expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).status).toBe("paused");
 
-  // One raise, of a different policy. Everything the company's own numbers now allow comes back.
-  await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 500_000 });
-  expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json())).toMatchObject({ status: "active", pauseReason: null });
+  // What Task 9 does to the ledger, done here directly: the money was never spent.
+  await ctx.db.update(costEvents).set({ status: "included", costCents: "0" }).where(eq(costEvents.companyId, company.id));
+
+  // One raise, of one policy.
+  await ctx.request("PUT", `/api/v1/companies/${company.id}/budgets`, { scopeKind: "agent", scopeId: agent.id, amountCents: 500 });
+  expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}`)).json()).toMatchObject({ status: "active", pauseReason: null });
+  expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}`)).json()).pauseReason).toBeNull();
 });
 ```
 
-Check the existing budget tests for how the hard stop is reached, and match them. If raising the agent's own cap already resumes it, change the test to raise the **company** cap and assert the agent comes back, which is the case that is broken.
+`costEvents` is exported from `@hindsight-os/db`, `cost_cents` is numeric so the update takes a string, and
+`budgets.test.ts` already queries `ctx.db` with drizzle at lines 138 and 199. `createCompany` deletes the
+policies the create wrote (`test/fixtures.ts:70`), so the two PUTs are the only policies in play.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [ ] **Step 3: Run it and watch it fail**
 
-- [ ] **Step 3: Reconsider the company, not the row**
+```bash
+cd apps/server && npx vitest run src/routes/budgets.test.ts --maxWorkers=2
+```
+Expected: the last assertion fails. The agent comes back and the company stays paused.
+
+- [ ] **Step 4: Reconsider the company, and do not resume over a stop**
 
 ```ts
-  /*
-   * Every policy of the company, not only the one just edited. A company carries its own cap and a cap for each
-   * agent, and raising one left the others stopped: the team came back in pieces and nothing said which piece
-   * was missing. Reconsidering a policy that has not changed costs one read and decides nothing new.
+  /**
+   * Every policy of the company, not only the one just edited. One run can stop two scopes, and lifting them
+   * took a raise for each: the team came back in pieces and nothing said which piece was missing.
+   *
+   * The guard matters because `reconsider` decides from one row. A scope with a day policy in hard stop and a
+   * month policy reading ok would be paused by one iteration and resumed by the next, and end active while
+   * admission still refuses each of its wakes. One raise anywhere in the company now reaches that state, so the
+   * resume asks whether any other active policy for the same scope still stops it.
    */
+  async function stillStoppedByAnother(row: policies.PolicyRow, now: Date): Promise<boolean> {
+    for (const other of await policies.listPolicies(db, row.companyId, { scopeKind: row.scopeKind, scopeId: row.scopeId })) {
+      if (other.id === row.id || !other.isActive || other.amountCents <= 0 || !other.hardStopEnabled) continue;
+      const seen = await observe(db, other, now);
+      if (stateOf(other, seen.observedCents, seen.heldCents) === "hard_stop") return true;
+    }
+    return false;
+  }
+
   async function reconsiderCompany(companyId: string, now: Date): Promise<void> {
     for (const policy of await policies.listPolicies(db, companyId, {})) await reconsider(policy, now);
   }
 ```
-Replace both `await reconsider(row, now)` calls with `await reconsiderCompany(row.companyId, now)`. `listPolicies(db, companyId, scope)` is at `apps/server/src/repos/budget-policies.ts:69` and an empty scope means every policy.
 
-- [ ] **Step 4: Run it and watch it pass**
+Inside `reconsider`, guard both resumes:
+```ts
+      if (await pausedForBudget(row) && !(await stillStoppedByAnother(row, now))) await resumeScope(row);
+```
 
-- [ ] **Step 5: Commit**
+Replace both `await reconsider(row, now)` calls at lines 258 and 266 with `await reconsiderCompany(row.companyId, now)`.
+`listPolicies(db, companyId, scope)` is at `apps/server/src/repos/budget-policies.ts:69`; an empty scope means
+every policy of the company.
+
+- [ ] **Step 5: Run it and watch it pass**
+
+```bash
+cd apps/server && npx vitest run src/routes/budgets.test.ts --maxWorkers=2
+```
+
+- [ ] **Step 6: Commit**
 
 ---
 
