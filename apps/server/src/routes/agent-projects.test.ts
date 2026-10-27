@@ -15,7 +15,7 @@ const open = (token: string, body: Record<string, unknown>) => ctx.request("POST
  * P10c R13: what an agent has to send now — a deliverable named as a thing, a start, and an end. Every case below
  * that is not about the three fields themselves spreads this, because a project without them is not openable.
  */
-const bounded = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ deliverable: "A live channel and video one", startDate: "2026-10-24", targetDate: "2026-11-21", ...over });
+const bounded = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ deliverable: "A live channel and video one", startDate: "2026-10-24", targetDate: "2026-11-21", scheduleKind: "by_date", ...over });
 
 async function opened(token: string, body: Record<string, unknown>): Promise<Project> {
   const res = await open(token, body);

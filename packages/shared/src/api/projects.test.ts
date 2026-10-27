@@ -1,4 +1,4 @@
-import { AgentProjectCreate, Project, ProjectCreate, ProjectPatch } from "./projects";
+import { AgentProjectCreate, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind } from "./projects";
 
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 
@@ -14,6 +14,7 @@ describe("ProjectCreate", () => {
       lead: null,
       startDate: null,
       targetDate: null,
+      scheduleKind: "asap",
       parentProjectId: null,
       deliverable: "",
       deliverableArtifactId: null,
@@ -58,18 +59,19 @@ describe("AgentProjectCreate", () => {
   it("takes a project with no end date, and still refuses one that ends before it starts", () => {
     const open = AgentProjectCreate.parse({ name: "Launch the channel", deliverable: "A live channel and video one", startDate: "2026-10-24" });
     expect(open.targetDate).toBeNull();
-    const backwards = AgentProjectCreate.safeParse({ name: "Launch the channel", deliverable: "A live channel", startDate: "2026-10-24", targetDate: "2026-10-23" });
+    const backwards = AgentProjectCreate.safeParse({ name: "Launch the channel", deliverable: "A live channel", startDate: "2026-10-24", targetDate: "2026-10-23", scheduleKind: "by_date" });
     expect(backwards.success).toBe(false);
     expect(backwards.error?.issues.map((issue) => issue.path.join("."))).toEqual(["targetDate"]);
   });
 
   it("takes a deliverable, both dates, and an optional parent, and leaves the key for the server to derive", () => {
-    expect(AgentProjectCreate.parse({ name: "Launch the channel", deliverable: "A live channel and video one", startDate: "2026-10-24", targetDate: "2026-11-21" })).toEqual({
+    expect(AgentProjectCreate.parse({ name: "Launch the channel", deliverable: "A live channel and video one", startDate: "2026-10-24", targetDate: "2026-11-21", scheduleKind: "by_date" })).toEqual({
       name: "Launch the channel",
       summary: "",
       deliverable: "A live channel and video one",
       startDate: "2026-10-24",
       targetDate: "2026-11-21",
+      scheduleKind: "by_date",
       goalId: null,
       keyResultId: null,
       parentProjectId: null,
@@ -79,7 +81,7 @@ describe("AgentProjectCreate", () => {
 
   /** R14: a project that ends before it starts is not a date mistake the Boss should have to find on the page. */
   it("refuses a target date before the start date, and allows the two to be the same day", () => {
-    const dates = (startDate: string, targetDate: string) => AgentProjectCreate.safeParse({ name: "Ship it", deliverable: "The thing", startDate, targetDate });
+    const dates = (startDate: string, targetDate: string) => AgentProjectCreate.safeParse({ name: "Ship it", deliverable: "The thing", startDate, targetDate, scheduleKind: "by_date" });
     expect(dates("2026-10-24", "2026-10-23").success).toBe(false);
     expect(dates("2026-10-24", "2026-10-23").error?.issues[0]?.path.join(".")).toBe("targetDate");
     expect(dates("2026-10-24", "2026-10-24").success).toBe(true);
@@ -87,7 +89,7 @@ describe("AgentProjectCreate", () => {
 
   /** A blank deliverable is the same folder the Boss walked into, so whitespace alone is refused like an absent field. */
   it("refuses a blank deliverable and one over six hundred characters", () => {
-    const withDeliverable = (deliverable: string) => AgentProjectCreate.safeParse({ name: "Ship it", deliverable, startDate: "2026-10-24", targetDate: "2026-11-21" });
+    const withDeliverable = (deliverable: string) => AgentProjectCreate.safeParse({ name: "Ship it", deliverable, startDate: "2026-10-24", targetDate: "2026-11-21", scheduleKind: "by_date" });
     expect(withDeliverable("   ").success).toBe(false);
     expect(withDeliverable("x".repeat(601)).success).toBe(false);
     expect(withDeliverable("x".repeat(600)).success).toBe(true);
@@ -135,6 +137,7 @@ describe("Project", () => {
       lead: { kind: "agent", id: ID },
       startDate: "2026-10-01",
       targetDate: null,
+      scheduleKind: "asap",
       parentProjectId: null,
       deliverable: "",
       deliverableArtifactId: null,
@@ -160,6 +163,7 @@ describe("Project", () => {
       lead: null,
       startDate: "2026-10-24",
       targetDate: "2026-11-21",
+      scheduleKind: "by_date",
       parentProjectId: ID,
       deliverable: "Ten pitches sent and three replies read",
       deliverableArtifactId: ID,
@@ -170,5 +174,47 @@ describe("Project", () => {
     expect(p.deliverable).toBe("Ten pitches sent and three replies read");
     expect(p.parentProjectId).toBe(ID);
     expect(p.deliverableArtifactId).toBe(ID);
+  });
+});
+
+/**
+ * D5. Most projects in this product have no outside day. The team runs in minutes and finishes the scope as fast
+ * as it can, and the row used to show that as an empty date cell. The kind says it in a word the Boss can read.
+ */
+describe("ProjectScheduleKind", () => {
+  it("defaults a created project to asap on both doors", () => {
+    expect(ProjectCreate.parse({ key: "OPS", name: "Operations" }).scheduleKind).toBe("asap");
+    expect(AgentProjectCreate.parse({ name: "Ship it", deliverable: "The thing", startDate: "2026-10-24" }).scheduleKind).toBe("asap");
+  });
+
+  it("takes by_date with the day the world fixed, and recurring for work that repeats", () => {
+    expect(ProjectCreate.parse({ key: "OPS", name: "Operations", scheduleKind: "by_date", targetDate: "2026-12-01" }).scheduleKind).toBe("by_date");
+    expect(ProjectCreate.parse({ key: "OPS", name: "Operations", scheduleKind: "recurring" }).scheduleKind).toBe("recurring");
+    expect(ProjectCreate.safeParse({ key: "OPS", name: "Operations", scheduleKind: "whenever" }).success).toBe(false);
+  });
+
+  /**
+   * The agent door refuses the contradiction. This is the door that invented a month on the walk, and a project
+   * that says asap and carries a day has told the Boss two different things about the same work.
+   */
+  it("refuses a target date on an asap schedule at the agent door, naming the date", () => {
+    const parsed = AgentProjectCreate.safeParse({ name: "Ship it", deliverable: "The thing", startDate: "2026-10-24", targetDate: "2026-11-21" });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.path.join("."))).toContain("targetDate");
+  });
+
+  it("takes a target date at the agent door when the schedule says by_date", () => {
+    const parsed = AgentProjectCreate.parse({ name: "Ship it", deliverable: "The thing", startDate: "2026-10-24", targetDate: "2026-11-21", scheduleKind: "by_date" });
+    expect(parsed).toMatchObject({ scheduleKind: "by_date", targetDate: "2026-11-21" });
+  });
+
+  /**
+   * The Boss's door takes any pair he likes. He is looking at the project, and a product that refuses his own
+   * date has told him he used it wrong. The asymmetry is the point: the rule holds where a model calls.
+   */
+  it("takes a target date on an asap project through the person's door, and through a patch", () => {
+    expect(ProjectCreate.parse({ key: "OPS", name: "Operations", targetDate: "2026-12-01" })).toMatchObject({ scheduleKind: "asap", targetDate: "2026-12-01" });
+    expect(ProjectPatch.parse({ scheduleKind: "asap" })).toEqual({ scheduleKind: "asap" });
+    expect(ProjectPatch.parse({ name: "Ops" })).toEqual({ name: "Ops" });
   });
 });
