@@ -225,6 +225,41 @@ export function createRoutineService(deps: RoutineServiceDeps) {
   }
 
   /**
+   * P11c D3: the insert, the first revision and the first trigger, inside the caller's transaction.
+   *
+   * `create` below wraps this. The caller of this one already holds the company lock and is mid-decision, so there
+   * is no `requireCompany` here: it reads through `db` and would look outside the transaction it is called from.
+   * It answers the id rather than a `Routine`, because `assemble` reads through `db` too and the row is not
+   * committed yet.
+   */
+  async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null): Promise<{ id: string; secret: string | null }> {
+    const id = newId();
+    const [row] = await tx
+      .insert(routines)
+      .values({
+        id,
+        companyId,
+        name: input.name.trim(),
+        description: input.description,
+        instructions: input.instructions,
+        taskTitle: input.taskTitle.trim(),
+        agentId: input.agentId,
+        projectId: input.projectId,
+        goalId: input.goalId,
+        priority: input.priority,
+        enabled: input.enabled,
+        skipWhenOpen: input.skipWhenOpen,
+        createdByKind: actor?.kind ?? null,
+        createdById: actor?.id ?? null,
+      })
+      .returning();
+    if (!row) throw new Error("the routine vanished after insert");
+    await writeRevision(tx, companyId, row, "Created", actor);
+    if (!input.trigger) return { id, secret: null };
+    return { id, secret: (await insertTrigger(tx, companyId, id, input.trigger)).secret };
+  }
+
+  /**
    * One firing.
    *
    * Every path through this writes a `routine_runs` row, including the ones that produce nothing: "it is
@@ -332,37 +367,14 @@ export function createRoutineService(deps: RoutineServiceDeps) {
 
     get: one,
 
+    createWithin,
+
     /** Created with its first trigger in one transaction, so a routine is never a definition with no way to start. */
     async create(companyId: string, input: RoutineCreate, actor: RequestActor | null): Promise<{ routine: Routine; secret: string | null }> {
       await requireCompany(companyId);
       // The schedule is validated by `insertTrigger`, which every path to a trigger goes through. Checking
       // it again here would be a second place to keep in step, and the one that gets forgotten.
-      const id = newId();
-      const secret = await db.transaction(async (tx) => {
-        const [row] = await tx
-          .insert(routines)
-          .values({
-            id,
-            companyId,
-            name: input.name.trim(),
-            description: input.description,
-            instructions: input.instructions,
-            taskTitle: input.taskTitle.trim(),
-            agentId: input.agentId,
-            projectId: input.projectId,
-            goalId: input.goalId,
-            priority: input.priority,
-            enabled: input.enabled,
-            skipWhenOpen: input.skipWhenOpen,
-            createdByKind: actor?.kind ?? null,
-            createdById: actor?.id ?? null,
-          })
-          .returning();
-        if (!row) throw new Error("the routine vanished after insert");
-        await writeRevision(tx, companyId, row, "Created", actor);
-        if (!input.trigger) return null;
-        return (await insertTrigger(tx, companyId, id, input.trigger)).secret;
-      });
+      const { id, secret } = await db.transaction((tx) => createWithin(tx, companyId, input, actor));
       return { routine: await one(companyId, id), secret };
     },
 

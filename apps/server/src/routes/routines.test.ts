@@ -1,7 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { routineTriggers, tasks as tasksTable } from "@hindsight-os/db";
-import type { Routine, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
+import type { Routine, RoutineCreate, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
+import { ValidationError } from "../errors";
 import { createCompany, createProject, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -365,5 +366,64 @@ describe("the public trigger", () => {
     const routine = await make({ trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 60 } } });
     const triggerId = routine.triggers[0]?.id as string;
     expect((await ctx.request("POST", `${base()}/routines/${routine.id}/triggers/${triggerId}/rotate-secret`)).status).toBe(400);
+  });
+});
+
+/**
+ * P11c D3: a plan's routine is created in the same transaction that hires the team, so a decision that fails
+ * half-way leaves neither. The service's `create` opens its own transaction and reads the company and the created
+ * row outside it, so the approval path needs this one instead.
+ */
+describe("routines.createWithin", () => {
+  const definition = (over: Partial<RoutineCreate> = {}): RoutineCreate => ({
+    name: "Check the cards",
+    description: "From the plan the Boss approved.",
+    instructions: "Read each card and fix what has changed.",
+    taskTitle: "Check the cards: {date}",
+    agentId: null,
+    projectId: null,
+    goalId: null,
+    priority: 0,
+    enabled: true,
+    skipWhenOpen: true,
+    trigger: null,
+    ...over,
+  });
+
+  it("writes the routine, its first revision and its trigger inside the caller's transaction", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
+    const project = (await createProject(ctx, companyId, { key: "OPS", name: "Operations" })) as { id: string };
+
+    const { id } = await ctx.db.transaction((tx) =>
+      ctx.services.routines.createWithin(
+        tx,
+        companyId,
+        definition({ agentId: agent.id, projectId: project.id, trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, enabled: true } }),
+        { kind: "agent", id: agent.id },
+      ),
+    );
+
+    const routine = await ctx.services.routines.get(companyId, id);
+    expect(routine).toMatchObject({ name: "Check the cards", agentId: agent.id, projectId: project.id, enabled: true, revisionCount: 1 });
+    expect(routine.triggers).toHaveLength(1);
+    // Task 2 is why this is a sentence rather than the expression.
+    expect(routine.triggers[0]?.describes).toBe("Every Monday at 09:00");
+    expect(routine.triggers[0]?.nextDueAt).not.toBeNull();
+  });
+
+  it("writes nothing when the caller's transaction rolls back", async () => {
+    await expect(
+      ctx.db.transaction(async (tx) => {
+        await ctx.services.routines.createWithin(tx, companyId, definition({ name: "Never born" }), null);
+        throw new Error("the caller changed its mind");
+      }),
+    ).rejects.toThrow(/changed its mind/);
+    expect((await ctx.services.routines.list(companyId)).some((routine) => routine.name === "Never born")).toBe(false);
+  });
+
+  it("refuses a cadence that can never fire, inside the transaction", async () => {
+    await expect(
+      ctx.db.transaction((tx) => ctx.services.routines.createWithin(tx, companyId, definition({ trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 0 }, enabled: true } }), null)),
+    ).rejects.toBeInstanceOf(ValidationError);
   });
 });
