@@ -274,6 +274,7 @@
       "waitingOn": "Waiting on {blocker}",
       "waitingOnTitle": "This cannot start until {blocker} is done",
       "agentBusy": "{agent} is busy",
+      "agentBusySelf": "Busy on another task",
       "agentBusyTitle": "{agent} is working on another task; this one is queued behind it",
       "stopped": {
         "m": "stopped {value}m",

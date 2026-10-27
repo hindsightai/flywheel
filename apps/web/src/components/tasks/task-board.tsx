@@ -170,10 +170,15 @@ function Card({ task, slug, companyId, dragging, onDragStart, onDragEnd }: { tas
       >
         <span className="font-mono text-[11px] text-muted-foreground">{task.identifier}</span>
         <span className="line-clamp-2 text-[13px] font-medium leading-[18px] text-foreground">{task.title}</span>
-        <span className="flex min-w-0 items-center gap-2">
-          {task.blockedReason ? <BlockedPill reason={task.blockedReason} /> : null}
+        {/*
+          One line each, not one line shared. A card is 260px wide, and a stop and an assignee fighting over it
+          left "Waiti" beside "Developer …": two stubs that answer nothing. Stacked, each gets the whole width,
+          and a card only grows the second line when it has both to say.
+        */}
+        <span className="flex min-w-0 flex-col gap-1.5">
+          {task.blockedReason ? <BlockedPill reason={task.blockedReason} assignee={assignee ?? undefined} /> : null}
           {task.assignee && assignee ? (
-            <span className="ml-auto flex min-w-0 items-center gap-1.5">
+            <span className="flex min-w-0 items-center gap-1.5">
               <ActorMark actor={task.assignee} name={assignee} size="xs" />
               <span className="truncate text-[12px] text-muted-foreground">{assignee}</span>
             </span>

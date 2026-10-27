@@ -166,11 +166,26 @@ describe("TasksPage", () => {
     renderWithProviders(<TasksPage />, { company: company() });
     const todo = await screen.findByRole("region", { name: "Todo" });
     const card = within(todo).getByRole("link", { name: /ACME-1/ });
-    expect(within(card).getByText("Wren Ito is busy")).toBeInTheDocument();
+    /**
+     * The card already names its assignee underneath, and the busy agent is that same agent, so the chip said
+     * the name twice: "Agent Memory Research A…" over "Agent Memory Research Analyst". It says what is true of
+     * this card instead, which fits in a 260px column whole.
+     */
+    expect(within(card).getByText("Busy on another task")).toBeInTheDocument();
+    expect(within(card).queryByText(/Wren Ito is busy/)).toBeNull();
     expect(card).toHaveAttribute("title", "Wren Ito is busy with another task; this one is queued behind it.");
     expect(within(todo).queryByText(/is busy with another task/)).toBeNull();
     expect(screen.queryByRole("region", { name: "Blocked" })).toBeNull();
     expect(screen.getByRole("button", { name: "Blocked: 0" })).toBeInTheDocument();
+  });
+
+  /** A different agent holding the slot is news, so the chip names them. */
+  it("names the agent on the board card when the one that is busy is not this card's assignee", async () => {
+    window.localStorage.setItem("hos-tasks-view", "board");
+    mockFetch(routes([task({ blockedReason: blocked("slot_full", { agent: "Someone Else" }) })]));
+    renderWithProviders(<TasksPage />, { company: company() });
+    const todo = await screen.findByRole("region", { name: "Todo" });
+    expect(within(within(todo).getByRole("link", { name: /ACME-1/ })).getByText("Someone Else is busy")).toBeInTheDocument();
   });
 
   /**
