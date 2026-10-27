@@ -92,17 +92,39 @@ describe("OnboardingProcess", () => {
     expect(screen.getByTestId("onboarding-process")).not.toHaveTextContent(PLACEHOLDER);
   });
 
-  it("the accounts she is waiting on come first on the desk, then what she found, then the board", async () => {
+  /**
+   * Her newest line is about the thing she wants decided, and the desk sits directly under it. The desk used to
+   * put its own board last: she wrote "I put four hires on your desk" and three unrelated cards stood between
+   * that sentence and the team, so her words read as out of order with everything below them.
+   */
+  it("the thing to decide comes first on the desk, then the accounts, then what she found", async () => {
     mockFetch(routes());
     renderProcess(chiefState({ stage: "okr", accessRequests: [accessRequest()], findings: [finding()], assumptions: [assumption()] }));
-    const access = await screen.findByTestId("access-card");
+    const board = await screen.findByTestId("okr-board");
     const desk = screen.getByTestId("desk");
+    const access = screen.getByTestId("access-card");
     const findings = screen.getByTestId("findings-card");
-    const board = screen.getByTestId("okr-board");
-    expect([...desk.children].indexOf(access)).toBe(0);
+    expect([...desk.children].indexOf(board)).toBe(0);
+    expect(board.compareDocumentPosition(access) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(access.compareDocumentPosition(findings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(findings.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(access).toHaveTextContent("YouTube Studio");
+  });
+
+  it("puts the team first at the team step, so her sentence about the hires sits against the hires", async () => {
+    mockFetch(routes());
+    renderProcess(chiefState({ stage: "team", proposal: orgProposalApproval(), accessRequests: [accessRequest()], findings: [finding()], assumptions: [assumption()] }));
+    const team = await screen.findByTestId("team-board");
+    const findings = screen.getByTestId("findings-card");
+    expect(team.compareDocumentPosition(findings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(team.compareDocumentPosition(screen.getByTestId("access-card")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  /** A step with no decision of its own keeps the accounts first: they are the only thing only the Boss can do. */
+  it("at research the accounts still come first", async () => {
+    mockFetch(routes());
+    renderProcess(chiefState({ stage: "research", accessRequests: [accessRequest()], findings: [finding()], assumptions: [assumption()] }));
+    const access = await screen.findByTestId("access-card");
+    expect([...screen.getByTestId("desk").children].indexOf(access)).toBe(0);
   });
 
   it("at okr: step three current, the tree in the conversation with its decision badge and its controls", async () => {

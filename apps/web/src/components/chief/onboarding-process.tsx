@@ -102,9 +102,16 @@ export function ProcessStepper({ stage }: { stage: OrientationStage }) {
 }
 
 /**
- * What the Chief has put on the desk, in the order the Boss reads it: the accounts she is waiting on first (it is
- * the one thing only the Boss can do), then what she found, then the board — findings before numbers, as the spec
- * asks. Each card appears only when it has something in it, and any step whose data has not landed renders nothing.
+ * What the Chief has put on the desk, under the words that put it there.
+ *
+ * The thing the Boss has to decide comes first, because her newest line is about it. The desk used to stack the
+ * accounts, then the work, then what she found, and put the step's own board last: she wrote "I put four hires on
+ * your desk" and three unrelated cards stood between that sentence and the team. Her commentary read as out of
+ * order with everything under it.
+ *
+ * So: the step's board, then the accounts she is waiting on, then the work, then what she found. The decision is
+ * the point of the page and the rest is what it rests on. A step with no decision of its own keeps the old order,
+ * where the accounts are the only thing only the Boss can do. Each card appears only when it has something in it.
  */
 function StepBoard({ company, state, onActed }: { company: Company; state: ChiefState; onActed: () => void }) {
   const t = useTranslations("chief.process");
@@ -113,8 +120,26 @@ function StepBoard({ company, state, onActed }: { company: Company; state: Chief
   // The numbers live on the tree's leaves, so the hire that owns one is named from there and not from the root.
   const numbers = useObjectiveTree(company.id, goal?.id ?? null).all;
 
+  const decision =
+    state.stage === "okr" && goal ? (
+      <OkrTreeBoard goal={goal} agreed={false} companyId={company.id} findings={state.findings} assumptions={state.assumptions} onActed={onActed} />
+    ) : state.stage === "team_pending" && goal ? (
+      <OkrTreeBoard goal={goal} agreed compact companyId={company.id} findings={state.findings} assumptions={state.assumptions} />
+    ) : state.stage === "team" && state.proposal ? (
+      <>
+        {goal ? (
+          <p className={styles.okrSummary} data-testid="okr-summary">
+            <span className={styles.eyebrow}>{t("agreedObjective")}</span>
+            <span className={styles.okrSummaryTitle}>{goal.title}</span>
+          </p>
+        ) : null}
+        <TeamBoard approval={state.proposal} companyId={company.id} keyResults={numbers} onActed={onActed} />
+      </>
+    ) : null;
+
   return (
     <>
+      {decision}
       {state.accessRequests.length > 0 ? <AccessCard requests={state.accessRequests} companyId={company.id} slug={company.slug} /> : null}
       {/*
         The work, while she is doing it. The handoff opens the project and puts her on the first task in the same
@@ -124,19 +149,6 @@ function StepBoard({ company, state, onActed }: { company: Company; state: Chief
       */}
       {SHOWS_WORK.includes(state.stage) ? <WorkBoard companyId={company.id} slug={company.slug} projectId={state.objectiveProjectId} /> : null}
       {evidence ? <FindingsCard findings={state.findings} assumptions={state.assumptions} companyId={company.id} slug={company.slug} /> : null}
-      {state.stage === "okr" && goal ? <OkrTreeBoard goal={goal} agreed={false} companyId={company.id} findings={state.findings} assumptions={state.assumptions} onActed={onActed} /> : null}
-      {state.stage === "team_pending" && goal ? <OkrTreeBoard goal={goal} agreed compact companyId={company.id} findings={state.findings} assumptions={state.assumptions} /> : null}
-      {state.stage === "team" && state.proposal ? (
-        <>
-          {goal ? (
-            <p className={styles.okrSummary} data-testid="okr-summary">
-              <span className={styles.eyebrow}>{t("agreedObjective")}</span>
-              <span className={styles.okrSummaryTitle}>{goal.title}</span>
-            </p>
-          ) : null}
-          <TeamBoard approval={state.proposal} companyId={company.id} keyResults={numbers} onActed={onActed} />
-        </>
-      ) : null}
     </>
   );
 }
