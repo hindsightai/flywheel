@@ -149,7 +149,7 @@ renaming a route the Boss has bookmarked buys nothing. Follow that.
 - Modify `apps/web/src/components/audit/audit-hub.test.tsx:32`: the whole-list assertion.
 
 **Web, the copy.**
-- Modify `apps/web/src/messages/en.json:46,2651,2752,2762,2768`: five values, no keys.
+- Modify `apps/web/src/messages/en.json:46,2655,2756,2766,2772`: five values, no keys.
 
 **Server, one artifact carries its preview.**
 - Modify `apps/server/src/services/artifacts.ts:160-173`: the `get` query.
@@ -324,7 +324,7 @@ git -c user.name="Chris Latimer" -c user.email="chris.latimer@vectorize.io" comm
 Five values in `en.json`. No key changes. Read the table above before you start, and change nothing it does not list.
 
 **Files:**
-- Modify: `apps/web/src/messages/en.json:46,2651,2752,2762,2768`
+- Modify: `apps/web/src/messages/en.json:46,2655,2756,2766,2772`
 - Modify: `apps/web/src/components/shell/sidebar.test.tsx`
 
 - [ ] **Step 1: Write the failing test**
@@ -355,7 +355,7 @@ Expected: `Test Suites: 1 failed, 1 total`, and one test failing on "Deliverable
     "artifacts": "Deliverables",
 ```
 
-`apps/web/src/messages/en.json:2752,2762,2768`, inside `artifacts`:
+`apps/web/src/messages/en.json:2756,2766,2772`, inside `artifacts`:
 ```json
     "title": "Deliverables",
 ```
@@ -366,7 +366,7 @@ Expected: `Test Suites: 1 failed, 1 total`, and one test failing on "Deliverable
     "count": "{count, plural, one {# deliverable} other {# deliverables}}",
 ```
 
-`apps/web/src/messages/en.json:2651`, inside `companies.flag`:
+`apps/web/src/messages/en.json:2655`, inside `companies.flag`:
 ```json
       "enableBoardChat": "Board-room chat and deliverables",
 ```
