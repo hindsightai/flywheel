@@ -1051,6 +1051,11 @@
     },
     "noLead": "No lead",
     "noGoal": "No objective",
+    "scheduleKind": {
+      "asap": "As soon as possible",
+      "by_date": "By a fixed date",
+      "recurring": "Repeating work"
+    },
     "newDialog": {
       "heading": "Create project",
       "description": "The key prefixes every task identifier in the project and cannot change later.",
@@ -1079,8 +1084,9 @@
       "status": "Status",
       "goal": "Objective",
       "lead": "Lead",
+      "schedule": "Schedule",
       "startDate": "Start",
-      "targetDate": "Target",
+      "targetDate": "Target date",
       "updated": "Project updated",
       "notFound": "Project not found",
       "notFoundHint": "There is no project with this id in the company.",
@@ -1090,7 +1096,11 @@
         "promiseEmpty": "No deliverable set",
         "nothingAttached": "Nothing attached yet",
         "attach": "The thing it hands over",
-        "saved": "Deliverable saved"
+        "saved": "Deliverable saved",
+        "asap": "As soon as possible",
+        "recurring": "Repeating work",
+        "dueOn": "Due {date}",
+        "noDay": "By a fixed date"
       }
     }
   },

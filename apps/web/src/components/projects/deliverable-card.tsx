@@ -7,9 +7,21 @@ import type { Artifact, Project } from "@hindsight-os/shared";
 import { Badge, Button, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useArtifact, useArtifacts } from "@/lib/api/artifacts";
+import { formatDate } from "@/lib/format";
 import { ProjectStatusBadge } from "@/components/project-status-badge";
 
 const NONE = "none";
+
+/**
+ * What the card says about when.
+ *
+ * `by_date` with a day names the day, because the day is the fact. Every other state names the kind, which is
+ * the statement the caller made. A `by_date` project whose day nobody has chosen says so.
+ */
+function scheduleLine(project: Project, t: (key: string, values?: Record<string, string>) => string, format: (date: string) => string): string {
+  if (project.scheduleKind === "by_date") return project.targetDate ? t("dueOn", { date: format(project.targetDate) }) : t("noDay");
+  return t(project.scheduleKind);
+}
 
 /**
  * P11d D4: the project page leads with the promise, the state and the thing.
@@ -18,8 +30,7 @@ const NONE = "none";
  * `project.deliverableArtifactId` is the thing. No page put them together, and this page was 183 lines and named
  * neither. Where a half is missing the card says it is missing, because an empty box reads as a loading state.
  *
- * The header row carries the state. The schedule kind of D5 goes beside the status badge on this row when the web
- * has that field.
+ * The header row carries the state. P11e Task 6 put the schedule kind of D5 beside the status badge on that row.
  *
  * P11d Task 6: the page owns the mutation, as it already does for the summary, so the card stays free of fetch
  * wiring.
@@ -54,6 +65,8 @@ export function DeliverableCard({
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("heading")}</h2>
         <div className="flex items-center gap-2">
+          {/* D5: when the work is due is part of the project's state, so it reads beside the status. */}
+          <span className="whitespace-nowrap text-[12px] tabular-nums text-muted-foreground">{scheduleLine(project, t, formatDate)}</span>
           <ProjectStatusBadge status={project.status} />
           {!editing ? (
             <Button

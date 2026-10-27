@@ -146,3 +146,49 @@ describe("the deliverable", () => {
     expect(screen.getByRole("textbox", { name: "Deliverable" })).toHaveAttribute("maxLength", "600");
   });
 });
+
+/**
+ * D5 with D4. When a project is due is part of its state, so it sits beside the status. Almost every project
+ * carries no outside day, and the card used to show that as nothing at all.
+ */
+describe("the schedule", () => {
+  it("says the schedule on the card, beside the status", async () => {
+    mockFetch(routes());
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    const card = await screen.findByTestId("project-deliverable");
+    expect(within(card).getByText("Active")).toBeInTheDocument();
+    expect(within(card).getByText("As soon as possible")).toBeInTheDocument();
+  });
+
+  it("names the day on a by_date project", async () => {
+    mockFetch(routes({ scheduleKind: "by_date", targetDate: "2026-12-01" }));
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    expect(within(await screen.findByTestId("project-deliverable")).getByText("Due Dec 1, 2026")).toBeInTheDocument();
+  });
+
+  // One render each, because each render takes its own query client and its own fetch table.
+  it("says the work repeats on a recurring project", async () => {
+    mockFetch(routes({ scheduleKind: "recurring" }));
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    expect(within(await screen.findByTestId("project-deliverable")).getByText("Repeating work")).toBeInTheDocument();
+  });
+
+  /**
+   * The Boss sets the pair he wants. The patch carries only the field he changed, and the date he typed earlier
+   * stays on the page where he can read it and clear it.
+   */
+  it("changes the kind from the context pane and leaves his date alone", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch([
+      ...routes({ scheduleKind: "by_date", targetDate: "2026-12-01" }),
+      { method: "PATCH", path: `${base}/projects/${ids.project}`, body: project({ scheduleKind: "asap", targetDate: "2026-12-01" }) },
+    ]);
+    renderWithProviders(<ProjectPage projectId={ids.project} />, { company: company() });
+    await screen.findByRole("heading", { name: "Operations" });
+    expect(screen.getByLabelText("Target date")).toHaveValue("2026-12-01");
+    await user.click(screen.getByRole("combobox", { name: "Schedule" }));
+    await user.click(await screen.findByRole("option", { name: "As soon as possible" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Project updated"));
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ scheduleKind: "asap" });
+  });
+});

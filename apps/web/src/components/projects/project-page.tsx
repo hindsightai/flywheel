@@ -4,7 +4,7 @@ import { useState } from "react";
 import { FolderKanban, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { ProjectStatus, type Project, type ProjectPatch } from "@hindsight-os/shared";
+import { ProjectScheduleKind, ProjectStatus, type Project, type ProjectPatch } from "@hindsight-os/shared";
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -65,6 +65,7 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
   const t = useTranslations("projects.page");
   const tp = useTranslations("projects");
   const ts = useTranslations("projects.status");
+  const tk = useTranslations("projects.scheduleKind");
   const patch = usePatchProject(companyId, project.id);
   const agents = useAgents(companyId);
   const me = useMe();
@@ -186,6 +187,28 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
             </PropertyRow>
             <PropertyRow label={t("lead")}>
               <ActorSelect ariaLabel={t("lead")} value={project.lead} onChange={(actor) => update({ lead: actor })} agents={agents.data ?? []} person={me.data?.user ?? null} noneLabel={tp("noLead")} disabled={patch.isPending} />
+            </PropertyRow>
+            <PropertyRow label={t("schedule")}>
+              <Select
+                value={project.scheduleKind}
+                onValueChange={(value) => {
+                  const parsed = ProjectScheduleKind.safeParse(value);
+                  // Only the field he changed. His date is his, and the server keeps whatever pair he sends.
+                  if (parsed.success) update({ scheduleKind: parsed.data });
+                }}
+                {...disabled}
+              >
+                <SelectTrigger aria-label={t("schedule")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ProjectScheduleKind.options.map((kind) => (
+                    <SelectItem key={kind} value={kind}>
+                      {tk(kind)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </PropertyRow>
             <PropertyRow label={t("startDate")}>
               <Input type="date" aria-label={t("startDate")} value={project.startDate ?? ""} onChange={(event) => update({ startDate: event.target.value || null })} disabled={patch.isPending} />
