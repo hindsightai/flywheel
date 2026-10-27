@@ -27,11 +27,12 @@ describe("Sidebar", () => {
   });
 
   /**
-   * P10c R34, R35. The Boss's objectives were in the folded group with cases and pipelines, where nobody looks —
-   * and the whole product is organised around them, so the one page that answers "how will we achieve this" was
-   * the one page with no way in. It goes first in the work group, and it is called what the Boss calls it.
+   * P11d D4. The gallery sat fifth of five in the work group and was called Artifacts, and the word "deliverable"
+   * reached one sub-row in the whole web app. The thing the company hands over is what the Boss came to see, so it
+   * goes first. This reverses P10c R34, which gave the place to Objectives; they keep the second place and the label
+   * the Boss uses.
    */
-  it("puts Objectives first in the work group, at the route it already had", async () => {
+  it("puts the deliverables first in the work group, with the objectives next, at the routes they already had", async () => {
     mockFetch(routes());
     renderWithProviders(
       <ShellProvider>
@@ -44,7 +45,7 @@ describe("Sidebar", () => {
     // The label is the Boss's word, so "Goals" must be gone from the rail entirely, not merely moved.
     expect(within(nav).queryByRole("link", { name: "Goals" })).toBeNull();
     const work = NAV_ITEMS.filter((item) => item.group === "work").map((item) => item.id);
-    expect(work[0]).toBe("goals");
+    expect(work.slice(0, 2)).toEqual(["artifacts", "goals"]);
     expect(FOLDED_ITEMS.map((item) => item.id)).not.toContain("goals");
   });
 
@@ -65,11 +66,11 @@ describe("Sidebar", () => {
       "/c/acme",
       "/c/acme/overview",
       "/c/acme/inbox",
+      "/c/acme/artifacts",
       "/c/acme/goals",
       "/c/acme/tasks",
       "/c/acme/projects",
       "/c/acme/routines",
-      "/c/acme/artifacts",
       "/c/acme/agents",
       "/c/acme/skills",
       "/c/acme/connectors",

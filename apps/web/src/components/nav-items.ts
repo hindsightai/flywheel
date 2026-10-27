@@ -98,15 +98,23 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "overview", icon: LayoutDashboard, group: "top", segment: "overview" },
   { id: "inbox", icon: Inbox, group: "top", segment: "inbox" },
   /**
-   * P10c R34, R35: objectives lead the work, because the work is for them. The segment stays `goals` — the record
-   * is a goal everywhere in the data and in the API, and renaming a route the Boss has already bookmarked buys
-   * nothing. Only the label is the Boss's word.
+   * P11d D4: the deliverables lead the work, because the thing the company hands over is what the Boss came to see.
+   * The gallery sat fifth of five and the word "deliverable" reached one sub-row in the whole web app. This reverses
+   * P10c R34, which gave the first place to the objectives.
+   *
+   * The segment stays `artifacts`. The record is an artifact in the data, in the API and in this file's `NavId`;
+   * only the label is the Boss's word. The same rule already holds for `goals`.
+   */
+  { id: "artifacts", icon: Images, group: "work", segment: "artifacts" },
+  /**
+   * P10c R35: the objectives come second, and the work below them is for them. The segment stays `goals` for the
+   * reason above: the record is a goal everywhere in the data and in the API, and renaming a route the Boss has
+   * already bookmarked buys nothing.
    */
   { id: "goals", icon: Target, group: "work", segment: "goals" },
   { id: "tasks", icon: ListChecks, group: "work", segment: "tasks" },
   { id: "projects", icon: FolderKanban, group: "work", segment: "projects" },
   { id: "routines", icon: Repeat, group: "work", segment: "routines" },
-  { id: "artifacts", icon: Images, group: "work", segment: "artifacts" },
   { id: "agents", icon: Bot, group: "company", segment: "agents" },
   { id: "skills", icon: BookOpen, group: "company", segment: "skills" },
   { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
