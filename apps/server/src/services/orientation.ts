@@ -77,7 +77,7 @@ export interface OrientationPrompt {
   questionsAsked: number;
   draft: { objective: string; keyResults: OrientationPromptKeyResult[] } | null;
   /** `role` is the hire's title; `benched` is always false here (benching is a message, not a stored state). */
-  proposal: { hires: { name: string; role: string; benched: false }[]; templateKey: string | null } | null;
+  proposal: { hires: { name: string; role: string; benched: false }[]; templateKey: string | null; deliverable: string | null } | null;
   /** `"Subscribers target now 2,000"`, one per `key_result_edited` activity on the conversation task in the last hour. */
   recentEdits: string[];
   /**
@@ -190,7 +190,8 @@ function proposalForPrompt(approval: Approval): OrientationPrompt["proposal"] {
     if (templateKey === null && typeof hire.templateKey === "string" && hire.templateKey.trim()) templateKey = hire.templateKey;
   }
   if (templateKey === null && typeof subject.templateKey === "string" && subject.templateKey.trim()) templateKey = subject.templateKey;
-  return { hires, templateKey };
+  const deliverable = typeof subject.deliverable === "string" && subject.deliverable.trim() ? subject.deliverable : null;
+  return { hires, templateKey, deliverable };
 }
 
 /**

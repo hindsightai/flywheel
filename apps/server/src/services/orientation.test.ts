@@ -396,7 +396,7 @@ describe("orientation: forPrompt", () => {
       shape: "initiative",
       questionsAsked: 0,
       draft: { objective: "Become the channel runners come back to", keyResults: [{ metric: "Subscribers", current: 0, target: 1000, unit: "count", dueDate: "2027-04-01", owner: null, stale: false, unmeasured: false }] },
-      proposal: { hires: [{ name: "Mara", role: "Showrunner", benched: false }, { name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production" },
+      proposal: { hires: [{ name: "Mara", role: "Showrunner", benched: false }, { name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production", deliverable: null },
       recentEdits: [],
       evidence: { findings: 0, assumptions: 0 },
     });
@@ -438,7 +438,7 @@ describe("orientation: forPrompt", () => {
     // one the brief is about (the desk's own `state` no longer shows it: it is decided).
     const prompt = await orientation().forPrompt(companyId);
     expect(prompt?.stage).toBe("running");
-    expect(prompt?.proposal).toEqual({ hires: [{ name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production" });
+    expect(prompt?.proposal).toEqual({ hires: [{ name: "Theo", role: "Channel Analyst", benched: false }], templateKey: "video_production", deliverable: null });
     expect((await orientation().state(companyId)).proposal).toBeNull();
   });
 

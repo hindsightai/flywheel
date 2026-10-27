@@ -11,7 +11,7 @@ describe("onboarding assets", () => {
     const charter = renderChiefCharter({ companyName: "Acme" });
     expect(charter).toContain("# Chief of Staff of Acme");
     expect(charter).not.toMatch(/\{\{/);
-    for (const tool of ["add_comment", "start_decomposition", "record_fact", "record_assumption", "draft_okr_tree", "request_access", "create_project", "attach_deliverable", "propose_team", "company_status", "record_finding"]) expect(charter).toContain(`\`${tool}\``);
+    for (const tool of ["add_comment", "start_decomposition", "set_shape", "record_fact", "record_assumption", "draft_okr_tree", "request_access", "create_project", "attach_deliverable", "propose_team", "company_status", "record_finding"]) expect(charter).toContain(`\`${tool}\``);
     // The tool the tree replaced is gone from her instructions, not merely unused.
     expect(charter).not.toContain("`draft_okr`");
     expect(charter).toContain("writing-okrs");
@@ -22,6 +22,36 @@ describe("onboarding assets", () => {
     expect(charter).toContain("Simplified Technical English");
     expect(charter).not.toContain("—");
     expect(charter.endsWith("\n")).toBe(true);
+  });
+
+  /**
+   * D1 and D2: the charter used to describe one company, the measured one. Her six-step job put numbers on
+   * everything, so a company that just needed one thing made had to invent a number to get a team.
+   */
+  it("names both shapes and what each one gets", () => {
+    const charter = renderChiefCharter({ companyName: "Acme" });
+    expect(charter).toContain("## Two shapes");
+    expect(charter).toContain("initiative");
+    expect(charter).toContain("project");
+    expect(charter).toContain("A project carries no key results.");
+    expect(charter).toContain("`set_shape`");
+    // She picks. The Boss never classifies his own request.
+    expect(charter).toContain("Never ask the Boss which shape");
+    // And the old rule is still true for the shape it is about.
+    expect(charter).toContain("A number belongs to a key result");
+  });
+
+  /** D3: the charter is what she reads on every run, so the layer belongs there too. */
+  it("names the operational layer and the two kinds of work", () => {
+    const charter = renderChiefCharter({ companyName: "Acme" });
+    expect(charter).toContain("## How the work gets done");
+    expect(charter).toContain("bounded");
+    expect(charter).toContain("repeats");
+    expect(charter).toContain("Every number has at least one piece of work behind it.");
+    expect(charter).toContain("One piece of work on the plan is one project.");
+    expect(charter).toContain("Never more than two against one number.");
+    // The number-with-no-work failure, named once so she knows what the rule is for.
+    expect(charter).toContain("A number with no work behind it is a wish.");
   });
 
   /**

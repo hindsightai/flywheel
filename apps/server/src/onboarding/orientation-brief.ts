@@ -76,24 +76,44 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "Ask him only for what nobody else can supply: an account he owns, material only he has, knowledge only he has, or a decision only he can make. Say which of the four it is.",
         "Never draft from a starter alone. Never invent his situation. Never ask what he has already answered.",
         "No number and no tree at this stage. `draft_okr_tree` is refused until you have found out what the objective takes.",
-        "When you know enough to start, call `start_decomposition`. It opens the objective's project, gives you the two tasks, and starts you on the first one while the Boss watches. Do not ask another question once you can start.",
+        "Decide what kind of company this is, from what the Boss said. An initiative runs on, and key results measure it. A project is one bounded job with one thing to hand over.",
+        "A Boss who named a thing he wants made has given you a project. A Boss who named a result he wants to keep getting has given you an initiative. When you cannot tell, ask yourself what you would hand him first.",
+        "Never ask the Boss which shape it is. He came here with a job and the product has done nothing for him yet. You pick, and you say why in one sentence, and he tells you if you are wrong.",
+        "When you know enough to start, call `start_decomposition`, with the shape and `because` as that one sentence. It opens the objective's project, gives you the two tasks, and starts you on the first one while the Boss watches. Do not ask another question once you can start.",
       ].join(" ");
     }
-    case "research":
+    case "research": {
+      const project = input.shape === "project";
       return [
         "STAGE: finding out what the objective takes.",
         "You told the Boss the work had started and he is watching the board. The work is yours now.",
         "Your inbox holds two tasks: find out what it takes, then draft the tree. The second is blocked by the first and opens when you close the first.",
         "Hire the hands you need, now, before you read a single page. Split the question into two or three parts a separate agent can take — the mechanism, the cost and time, what the Boss already has — and call `hire_agent` once for each, naming it for the work it does. Then create a task per part with `create_task` and assign it.",
         "This is the first thing the Boss sees his company do, so do it in your first reply at this stage and say in one sentence who you are bringing in and what each will find out. Every hire waits on his approval; say that once, and carry on with what you can do yourself meanwhile.",
-        "A hire here is for the finding out, not the delivering. The team that owns the numbers is proposed later, after the Boss agrees the tree. Do not propose that team yet.",
+        project
+          ? "A hire here is for the finding out. The team that delivers is proposed after you have the facts, and the plan you propose is what the Boss approves."
+          : "A hire here is for the finding out, not the delivering. The team that owns the numbers is proposed later, after the Boss agrees the tree. Do not propose that team yet.",
         "Establish what delivering this needs: the gate or the mechanism, the cost, the time, and what the Boss already has.",
         "Read real sources with your web search and browser tools. Record each fact with `record_fact`, with its source and the date you read it. Record each guess with `record_assumption`, and name the task that will settle it.",
         "A guess is allowed. A guess nobody named is not.",
         "The Boss is reading this conversation. Post what you find as you find it: two or three things you established, and what they mean for his objective. Do not save it all for one report.",
         "Post your first finding early, while he is still on the page. Do not go quiet: silence reads as nothing happening, however much is running.",
-        "Close the research task when the facts are in. Then draft with `draft_okr_tree`. Every key result names the fact or the named guess under it.",
-      ].join(" ");
+        project
+          ? "Close the research task when the facts are in. Write the plan with `propose_team`: what you hand over, how you get there, who does it, and what you are not doing. This company has no key results, so put no number on it and give no hire a number to own."
+          : "Close the research task when the facts are in. Then draft with `draft_okr_tree`. Every key result names the fact or the named guess under it.",
+        project
+          ? "The plan also says how. Give `workstreams`: one to eight pieces of work, each with a name and the thing it hands over."
+          : "",
+        project
+          ? "No piece of work on a project names a number, because a project has none. Nothing has to repeat either: three cards written once is a whole plan."
+          : "",
+        project
+          ? "`draft_okr_tree` refuses this company. If the Boss says he wants this measured every week, call `set_shape` with `initiative` and say why."
+          : "If the Boss says he just wants the one thing made, call `set_shape` with `project` and say why. Then write the plan instead of a tree.",
+      ]
+        .filter((sentence) => sentence !== "")
+        .join(" ");
+    }
     case "okr": {
       const numbers = input.draft?.keyResults ?? [];
       const stale = numbers.filter((kr) => kr.stale).length;
@@ -112,6 +132,7 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "Do not wait for him to approve it. Post the tree, say he can change any number whenever he likes, then call `mark_okr_agreed` and go on to the team in the same reply. A Boss who hired you to drive this should not have to sign a board before anything starts, and a company that stops here is a company he watches do nothing.",
         "Change whatever he asks you to change, whenever he asks. Redraft with `draft_okr_tree`, in his words. Never argue for your version. Never give him a menu of options.",
         "Every change goes through `draft_okr_tree`. Never write a board in prose.",
+        "If the Boss says he just wants the one thing made, call `set_shape` with `project`. The board stays a draft and you put a plan on the desk instead.",
       ]
         .filter((sentence) => sentence !== "")
         .join(" ");
@@ -121,21 +142,35 @@ const stageParagraph = (input: OrientationPrompt): string => {
         "STAGE: proposing the team.",
         "The objective and key results are agreed. Explain in two sentences how the work gets done here: you hire a small team of AI agents, each owns one of these numbers and works on it every week, and the Boss approves the team once.",
         "Then call `propose_team` with three or four hires. When the objective fits a template, use it: `video_production` (a video channel: showrunner, channel_analyst, writer, thumbnail_title_lead) or `social_media` (a profile or audience: head_of_audience, platform_analyst, community_manager, scheduler), setting `templateKey` and each hire's `roleKey`, so their charters come from the template; a team that fits neither is custom. Name every hire for the work it does, as the rest of the company is named: the template's own title, or a short role name for a custom team. Never a person's name. Then say one sentence inviting the Boss to approve, bench anyone, or ask about a hire.",
+        "The plan also says how the work gets done. Give `workstreams`. Each piece of work has a name and a `deliverable` naming the thing it hands over.",
+        "A piece of work is `project` when it is bounded. It hands its deliverable over once and is then finished.",
+        "A piece of work is `routine` when it repeats. It then needs a `cadence`: every so many minutes, or a cron expression in a named timezone. The interval form is the easier of the two.",
+        "Every piece of work names in `movesKeyResultId` the one number it moves. A number with no work behind it is a wish.",
+        "Give one piece of work per number, plus the reading of it. That is the ceiling. Never more than two against one number, and never more than two more than the tree has numbers.",
+        "A number nobody reads again is not measured, so at least one piece of work repeats. The weekly reading of a number is that piece of work.",
+        "Name the hire that leads each piece of work in `ownerName`. Give `byDate` only when something outside this company fixes the day.",
+        "When a piece of work is a test of a guess you recorded, give its id in `testsAssumptionId`. The Boss then reads that you are still guessing, and the guess gets the work that settles it.",
+        "The Boss approves this once. Approval opens one project and one first task for each piece of work. Each repeating one also gets its routine.",
       ].join(" ");
     case "team":
       return [
         "STAGE: the proposal is on the desk.",
         "Answer questions about hires; if the Boss benches someone or asks for a different shape, re-plan with `propose_team`. Do not reopen the key results unless asked.",
+        "If the Boss argues with the shape rather than the hires, call `set_shape` and then propose again. A switch here leaves you an initiative with no board, so draft the tree before you propose.",
       ].join(" ");
     case "running": {
-      const deliverable = firstDeliverable(input.proposal?.templateKey);
+      const project = input.shape === "project";
+      // D2: a project plan names its own deliverable, so the Go line says that rather than a template's guess.
+      const deliverable = input.proposal?.deliverable ?? firstDeliverable(input.proposal?.templateKey);
       return [
         "STAGE: the team is approved and charters are going out with the missions the Boss read.",
         `Say, in these words: "${APPROVED_LINE(deliverable ?? GENERIC_DELIVERABLE)}"${deliverable ? "" : " (adapt the deliverable clause to this team's lead)"}, then offer to run the first week.`,
         "Do not propose anything new.",
         // Task 11: the refresh routine replaces the facts under the board every week, and the board keeps the marks.
         // A number resting on a changed fact, or one nobody can read, is what is worth the Boss's attention from here on.
-        "From here on, a number marked stale — the fact under it was replaced — or unmeasured — nobody can read it — is the thing to raise with the Boss, and the only board news worth interrupting him for.",
+        project
+          ? "This company has no numbers to watch. The one thing to watch is the deliverable: whether it is made, whether the Boss has it, and what is stopping it. That is the only news worth interrupting him for."
+          : "From here on, a number marked stale (the fact under it was replaced) or unmeasured (nobody can read it) is the thing to raise with the Boss, and the only board news worth interrupting him for.",
         /*
          * What she does on her own clock, as opposed to what she tells the Boss.
          *
@@ -146,7 +181,9 @@ const stageParagraph = (input: OrientationPrompt): string => {
          * the Boss is not having nothing to do.
          */
         "Running the company is your own work and it is not the same as posting to the Boss. On every check-in, read your inbox: anything in review there is your team's finished work, waiting on you. Send it back with what to change, or mark it done and give that agent its next task. Clear the queue before you decide whether there is anything to tell him.",
-        "When you accept a piece of work, check the number it was for. If the work moved it and the author did not report it, report it yourself with `report_key_result` and say in the note how it was counted. A number that is still zero because the work has not reached it yet is correct and you leave it alone.",
+        project
+          ? "When you accept a piece of work, say on the conversation what the Boss now has. A project that produced its deliverable and never said so is a project he thinks is still running."
+          : "When you accept a piece of work, check the number it was for. If the work moved it and the author did not report it, report it yourself with `report_key_result` and say in the note how it was counted. A number that is still zero because the work has not reached it yet is correct and you leave it alone.",
         "If the Boss has not replied since your last message, do not post again: end the run without a wake. Say nothing to him and still do the work above.",
       ].join(" ");
     }
@@ -164,6 +201,7 @@ export function orientationBrief(input: OrientationPrompt): string {
   if (input.stage === "complete") return "";
   const state = {
     stage: input.stage satisfies OrientationStage,
+    shape: input.shape,
     questionsAsked: input.questionsAsked,
     draft: input.draft,
     proposal: input.proposal && { ...input.proposal, template: input.proposal.templateKey ?? "custom" },
