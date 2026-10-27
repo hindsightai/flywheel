@@ -127,6 +127,16 @@ describe("buildRunPrompt", () => {
     expect(prompt).toContain("Your working notes are not this");
   });
 
+  /**
+   * P11d D4: the route and the tool do nothing while no instruction names them. The gallery proved that once, and
+   * the test above it is the record of it.
+   */
+  it("tells an agent to attach what it handed over to the project it leads", () => {
+    const { prompt } = buildRunPrompt(base);
+    expect(prompt).toContain("`attach_deliverable`");
+    expect(prompt).toContain("a project you lead");
+  });
+
   it("tells a process/http agent to use the HTTP API instead of tools", () => {
     expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("POST /api/v1/companies/");
   });

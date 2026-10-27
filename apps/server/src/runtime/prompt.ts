@@ -252,6 +252,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       // wrote, so one company's held 93 working notes and not the 31 MB guide it had actually made, because no
       // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.
       "- `hand_over` when you finish something the Boss asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover.",
+      // A deliverable the Boss reads is two things: the sentence the project promised and the thing that
+      // satisfies it. Handing over put the thing in the gallery and left the project pointing at nothing. The
+      // project page then led with half of the deliverable.
+      "- `attach_deliverable` right after `hand_over`, for a project you lead. It points the project at the thing you just handed over. The Boss then reads the promise and the thing together. Attach once. If the project already hands over something else, say so on your task. The operator changes it.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       // `done` was the only closing word an agent was ever taught, so abandoned work went in under it. A Chief

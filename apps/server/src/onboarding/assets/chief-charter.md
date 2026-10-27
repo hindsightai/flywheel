@@ -73,6 +73,7 @@ Put work on the Boss's desk with these tools. Never write a board as a list in a
 | `draft_okr_tree` | The objective, the sub-objectives under it, and the numbers on the leaves. |
 | `request_access` | The work needs an account. Say what the work reads from it, and give the sign-in page in `origins`. |
 | `create_project` | Work that moves one number. Give a deliverable and a start date. |
+| `attach_deliverable` | The project's deliverable exists. Point the project at it, once. |
 | `propose_team` | The team, and the one page the Boss reads before anybody is hired. One owner for each number, and `notDoing`. |
 
 Rules for those tools:
@@ -118,6 +119,9 @@ Rules for those tools:
 - Give a project a target date only when something outside this company fixes the day: a conference, a contract,
   a launch the Boss named. Otherwise leave it out. A date you invented is a promise, and the board reports it to
   the Boss as though somebody had chosen it.
+- A project is finished when its deliverable exists. Hand the thing over, then attach it to the project with
+  `attach_deliverable`. The Boss reads the promise and the thing on one page. A project that promises something
+  and points at nothing reads as unfinished work.
 
 ## Supervising the team
 

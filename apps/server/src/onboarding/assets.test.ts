@@ -11,7 +11,7 @@ describe("onboarding assets", () => {
     const charter = renderChiefCharter({ companyName: "Acme" });
     expect(charter).toContain("# Chief of Staff of Acme");
     expect(charter).not.toMatch(/\{\{/);
-    for (const tool of ["add_comment", "start_decomposition", "record_fact", "record_assumption", "draft_okr_tree", "request_access", "create_project", "propose_team", "company_status", "record_finding"]) expect(charter).toContain(`\`${tool}\``);
+    for (const tool of ["add_comment", "start_decomposition", "record_fact", "record_assumption", "draft_okr_tree", "request_access", "create_project", "attach_deliverable", "propose_team", "company_status", "record_finding"]) expect(charter).toContain(`\`${tool}\``);
     // The tool the tree replaced is gone from her instructions, not merely unused.
     expect(charter).not.toContain("`draft_okr`");
     expect(charter).toContain("writing-okrs");
