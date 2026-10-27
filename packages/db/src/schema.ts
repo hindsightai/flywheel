@@ -121,7 +121,7 @@ export const reservationState = hos.enum("reservation_state", ["held", "settled"
 export const thresholdKind = hos.enum("threshold_kind", ["warn", "hard"]);
 export const incidentStatus = hos.enum("incident_status", ["open", "resolved", "dismissed"]);
 export const incidentResolution = hos.enum("incident_resolution", ["keep_paused", "raise_budget_and_resume"]);
-export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unpriced"]);
+export const costStatus = hos.enum("cost_status", ["reported", "estimated", "unpriced", "included"]);
 /** `supervisor` (0047): a pause the supervisor agent made, which only it may lift — an operator's `manual` pause is out of its reach by construction. */
 export const pauseReason = hos.enum("pause_reason", ["manual", "budget", "supervisor"]);
 export const supervisorActionKind = hos.enum("supervisor_action_kind", [
