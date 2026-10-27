@@ -83,3 +83,61 @@ researches trending agent-memory topics and publishes technically credible conte
   remember. A first `provider_quota` refusal names an hour, and every covering scope could park on that hour at
   once, the way a budget refusal already parks a wake with `notBefore`. Admission is the natural home: it already
   refuses a wake without starting a run.
+
+## The P11c walk of 2026-10-27, on Codex
+
+Two companies, both driven through the UI with Codex as the harness: "P11c Walk Test" (an initiative, win more
+deals against a named competitor) and "P11c Project Walk" (a project, three one-page competitor battlecards).
+
+### The initiative
+
+Her handoff sentence: "This is an initiative, Boss: it runs on, and we measure it. This is an initiative because
+the competitive win rate must improve and remain measurable across future deals. Tell me if you just want the one
+thing made." She picked `initiative` from "Win more deals against our closest competitor" without being asked to
+classify it, which is D1's rule holding.
+
+She asked which company was the closest competitor; the team could not find it from public sources. I told her
+Clari, and the tree, the plan, and every workstream used that name across all four key results and six pieces of
+work. She drafted the tree before I answered rather than blocking on it.
+
+The plan on her desk: a `TEAM PROPOSAL` card headed "Team proposal", with "How we will deliver it" above the
+hires, six workstream rows (the ceiling for four key results: `min(8, 4+2)`), each with `Hands over`, `Moves`,
+`Led by`, and the cadence in words: "Repeats: Every day", "Repeats: Every 7 days", "Repeats: Every 30 days", "As
+soon as we can" for the two bounded ones. No raw cron expression anywhere. One workstream carried "A test" with
+the guess statement in words, no identifier. I did not scroll to the `notDoing` section in the browser, but the
+approval's own subject carried three lines ("We are not changing product pricing or packaging.", etc.), so the
+data was there even though I did not eyeball the rendered block.
+
+Approving opened 7 projects (the objective project plus the six pieces of work), one open task per workstream
+project (four `Deliver:`, two `Set up:` for the routines), four routines with `next_due_at` in the future and
+enabled, and 24 runs in the ten minutes around the decision. Every key result had one or two projects behind it
+and none had zero or three. Both open guesses that named a `testsAssumptionId` now carry the real task id of the
+workstream that tests them (`RCBI-1` and `BCB-1`), confirmed by reading the row back after approval: Task 8 holds
+end to end, not only in the test suite.
+
+### The project
+
+Her handoff: she read "written once" and picked `project` directly, no question asked about shape. At `research`
+she asked "Boss, which approved P11c value proposition should every card use?" in prose rather than as
+options, and separately asked for the battlecard use and the three competitor names as `ask_user_questions` cards.
+I answered all of them in the conversation thread rather than the structured control in two cases, because the
+questions had already left the structured stage by the time I reached them; the structured ones worked exactly
+as the initiative's did.
+
+The plan: "What we hand over" named the three battlecards; "How we will deliver it" listed four workstreams, all
+`kind: project`, all "As soon as we can", none naming a number. Approving it opened five projects (the objective
+project plus four pieces of work), each with `key_result_id` and `goal_id` both null, one `Deliver:` task each,
+and no routine beyond the company's own standing weekly refresh. The stepper's home page moved to the running
+view with no number anywhere on it.
+
+### What I did not verify
+
+- I did not decline a plan or bench a hire on a workstream-carrying proposal live; `org-proposals.test.ts` covers
+  the dropped-owner reassignment, this walk did not exercise it.
+- I did not open the Inbox or Approvals list page for either proposal before approving it, so Task 12's
+  `org-proposal-workstreams` section is confirmed by its own test suite rather than by a screenshot from this walk.
+- Two of the project's narrowing questions arrived as plain prose rather than `ask_user_questions` cards; I did
+  not dig into why those two were prose and the others were cards, since the brief leaves the choice to her
+  judgment per question.
+- I did not watch a routine actually fire; `next_due_at` sat one, seven, and twenty-eight days out, past the
+  window of this walk.
