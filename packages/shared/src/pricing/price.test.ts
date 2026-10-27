@@ -55,4 +55,9 @@ describe("a subscription run", () => {
   it("prices a run whose billing nothing reported the way it always did", () => {
     expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", reportedCostCents: 243 }).status).toBe("reported");
   });
+
+  it("prices a run whose billing is null the way it always did", () => {
+    expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", billing: null, reportedCostCents: 243 })).toMatchObject({ status: "reported", costCents: 243 });
+    expect(priceUsage({ ...tokens, provider: "anthropic", model: "claude-opus-5", billing: null, reportedCostCents: null }).status).toBe("estimated");
+  });
 });

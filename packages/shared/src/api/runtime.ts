@@ -213,7 +213,7 @@ export const Run = z
     signal: z.string().nullable(),
     usage: RunUsage.nullable(),
     costCents: z.number().int().nonnegative().nullable(),
-    /** P3: what the ledger booked for this run (reported or estimated), or null while no cost event exists. */
+    /** P3: what the ledger booked for this run (reported, estimated or included), or null while no cost event exists. */
     billedCents: z.number().min(0).nullable(),
     outcome: RunOutcome.nullable(),
     effects: RunEffects.nullable(),

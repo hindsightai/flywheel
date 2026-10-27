@@ -1,6 +1,8 @@
+import type { CostStatus } from "../api/costs";
 import { findRate, RATE_CARD, type Rate } from "./rate-card";
 
-export type CostStatusValue = "reported" | "estimated" | "unpriced" | "included";
+/** The wire enum in `api/costs` holds the one list of statuses. An alias of it cannot diverge from it. */
+export type CostStatusValue = CostStatus;
 
 /** `provider` and `model` are nullable because P2's `RunUsage` has them nullable (the fake harness reports both; a bootstrap failure neither). */
 export interface UsageToPrice {
@@ -30,9 +32,8 @@ export interface PricedUsage {
 /** A subscription run first, then the adapter-reported cost, then the rate card, otherwise unpriced at zero. */
 export function priceUsage(usage: UsageToPrice): PricedUsage {
   /*
-   * Asked before anything else, because it settles the question the rest of this function is for. The CLI's own
-   * cost is an API list price, and under a subscription the operator is not charged it: counting it stopped a
-   * company every twenty minutes on money nobody spent.
+   * The CLI's own cost is an API list price, and under a subscription the operator is not charged it: counting it
+   * stopped a company every twenty minutes on money nobody spent.
    */
   if (usage.billing === "subscription") return { status: "included", costCents: 0, pricing: null };
   if (usage.reportedCostCents !== null) return { status: "reported", costCents: usage.reportedCostCents, pricing: null };
