@@ -266,7 +266,7 @@ immediate work. Twelve registered phases ride the same tick, wired in `app.ts:63
 preference order: `claude_local`, `codex_local`, `process`, `http`. **The setup queue creates ordinary
 tasks, which this picks up with no change.**
 
-**Cases and pipelines.** See `2026-10-28-the-work-model.md`, section 8.1.
+**Cases and pipelines.** See `2026-10-28-what-the-product-stores.md`, section 8.1.
 
 **The agent surface.** 65 MCP tools in `packages/agent-mcp/src/catalog.ts`, 47 KB. P1 removes the
 Chief's eleven. P4 adds case tools.

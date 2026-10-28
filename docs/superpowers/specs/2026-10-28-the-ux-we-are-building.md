@@ -320,7 +320,7 @@ Do not close one of these by guessing. Each needs a decision.
 
 ## 8. The work model in one page
 
-The full model is in `2026-10-28-the-work-model.md`. The short version:
+The full model is in `2026-10-28-what-the-product-stores.md`. The short version:
 
 A work item's behaviour comes from **traits**, not from a type name:
 
