@@ -69,10 +69,10 @@ REPORTS
   average percent watched   YouTube Studio connector, read daily at 07:00
   engaged views             YouTube Studio connector, read daily at 07:00
 
-APPROVALS
-  short_video      Reviewer agent signs off, then one named person approves. Every one.
-  comment reply    Nobody. The Publisher posts it.
-  strategy change  One named person. Every one.
+STOPS AT                starts at        can loosen to
+  publish to YouTube    every video      a sample, then never
+  change the strategy   every change     never loosens
+  reply to a comment    never            -
 
 NEEDS CONNECTED
   YouTube           required   upload, schedule, read comments
@@ -135,10 +135,10 @@ REPORTS
   days from close to cash             counted from deal rows, median
   amount outstanding                  counted from deal rows, with the bank's paid_on
 
-APPROVALS
-  invoice            Collector drafts, one named person approves before it is sent. Every one.
-  chase email        Nobody. The Collector sends it.
-  writing off a debt One named person. Every one.
+STOPS AT                starts at        can loosen to
+  send the invoice      every one        a sample
+  send any email        every one        a sample, then never
+  write off a debt      every one        never loosens
 
 NEEDS CONNECTED
   CRM               required   watch for closed deals
@@ -198,8 +198,9 @@ So setup is work items in the normal queue. There is no wizard and no separate s
 | **commitment** | the timing promise and the cap | PROMISES |
 | **fact** | one number, when it was read, where it came from | a connector read, or counted from our rows |
 | **KPI** | which facts to use, over what period | REPORTS |
-| **approval rule** | who approves which kind of work | APPROVALS |
-| **approval record** | who actually said yes, and when | written when a person approves |
+| **stop** | an act that waits for a person, its current setting, and whether it may loosen | STOPS AT |
+| **stop record** | how many times a person approved this stop unchanged, and how many times they changed it | counted as people approve |
+| **approval record** | who said yes, and when | written when a person approves |
 | **connector slot** | a tool the function needs, and what for | NEEDS CONNECTED |
 
 The rest of this file explains the lines that are not obvious.
@@ -359,33 +360,68 @@ trusted.
 
 ---
 
-## 9. APPROVALS
+## 9. STOPS AT
 
-Three real cases from the Media Network company.
+**The function runs every step it can without asking.** It stops only at an act that reaches outside
+the company, or that it cannot undo. The goal is to get as far as possible, and to have the finished
+thing ready and waiting when the person arrives.
 
-**A Generated Genius AI video.** The Reviewer agent checks the cut. Then Chris approves it.
+The Generated Genius AI channel does the topic, the fact sheet, the script, the build and the review
+without asking anybody. It stops at publish. The video is finished and watchable when it reaches the
+queue.
 
-**A DevRel post.** It publishes on Chris Latimer's LinkedIn profile. The DevRel Lead signs that the
-claims about the product are true. Then Chris approves it, because it goes out under his name. Two
-questions, two approvers, one piece of work.
+### A stop is a setting, not a fixed property
 
-**A comment reply.** The Publisher writes it and posts it. Nobody is asked.
+The Boss wants to review every video at the start. He does not want to review every video a year
+from now. By then the channel should make videos and publish them while he is asleep.
 
-So a rule needs the business function and the kind of work before it can answer. The function sets a
-default and a kind of work can override it.
+So a stop has a current setting, and the setting moves:
 
-A rule holds:
+| Setting | What happens |
+| --- | --- |
+| every one | every single one waits for a person |
+| a sample | one in N waits. The rest go. The person can still look at any of them afterwards |
+| never | the agent acts. The person reads what happened later |
 
-- which agent checks it first, if any
-- which people approve, and in what order when there is more than one
-- how often: every one, a sample, or never
-- what happens if nobody answers
+The **solution declares where a stop starts**, and whether it can loosen at all. The business
+function stores the current setting. The person moves it.
 
-An approval record holds who said yes, when, and what they said.
+| Solution | Stops at | Starts at | Can loosen to |
+| --- | --- | --- | --- |
+| YouTube channel | publish to YouTube | every video | a sample, then never |
+| YouTube channel | change the strategy | every change | never loosens |
+| YouTube channel | reply to a comment | never | - |
+| Order to cash | send the invoice | every one | a sample |
+| Order to cash | send any email | every one | a sample, then never |
+| Order to cash | write off a debt | every one | never loosens |
+| SRE | any change to a system | every one | a sample, much later |
 
-One thing in today's code is right and stays. An agent can never approve anything. Approving needs a
-signed-in person and the `approvals:decide` claim, checked at
-`apps/server/src/auth/capability-table.ts:65`.
+Two starting defaults:
+
+- **A function with no deliverable stops before it changes anything.** An SRE team reads everything
+  and diagnoses freely. It asks before it touches a system.
+- **A function that talks to a customer stops before the first message.** Order to cash reviews even
+  a chase email at the start.
+
+### How a stop earns the right to loosen
+
+A person cannot decide to trust a function without evidence. So the product keeps one count per
+stop: how many times the person approved it unchanged, and how many times they asked for a change
+or refused it.
+
+After enough clean approvals in a row, the product offers to loosen the stop and shows the record it
+is offering on. "You have approved the last 23 videos without a change. Move to one in five?" The
+person says yes or no. The product never loosens a stop by itself.
+
+**Keep the count from the first version.** It costs almost nothing, and without it the stop can
+never move. Offering the change, and the screen that does it, come later.
+
+An agent can never approve. Approving needs a signed-in person and the `approvals:decide` claim,
+checked at `apps/server/src/auth/capability-table.ts:65`.
+
+**Out of scope for now:** who approves what, named approvers per function, roles, and routing between
+people. One person owns the company and approves everything. The mock shows a rules table under
+Settings; that screen waits.
 
 ---
 

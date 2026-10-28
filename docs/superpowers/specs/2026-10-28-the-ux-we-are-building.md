@@ -24,8 +24,8 @@ approves the finished work.
 The solution already holds the team shape, the deliverable, the KPIs and the approval rules. So a
 person who picks a solution does not design a team or write a plan.
 
-A person who wants to start with nothing must also be able to. That path is not designed yet. See
-section 7, question 1.
+A person who wants to start with nothing must also be able to. **Deferred.** That path is not
+designed and is not in this program.
 
 ---
 
@@ -293,28 +293,22 @@ These are not general requirements. They belong to the thing that owns them.
 
 Do not close one of these by guessing. Each needs a decision.
 
-1. **Starting with nothing.** A person must be able to start without picking a solution. We have not
-   designed that path. What does the rail hold? What does the team lead ask first? Does it end in a
-   business function, or something looser?
+1. **How a solution is defined.** Being answered now in
+   `2026-10-28-the-solution-catalog.md`, with the YouTube channel as the first entry. It has to
+   carry the agents, the skills, the routines, the connector slots and the starting work. Until it
+   is written, no plan can instantiate a solution.
 
-2. **How a solution is defined.** Does a solution declare its starting work items, or does the team
-   lead derive them? If it declares them, what does it declare: tasks, questions, connector slots, or
-   all three? If it declares nothing, the agent has to work out what to ask, and the result will vary
-   between runs. This question blocks any plan that instantiates a solution.
-
-3. **A function with no named approver.** Does it refuse to start, warn and run, or run and hold its
-   output? I asserted it cannot start, with no reasoning. The argument for refusing is that it
-   produces work nobody can ship, which costs money and fills the queue. The argument against is that
-   an approver can be named later. Undecided.
-
-4. **Does a business function belong to exactly one team?** DevRel publishes on Chris Latimer's
+2. **Does a business function belong to exactly one team?** DevRel publishes on Chris Latimer's
    LinkedIn profile. Two functions, one channel, shared slots.
 
-5. **Is the commitment one table or three?** Clock slot, rate and response window behave differently.
+3. **Is the commitment one table or three?** Clock slot, rate and response window behave differently.
 
-6. **Where does a deliverable file live?** An 18 MB video must play in the review screen.
+4. **Where does a deliverable file live?** An 18 MB video must play in the review screen.
 
-7. **Do traits ship as flags or as a declared preset?**
+5. **Do traits ship as flags or as a declared preset?**
+
+**Out of scope for now:** who approves what, named approvers, roles and routing. One person owns the
+company and approves everything. The Settings tab in the mock that shows a rules table waits.
 
 ---
 
