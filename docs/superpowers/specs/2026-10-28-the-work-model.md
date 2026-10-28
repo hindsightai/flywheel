@@ -36,7 +36,7 @@ Seven. Each one turns on a piece of UI.
 | `has_arms` | side by side, sample size |
 | `many_instances` | a list, against a gallery of one-offs |
 
-Presets, which ship with catalogue entries and are not code:
+Presets, which ship with solutions and are not code:
 
 | Preset | Traits |
 | --- | --- |
@@ -125,7 +125,9 @@ Two real cases prove both levels are needed:
 
 - **DevRel.** A technical post needs the DevRel Lead to sign that the claims are true, and then the
   profile owner to approve that it goes out under their name. Two questions, two approvers.
-- **A paused function with no named approver.** It cannot start. The rule table is where that shows.
+- **A paused function with no named approver.** Its deliverables have nobody to approve them. Whether
+  that function refuses to start, warns and runs, or runs and holds its output is undecided. See the
+  UX spec, section 7, question 3. The rule table is where the gap shows either way.
 
 One rule from today's code is correct and stays: **an agent can never decide an approval.** Deciding
 needs a signed-in user and the `approvals:decide` claim
@@ -210,18 +212,24 @@ OAuth with discovery, dynamic client registration, PKCE and refresh
 An MCP client over stdio and streamable HTTP. A built-in browser with four launcher kinds that a
 person drives and agents reuse (`apps/server/src/services/browser-launcher.ts`).
 
-The connector catalogue is `packages/shared/src/connectors/catalogue.json`, 1,622 entries, not in
+The connector catalog is `packages/shared/src/connectors/catalogue.json`, 1,622 entries, not in
 `packages/agent-mcp`. **Only 44 entries carry a non-empty `methods[]`**, so only 44 connect without an
 aggregator.
 
 So P2's connect ticket wires existing machinery. It does not build OAuth.
 
-## 9. The four questions P0 must answer
+## 9. Questions P0 must answer
 
-1. Does a business function belong to exactly one team? Recommend yes, with a shared channel as a
+The full list is in the UX spec, section 7. These four are the ones that change this file's schema.
+A recommendation is not a decision.
+
+1. **Does a business function belong to exactly one team?** Recommend yes, with a shared channel as a
    separate thing both functions point at.
-2. Is the commitment one table or three? Recommend one, with a `kind` column.
-3. Where does a deliverable file live? An 18 MB video must play in the review screen. Recommend object
-   storage with a per-deliverable-type size limit, never one global constant.
-4. Do traits ship as flags or as a declared preset? Recommend flags in the schema, presets in the
-   catalogue entry, expanded on instantiation.
+2. **Is the commitment one table or three?** Recommend one, with a `kind` column.
+3. **Where does a deliverable file live?** An 18 MB video must play in the review screen. Recommend
+   object storage with a per-deliverable-type size limit, never one global constant.
+4. **Do traits ship as flags or as a declared preset?** Recommend flags in the schema, presets in the
+   solution, expanded on instantiation.
+
+Three more sit in the UX spec and block plans rather than schema: how a solution declares its
+starting work, what happens with no named approver, and how a person starts with no solution at all.

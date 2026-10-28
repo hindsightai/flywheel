@@ -4,10 +4,11 @@ These are not suggestions. Check every output against them before you send it.
 
 ## Read this first
 
-We are rebuilding the product around a catalogue of business processes. Before you plan, write code,
+We are rebuilding the product around a solution catalog of business processes. Before you plan, write code,
 or judge whether a screen is right, read:
 
-- `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md` — the target, with eleven laws.
+- `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md` — the target. Section 6 says what
+  must hold. Section 7 lists the open questions. Do not close one by guessing.
 - `docs/superpowers/specs/mocks/` — three HTML mocks. Open them in a browser. They are the visual
   source of truth.
 - `docs/superpowers/plans/2026-10-28-p12-program.md` — the phase order.

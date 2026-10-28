@@ -5,47 +5,87 @@ before you judge whether a screen is right.
 
 The three mocks beside this file are the visual source of truth. Open them in a browser.
 
-- `mocks/catalog.html` — the entry point. Thirteen cards.
+- `mocks/catalog.html` — the entry point. Thirteen solutions.
 - `mocks/day-zero.html` — a team being set up. Five screens.
 - `mocks/steady-state.html` — the same team running. Ten screens.
 
-When this document and a mock disagree, the mock wins on layout. This document wins on rules.
+When this document and a mock disagree, the mock wins on layout. This document wins on behaviour.
+
+Open questions are marked. **Do not close one by guessing.** Section 7 lists them all.
 
 ---
 
 ## 1. What the product is
 
-A person picks a business process from a catalogue. A team of agents starts running it. The person
-answers the few questions only a person can answer, connects the tools the work needs, then approves
-the finished work.
+A person picks a business process from the solution catalog. A team of agents starts running it. The
+person answers the questions only a person can answer, connects the tools the work needs, then
+approves the finished work.
 
-The person never designs a team, writes an objective, or proposes a plan. The catalogue entry already
-holds all of that.
+The solution already holds the team shape, the deliverable, the KPIs and the approval rules. So a
+person who picks a solution does not design a team or write a plan.
+
+A person who wants to start with nothing must also be able to. That path is not designed yet. See
+section 7, question 1.
 
 ---
 
-## 2. The nouns
+## 2. The words
 
-Use these words. Do not invent synonyms.
+Use these. Do not invent synonyms.
+
+US spelling. Write **catalog**, never catalogue. The existing file
+`packages/shared/src/connectors/catalogue.json` keeps its name.
 
 | Word | Meaning |
 | --- | --- |
-| **Catalogue entry** | A declaration of a business process. It states the deliverable, the KPIs, the commitment, the approval rules and the connector slots. |
+| **Solution catalog** | The entry point. A list of business processes a person can start. |
+| **Solution** | One entry in the catalog. It declares the deliverable, the KPIs, the commitment, the approval rules and the connector slots. |
 | **Team** | A group of business functions with one team lead. The team lead replaces the Chief of Staff. |
-| **Business function** | One unit of work a team owns. It has its own KPIs, its own kind of deliverable, and its own named approver. |
-| **Work item** | One piece of work. Its behaviour comes from traits, not from a type name. |
-| **Deliverable** | The finished thing that leaves the company. A video, a post, a paid invoice. |
-| **Work product** | Something made on the way to a deliverable. A fact sheet, a script, a build. Never shown beside deliverables. |
+| **Business function** | One unit of work a team owns. It has its own KPIs, its own deliverable type, and its own named approver. |
+| **Work item** | One piece of work. Every piece of work is a work item. Its behaviour comes from traits. |
+| **Deliverable** | A work item of the type the solution declared. See section 3. |
+| **Work product** | Any other work item the function produces. See section 3. |
 | **Fact** | One number with a source and a timestamp. |
 | **KPI** | A declared query over facts. |
 | **Commitment** | What the function promises to produce, and how often. |
 | **Approval rule** | Who approves which kind of work, for which function. |
 
-Words we do not use: objective, key result, assumption, org proposal, workstream, Chief of Staff.
+Words we do not use in new work: objective, key result, assumption, org proposal, workstream, Chief
+of Staff.
 
 ---
 
-## 3. Information architecture
+## 3. Deliverable and work product
+
+This is the distinction the product gets wrong if it is left to judgment. So it is not a judgment.
+
+**A solution declares one deliverable type, and the act that completes it.** For example, the YouTube
+solution declares type `short_video`, completed by `publish`.
+
+- A work item of the declared type is a **deliverable**.
+- Every other work item the function produces is a **work product**.
+
+An agent never decides whether what it made is a deliverable. The solution decided that before the
+function started. An agent writes the type it was told to write.
+
+Worked example from the real Media Network channel. Over the same period the team produced 27 fact
+sheets, 27 scripts, 29 builds, 18 retention reads, 11 daily reports, and 18 published videos. The
+Published Work gallery shows 18 items. The other 112 are work products.
+
+Which surface shows which:
+
+| Surface | Shows |
+| --- | --- |
+| Published work | deliverables only |
+| Waiting on a person | deliverables, plus decisions and setup work |
+| Business function page | deliverables, plus a five-line count of work products behind one link |
+| Task board | every work item, deliverables and work products together |
+
+A work product never appears beside a deliverable in a gallery.
+
+---
+
+## 4. Information architecture
 
 The left rail, top to bottom:
 
@@ -77,61 +117,63 @@ COMPANY
 Rules for the rail:
 
 - Every item in a team's sub-nav uses one font size and one indent. No nested rails.
-- Business functions are listed flat under a label. They do not get their own collapsible group.
+- Business functions are listed flat under a label. They do not get a collapsible group of their own.
 - Agents do not appear at team level. They appear on the business function page.
 - Connections do not appear at team level. They appear on the business function page and in Settings.
 - There is no company-level Deliverables item. A deliverable belongs to a function.
-- Approval rules live under team Settings, not at the top level.
+- Approval rules live under team Settings.
 
 ---
 
-## 4. The screens
+## 5. The screens
 
-### 4.1 Catalogue
+### 5.1 Solution catalog
 
-Thirteen cards. Each card names work the reader already knows they do.
+Thirteen cards. Each names work the reader already knows they do.
 
-A card carries a plain name, one sentence of description, the trigger, the systems it touches, and the
-KPI it moves. Names are what a person would say out loud: "Grow organic traffic", "Turn visitors into
-customers", "Book qualified meetings". Never a slogan.
+A card carries a plain name, one sentence, the trigger, the systems it touches, and the KPI it moves.
+Names are what a person would say out loud: "Grow organic traffic", "Turn visitors into customers",
+"Book qualified meetings". Never a slogan.
 
-The test for an entry:
+The test for a solution:
 
 1. It names work the reader already does.
 2. It has a real trigger, real systems, and a real output.
-3. It decomposes into a KPI, the strategies that move it, and connectors that exist in our catalogue.
+3. It decomposes into a KPI, the strategies that move it, and connectors that exist in our catalog.
 
-### 4.2 Team dashboard
+How a solution is written, and what it declares, is open. See section 7, question 2.
+
+### 5.2 Team dashboard
 
 Top to bottom:
 
 1. **A team-level row of three counts.** Published this week, waiting on a person, functions running.
-   These count work. They never add numbers from different platforms.
+   These count work items. Numbers from different platforms are never added together.
 2. **A cause bar** when something is wrong, naming the cause and linking to the fix.
-3. **Waiting for you.** A grid of what needs this person, mixed across functions and deliverable kinds.
+3. **Waiting for you.** A grid of what needs this person, mixed across functions and deliverable types.
 4. **Business functions.** One card per function, each with its own three KPIs, its own deliverable
    type, and its own approver.
 5. **Published work.** A grid with a platform chip on each card.
 6. **Routines.**
 
-The business function cards are the heart of this screen. Four cards sitting side by side, showing
-different KPI names and different approvers, is what makes the model legible.
+The business function cards are the heart of this screen. Four cards side by side, showing different
+KPI names and different approvers, is what makes the model legible.
 
-### 4.3 Business function page
+### 5.3 Business function page
 
 Header carries the platform chip, the function name, and who approves its work.
 
 Then its own three KPIs with the date each was read. Then the agents. Then the strategy the team
-follows. Then the pipeline by stage. Then the publish slots. Then two columns: what the team learned
-and published work on the left, who approves what and connections on the right.
+follows. Then the pipeline by stage. Then the commitment, such as publish slots. Then two columns:
+what the team learned and published work on the left, who approves what and connections on the right.
 
-Work products appear here as a five-line count behind one link to the board. They never appear on a
-deliverables surface.
+Work products appear here as a five-line count behind one link to the board.
 
-### 4.4 Waiting on a person
+### 5.4 Waiting on a person
 
-The queue. It holds setup tickets at day zero and finished deliverables in steady state. The same
-screen, the same shape.
+The queue. It holds setup work at day zero and finished deliverables in steady state, because both
+are work items with the `owed_to_a_person` trait. There is no separate setup table and no separate
+setup screen.
 
 Filter rows: by person, then by business function.
 
@@ -145,38 +187,41 @@ Each item shows which approval step it is at, as a chain:
 Not every item is a deliverable. A decision belongs here too, such as two functions wanting the same
 publish slot.
 
-### 4.5 Review a deliverable
+### 5.5 Review a deliverable
 
 The deliverable is the object on the screen. A video plays. A post renders. A document shows its
 diagram.
 
 Beside it: what it is, who signed it off, what changed since the last version, which slot it takes,
-and the metric it moves. A link to the underlying ticket sits at the bottom, small.
+and the metric it moves. A link to the underlying task sits at the bottom, small.
 
 Two buttons: approve, and ask for a change.
 
-### 4.6 A decide ticket
+### 5.6 A decide work item
 
-The question, a text box, and a send button. Below that, three ways to get help if the person is not
-sure: research it, ask me questions, copy a channel I like.
+The question, a text box, and a send button. Below that, ways to get help if the person is not sure:
+research it, ask me questions, copy a channel I like.
 
-A trail on the right shows how the ticket got here, every step with a timestamp.
+A trail on the right shows how the item got here, every step with a timestamp.
 
-**The team has not researched anything yet.** The research screen is a second screen, reached only by
-choosing it.
+When the person has not answered, the trail says the team has researched nothing. The research result
+is a second screen, reached only by choosing to research.
 
-### 4.7 A connect ticket
+### 5.7 A connect work item
 
-Leads with the built-in browser as the recommended path, stating plainly that we never see the
+Leads with the built-in browser as the recommended path. States plainly that we never see the
 password and the session stays in the workspace.
 
-Below: alternative connectors from our catalogue, each one honest about what it cannot do.
+Below: alternative connectors from our catalog. **Each option states what it cannot do**, because the
+choice changes what the function can do. The real case: the Arcade YouTube connector cannot read
+comments, so picking it leaves the comment reply routine off. The person has to know that before
+picking, not after.
 
 Then what the team will do with the connection, as a permission list, including what is refused.
 
 On the right: what this unblocks, what it cannot reach, and what happens if it is removed.
 
-### 4.8 Settings
+### 5.8 Settings
 
 Tabs: who approves what, connections, people, team details.
 
@@ -185,31 +230,78 @@ how often, and what happens if nobody answers.
 
 ---
 
-## 5. The laws
+## 6. What must hold
 
-These hold on every screen. Breaking one is a defect.
+Three kinds of requirement. They are enforced in different places, so they are listed separately.
 
-1. **Never research or assume before the person answers.** A team lead that guesses has taken the
-   decision away.
-2. **A person is asked for one of two verbs.** *Decide*, or *do a step no agent can take*. Nothing else.
-3. **A KPI tile either shows a real number with the date it was read, or shows nothing and names the
-   connection that would fill it.** It never shows a number somebody typed.
-4. **Deliverables and work products are separate surfaces.** The chef plates the meal. The person sees
-   the plate.
-5. **Numbers from different platforms never add.** Views and impressions sit in the same grid only
-   when each card says which platform reported it.
-6. **An agent never approves its own work.** An agent reviewer signs off quality. Only a person
-   approves what leaves the company.
-7. **Setup and steady state use one queue.** Setup is not a wizard.
-8. **A function with no named approver cannot start.**
-9. **Say what a connector cannot do before the person picks it.**
-10. **A slot that passes is never made up.** Say so where it matters.
-11. **Plain business language.** Name what the reader recognises. No slogans, no metaphors, no
-    "X, not Y".
+### 6.1 The server enforces these
+
+Each one is testable.
+
+1. **An approval decision requires a signed-in human user.** The server refuses a decision from an
+   agent principal. This already holds today, at `apps/server/src/auth/capability-table.ts:65`, and
+   it stays.
+2. **An agent sign-off is recorded as a sign-off, never as an approval.** They are separate records
+   with separate columns. A sign-off does not satisfy an approval rule.
+3. **A deliverable cannot complete without the approval its rule names.** The completing act, such as
+   publish, is refused.
+4. **A fact carries a source and a timestamp.** There is no path that writes a number without both.
+
+### 6.2 Every screen does these
+
+1. **A KPI tile shows a real number with the date it was read, or shows nothing and names the
+   connection that would fill it.** It never shows a number a person typed.
+2. **A work product never appears beside a deliverable in a gallery.** See section 3.
+3. **Numbers from different platforms are not added.** They may sit in one grid when each card says
+   which platform reported it.
+4. **A person is asked for one of two things:** *decide*, or *do a step no agent can take*.
+5. **Plain business language.** Name what the reader recognises. No slogans, no metaphors, no
+   "X, not Y".
+
+### 6.3 Behaviour of specific parts
+
+These are not general requirements. They belong to the thing that owns them.
+
+- **A question put to a person is not answered by the team.** When a work item asks the person to
+  decide, the team does not substitute its own answer. It may offer to research, and research only
+  when asked. This does not stop a solution from declaring work that starts with no question. See
+  section 7, question 2.
+- **A `clock_slot` commitment that passes with nothing approved is recorded as skipped, with a
+  reason, and is never made up.** This is a property of that commitment kind. It is why the real
+  channel shows 25 skipped slots out of 37. A `rate` commitment behaves differently.
 
 ---
 
-## 6. The work model in one page
+## 7. Open questions
+
+Do not close one of these by guessing. Each needs a decision.
+
+1. **Starting with nothing.** A person must be able to start without picking a solution. We have not
+   designed that path. What does the rail hold? What does the team lead ask first? Does it end in a
+   business function, or something looser?
+
+2. **How a solution is defined.** Does a solution declare its starting work items, or does the team
+   lead derive them? If it declares them, what does it declare: tasks, questions, connector slots, or
+   all three? If it declares nothing, the agent has to work out what to ask, and the result will vary
+   between runs. This question blocks any plan that instantiates a solution.
+
+3. **A function with no named approver.** Does it refuse to start, warn and run, or run and hold its
+   output? I asserted it cannot start, with no reasoning. The argument for refusing is that it
+   produces work nobody can ship, which costs money and fills the queue. The argument against is that
+   an approver can be named later. Undecided.
+
+4. **Does a business function belong to exactly one team?** DevRel publishes on Chris Latimer's
+   LinkedIn profile. Two functions, one channel, shared slots.
+
+5. **Is the commitment one table or three?** Clock slot, rate and response window behave differently.
+
+6. **Where does a deliverable file live?** An 18 MB video must play in the review screen.
+
+7. **Do traits ship as flags or as a declared preset?**
+
+---
+
+## 8. The work model in one page
 
 The full model is in `2026-10-28-the-work-model.md`. The short version:
 
@@ -217,26 +309,28 @@ A work item's behaviour comes from **traits**, not from a type name:
 
 | Trait | Turns on |
 | --- | --- |
-| has a reviewable output | the gallery, the player, the preview |
-| a person owes it something | the queue, and the button labels |
-| moves through stages | the board |
-| waits on someone outside the company | a waiting-on column, and chasing |
-| has a deadline or a window | overdue, time to resolve |
-| has comparison arms | side by side, sample size |
-| many identical instances | a list, against a gallery of one-offs |
+| `reviewable_output` | the gallery, the player, the preview |
+| `owed_to_a_person` | the queue, and the button labels |
+| `has_stages` | the board |
+| `waits_outside` | a waiting-on column, and chasing |
+| `has_window` | overdue, time to resolve |
+| `has_arms` | side by side, sample size |
+| `many_instances` | a list, against a gallery of one-offs |
 
 Common bundles, which are data and not code:
 
-- **artifact** = reviewable + stages + owed. A video, a post, an article.
-- **case** = stages + waits-outside + owed + many instances. An invoice, an applicant, a deal.
-- **incident** = window + owed. A page, an outage.
-- **experiment** = arms + window + owed. An A/B test.
+- **artifact** = reviewable_output + has_stages + owed_to_a_person. A video, a post, an article.
+- **case** = has_stages + waits_outside + owed_to_a_person + many_instances. An invoice, an applicant.
+- **incident** = has_window + owed_to_a_person. A page, an outage.
+- **experiment** = has_arms + has_window + owed_to_a_person. An A/B test.
 
 A fifth bundle is a new combination of existing traits. It is never a migration.
 
+No screen branches on a bundle name. Screens read traits.
+
 ---
 
-## 7. Where the numbers come from
+## 9. Where the numbers come from
 
 One fact store per team. A fact carries a source, a timestamp, a value, an optional dimension, and
 what it attaches to, either a function or one work item.
@@ -246,15 +340,15 @@ Two kinds of source:
 - **A connector read.** Video views from YouTube Studio, read on a schedule.
 - **The work itself.** Percent of invoices paid with no human touch, computed from case rows.
 
-A computed KPI still often needs one external fact per item. "Paid" comes from the bank, not from an
+A computed KPI often still needs one external fact per item. "Paid" comes from the bank, not from an
 agent saying so.
 
-A KPI is a declared query over facts. An agent asserting a number is one fact source among several,
-and the UI marks it unverified.
+A KPI is a declared query over facts. An agent asserting a number writes a fact with itself as the
+source, and the UI marks it unverified.
 
 ---
 
-## 8. What this replaces
+## 10. What this replaces
 
 The Chief of Staff entry point, org proposals, workstreams, objectives, key results, assumptions,
 measurements, `report_key_result`, and the company-level deliverables surface.
