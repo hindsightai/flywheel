@@ -32,6 +32,9 @@ Media Network company on localhost:3100.
 SOLUTION   Run a YouTube channel
            Publishes short videos on a schedule and reports how they performed.
 
+TRACKS
+  short_video                           one row per video, from topic to published
+
 PRODUCES
   short_video                           completed by: publish to YouTube
     title                 text
@@ -82,6 +85,92 @@ ASKS THE PERSON
   Verify your phone number on YouTube       no agent can do this
 ```
 
+### A second solution, as a test
+
+Writing a second solution is how we find out whether the shape holds. This one is order to cash. It
+is as far from a YouTube channel as the catalog goes.
+
+```
+SOLUTION   Send invoices and collect payment
+           Watches the CRM for closed deals and runs each one until the money arrives.
+
+TRACKS
+  deal                                  one row per closed deal, from signature to cash
+    customer              text
+    amount                money         12,400.00
+    closed_on             date
+    po_number             text          often empty at the start
+    ap_contact            text
+    portal                text          Coupa, Ariba, or none
+    paid_on               date          set from the bank, never by an agent
+
+PRODUCES
+  invoice                               completed by: send to the customer
+    number                text          4812
+    amount                money
+    due_date              date
+    pdf                   file
+    sent_on               date
+
+BEHAVES LIKE  case
+  reviewable_output   yes    the invoice is read before it goes
+  has_stages          yes    six steps
+  owed_to_a_person    yes    sometimes, and not always as an approval
+  waits_outside       yes    the customer's AP team controls the clock
+  has_window          no     there is a due date, not a response window
+  has_arms            no
+  many_instances      yes    hundreds of deals, all alike
+
+STEPS
+  closed  ->  details gathered  ->  invoice drafted  ->  submitted  ->  chasing  ->  paid
+  CRM watcher  Collector          Collector            Collector     Collector    Collector
+
+PROMISES
+  kind                  response_window
+  duration              2 business days after a deal closes, send the first email
+  work in progress cap  none
+
+REPORTS
+  invoices paid with no human touch   counted from deal rows, as a percentage
+  days from close to cash             counted from deal rows, median
+  amount outstanding                  counted from deal rows, with the bank's paid_on
+
+APPROVALS
+  invoice            Collector drafts, one named person approves before it is sent. Every one.
+  chase email        Nobody. The Collector sends it.
+  writing off a debt One named person. Every one.
+
+NEEDS CONNECTED
+  CRM               required   watch for closed deals
+  email             required   send the invoice and chase it
+  bank              required   confirm the money arrived
+  accounting        optional   file the invoice
+
+ASKS THE PERSON
+  Sign in to the customer's vendor portal and enter our bank details
+                                          no agent can do this, raised per deal
+```
+
+### What the test found
+
+Three things.
+
+**TRACKS and PRODUCES are different lines.** The YouTube solution tracks a video and produces a
+video, so they looked like one thing. Here the function tracks a deal and produces an invoice. The
+deal never leaves the company. The invoice does. A solution has to name both.
+
+An SRE solution tracks an incident and produces nothing.
+
+**A person is asked for something mid-process, not at the end.** The vendor portal sign-in is raised
+while a deal is in `chasing`, and it is a *do*, not a *decide*. The YouTube solution only ever asks
+at the end, as an approval. The queue has to hold both.
+
+**One number is only trustworthy because of a connector.** `paid_on` comes from the bank. Every
+number under REPORTS is counted from deal rows, but two of the three are worthless if `paid_on` is
+an agent's guess. The REPORTS line has to say which facts a count depends on.
+
+Nothing else broke. The same eight lines held.
+
 ## 2. What happens when the person picks it
 
 Picking the solution writes rows. Nothing else happens, and the person is not asked to configure
@@ -101,7 +190,8 @@ So setup is work items in the normal queue. There is no wizard and no separate s
 | --- | --- | --- |
 | **solution** | the declaration above, before anyone picks it | written by us, shipped in the catalog |
 | **business function** | one copy of a solution, now running for one company | written when a person picks a solution |
-| **deliverable type** | `short_video`, with its list of fields | PRODUCES |
+| **tracked type** | `short_video`, `deal`, `incident`, with its list of fields | TRACKS |
+| **deliverable type** | `short_video`, `invoice`, with its list of fields | PRODUCES |
 | **work item** | one piece of work. a video, a question, a connection | made by agents, or by picking a solution |
 | **trait** | one yes or no fact about a work item | BEHAVES LIKE |
 | **step** | one stage, with an owner and which step can follow | STEPS |
@@ -116,9 +206,16 @@ The rest of this file explains the lines that are not obvious.
 
 ---
 
-## 4. PRODUCES: deliverable types, and their own fields
+## 4. TRACKS and PRODUCES: types, and their own fields
 
-A solution names zero or more deliverable types. Each one carries its own list of fields.
+**TRACKS** names the thing the function follows from start to finish. One row per video, per deal,
+per incident. There is always exactly one.
+
+**PRODUCES** names what leaves the company. A solution names zero or more. Sometimes it is the same
+type as TRACKS, as with a video. Sometimes it is different, as with a deal that produces an invoice.
+Sometimes there is none, as with an SRE team.
+
+Each type carries its own list of fields.
 
 A `short_video` has a duration, a resolution and a sha256. An `invoice` has a vendor, an amount and a
 due date. An `article` has a word count and a target keyword. These do not overlap at all.
@@ -127,7 +224,8 @@ So the fields are not columns. The deliverable type declares a list of fields, a
 that type carries those fields as data. Adding a new kind of deliverable needs no migration.
 
 **This is the part that lets different teams hold different data.** The seven traits say how the
-work behaves. The field list says what the work *is*.
+work behaves. The field list says what the work *is*. A `deal` holds a PO number and a portal name.
+A `short_video` holds a duration and a sha256. Neither table could hold the other.
 
 ### Zero deliverable types is allowed
 
@@ -343,9 +441,12 @@ recommendation below is a suggestion.
    ticket description. Recommend object storage with a size limit per deliverable type.
 4. **Does a business function store a preset name or seven answers?** Recommend seven answers in the
    database, a preset name in the solution, expanded when somebody picks it.
-5. **How does a deliverable type declare its fields?** A list of name and type pairs is the obvious
-   answer. Whether the server validates a work item against it, and what happens when a solution
-   changes its field list after a function is running, is open.
+5. **How does a type declare its fields?** A list of name and type pairs is the obvious answer.
+   Whether the server validates a work item against it, and what happens when a solution changes its
+   field list after a function is already running, is open.
+6. **Can one REPORTS line say which facts it depends on?** Order to cash counts three numbers from
+   its own rows, and two of them are worthless unless the bank set `paid_on`. A count that silently
+   rests on an agent's guess is the failure we are trying to end.
 
 Three more sit in the UX spec, section 7, and block plans rather than tables: how a person starts
 with no solution at all, what work a solution starts with, and what a function does when nobody is
