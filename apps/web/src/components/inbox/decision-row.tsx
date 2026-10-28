@@ -16,7 +16,6 @@ import { useDecidePromotion } from "@/lib/api/trust";
 import { renderDecisionSentence } from "@/lib/decisions";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { ApprovalSubject } from "@/components/approvals/approval-subject";
-import { useHireSelection } from "@/components/approvals/use-hire-selection";
 
 /** The action request behind a `tool_action` approval. It is in the payload because the approval is opened by the call. */
 const actionRequestId = (payload: Record<string, unknown>): string | null => (typeof payload.toolActionRequestId === "string" ? payload.toolActionRequestId : null);
@@ -67,13 +66,12 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
    * A team proposal is decided line by line here, where the Boss already was. The approvals page carried the boxes
    * and the inbox carried Approve or Decline, and the inbox is the page he reads.
    */
-  const { selection, approvedHires, chosenCount } = useHireSelection(decision.kind === "approval" ? decision.approval : null);
   const dismissTask = useDismissInboxTask(companyId);
 
   // The decision's own kind chooses both what is rendered and where each button posts, so the two cannot disagree —
   // a hire is shown as a hire and answered at the agent door, which activates the agent as well as closing the row.
   const run = (action: InboxAction) => {
-    if (decision.kind === "approval" && action === "approve") return approve.mutate(approvedHires ? { approval: decision.approval, approvedHires } : decision.approval);
+    if (decision.kind === "approval" && action === "approve") return approve.mutate(decision.approval);
     if (decision.kind === "approval" && action === "decline") return reject.mutate(decision.approval);
     // Opens the box; the request is sent by the Send back button under it, because the words are the whole point.
     if (decision.kind === "approval" && action === "request_revision") return setChanges("");
@@ -164,7 +162,7 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
         ) : null}
       </div>
 
-      {decision.kind === "approval" ? <ApprovalSubject approval={decision.approval} compact {...(selection ? { selection } : {})} /> : null}
+      {decision.kind === "approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
       {decision.kind === "tool_approval" ? <ApprovalSubject approval={decision.approval} compact /> : null}
       {decision.kind === "budget_incident" ? (
         <p className="text-[12px] text-muted-foreground">{tb("amounts", { limit: formatMoney(decision.incident.amountLimitCents), observed: formatMoney(decision.incident.amountObservedCents) })}</p>
@@ -270,16 +268,14 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
               key={action}
               variant={action === "request_revision" ? "ghost" : index === 0 ? "default" : "outline"}
               size="sm"
-              disabled={pending || (action === "request_revision" && changes !== null) || (action === "approve" && selection !== null && chosenCount === 0)}
+              disabled={pending || (action === "request_revision" && changes !== null)}
               onClick={() => run(action)}
             >
               {/* The budget card names the amount on its raise button; the inbox says the same words for the same request.
                   A warning resumes nothing, so its raise button says only what it does. */}
               {decision.kind === "budget_incident" && action === "raise_budget"
                 ? tb(decision.incident.thresholdKind === "warn" ? "raiseLimitTo" : "raiseTo", { amount: formatMoney(decision.incident.suggestedAmountCents) })
-                : action === "approve" && approvedHires
-                  ? t("action.approveChecked", { count: chosenCount })
-                  : t(`action.${action}`)}
+                : t(`action.${action}`)}
             </Button>
           ),
         )}

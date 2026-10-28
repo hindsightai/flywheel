@@ -7,7 +7,7 @@ import { LAST_COMPANY_COOKIE } from "@/lib/last-company";
 
 /**
  * Spec §8: `/` redirects to the last company's home (P10a: the Chief's conversation, or the dashboard when the
- * company has no Chief; the home page decides), or to the onboarding wizard on first run. The cookie
+ * company has no Chief; the home page decides), or to sign-in on first run. The cookie
  * is written by the client (see lib/last-company.ts); when it is absent the server asks the API for
  * the first company, and when the API is down the create page's shell shows the outage banner.
  */
@@ -23,10 +23,10 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
 async function firstCompanyHref(): Promise<string> {
   try {
     const first = (await apiFetch("/companies", { schema: CompanyList })).items[0];
-    // First run: the wizard, which is the whole install-to-first-result path. An unreachable API cannot be onboarded
-    // through either, but the wizard's shell carries the outage banner, so that is still where to wait.
-    return first ? `/c/${first.slug}` : "/onboarding";
+    // No company yet, and nothing to make one with: the wizard is gone and the solution catalog is not built. The
+    // dashboard of the first company is the only screen there is, so an empty instance waits here.
+    return first ? `/c/${first.slug}` : "/auth";
   } catch {
-    return "/onboarding";
+    return "/auth";
   }
 }

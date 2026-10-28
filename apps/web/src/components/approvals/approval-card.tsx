@@ -9,7 +9,6 @@ import { hireAgentId, useApproveApproval, useRejectApproval, useRequestRevision 
 import { formatDateTime } from "@/lib/format";
 import { ActorChip } from "@/components/actor-chip";
 import { ApprovalSubject } from "@/components/approvals/approval-subject";
-import { useHireSelection } from "@/components/approvals/use-hire-selection";
 
 export const STATUS_TONE: Record<ApprovalStatus, BadgeProps["variant"]> = {
   pending: "warning",
@@ -35,7 +34,6 @@ export function ApprovalCard({ approval, companyId, slug }: { approval: Approval
   // to resubmit it, and the two buttons the inbox shows are the whole question.
   const revisable = hireAgentId(approval) === null;
   // A team proposal is approved line by line: the boxes are drawn by the subject, the count goes on the button.
-  const { selection, approvedHires, chosenCount } = useHireSelection(approval);
   const decidable = approval.status === "pending";
 
   return (
@@ -50,7 +48,7 @@ export function ApprovalCard({ approval, companyId, slug }: { approval: Approval
         <span className="text-[12px] tabular-nums text-muted-foreground">{t("requestedBy", { at: formatDateTime(approval.createdAt) })}</span>
       </div>
 
-      <ApprovalSubject approval={approval} compact {...(decidable && selection ? { selection } : {})} />
+      <ApprovalSubject approval={approval} compact />
 
       {approval.rationale ? <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-muted-foreground">{approval.rationale}</p> : null}
       {approval.decisionNote ? (
@@ -70,9 +68,9 @@ export function ApprovalCard({ approval, companyId, slug }: { approval: Approval
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={busy || (selection !== null && chosenCount === 0)} onClick={() => approve.mutate(approvedHires ? { approval, approvedHires } : approval)}>
+            <Button size="sm" disabled={busy} onClick={() => approve.mutate(approval)}>
               {/* Paperclip's button says what it starts. With everybody ticked it is still just Approve. */}
-              {approvedHires ? t("approveChecked", { count: chosenCount }) : t("approve")}
+              {t("approve")}
             </Button>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => reject.mutate(approval)}>
               {t("decline")}

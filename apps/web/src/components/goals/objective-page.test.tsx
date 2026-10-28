@@ -23,8 +23,6 @@ describe("ObjectivePage", () => {
     expect(nodes[0]).toHaveTextContent("Earn a place in the Partner Programme");
     expect(nodes[1]).toHaveTextContent("Keep a week of videos in hand");
     expect(nodes[0]).toHaveTextContent("The channel cannot pay for itself until the platform lets it");
-    expect(screen.getByTestId("objective-open-with-you")).toBeInTheDocument();
-    expect(screen.getByTestId("objective-in-flight")).toBeInTheDocument();
   });
 
   /**

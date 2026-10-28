@@ -56,7 +56,7 @@ export function SidebarCompany({ slug, collapsed }: { slug: string; collapsed: b
         ))}
         {companies.data && companies.data.length === 0 ? <div className="px-2 py-1.5 text-[13px] text-muted-foreground">{t("noCompany")}</div> : null}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => router.push("/onboarding")}>
+        <DropdownMenuItem onSelect={() => router.push("/auth")}>
           <Plus className="size-4" />
           {t("createCompany")}
         </DropdownMenuItem>

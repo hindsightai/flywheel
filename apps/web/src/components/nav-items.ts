@@ -30,12 +30,10 @@ import {
   Eye,
   Globe,
   Building2,
-  MessageCircle,
   type LucideIcon,
 } from "lucide-react";
 
 export type NavId =
-  | "chief"
   | "overview"
   | "inbox"
   | "tasks"
@@ -94,7 +92,6 @@ export interface NavItem {
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   // P10a: the company opens on the Chief; the dashboard is one click away.
-  { id: "chief", icon: MessageCircle, group: "top", segment: "" },
   { id: "overview", icon: LayoutDashboard, group: "top", segment: "overview" },
   { id: "inbox", icon: Inbox, group: "top", segment: "inbox" },
   /**

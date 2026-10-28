@@ -55,7 +55,7 @@ describe("Sidebar", () => {
     expect(FOLDED_ITEMS.map((item) => item.id)).not.toContain("goals");
   });
 
-  it("is the company's home: its name at the top, twelve entries in three groups, the viewer at the bottom", async () => {
+  it("is the company's home: its name at the top, eleven entries in three groups, the viewer at the bottom", async () => {
     mockFetch(routes());
     globalThis.__hosTestPathname = "/c/acme/agents/019a";
     renderWithProviders(
@@ -69,7 +69,6 @@ describe("Sidebar", () => {
     const nav = screen.getByRole("navigation", { name: "Navigation" });
     const links = within(nav).getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(links).toEqual([
-      "/c/acme",
       "/c/acme/overview",
       "/c/acme/inbox",
       "/c/acme/artifacts",
@@ -86,8 +85,6 @@ describe("Sidebar", () => {
     expect(within(nav).getByText("Work")).toBeInTheDocument();
     expect(within(nav).getByText("Company")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
-    // The company root is a prefix of every page; only the root itself lights the Chief's row.
-    expect(within(nav).getByRole("link", { name: "Chief" })).not.toHaveAttribute("aria-current");
     expect(within(nav).getByRole("link", { name: /Inbox/ })).toHaveTextContent("3");
     // P9 rule 7: the active row is a quiet fill, not the brand gradient.
     expect(within(nav).getByRole("link", { name: "Agents" }).className).not.toContain("gradient");

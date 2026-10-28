@@ -14,7 +14,6 @@ import { ErrorState } from "@/components/error-state";
 import { KeyResultRow } from "@/components/goals/key-result-row";
 import { ObjectiveHeader } from "@/components/goals/objective-header";
 import { ObjectiveNode } from "@/components/goals/objective-node";
-import { ObjectivePanel } from "@/components/goals/objective-panel";
 import { ProjectRow } from "@/components/goals/project-row";
 import { PageSkeleton } from "@/components/page-skeleton";
 
@@ -127,7 +126,6 @@ function ObjectivePageContent({ structure, companyId, slug }: { structure: Objec
           )}
         </div>
 
-        <ObjectivePanel companyId={companyId} slug={slug} openWithBoss={structure.openWithBoss} inFlight={structure.inFlight} />
       </div>
     </PageContainer>
   );

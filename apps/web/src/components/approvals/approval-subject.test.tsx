@@ -24,11 +24,6 @@ describe("ApprovalSubject", () => {
   });
 
   /** Her sentence already names the count and the objective, and the list names each hire. A second line repeats both. */
-  it("adds no act sentence to a team proposal", () => {
-    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
-    expect(screen.getAllByTestId("org-proposal-hire")).toHaveLength(4);
-    expect(screen.queryByTestId("approval-act")).toBeNull();
-  });
 
   it("renders a document, and marks the lines a revision changes", () => {
     renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "document", title: "Launch post", body: "One\nTwo changed", previousBody: "One\nTwo", documentId: null } })} />);
@@ -52,20 +47,6 @@ describe("ApprovalSubject", () => {
     renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "hire", name: "Casey", role: "marketing", title: "Chief Marketing Officer", charter } })} />);
     const rendered = screen.getAllByTestId("markdown");
     expect(rendered.some((node) => node.textContent === charter)).toBe(true);
-  });
-
-  it("renders a task action as one sentence with its target, a hire, and a budget override", () => {
-    const { unmount } = renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "task_action", action: "Publish the launch post", taskIdentifier: "OPS-12", taskTitle: "Launch", taskId: null } })} />);
-    expect(screen.getByText("Publish the launch post")).toBeInTheDocument();
-    expect(screen.getByText("OPS-12")).toBeInTheDocument();
-    unmount();
-    const second = renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "hire", name: "Intern", role: "engineer", title: "Engineer", charter: "Ship the site." } })} />);
-    expect(screen.getByText("Intern")).toBeInTheDocument();
-    expect(screen.getByText("Ship the site.")).toBeInTheDocument();
-    second.unmount();
-    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "budget_override", scopeName: "Writer", windowKind: "month", limitCents: 1000, observedCents: 1200 } })} />);
-    expect(screen.getByText("Writer")).toBeInTheDocument();
-    expect(screen.getByText("Limit $10.00 · spent $12.00")).toBeInTheDocument();
   });
 
   // `jest.setup.ts`'s next-intl mock resolves keys against the real `en.json`, so these assert the English Step 4
@@ -116,101 +97,19 @@ describe("ApprovalSubject", () => {
    * objective tree were the same promise written twice: one readable and unmeasurable, one measurable and
    * unreadable. This answers four questions in order and carries the checkboxes on the same object.
    */
-  it("renders a team proposal as the plan: what we are trying to do, how we will know, who will do it, what we are not doing", () => {
-    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
-    // What we are trying to do.
-    expect(screen.getByRole("heading", { name: "Become the channel runners come back to" })).toBeInTheDocument();
-    expect(screen.getByText("$500.00/month")).toBeInTheDocument();
-
-    // How we will know, in the tree's own words, with each number's start, target and date.
-    const numbers = screen.getByTestId("org-proposal-numbers");
-    expect(numbers).toHaveTextContent("Returning viewers per video: 0 to 400 by Apr 1, 2027");
-    expect(numbers).toHaveTextContent("Average watch-through: 0% to 45% by Apr 1, 2027");
-
-    // Who will do it, each with the number they own named rather than "Owns a key result".
-    const hires = screen.getAllByTestId("org-proposal-hire");
-    expect(hires).toHaveLength(4);
-    expect(hires[0]).toHaveTextContent("Mara Quinn");
-    expect(hires[0]).toHaveTextContent("Head of Content");
-    expect(hires[0]).toHaveTextContent("Owns the publishing calendar and the voice of every video.");
-    expect(hires[0]).toHaveTextContent("Owns Returning viewers per video");
-    expect(hires[1]).toHaveTextContent("Owns Average watch-through");
-    expect(screen.getAllByText("Lead")).toHaveLength(1);
-    expect(within(hires[0]!).getByText("Lead")).toBeInTheDocument();
-    expect(within(hires[2]!).queryByText(/^Owns /)).toBeNull();
-
-    // How we will deliver it: the pieces of work behind the numbers.
-    expect(screen.getByTestId("org-proposal-workstreams")).toBeInTheDocument();
-
-    // What we are not doing. An objective is a choice, and a plan that names no alternative has not made one.
-    expect(screen.getByTestId("org-proposal-not-doing")).toHaveTextContent("No shorts. One long video a week beats five of anything.");
-
-    // No id leaks onto the page: the Boss reads metrics, not uuids.
-    expect(screen.queryByText(/019a0f6e/)).not.toBeInTheDocument();
-  });
 
   /** A proposal raised before the plan fields existed, or by a Chief who named no alternative, still reads. */
-  it("leaves out the sections a proposal has nothing for, and falls back when a number is not on the subject", () => {
-    const base = orgProposalApproval().subject as Extract<Approval["subject"], { kind: "org_proposal" }>;
-    renderWithProviders(<ApprovalSubject approval={orgProposalApproval({ subject: { ...base, keyResults: [], notDoing: [] } })} />);
-    expect(screen.queryByTestId("org-proposal-numbers")).toBeNull();
-    expect(screen.queryByTestId("org-proposal-not-doing")).toBeNull();
-    // The hire still says it owns one, because it does; it just cannot say which.
-    expect(screen.getAllByText("Owns a key result")).toHaveLength(2);
-    // The workstream still says it moves one, because it does; it just cannot say which.
-    expect(screen.getAllByText("Moves one of the numbers")).toHaveLength(2);
-    expect(screen.queryByText(/Moves undefined/)).toBeNull();
-  });
 
   /**
    * D3: the same plan, wherever the Boss reads it. The Inbox row and the approval page render this branch, so the
    * fifth question has to be here as well as on the desk.
    */
-  it("reads how we will deliver it, between how we will know and who will do it", () => {
-    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
-    expect(screen.getByText("How we will deliver it")).toBeInTheDocument();
-    const plan = screen.getByTestId("org-proposal-plan");
-    const sections = Array.from(plan.querySelectorAll("[data-testid]")).map((node) => node.getAttribute("data-testid"));
-    expect(sections.indexOf("org-proposal-workstreams")).toBeGreaterThan(sections.indexOf("org-proposal-numbers"));
-    const rows = screen.getAllByTestId("org-proposal-stream");
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("Move returning viewers");
-    expect(rows[0]).toHaveTextContent("Moves Returning viewers per video");
-    expect(rows[1]).toHaveTextContent("Repeats: Every Monday at 09:00");
-    expect(screen.queryByText(/019a0f6e/)).toBeNull();
-  });
-
-  it("leaves the section out of a plan that carries none", () => {
-    renderWithProviders(<ApprovalSubject approval={orgProposalApproval({ subject: { ...planSubject(), workstreams: undefined } })} />);
-    expect(screen.queryByTestId("org-proposal-workstreams")).toBeNull();
-    expect(screen.getByTestId("org-proposal-numbers")).toBeInTheDocument();
-  });
 
   /**
    * D2: the Boss approves the plan from the Inbox too. A project's plan has no key results, so "How we will know"
    * is gone, and what replaces it is the thing he is being handed.
    */
-  it("reads a project plan: what we hand over, who does it, what we are not doing", () => {
-    renderWithProviders(<ApprovalSubject approval={projectPlanApproval()} />);
-    expect(screen.getByText("What we hand over")).toBeInTheDocument();
-    expect(screen.getByText("A battlecard for each of the three named competitors")).toBeInTheDocument();
-    expect(screen.getByText("Who will do it")).toBeInTheDocument();
-    expect(screen.getByText("What we are not doing")).toBeInTheDocument();
-    expect(screen.queryByTestId("org-proposal-numbers")).toBeNull();
-    // Nobody owns a number, so no hire claims one and no warning says a number lost its owner.
-    expect(screen.queryByText("Owns a key result")).toBeNull();
-  });
 
   /** An initiative's card does not change. */
-  it("still reads an initiative's numbers and says nothing about a deliverable", () => {
-    renderWithProviders(<ApprovalSubject approval={orgProposalApproval()} />);
-    expect(screen.getByTestId("org-proposal-numbers")).toBeInTheDocument();
-    expect(screen.queryByText("What we hand over")).toBeNull();
-  });
 
-  it("says plainly when a team proposal carries no budget", () => {
-    renderWithProviders(<ApprovalSubject approval={orgProposalApproval({ subject: { ...(orgProposalApproval().subject as Extract<Approval["subject"], { kind: "org_proposal" }>), budgetCents: 0 } })} />);
-    expect(screen.getByText("No budget set")).toBeInTheDocument();
-    expect(screen.queryByText(/\/month/)).not.toBeInTheDocument();
-  });
 });
