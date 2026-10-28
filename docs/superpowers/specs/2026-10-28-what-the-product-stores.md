@@ -16,9 +16,11 @@ Vectorize.
 
 ---
 
-## 1. Four teams that need four different screens
+## 1. Different teams need their own data
 
-We tried to list the kinds of work a business does. The list broke on the third try.
+Different teams of agents need their own way of representing data and tracking work.
+
+Four examples.
 
 **A YouTube channel.** It makes a video. A person watches it and approves it. It goes out at 18:00.
 
@@ -34,9 +36,9 @@ twice: once to start the test, once to ship the winner, three weeks apart.
 arrives. Halfway through, it hits a wall: somebody has to log in to the customer's vendor portal and
 type our bank details. That is not an approval. That is a job handed to a person.
 
-Those four teams need four different screens. We could write a list of four kinds of work and build
-a screen for each. The fifth customer would then break the list. Two customers doing the same work
-would break it as well, because they do it differently.
+We could write a list of four kinds of work and build a screen for each. The fifth customer would
+break the list. Two customers doing the same work would break it as well, because they do it
+differently.
 
 So the database does not store a kind of work. It stores seven yes or no facts about each piece of
 work. The screen reads those seven facts and decides what to draw.
