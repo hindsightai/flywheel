@@ -286,7 +286,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets, localBrowserLauncher: browserLocal?.launcher ?? null });
   /** Filled in once the onboarding service exists, so a company created by any path hires its Chief of Staff. */
   const onboardingRef: { current: { apply(companyId: string, input: Record<string, never>, operatorId: string): Promise<unknown> } | null } = { current: null };
-  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments, onboarding: onboardingRef });
+  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments, budgets: { createWithin: (tx, companyId, input) => budgets.createWithin(tx, companyId, input) } });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
   // part of the session the UI polls.

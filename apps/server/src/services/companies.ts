@@ -1,6 +1,6 @@
-import { newId, type Database } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { deriveTaskKey, type Company, type CompanyCreate, type CompanyMemory, type CompanyPatch, type User } from "@hindsight-os/shared";
+import { BudgetPolicyUpsert, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyCreate, type CompanyMemory, type CompanyPatch, type User } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -18,17 +18,10 @@ export interface CompanyServiceDeps {
    */
   environments: Pick<EnvironmentService, "ensureLocal">;
   /**
-   * Every company gets a Chief of Staff the moment it exists.
-   *
-   * She is the company's one way in: the home page is her conversation, she sets the objective with the Boss, and
-   * she is how he learns anything. A company without her opens on a redirect to the dashboard and can never be
-   * given an objective. The wizard used to be the only path that hired her, so a company made any other way — the
-   * API, a script, an abandoned wizard — was born broken, and the Boss found three of them.
-   *
-   * A holder rather than a reference because the onboarding service is built long after this one, and it depends
-   * on half the container. Hiring costs nothing: no run happens until the Boss speaks to her.
+   * Every company gets a month budget with a hard stop, in the same transaction that makes it. A company with no
+   * policy spends without a ceiling and nothing tells the Boss until the bill arrives.
    */
-  onboarding: { current: { apply(companyId: string, input: Record<string, never>, operatorId: string): Promise<unknown> } | null };
+  budgets: { createWithin(tx: Executor, companyId: string, input: BudgetPolicyUpsert): Promise<unknown> };
 }
 
 /** Spec §7: one bank per company, id fixed at creation and stored on the row. */
@@ -83,21 +76,11 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         }
         await repo.addMember(tx, id, user.id, "owner");
         await deps.environments.ensureLocal(id, tx);
+        await deps.budgets.createWithin(tx, id, BudgetPolicyUpsert.parse({ scopeKind: "company", scopeId: id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }));
         return inserted;
       });
       log.info("company created", { companyId: row.id, slug: row.slug, bankId });
-      // After the commit, not inside it: hiring her is its own transaction, and a company that exists with no
-      // Chief of Staff for a few milliseconds is recoverable, while a half-written company is not.
-      const onboarding = deps.onboarding.current;
-      if (!onboarding) {
-        log.warn("company created with no Chief of Staff: the onboarding service was not wired", { companyId: row.id });
-        return repo.toCompany(row);
-      }
-      await onboarding.apply(row.id, {}, user.id);
-      // Re-read: hiring her opens her conversation, which is a task, so the row's next task number moved. The 201
-      // must answer with the company as it now is, not as it was a transaction ago.
-      const after = await repo.findCompanyById(db, row.id);
-      return repo.toCompany(after ?? row);
+      return repo.toCompany(row);
     },
 
     async get(id: string): Promise<Company> {

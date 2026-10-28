@@ -1,3 +1,4 @@
+import { MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
 import { hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -96,8 +97,8 @@ describe("POST /api/v1/companies", () => {
       mission: acme.mission,
       description: "",
       taskKey: "ACMEVI",
-      // The Chief of Staff is hired with the company and her conversation is a task, so ACMEVI-1 is already taken.
-      nextTaskNumber: 2,
+      // A new company hires nobody and opens no task, so ACMEVI-1 is still free.
+      nextTaskNumber: 1,
       hindsightBankId: "hos-acme-video",
       settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } },
     });
@@ -107,6 +108,14 @@ describe("POST /api/v1/companies", () => {
     });
     const me = await (await ctx.request("GET", "/api/v1/me")).json();
     expect(me.memberships).toEqual([{ companyId: body.id, companySlug: "acme-video", companyName: "Acme Video", role: "owner" }]);
+  });
+
+  it("gives the company a month budget with a hard stop", async () => {
+    const { body } = await create();
+    const overview = await (await ctx.request("GET", `/api/v1/companies/${body.id}/budgets`)).json();
+    expect(overview.policies).toContainEqual(
+      expect.objectContaining({ scopeKind: "company", scopeId: body.id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }),
+    );
   });
 
   it("accepts an explicit task key and disposition", async () => {

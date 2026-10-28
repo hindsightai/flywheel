@@ -8,13 +8,6 @@ import { HOW_YOU_WORK } from "./roles";
  */
 export const TEAM_TEMPLATE_KEYS = ["video_production", "social_media"] as const;
 
-/**
- * The monthly budget every new company starts with, in cents: the spec's Manager level, "a small monthly budget", with
- * a hard stop. Onboarding writes it as the company's month policy the moment the Chief is hired, so the first company
- * on a real harness cannot do what the first one did (seventy-two dollars in seven hours with the Boss away and no
- * policy to stop it). The Boss raises it in Budgets.
- */
-export const MANAGER_MONTHLY_BUDGET_CENTS = 2500;
 export type TeamTemplateKey = (typeof TEAM_TEMPLATE_KEYS)[number];
 
 export interface TemplateRole {
