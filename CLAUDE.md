@@ -42,6 +42,11 @@ Scan for these before you send. Each one is the voice the Boss has rejected.
 | Restating a noun as a claim | "It is not background reading, it is how this is done." | "Follow it." |
 | Feelings you do not have | "I'm excited to get started." | Delete the sentence. |
 | Explaining the data model in prose | "Work that serves the objective itself rather than any one number." | "Projects that do not move one number." |
+| Agreeing with a flourish before you act | "Yes, that's the same disease. Fixing that and the opening." | "Fixing it." |
+| A list of three for effect | "Open it cold and you get a filename you must read first, two words you have never seen, and an argument about an abstraction." | "The opening does not say what the document is for." |
+| Naming the fault in a stylish way | "The root problem: every section leads with the abstraction." | "Section 1 starts with an abstraction. It should start with an example." |
+
+Do not write a sentence about the work before doing the work. Do the work, then say what you did.
 
 ## Prompts and skills
 
