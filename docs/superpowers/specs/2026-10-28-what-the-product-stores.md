@@ -363,8 +363,7 @@ trusted.
 ## 9. STOPS AT
 
 **The function runs every step it can without asking.** It stops only at an act that reaches outside
-the company, or that it cannot undo. The goal is to get as far as possible, and to have the finished
-thing ready and waiting when the person arrives.
+the company, or that it cannot undo. It gets as far as it can before asking.
 
 The Generated Genius AI channel does the topic, the fact sheet, the script, the build and the review
 without asking anybody. It stops at publish. The video is finished and watchable when it reaches the
@@ -372,8 +371,8 @@ queue.
 
 ### A stop is a setting, not a fixed property
 
-The Boss wants to review every video at the start. He does not want to review every video a year
-from now. By then the channel should make videos and publish them while he is asleep.
+The Boss wants to review every video now. Later, he wants the channel to make videos and publish
+them without him.
 
 So a stop has a current setting, and the setting moves:
 
@@ -405,9 +404,8 @@ Two starting defaults:
 
 ### How a stop earns the right to loosen
 
-A person cannot decide to trust a function without evidence. So the product keeps one count per
-stop: how many times the person approved it unchanged, and how many times they asked for a change
-or refused it.
+The product keeps one count per stop: how many times the person approved unchanged, and how many
+times they asked for a change or refused.
 
 After enough clean approvals in a row, the product offers to loosen the stop and shows the record it
 is offering on. "You have approved the last 23 videos without a change. Move to one in five?" The
