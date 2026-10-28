@@ -1,235 +1,289 @@
-# What the product has to store
+# What a solution is, and what the database holds
 
 Written 28 October 2026.
 
-The mocks show the screens we want. This file works backwards from them. For each screen it asks one
-question: what does the database have to hold for that screen to be drawn at all?
+## What we are building
 
-It is not a schema. It names the things that have to exist, says what each one means in plain words,
-and lists the decisions nobody has made yet. Somebody turns it into tables after that.
+A person opens the product and sees a list of business processes. Grow organic traffic. Run a YouTube
+channel. Send invoices and collect payment. They pick one.
 
-Read this when you are about to design a table, write a plan, or argue about what a word means. Read
-`2026-10-28-the-ux-we-are-building.md` first, because this file assumes you have seen the screens.
+A team of agents starts running it. The person answers the few questions only a person can answer,
+connects the tools the work needs, then approves the finished work. They never design a team, write
+a plan, or set up a database.
 
-Every section starts with something real, from the Media Network company on localhost:3100 or from
-Vectorize.
+That works because the thing they picked already contains all of it. **That thing is a solution.**
 
----
+## What this file is for
 
-## 1. Different teams need their own data
+A solution is a declaration. This file shows one written out in full, then explains each part of it
+and what the database has to hold to store it.
 
-Different teams of agents need their own way of representing data and tracking work.
-
-Four examples.
-
-**A YouTube channel.** It makes a video. A person watches it and approves it. It goes out at 18:00.
-
-**An SRE team.** It makes nothing. PagerDuty wakes it at 03:00 and it puts the site back. There is no
-video to watch and no approve button. It is judged on uptime.
-
-**A team that runs A/B tests.** It makes an experiment. The experiment runs for three weeks while
-nobody touches it, because it is waiting for enough visitors, not for a person. Its number is 2.1%
-for the control and 2.8% for the variant, so one number per function is wrong. A person says yes
-twice: once to start the test, once to ship the winner, three weeks apart.
-
-**A team that collects money.** It makes nothing you can look at. It chases one deal until the cash
-arrives. Halfway through, it hits a wall: somebody has to log in to the customer's vendor portal and
-type our bank details. That is not an approval. That is a job handed to a person.
-
-We could write a list of four kinds of work and build a screen for each. The fifth customer would
-break the list. Two customers doing the same work would break it as well, because they do it
-differently.
-
-So the database does not store a kind of work. It stores seven yes or no facts about each piece of
-work. The screen reads those seven facts and decides what to draw.
+Read `2026-10-28-the-ux-we-are-building.md` first for the screens. Read this when you are about to
+design a table, write a plan, or argue about what a word means.
 
 ---
 
-## 2. Work items and traits
+## 1. One solution, written out
 
-Everything a team produces is a **work item**. One row. A video is a work item. A page from PagerDuty
-is a work item. An invoice chase is a work item. So is the question "what should this channel be
-about".
+This is the YouTube channel the Boss runs today, as a solution. Every value is real, taken from the
+Media Network company on localhost:3100.
 
-A **trait** is one yes or no fact about a work item. It answers "does this piece of work behave this
-way". There are seven.
+```
+SOLUTION   Run a YouTube channel
+           Publishes short videos on a schedule and reports how they performed.
 
-| Trait | The question it answers | Yes for |
+PRODUCES
+  short_video                           completed by: publish to YouTube
+    title                 text
+    duration_seconds      number        53.97
+    resolution            text          1080x1920
+    file                  video file    15.1 MB
+    sha256                text          b801bc95...
+    hook                  text          the first line of narration
+    slot                  time          which publish slot it takes
+
+BEHAVES LIKE  artifact
+  reviewable_output   yes    there is a video to watch before it goes out
+  has_stages          yes    it moves through four steps
+  owed_to_a_person    yes    somebody has to approve it
+  waits_outside       no     nobody outside the company is involved
+  has_window          no     no clock, only a slot
+  has_arms            no     there is one version
+  many_instances      no     each video is its own thing
+
+STEPS
+  fact sheet  ->  script  ->  build  ->  review  ->  scheduled
+  Researcher      Producer    Editor     Reviewer    Publisher
+
+PROMISES
+  kind                  clock_slot
+  times                 08:00, 11:00, 14:00, 18:00
+  timezone              America/Chicago
+  work in progress cap  8        start no new video while 8 finished ones wait
+
+REPORTS
+  video views               YouTube Studio connector, read daily at 07:00
+  average percent watched   YouTube Studio connector, read daily at 07:00
+  engaged views             YouTube Studio connector, read daily at 07:00
+
+APPROVALS
+  short_video      Reviewer agent signs off, then one named person approves. Every one.
+  comment reply    Nobody. The Publisher posts it.
+  strategy change  One named person. Every one.
+
+NEEDS CONNECTED
+  YouTube           required   upload, schedule, read comments
+  YouTube Studio    required   the three numbers above
+  a video builder   required   pick one of five
+  file store        required   hold the finished video
+
+ASKS THE PERSON
+  What should this channel be about?        blocks everything
+  Verify your phone number on YouTube       no agent can do this
+```
+
+## 2. What happens when the person picks it
+
+Picking the solution writes rows. Nothing else happens, and the person is not asked to configure
+anything.
+
+1. One **business function** row, holding everything above.
+2. Six **agent** rows: Researcher, Producer, Editor 1, Editor 2, Reviewer, Publisher.
+3. One **work item** per line under ASKS THE PERSON and NEEDS CONNECTED. Six items, each one owed to
+   a person. They appear in Waiting on a person. That is the setup queue.
+4. Nothing under PRODUCES yet. The first video starts after the person answers the first question.
+
+So setup is work items in the normal queue. There is no wizard and no separate setup table.
+
+## 3. What the database holds
+
+| Thing | What it is | Where it comes from |
 | --- | --- | --- |
-| `reviewable_output` | Is there something to look at before it goes out? | a video, a LinkedIn post |
-| `owed_to_a_person` | Is a named person holding this up right now? | anything in the queue |
-| `has_stages` | Does it move through steps? | a video: fact sheet, script, build, review |
-| `waits_outside` | Does it wait on somebody who does not work here? | an invoice waiting on the customer's AP team |
-| `has_window` | Is there a clock on it? | a PagerDuty page, a support ticket |
-| `has_arms` | Are there two versions being compared? | an A/B test |
-| `many_instances` | Are there hundreds of these, all alike? | invoices, job applicants |
+| **solution** | the declaration above, before anyone picks it | written by us, shipped in the catalog |
+| **business function** | one copy of a solution, now running for one company | written when a person picks a solution |
+| **deliverable type** | `short_video`, with its list of fields | PRODUCES |
+| **work item** | one piece of work. a video, a question, a connection | made by agents, or by picking a solution |
+| **trait** | one yes or no fact about a work item | BEHAVES LIKE |
+| **step** | one stage, with an owner and which step can follow | STEPS |
+| **commitment** | the timing promise and the cap | PROMISES |
+| **fact** | one number, when it was read, where it came from | a connector read, or counted from our rows |
+| **KPI** | which facts to use, over what period | REPORTS |
+| **approval rule** | who approves which kind of work | APPROVALS |
+| **approval record** | who actually said yes, and when | written when a person approves |
+| **connector slot** | a tool the function needs, and what for | NEEDS CONNECTED |
 
-The traits decide what the screen draws:
-
-- `reviewable_output` draws the gallery and the video player.
-- `owed_to_a_person` puts it in Waiting on a person and decides what the buttons say.
-- `has_stages` draws the board columns.
-- `waits_outside` draws a "waiting on" column and a chase button.
-- `has_window` draws "9 days late" and counts time to resolve.
-- `has_arms` draws the two versions side by side with their sample sizes.
-- `many_instances` draws a list instead of a gallery.
-
-A YouTube video is yes to `reviewable_output`, `has_stages` and `owed_to_a_person`, and no to the
-other four. A PagerDuty page is yes to `has_window` and `owed_to_a_person`, and no to the rest.
+The rest of this file explains the lines that are not obvious.
 
 ---
 
-## 3. The four sets we ship
+## 4. PRODUCES: deliverable types, and their own fields
 
-Writing seven yes or no answers for every solution is tedious and easy to get wrong. So we name the
-four sets that keep coming up. A solution picks a set. We call a named set a **preset**.
+A solution names zero or more deliverable types. Each one carries its own list of fields.
 
-| Preset | Traits that are yes | Real example |
+A `short_video` has a duration, a resolution and a sha256. An `invoice` has a vendor, an amount and a
+due date. An `article` has a word count and a target keyword. These do not overlap at all.
+
+So the fields are not columns. The deliverable type declares a list of fields, and a work item of
+that type carries those fields as data. Adding a new kind of deliverable needs no migration.
+
+**This is the part that lets different teams hold different data.** The seven traits say how the
+work behaves. The field list says what the work *is*.
+
+### Zero deliverable types is allowed
+
+An SRE function produces nothing that leaves the company. PagerDuty wakes it, it puts the site back,
+and it is judged on uptime.
+
+When a solution names no deliverable type:
+
+- There is no Published Work item in the rail, and no gallery.
+- Its work items are still work items. An incident is owed to a person and has a clock on it.
+- Its numbers are counted from its own rows, not read from a connector.
+- The business function page leaves the deliverables block out. It does not draw an empty one.
+
+### Deliverable against work product
+
+The Media Network team produced 27 fact sheets, 27 scripts, 29 builds, 18 retention reads, 11 daily
+reports and 18 published videos in the same period. Published Work shows 18.
+
+A work item whose type is named under PRODUCES is a **deliverable**. Everything else the function
+makes is a **work product**. An agent never judges which it made. The solution decided before the
+function started.
+
+---
+
+## 5. BEHAVES LIKE: the seven traits
+
+Four teams need four different screens.
+
+**A YouTube channel** makes a video, a person watches it and approves it, and it goes out at 18:00.
+
+**An SRE team** makes nothing. There is no video to watch and no approve button.
+
+**A team running A/B tests** makes an experiment that sits for three weeks waiting for visitors, not
+for a person. Its number is 2.1% for the control and 2.8% for the variant, so one number is wrong.
+
+**A team collecting money** chases one deal until the cash arrives. Halfway through, somebody has to
+log in to the customer's vendor portal and type our bank details. That is not an approval. It is a
+job handed to a person.
+
+We could name four kinds of work and build a screen for each. The fifth customer would break that.
+
+So the database stores seven yes or no answers about each piece of work, and the screen reads them.
+
+| Trait | The question | What it draws |
+| --- | --- | --- |
+| `reviewable_output` | Is there something to look at before it goes out? | the gallery and the player |
+| `owed_to_a_person` | Is a named person holding this up? | the Waiting on a person queue |
+| `has_stages` | Does it move through steps? | the board columns |
+| `waits_outside` | Does it wait on somebody outside the company? | a waiting-on column and a chase button |
+| `has_window` | Is there a clock on it? | "9 days late", and time to resolve |
+| `has_arms` | Are two versions being compared? | the two side by side, with sample sizes |
+| `many_instances` | Are there hundreds, all alike? | a list instead of a gallery |
+
+Four sets come up often enough to name. A named set is a **preset**.
+
+| Preset | Yes to | Example |
 | --- | --- | --- |
 | artifact | `reviewable_output`, `has_stages`, `owed_to_a_person` | a Generated Genius AI Short |
 | case | `has_stages`, `waits_outside`, `owed_to_a_person`, `many_instances` | one invoice, chased until paid |
 | incident | `has_window`, `owed_to_a_person` | a PagerDuty page |
 | experiment | `has_arms`, `has_window`, `owed_to_a_person` | a signup-page A/B test |
 
-A preset is a short way to write seven answers. The database stores the seven answers.
+A preset is shorthand. The database stores the seven answers.
 
-**No screen reads the preset name.** A screen asks "is `reviewable_output` yes", never "is this an
-artifact". That is what lets a fifth kind of work arrive without us writing code. A fifth kind is a
-set of seven answers we have not named yet.
-
----
-
-## 4. What a person gets asked
-
-Go through those four teams again and look at what the person actually has to do.
-
-- Watch the Ford video and say yes or no.
-- Decide whether DevRel gets the 2 November slot, or your own video keeps it.
-- Log in to the customer's vendor portal and type our bank details.
-- Verify your phone number on YouTube, because YouTube will not let the channel pin a comment until
-  somebody does.
-
-The first two are the same shape. Somebody shows you the options and you pick one. The last two are
-also the same shape, and a different shape from the first two. Somebody tells you to go do a thing
-that no agent can do, and you come back and say it is done.
-
-So there are two:
-
-**Decide.** The work item shows options. The person picks one. Approving a video is a decide with
-two options. Giving away a slot is a decide with three.
-
-**Do.** The work item gives an instruction and a way to say it is finished. Sign in somewhere. Verify
-a number. Sign a document.
-
-Nothing else is asked of a person. "Take over this incident" is a do. "Choose which variant ships" is
-a decide.
+**No screen reads the preset name.** A screen asks whether `reviewable_output` is yes. It never asks
+whether something is an artifact. A fifth kind of work is a set of seven answers nobody has named.
 
 ---
 
-## 5. Stages
+## 6. STEPS
 
-The Generated Genius AI channel runs a video through four steps: fact sheet, script, build, review.
+The Generated Genius AI channel runs fact sheet, script, build, review. Another company doing the
+same job would run brief, draft, legal, publish. Both are the artifact preset.
 
-Another company doing the same job would run brief, draft, legal, publish. Both are the artifact
-preset. Both are yes to `has_stages`. The steps are different.
-
-So the list of steps is stored on the business function, not on the preset. Each function names its
-own.
+So the steps belong to the business function, not to the preset. Each function names its own, with
+an owner per step and a list of which step may follow which.
 
 We already have this. `pipeline_stages` and `pipeline_transitions` in `packages/db/src/schema.ts`
-store steps with an owner and a list of which step can follow which. See section 9.
+hold exactly that. See section 10.
 
 ---
 
-## 6. What a function promises
+## 7. PROMISES
 
-The Generated Genius AI registry entry says this, in English, in a markdown document:
+Timing comes in three shapes and only three.
 
-> 4 Shorts a day, published at 08:00, 11:00, 14:00 and 18:00 US Central; bank cap 8 (start no new
-> Short while 8 finished Shorts wait for a slot or a preview)
-
-Two separate things are in that sentence. The first is a promise about timing. The second is a limit
-on how much unfinished work piles up.
-
-Timing comes in three shapes, and only three:
-
-| Shape | What it means | Example |
+| Shape | Meaning | Example |
 | --- | --- | --- |
-| `clock_slot` | Go out at these exact times | 4 Shorts a day at 08:00, 11:00, 14:00, 18:00 CT |
-| `rate` | Do this many per period, any time | 50 outbound emails a day |
-| `response_window` | Answer within this long after something happens | first reply to a support ticket within 2 hours |
+| `clock_slot` | go out at these exact times | 4 Shorts a day at 08:00, 11:00, 14:00, 18:00 CT |
+| `rate` | this many per period, any time | 50 outbound emails a day |
+| `response_window` | answer within this long after something happens | first reply within 2 hours |
 
-The limit is one number and it applies to all three. Chris Latimer's channel stops at 3 finished
-videos waiting. Generated Genius AI stops at 8. An applicant-screening function would stop at 20
-candidates waiting on a decision. Same rule, different number.
+The work in progress cap is one number and applies to all three. Generated Genius AI stops at 8
+finished videos waiting. Chris Latimer's channel stops at 3. An applicant-screening function would
+stop at 20 candidates waiting on a decision.
 
-One thing only applies to `clock_slot`. If 11:00 arrives and nothing has been approved, that slot is
-gone. It is written down with the reason and never made up. That is why the real channel shows 25
-skipped slots out of 37. A `rate` function just does the work later.
-
----
-
-## 7. Where numbers come from
-
-Three real numbers, and they reach us three different ways.
-
-**22,140 video views.** The Publisher opens YouTube Studio and reads it, once a day at 07:00 CT.
-
-**Uptime 99.4%.** Nobody reads this anywhere. It is worked out from the incident rows we already
-have: how long the site was down, divided by the time in the period.
-
-**$12,400 invoice 4812 paid on 14 November.** The bank tells us. Then "percent of invoices paid with
-no human touch" is worked out from our own case rows, but only because the bank confirmed the money
-arrived. An agent saying it was paid is not good enough.
-
-All three land in the same place. We store a **fact**: one number, what it measures, when it was
-read, and where it came from. The source is either a connector, or a calculation over our own rows,
-or an agent's word.
-
-A **KPI** says which facts to use and over what period. "Video views, last 7 days, this function."
-"Invoices paid with no human touch, this quarter, as a percentage of all invoices." The name of the
-KPI is just text, so "video views", "impressions" and "invoices paid on time" need no code change
-between them.
-
-Two extra details:
-
-- An A/B test needs its numbers split by version. So a fact can carry a label, such as
-  `variant = B`, and a sample size.
-- When an agent is the source, the screen says so. The number shows as unverified until a connector
-  or a calculation backs it up.
-
-This replaces `report_key_result` and `key_result_progress`. Section 9 says why the ones we have
-cannot be trusted.
+One rule applies only to `clock_slot`. If 11:00 arrives and nothing is approved, that slot is gone.
+It is written down with the reason and never made up. The real channel shows 25 skipped slots out of
+37 because of this. A `rate` function just does the work later.
 
 ---
 
-## 8. Who approves what
+## 8. REPORTS
+
+Three real numbers reach us three different ways.
+
+**22,140 video views.** The Publisher opens YouTube Studio and reads it, daily at 07:00 CT.
+
+**Uptime 99.4%.** Nobody reads this anywhere. It is counted from the incident rows we already hold.
+
+**Invoice 4812, $12,400, paid 14 November.** The bank tells us. Then "percent of invoices paid with
+no human touch" is counted from our own rows, but only because the bank confirmed the money arrived.
+An agent saying it was paid is not enough.
+
+All three become a **fact**: one number, what it measures, when it was read, and where it came from.
+The source is a connector, a count over our own rows, or an agent's word.
+
+A **KPI** holds a name, which facts to use, over what period, and how to combine them. "Video views,
+last 7 days, this function." "Invoices paid with no human touch, this quarter, as a percentage of
+all invoices." The name is text, so adding a new KPI needs no code change.
+
+Two more details:
+
+- An A/B test splits its numbers by version, so a fact can carry a label such as `variant = B`, and
+  a sample size.
+- When an agent is the source, the screen says so, and the number shows as unverified until a
+  connector or a count backs it up.
+
+This replaces `report_key_result` and `key_result_progress`. Section 10 says why those cannot be
+trusted.
+
+---
+
+## 9. APPROVALS
 
 Three real cases from the Media Network company.
 
-**A Generated Genius AI video.** The Reviewer agent checks the cut. Then Chris approves it. One
-person.
+**A Generated Genius AI video.** The Reviewer agent checks the cut. Then Chris approves it.
 
 **A DevRel post.** It publishes on Chris Latimer's LinkedIn profile. The DevRel Lead signs that the
 claims about the product are true. Then Chris approves it, because it goes out under his name. Two
-different questions, two different approvers, same piece of work.
+questions, two approvers, one piece of work.
 
 **A comment reply.** The Publisher writes it and posts it. Nobody is asked.
 
-So a rule needs to know two things before it can answer: which business function, and which kind of
-work. The DevRel function needs one rule for a post and a different rule for a comment reply. The
-function sets a default and a kind of work can override it.
+So a rule needs the business function and the kind of work before it can answer. The function sets a
+default and a kind of work can override it.
 
-A rule says:
+A rule holds:
 
 - which agent checks it first, if any
 - which people approve, and in what order when there is more than one
 - how often: every one, a sample, or never
 - what happens if nobody answers
 
-There is a fourth case and it is not settled. Melissa Droste's function is paused and nobody is named
-to approve its videos. Does that function refuse to start, start and warn, or run and pile up output
-nobody can release? Undecided. See the UX spec, section 7, question 3.
+An approval record holds who said yes, when, and what they said.
 
 One thing in today's code is right and stays. An agent can never approve anything. Approving needs a
 signed-in person and the `approvals:decide` claim, checked at
@@ -237,119 +291,62 @@ signed-in person and the `approvals:decide` claim, checked at
 
 ---
 
-## 9. What the code already gives us
+## 10. What the existing code gives us
 
-### 9.1 The case work type is built, and no agent can reach it
+The full inventory is in `2026-10-28-the-code-we-have.md`. Two findings change what we build.
 
-Someone already built cases and pipelines here. Eleven tables in `packages/db/src/schema.ts`, lines
-3953 to 4204. About 3,100 lines of code. 36 HTTP routes. Five screens. One migration made it:
-`packages/db/migrations/0039_cases_and_pipelines.sql`.
+### The case work type is built, and no agent can reach it
 
-It works and nobody uses it, for one reason. **None of the 65 agent tools in
-`packages/agent-mcp/src/catalog.ts` mentions a case or a pipeline.** Every one of the 36 routes is
-for a signed-in person. There is no door an agent can walk through.
+Eleven tables in `packages/db/src/schema.ts` lines 3953 to 4204, about 3,100 lines of code, 36 HTTP
+routes and five screens. One migration made it: `packages/db/migrations/0039_cases_and_pipelines.sql`.
 
-We also ship a skill, `packages/skills-catalog/skills/working-a-case/SKILL.md`, that teaches an
-agent to claim a case, move it and resolve it. Every action it teaches needs a tool that does not
-exist, so an agent following it fails on the first step.
+Nobody uses it for one reason. **None of the 65 agent tools in `packages/agent-mcp/src/catalog.ts`
+mentions a case or a pipeline.** All 36 routes are for a signed-in person. There is no door an agent
+can walk through. We also ship a skill, `working-a-case`, that teaches an agent to claim and move a
+case using tools that do not exist.
 
-Parts worth keeping exactly as they are:
+Worth keeping as it is:
 
-- A case can exist before anyone decides which pipeline it belongs to. `pipelineId` is nullable.
-- The legal moves between steps are rows in a table, not code. A move with no row is refused, and the
-  refusal names both steps (`services/pipelines.ts:702`).
-- `case_task_links` separates the request from the work done about it, with roles `work` and `output`.
-  We would have had to invent that.
-- Every automation attempt is written down, including the ones where there was nothing to run. So
-  "why has nothing happened" has an answer.
-- `GET .../cases/{id}/context-pack` returns everything needed to work a case in one read. That is what
-  an agent harness wants.
+- A case exists before anyone decides which pipeline it belongs to. `pipelineId` is nullable.
+- Legal moves between steps are rows, not code. A move with no row is refused and the refusal names
+  both steps (`services/pipelines.ts:702`).
+- `case_task_links` separates the request from the work done about it.
+- Every automation attempt is recorded, including the ones with nothing to run.
+- `GET .../cases/{id}/context-pack` returns everything needed to work a case in one read.
 
-Three things to fix:
+To fix: add the agent tools, fix the skill, and either implement
+`pipeline_transitions.requiresApproval` or delete it. `transition()` never looks at it today.
 
-1. No agent tools. This is the whole reason it is unused.
-2. The skill teaches actions that are impossible.
-3. `pipeline_transitions.requiresApproval` is written and read back, and `transition()` never looks at
-   it. The case moves whatever it says. The settings screen cannot even set it to true. Implement it
-   or delete it.
+### Connecting a tool already works
 
-**So the work left here is the agent door. The pipeline is already built.**
+`apps/server/src/services/aggregator-oauth.ts` does discovery, client registration, PKCE, code
+exchange and refresh. Credentials go into a sealed-box vault across seven tables and are never read
+back. The built-in browser works: a person signs in on the page and agents reuse the login. Four
+launch modes: local, relay, ssh, sandbox.
 
-### 9.2 Nothing in the product measures anything
-
-`key_results.current` has four writers. Only one of them writes down a reading.
-
-| Writer | File | Writes a reading? |
-| --- | --- | --- |
-| `recordProgress` | `apps/server/src/services/key-results.ts:264` | yes |
-| `patch` | `services/key-results.ts:199` | **no** |
-| `create` | `services/key-results.ts:139` | **no** |
-| `replaceWithin` | `services/key-results.ts:171` | **no** |
-
-`KeyResultPatch` accepts `current` (`packages/shared/src/api/key-results.ts:255`). So an agent with
-`objectives:write` sends `PATCH /api/v1/agents/me/key-results/{id}`, the number changes, and no
-reading is written. The number on screen and the last reading can say different things.
-
-`keyResultProgress.keyResultId` deletes on cascade (`schema.ts:5038`), and `replaceWithin` deletes key
-results. So redrafting the tree throws away the measurement history.
-
-`report_key_result` takes a `source` of `platform`, `agent_report` or `boss`. Nothing checks that a
-`platform` reading came from a connection.
-
-No screen in the web app moves a number. The only mutation the client sends is `usePatchKeyResult`,
-and its two callers send a target and an owner.
-
-**Every number in the product today is a person or an agent typing it.**
-
-### 9.3 There are three approval mechanisms
-
-1. The `approvals` table, 16 columns, 8 kinds of subject in
-   `packages/shared/src/api/approvals.ts:56-117`. One kind, `budget_override`, is declared and drawn
-   on screen and created by nothing.
-2. `pipeline_transitions.requiresApproval`, which nothing enforces. See 9.1.
-3. The `decisions` table, `schema.ts:4457`. This one is separate on purpose. The inbox works out
-   approvals, questions and incidents from their own tables; `decisions` holds only the asks that no
-   other table owns.
-
-Two kinds of approval keep a second record somewhere else, so the approval row is not the whole
-story. Approving a hire also has to move a pending agent row, and the web client skips the normal
-endpoint to do it. A tool action hands its decision to a different service
-(`services/approvals.ts:112`).
-
-These three become one.
-
-### 9.4 Connecting a tool already works
-
-We do not have to build OAuth. `apps/server/src/services/aggregator-oauth.ts` does discovery, client
-registration, PKCE, code exchange and refresh. Credentials go into a sealed-box vault across seven
-tables and are never read back.
-
-The built-in browser works too. A person clicks and types in it on the page, and agents reuse the
-login afterwards. Four ways to launch it: local, relay, ssh, sandbox.
-
-The connector list is `packages/shared/src/connectors/catalogue.json`, 1,622 entries. **Only 44 of
-them can be connected without going through Composio or Arcade**, because only 44 carry their own
-connection methods.
+The connector list is `packages/shared/src/connectors/catalogue.json`, 1,622 entries. **Only 44 can
+be connected without going through Composio or Arcade.**
 
 ---
 
-## 10. What is not decided
+## 11. What is not decided
 
-These four are open. Each one changes what the tables look like, so each one has to be answered
-before anybody writes a migration. A recommendation below is a suggestion, not an answer.
+Each one changes a table, so each needs an answer before anybody writes a migration. A
+recommendation below is a suggestion.
 
 1. **Can a business function belong to more than one team?** DevRel publishes on Chris Latimer's
-   LinkedIn profile, so two functions share one channel and fight over its slots. Recommend one team
-   owns a function, and the shared channel is a third thing both point at.
-2. **Is timing one table or three?** `clock_slot`, `rate` and `response_window` hold different
-   fields. Recommend one table with a column saying which shape it is.
+   profile, so two functions share one channel and fight over its slots. Recommend one team owns a
+   function, and the shared channel is a third thing both point at.
+2. **Is timing one table or three?** Recommend one table with a column saying which shape it is.
 3. **Where does the video file live?** An 18 MB video has to play in the review screen. Paperclip
    caps attachments at 10 MiB, which is why every finished video there is a file path typed into a
-   ticket description. Recommend object storage, with a size limit set per kind of deliverable rather
-   than one number for everything.
-4. **Does a solution store a preset name or seven answers?** Recommend seven answers in the database,
-   a preset name in the solution, expanded when the solution is started.
+   ticket description. Recommend object storage with a size limit per deliverable type.
+4. **Does a business function store a preset name or seven answers?** Recommend seven answers in the
+   database, a preset name in the solution, expanded when somebody picks it.
+5. **How does a deliverable type declare its fields?** A list of name and type pairs is the obvious
+   answer. Whether the server validates a work item against it, and what happens when a solution
+   changes its field list after a function is running, is open.
 
-Three more questions sit in the UX spec, section 7. They block plans rather than the schema: how a
-person starts with no solution at all, what work a solution starts with, and what a function does
-when nobody is named to approve its work.
+Three more sit in the UX spec, section 7, and block plans rather than tables: how a person starts
+with no solution at all, what work a solution starts with, and what a function does when nobody is
+named to approve its work.
