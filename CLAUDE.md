@@ -11,6 +11,8 @@ or judge whether a screen is right, read:
   must hold. Section 7 lists the open questions. Do not close one by guessing.
 - `docs/superpowers/specs/mocks/` — three HTML mocks. Open them in a browser. They are the visual
   source of truth.
+- `docs/superpowers/specs/2026-10-28-the-solution-catalog.md` — what a catalog entry contains,
+  with the YouTube channel filled in from the live company.
 - `docs/superpowers/plans/2026-10-28-p12-program.md` — the phase order.
 
 Do not use the words objective, key result, assumption, org proposal, workstream or Chief of Staff in
