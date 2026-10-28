@@ -1,0 +1,1110 @@
+<title>Video Production Setup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+
+:root{
+  --page:#F3F5F9; --card:#FFFFFF; --rail:#FFFFFF;
+  --ink:#0D1117; --ink-2:#38404E; --muted:#525866; --faint:#7A8496;
+  --line:rgba(13,17,23,.09); --line-2:rgba(13,17,23,.05);
+  --brand:#0074D9; --brand-2:#009296;
+  --grad:linear-gradient(135deg,#0074d9 0%,#009296 100%);
+  --brand-wash:rgba(0,116,217,.07); --brand-edge:rgba(0,116,217,.22);
+  --ok:#00A86E; --ok-wash:rgba(0,188,125,.12);
+  --warn:#B4740A; --warn-wash:rgba(245,158,11,.13); --warn-edge:rgba(245,158,11,.32);
+  --bad:#D4183D; --bad-wash:rgba(212,24,61,.10);
+  --neutral:rgba(13,17,23,.05);
+  --shadow:0 1px 3px rgba(13,17,23,.08),0 1px 2px -1px rgba(13,17,23,.06);
+  --shadow-h:0 1px 3px rgba(13,17,23,.10),0 8px 24px -10px rgba(13,17,23,.18);
+  --r:12px; --r-sm:8px;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --page:#0B0F14; --card:#141A22; --rail:#10161D;
+    --ink:#E9EEF5; --ink-2:#C2CBD8; --muted:#99A3B2; --faint:#79838F;
+    --line:rgba(233,238,245,.11); --line-2:rgba(233,238,245,.06);
+    --brand:#3D9BEF; --brand-2:#1FB3B6;
+    --grad:linear-gradient(135deg,#3d9bef 0%,#1fb3b6 100%);
+    --brand-wash:rgba(61,155,239,.12); --brand-edge:rgba(61,155,239,.30);
+    --ok:#2ED39A; --ok-wash:rgba(46,211,154,.14);
+    --warn:#E3A33B; --warn-wash:rgba(227,163,59,.13); --warn-edge:rgba(227,163,59,.32);
+    --bad:#F2617F; --bad-wash:rgba(242,97,127,.12); --neutral:rgba(233,238,245,.06);
+    --shadow:0 1px 3px rgba(0,0,0,.4);
+    --shadow-h:0 1px 3px rgba(0,0,0,.4),0 10px 28px -12px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --page:#0B0F14; --card:#141A22; --rail:#10161D;
+  --ink:#E9EEF5; --ink-2:#C2CBD8; --muted:#99A3B2; --faint:#79838F;
+  --line:rgba(233,238,245,.11); --line-2:rgba(233,238,245,.06);
+  --brand:#3D9BEF; --brand-2:#1FB3B6;
+  --grad:linear-gradient(135deg,#3d9bef 0%,#1fb3b6 100%);
+  --brand-wash:rgba(61,155,239,.12); --brand-edge:rgba(61,155,239,.30);
+  --ok:#2ED39A; --ok-wash:rgba(46,211,154,.14);
+  --warn:#E3A33B; --warn-wash:rgba(227,163,59,.13); --warn-edge:rgba(227,163,59,.32);
+  --bad:#F2617F; --bad-wash:rgba(242,97,127,.12); --neutral:rgba(233,238,245,.06);
+  --shadow:0 1px 3px rgba(0,0,0,.4);
+  --shadow-h:0 1px 3px rgba(0,0,0,.4),0 10px 28px -12px rgba(0,0,0,.7);
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;letter-spacing:-.018em;text-wrap:balance}
+p{margin:0}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- shell ---------- */
+.app{display:grid;grid-template-columns:238px 1fr;min-height:100vh}
+.rail{background:var(--rail);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.co{display:flex;align-items:center;gap:9px;padding:8px;border-radius:var(--r-sm);border:1px solid var(--line-2);margin-bottom:12px}
+.co i{width:22px;height:22px;border-radius:6px;background:var(--grad);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;flex:none;font-style:normal}
+.co b{font-size:13px;font-weight:600}
+.co svg{margin-left:auto;color:var(--faint)}
+.rh{font-size:10px;font-weight:700;letter-spacing:.09em;color:var(--faint);padding:14px 8px 5px}
+.ri{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:var(--r-sm);font-size:13px;color:var(--muted);font-weight:500;transition:background .12s;width:100%;text-align:left}
+.ri:hover{background:var(--neutral);color:var(--ink)}
+.ri.on{background:var(--brand-wash);color:var(--brand);font-weight:600}
+.ri .pill{margin-left:auto;background:var(--bad);color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px}
+.ri .ct{margin-left:auto;font-size:11px;color:var(--faint);font-weight:600}
+.ri .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.ri .caret{transition:transform .16s;color:var(--faint);flex:none}
+.ri.open .caret{transform:rotate(90deg)}
+.sub-nav{display:flex;flex-direction:column;gap:1px;padding-left:12px;margin:1px 0 4px}
+.sub-nav .ri{font-size:12.5px;padding:6px 8px}
+.sub-nav .ri::before{content:"";width:2px;align-self:stretch;background:var(--line);margin-right:7px;border-radius:1px}
+.sub-nav .ri.on::before{background:var(--brand)}
+.sub-lbl{display:flex;align-items:center;font-size:10px;font-weight:700;letter-spacing:.09em;color:var(--faint);padding:12px 8px 5px}
+.sub-lbl::before{content:"";width:2px;align-self:stretch;background:var(--line);margin-right:7px;border-radius:1px}
+.sub-nav .ri.fn{padding-left:8px}
+.sub-nav .ri.fn .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub-nav .ri.fn.dim{color:var(--faint)}
+.sub-nav .ri.fn.dim:hover{color:var(--muted)}
+
+.main{min-width:0}
+.topbar{background:var(--card);border-bottom:1px solid var(--line);padding:0 26px;height:54px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
+.crumb{font-size:12.5px;color:var(--faint);display:flex;align-items:center;gap:7px}
+.crumb b{color:var(--ink);font-weight:600}
+.topbar .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.gbtn{padding:6px 13px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;font-weight:600;background:var(--card)}
+.gbtn:hover{border-color:var(--faint)}
+.gbtn.prime{background:var(--grad);color:#fff;border-color:transparent}
+.pg{padding:26px;max-width:1120px}
+.pg.wide{max-width:1360px}
+.screen{display:none}
+.screen.on{display:block}
+
+/* ---------- team header ---------- */
+.thead{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;justify-content:space-between}
+.thead h1{font-size:25px}
+.thead .s{font-size:13px;color:var(--muted);margin-top:4px}
+.lead{display:flex;align-items:center;gap:11px;padding:10px 14px 10px 10px;background:var(--card);border:1px solid var(--line);border-radius:999px;box-shadow:var(--shadow)}
+.ava{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;background:var(--brand-wash);color:var(--brand);border:1px solid var(--brand-edge)}
+.lead .n{font-size:13px;font-weight:600;line-height:1.3}
+.lead .r{font-size:11.5px;color:var(--muted)}
+.lead .msg{margin-left:6px;padding:6px 13px;border-radius:999px;background:var(--grad);color:#fff;font-size:12.5px;font-weight:600}
+
+/* ---------- kpis ---------- */
+.prange{display:flex;gap:6px;margin-top:18px}
+.prange button{padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12px;font-weight:600;color:var(--muted)}
+.prange button.on{background:var(--ink);color:var(--page);border-color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:15px 17px;box-shadow:var(--shadow)}
+.kpi .k{font-size:10px;font-weight:700;letter-spacing:.09em;color:var(--faint)}
+.kpi .row{display:flex;align-items:baseline;gap:9px;margin-top:7px;flex-wrap:wrap}
+.kpi .big{font-size:27px;font-weight:700;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ok)}
+.kpi .d.dn{color:var(--bad)}
+.kpi .spark{display:block;width:100%;height:30px;margin-top:10px}
+.kpi .f{font-size:11px;color:var(--faint);margin-top:7px}
+.asof{font-size:11.5px;color:var(--faint);margin-top:10px}
+
+/* ---------- cause bar ---------- */
+.cause{margin-top:16px;background:var(--bad-wash);border:1px solid rgba(212,24,61,.24);border-radius:var(--r);padding:14px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.cause .ic{width:28px;height:28px;border-radius:50%;background:var(--bad);color:#fff;display:grid;place-items:center;font-size:15px;font-weight:700;flex:none}
+.cause .tx{flex:1;min-width:240px}
+.cause .tx b{font-size:13.5px;font-weight:600;display:block}
+.cause .tx span{font-size:12px;color:var(--muted)}
+.cause .act{padding:7px 15px;border-radius:999px;background:var(--bad);color:#fff;font-size:12.5px;font-weight:600;white-space:nowrap}
+
+/* ---------- section head ---------- */
+.sh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:30px;margin-bottom:11px}
+.sh h2{font-size:15px}
+.sh .k{font-size:12.5px;color:var(--faint)}
+.sh a,.sh button.lk{font-size:12.5px;font-weight:600;color:var(--brand)}
+.sh button.lk:hover{text-decoration:underline}
+
+/* ---------- video poster ---------- */
+.vp{position:relative;aspect-ratio:9/16;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:10px;flex:none}
+.vp .ov{position:relative;z-index:2;color:#fff;font-size:12px;font-weight:700;line-height:1.25;letter-spacing:-.01em;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+.vp::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.55) 0%,rgba(0,0,0,0) 55%);z-index:1}
+.vp .play{position:absolute;z-index:3;top:50%;left:50%;transform:translate(-50%,-50%);width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.92);display:grid;place-items:center;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.vp .play svg{color:#0D1117;margin-left:2px}
+.vp .dur{position:absolute;z-index:3;right:7px;top:7px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;font-weight:600;padding:1px 6px;border-radius:5px;font-variant-numeric:tabular-nums}
+.vp.sm .ov{font-size:10.5px}
+.vp.sm .play{width:30px;height:30px}
+
+/* ---------- published grid ---------- */
+.vgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.vcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:9px;box-shadow:var(--shadow);text-align:left;display:flex;flex-direction:column;gap:9px;transition:border-color .16s,box-shadow .16s,transform .16s}
+.vcard:hover{border-color:var(--brand-edge);box-shadow:var(--shadow-h);transform:translateY(-2px)}
+.vcard .vt{font-size:12.5px;font-weight:600;line-height:1.3;padding:0 2px}
+.vcard .vm{margin-top:auto;padding:8px 2px 2px;border-top:1px solid var(--line-2);display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.vcard .vm b{color:var(--ink-2);font-weight:700}
+.vcard.top{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok) inset,var(--shadow)}
+.vcard .rank{font-size:9.5px;font-weight:700;letter-spacing:.07em;color:var(--ok)}
+
+/* ---------- review queue ---------- */
+.rvbar{display:flex;align-items:center;gap:12px;background:var(--warn-wash);border:1px solid var(--warn-edge);border-radius:var(--r);padding:13px 16px;flex-wrap:wrap}
+.rvbar b{font-size:13.5px;font-weight:600}
+.rvbar span{font-size:12px;color:var(--muted)}
+.rvbar .n{background:var(--warn);color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:2px 9px}
+.rvlist{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.rv{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:14px;display:grid;grid-template-columns:96px 1fr;gap:16px;align-items:start}
+.rv.hero{grid-template-columns:184px 1fr;border-color:var(--warn-edge);box-shadow:0 0 0 1px var(--warn-edge) inset,var(--shadow-h)}
+.rv .hd{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.rv h3{font-size:15px;line-height:1.3}
+.rv.hero h3{font-size:18px}
+.rv .sub{font-size:12px;color:var(--muted);margin-top:4px}
+.rv .flags{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.flag{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--neutral);color:var(--muted);white-space:nowrap}
+.flag.due{background:var(--warn-wash);color:var(--warn)}
+.flag.old{background:var(--bad-wash);color:var(--bad)}
+.flag.ok{background:var(--ok-wash);color:var(--ok)}
+.rvacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
+.ab{padding:7px 16px;border-radius:999px;font-size:12.5px;font-weight:600;border:1px solid var(--line);background:var(--card)}
+.ab:hover{border-color:var(--faint)}
+.ab.go{background:var(--ok);color:#fff;border-color:transparent}
+.ab.no{color:var(--muted)}
+.chg{margin-top:13px;border:1px solid var(--line-2);border-radius:var(--r-sm);padding:11px 13px;background:var(--page)}
+.chg .cl{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--faint);margin-bottom:8px}
+.crow{display:flex;gap:9px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line-2);font-size:12.5px;line-height:1.45}
+.crow:first-of-type{border-top:0;padding-top:0}
+.crow i{color:var(--ok);font-style:normal;font-weight:700;flex:none}
+.crow .was{color:var(--faint);text-decoration:line-through}
+.rvmeta{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin-top:12px;font-size:12px}
+.rvmeta dt{color:var(--faint);white-space:nowrap}
+.rvmeta dd{margin:0;color:var(--ink-2);font-weight:500}
+.rvmeta dd code{font-size:11px;background:var(--neutral);padding:1px 5px;border-radius:4px}
+.said{margin-top:12px;display:flex;gap:10px;align-items:flex-start;background:var(--brand-wash);border:1px solid var(--brand-edge);border-radius:var(--r-sm);padding:11px 13px}
+.said .ava{width:26px;height:26px;font-size:10px}
+.said .sb{font-size:12.5px;color:var(--ink-2);line-height:1.5}
+.said .sb b{font-weight:600;color:var(--ink)}
+.tick{font-size:11.5px;color:var(--faint);margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}
+.tick b{color:var(--ink-2);font-weight:600}
+
+/* ---------- slots ---------- */
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+.slot{border:1px solid var(--line);border-radius:var(--r-sm);padding:11px 12px;background:var(--card);box-shadow:var(--shadow)}
+.slot .st{font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--faint);font-variant-numeric:tabular-nums}
+.slot .sv{font-size:12.5px;font-weight:600;margin-top:5px;line-height:1.3}
+.slot .sn{font-size:11px;color:var(--muted);margin-top:3px}
+.slot.skip{background:var(--page);border-style:dashed}
+.slot.skip .sv{color:var(--bad)}
+.slot.sched{border-color:var(--ok)}
+.slot.sched .sv{color:var(--ok)}
+.slot.hold{border-color:var(--warn-edge);background:var(--warn-wash)}
+.slot.hold .sv{color:var(--warn)}
+
+/* ---------- panels ---------- */
+.pane{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow);margin-bottom:12px}
+.pane h3{font-size:11.5px;font-weight:700;letter-spacing:.07em;color:var(--faint);margin-bottom:11px;display:flex;align-items:center;gap:8px}
+.pane h3 .add{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--brand);letter-spacing:0;text-transform:none}
+.pane p.mission{font-size:13.5px;color:var(--ink-2);line-height:1.6}
+.two-col{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin-top:20px;align-items:start}
+.lrow{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line-2)}
+.lrow:first-of-type{border-top:0;padding-top:2px}
+.lrow .n{font-size:13px;font-weight:600;letter-spacing:-.008em}
+.lrow .d{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.45}
+.lrow .side{font-size:11.5px;color:var(--faint);white-space:nowrap;text-align:right}
+.lrow .side b{display:block;color:var(--ink-2);font-weight:600}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.badge.on{background:var(--ok-wash);color:var(--ok)}
+.badge.off{background:var(--neutral);color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:12.5px}
+.kv dt{color:var(--muted);white-space:nowrap}
+.kv dd{margin:0;font-weight:600;color:var(--ink-2);text-align:right}
+.spend{height:6px;border-radius:999px;background:var(--neutral);overflow:hidden;margin-top:9px}
+.spend i{display:block;height:100%;background:var(--grad);border-radius:999px}
+.runrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line-2);font-size:12.5px}
+.runrow:first-of-type{border-top:0;padding-top:0}
+.runrow .st{width:7px;height:7px;min-width:7px;border-radius:50%}
+.runrow .w{font-size:11px;color:var(--faint);white-space:nowrap}
+
+/* ---------- business function ---------- */
+.bfs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.bf{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 17px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;text-align:left;transition:border-color .16s,box-shadow .16s,transform .16s}
+.bf:hover{border-color:var(--brand-edge);box-shadow:var(--shadow-h);transform:translateY(-2px)}
+.bf-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.bf h3{font-size:15px}
+.bf .who{font-size:11.5px;color:var(--faint);margin-top:3px}
+.state{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.state.run{background:var(--ok-wash);color:var(--ok)}
+.state.need{background:var(--warn-wash);color:var(--warn)}
+.state.pause{background:var(--neutral);color:var(--muted)}
+.bf .serves{font-size:12px;color:var(--muted);padding:9px 0;border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+.bf .serves b{color:var(--ink-2);font-weight:600}
+.bfstats{display:flex;gap:18px;flex-wrap:wrap}
+.bfstat .v{font-size:17px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.bfstat .l{font-size:11px;color:var(--muted);margin-top:1px}
+.bf .last{font-size:11.5px;color:var(--faint);margin-top:auto;padding-top:4px}
+
+.fhead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.fhead h1{font-size:23px}
+.team-of{font-size:12.5px;color:var(--muted);margin-top:4px}
+.agents{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.agent{display:flex;align-items:center;gap:9px;padding:8px 14px 8px 8px;background:var(--card);border:1px solid var(--line);border-radius:999px;box-shadow:var(--shadow);cursor:pointer;transition:border-color .14s}
+.agent:hover{border-color:var(--brand-edge)}
+.agent .ava{width:28px;height:28px;font-size:11px}
+.agent .n{font-size:12.5px;font-weight:600;line-height:1.25}
+.agent .r{font-size:11px;color:var(--muted)}
+.plan{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow);display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.plan .pt{flex:1;min-width:250px}
+.plan .pl{font-size:10px;font-weight:700;letter-spacing:.09em;color:var(--faint);margin-bottom:6px}
+.plan p{font-size:13.5px;color:var(--ink-2);line-height:1.55}
+.plan .rev{font-size:11.5px;color:var(--faint);margin-top:7px}
+.linkb{font-size:12.5px;font-weight:600;color:var(--brand);white-space:nowrap}
+.linkb:hover{text-decoration:underline}
+
+/* ---------- stage flow ---------- */
+.stages{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
+.stg{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px;box-shadow:var(--shadow);text-align:left}
+.stg .sn{font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--faint)}
+.stg .sc{font-size:22px;font-weight:700;letter-spacing:-.03em;margin-top:6px;font-variant-numeric:tabular-nums}
+.stg .so{font-size:11.5px;color:var(--muted);margin-top:2px}
+.stg.zero .sc{color:var(--faint);opacity:.55}
+.stg.block{border-color:var(--warn-edge);background:var(--warn-wash)}
+.stg.block .sc{color:var(--warn)}
+.note{margin-top:10px;font-size:12.5px;color:var(--muted);background:var(--neutral);border-radius:var(--r-sm);padding:10px 12px;line-height:1.5}
+.note b{color:var(--ink-2);font-weight:600}
+
+/* ---------- board ---------- */
+.bhead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.bhead h1{font-size:23px}
+.bfilters{display:flex;gap:7px;flex-wrap:wrap;margin-top:16px}
+.fp{padding:6px 13px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12.5px;font-weight:500;transition:all .14s;white-space:nowrap}
+.fp:hover{border-color:var(--faint)}
+.fp.on{background:var(--ink);color:var(--page);border-color:var(--ink);font-weight:600}
+.cols{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:18px;align-items:start}
+.col{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:11px;box-shadow:var(--shadow)}
+.col-h{display:flex;align-items:center;gap:7px;padding:0 2px 10px;border-bottom:1px solid var(--line-2);margin-bottom:9px}
+.col-h .cn{font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--muted)}
+.col-h .cc{margin-left:auto;font-size:11px;font-weight:700;color:var(--faint);background:var(--neutral);padding:1px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+.col-h .cd{width:7px;height:7px;border-radius:50%;flex:none}
+.col.flag{border-color:var(--warn-edge)}
+.col.flag .col-h .cc{background:var(--warn);color:#fff}
+.tk{display:block;width:100%;text-align:left;background:var(--page);border:1px solid var(--line);border-radius:9px;padding:10px 11px;margin-bottom:8px;transition:border-color .14s,transform .14s}
+.tk:hover{border-color:var(--brand-edge);transform:translateY(-1px)}
+.tk:last-child{margin-bottom:0}
+.tk .tt{font-size:12.5px;font-weight:600;line-height:1.35;letter-spacing:-.008em}
+.tk .tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.tag{font-size:10px;font-weight:600;padding:2px 6px;border-radius:5px;background:var(--neutral);color:var(--muted)}
+.tag.warn{background:var(--warn-wash);color:var(--warn)}
+.tag.bad{background:var(--bad-wash);color:var(--bad)}
+.tag.good{background:var(--ok-wash);color:var(--ok)}
+.tk .foot{display:flex;align-items:center;gap:7px;margin-top:8px}
+.tk .mini{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:8.5px;font-weight:700;background:var(--brand-wash);color:var(--brand);border:1px solid var(--brand-edge);flex:none}
+.tk .age{margin-left:auto;font-size:10.5px;color:var(--faint)}
+.empty{font-size:11.5px;color:var(--faint);text-align:center;padding:16px 4px;line-height:1.45}
+
+/* ---------- agents list ---------- */
+.agrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
+.ag{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 17px;box-shadow:var(--shadow);text-align:left;display:flex;flex-direction:column;gap:11px;transition:border-color .16s,box-shadow .16s,transform .16s}
+.ag:hover{border-color:var(--brand-edge);box-shadow:var(--shadow-h);transform:translateY(-2px)}
+.ag-top{display:flex;align-items:flex-start;gap:11px}
+.ag h3{font-size:14.5px}
+.ag .role{font-size:11.5px;color:var(--muted);margin-top:2px}
+.ag .meta{display:flex;flex-direction:column;gap:5px;padding-top:11px;border-top:1px solid var(--line-2);font-size:11.5px;color:var(--muted)}
+.ag .meta .r2{display:flex;justify-content:space-between;gap:10px}
+.ag .meta b{color:var(--ink-2);font-weight:600}
+.adh{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;justify-content:space-between}
+.adh .who{display:flex;gap:14px;align-items:flex-start}
+.adh .ava{width:48px;height:48px;font-size:15px}
+.adh h1{font-size:23px}
+.adh .r{font-size:13px;color:var(--muted);margin-top:3px}
+.adh .acts{display:flex;gap:8px;flex-wrap:wrap}
+
+/* ---------- function cards with their own KPIs ---------- */
+.fnl{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.fnc{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 17px;box-shadow:var(--shadow);text-align:left;display:flex;flex-direction:column;gap:12px;transition:border-color .16s,box-shadow .16s,transform .16s}
+.fnc:hover{border-color:var(--brand-edge);box-shadow:var(--shadow-h);transform:translateY(-2px)}
+.fnc.off{opacity:.72}
+.fnc.off:hover{transform:none}
+.fnh{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.fnh h3{font-size:15.5px}
+.plat{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:2px 8px;border-radius:5px;margin-bottom:6px}
+.plat.yt{background:rgba(212,24,61,.11);color:var(--bad)}
+.plat.li{background:rgba(0,116,217,.11);color:var(--brand)}
+.fnc .pods{font-size:11.5px;color:var(--faint);margin-top:4px}
+.ownr{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:11.5px;padding:10px 0;border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+.ownr dt{color:var(--faint);white-space:nowrap}
+.ownr dd{margin:0;color:var(--ink-2);font-weight:600}
+.ownr dd.gap{color:var(--warn)}
+.ownr dd .step{color:var(--faint);font-weight:500}
+.mkr{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line-2);border:1px solid var(--line-2);border-radius:var(--r-sm);overflow:hidden}
+.mk{background:var(--card);padding:10px 11px}
+.mkl{font-size:9.5px;font-weight:700;letter-spacing:.07em;color:var(--faint);line-height:1.3;min-height:24px}
+.mkv{font-size:19px;font-weight:700;letter-spacing:-.025em;font-variant-numeric:tabular-nums;margin-top:3px;line-height:1.1}
+.mkd{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--ok);margin-top:2px}
+.mkd.dn{color:var(--bad)}
+.mkd.flat{color:var(--faint);font-weight:500}
+.fnc .fft{font-size:11.5px;color:var(--faint);margin-top:auto;padding-top:2px}
+.fnc .fft b{color:var(--ink-2);font-weight:600}
+
+/* ---------- team-level activity row ---------- */
+.trow{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+.tcell{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow)}
+.tcell .tl{font-size:10px;font-weight:700;letter-spacing:.09em;color:var(--faint)}
+.tcell .tv{font-size:25px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-top:6px;line-height:1}
+.tcell .tf{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.45}
+.tcell.bad{border-color:rgba(212,24,61,.3)}
+.tcell.bad .tv{color:var(--bad)}
+
+/* ---------- governance table ---------- */
+.gwrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+.gtab{width:100%;border-collapse:collapse;font-size:12.5px;min-width:780px}
+.gtab th{text-align:left;font-size:9.5px;font-weight:700;letter-spacing:.08em;color:var(--faint);padding:11px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.gtab td{padding:12px 14px;border-bottom:1px solid var(--line-2);vertical-align:top;line-height:1.45}
+.gtab tr:last-child td{border-bottom:0}
+.gtab tbody tr:hover{background:var(--neutral)}
+.gtab .wf{font-weight:600;color:var(--ink)}
+.gtab .wd{font-size:11.5px;color:var(--faint);margin-top:2px}
+.gtab td.hum{font-weight:600;color:var(--ink-2);white-space:nowrap}
+.gtab td.hum.none{color:var(--warn)}
+.gtab td.hum.auto{color:var(--ok);font-weight:500}
+.pol{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;background:var(--neutral);color:var(--muted)}
+.pol.all{background:var(--brand-wash);color:var(--brand)}
+.pol.spot{background:var(--warn-wash);color:var(--warn)}
+.pol.none{background:var(--ok-wash);color:var(--ok)}
+.prow{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line-2)}
+.prow:first-of-type{border-top:0;padding-top:2px}
+.prow .pav{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none;background:var(--brand-wash);color:var(--brand);border:1px solid var(--brand-edge)}
+.prow .pav.wait{background:var(--neutral);color:var(--faint);border-color:var(--line);border-style:dashed}
+.prow .pn{font-size:13px;font-weight:600}
+.prow .pd{font-size:11.5px;color:var(--muted);margin-top:2px}
+
+/* ---------- chain of approvals on a card ---------- */
+.chain{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;background:var(--page);border:1px solid var(--line-2);border-radius:var(--r-sm)}
+.chain .lnk{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--muted)}
+.chain .lnk .bx{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;flex:none;background:var(--neutral);color:var(--faint)}
+.chain .lnk.done{color:var(--ok)}
+.chain .lnk.done .bx{background:var(--ok);color:#fff}
+.chain .lnk.now{color:var(--warn)}
+.chain .lnk.now .bx{background:var(--warn);color:#fff}
+.chain .arw{color:var(--faint);font-size:11px}
+.chain .cq{font-size:11px;color:var(--faint);margin-left:auto}
+
+/* ---------- 16:9 / square previews ---------- */
+.vp.wide{aspect-ratio:16/9}
+.vp.sq{aspect-ratio:1/1}
+.rv.li{grid-template-columns:150px 1fr}
+.rv.doc{grid-template-columns:150px 1fr}
+.docp{aspect-ratio:1/1;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:11px;display:flex;flex-direction:column;gap:5px;overflow:hidden;flex:none}
+.docp .dl{height:5px;border-radius:2px;background:var(--line)}
+.docp .dl.w1{width:85%}.docp .dl.w2{width:62%}.docp .dl.w3{width:94%}.docp .dl.w4{width:40%}
+.docp .dg{margin-top:4px;flex:1;border-radius:6px;background:var(--brand-wash);border:1px solid var(--brand-edge);display:grid;place-items:center;font-size:9.5px;font-weight:700;color:var(--brand);letter-spacing:.04em}
+.decide{background:var(--card);border:1px solid var(--warn-edge);border-radius:var(--r);box-shadow:0 0 0 1px var(--warn-edge) inset,var(--shadow);padding:15px 17px}
+.decide h3{font-size:15px}
+.decide .dq{font-size:12.5px;color:var(--muted);margin-top:5px;line-height:1.5}
+.vsrow{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;margin-top:13px}
+.vsbox{border:1px solid var(--line);border-radius:var(--r-sm);padding:11px 12px;background:var(--page)}
+.vsbox .vl{font-size:9.5px;font-weight:700;letter-spacing:.07em;color:var(--faint)}
+.vsbox .vv{font-size:12.5px;font-weight:600;margin-top:4px;line-height:1.35}
+.vsbox .vx{font-size:11px;color:var(--muted);margin-top:3px}
+.vsmid{font-size:11px;font-weight:700;color:var(--faint);letter-spacing:.06em}
+
+@media (max-width:1240px){.vgrid{grid-template-columns:repeat(4,1fr)}.cols{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:1000px){.kpis,.bfs,.fnl{grid-template-columns:repeat(2,1fr)}.trow{grid-template-columns:1fr}.vsrow{grid-template-columns:1fr}.vsmid{text-align:center}.vgrid{grid-template-columns:repeat(3,1fr)}.agrid{grid-template-columns:repeat(2,1fr)}.two-col{grid-template-columns:1fr}.stages{grid-template-columns:repeat(3,1fr)}.slots{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:860px){
+  .app{grid-template-columns:1fr}
+  .rail{position:static;height:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}
+  .rh,.co,.sub-nav{display:none}
+  .kpis,.bfs,.cols,.agrid,.stages,.fnl,.trow{grid-template-columns:1fr}
+  .vgrid{grid-template-columns:repeat(2,1fr)}
+  .rv,.rv.hero,.rv.li,.rv.doc{grid-template-columns:1fr}
+  .rv .vp,.rv.hero .vp,.docp{max-width:200px}
+  .pg{padding:18px 16px}
+}
+
+/* ---------- setup progress ---------- */
+.setup{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow);margin-top:18px}
+.setup .sline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.setup .sttl{font-size:13.5px;font-weight:600}
+.setup .snum{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:999px;background:var(--neutral);overflow:hidden;margin-top:12px;display:flex;gap:2px}
+.bar i{display:block;height:100%;border-radius:2px}
+.bar i.b-ok{background:var(--ok)}
+.bar i.b-you{background:var(--warn)}
+.bar i.b-run{background:var(--brand)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:11px;font-size:11.5px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:8px;height:8px;border-radius:50%;flex:none}
+
+/* ---------- setup tickets ---------- */
+.tix{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.tk2{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:var(--r);padding:14px 16px;box-shadow:var(--shadow);display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;text-align:left;width:100%;transition:border-color .14s,transform .14s,box-shadow .14s}
+.tk2:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
+.tk2.t-you{border-left-color:var(--warn)}
+.tk2.t-run{border-left-color:var(--brand)}
+.tk2.t-ok{border-left-color:var(--ok)}
+.tk2.t-blk{border-left-color:var(--line);opacity:.6}
+.kind{font-size:9.5px;font-weight:700;letter-spacing:.09em;padding:4px 9px;border-radius:5px;white-space:nowrap;background:var(--neutral);color:var(--muted);align-self:flex-start}
+.kind.k-dec{background:var(--warn-wash);color:var(--warn)}
+.kind.k-con{background:var(--brand-wash);color:var(--brand)}
+.kind.k-do{background:var(--bad-wash);color:var(--bad)}
+.tk2 h3{font-size:14px;letter-spacing:-.01em}
+.tsub{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.45}
+.tside{font-size:11.5px;color:var(--faint);text-align:right;white-space:nowrap}
+.tside b{display:block;color:var(--ink-2);font-weight:600}
+
+/* ---------- option cards ---------- */
+.opts{display:grid;gap:10px;margin-top:12px}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:15px 17px;box-shadow:var(--shadow);text-align:left;display:block;width:100%;transition:border-color .14s,box-shadow .14s}
+.opt:hover{border-color:var(--brand-edge);box-shadow:var(--shadow-h)}
+.opt .ohead{display:flex;align-items:baseline;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.opt h3{font-size:15px}
+.orank{font-size:9.5px;font-weight:700;letter-spacing:.07em;color:var(--brand);white-space:nowrap}
+.od{font-size:12.5px;color:var(--ink-2);margin-top:7px;line-height:1.5}
+.ometa{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin-top:12px;font-size:11.5px;padding-top:11px;border-top:1px solid var(--line-2)}
+.ometa dt{color:var(--faint);white-space:nowrap}
+.ometa dd{margin:0;color:var(--ink-2)}
+.oacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
+
+/* ---------- history trail ---------- */
+.trail{margin-top:6px}
+.trl{display:grid;grid-template-columns:18px 1fr;gap:12px;padding:8px 0;font-size:12.5px;position:relative}
+.trl::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:1px;background:var(--line)}
+.trl:first-child::before{top:14px}
+.trl:last-child::before{bottom:calc(100% - 14px)}
+.tm{width:11px;height:11px;border-radius:50%;background:var(--ok);margin:4px 0 0 3px;flex:none;position:relative;z-index:1}
+.tm.now{background:var(--warn);box-shadow:0 0 0 3px var(--warn-wash)}
+.tt2{color:var(--ink-2);line-height:1.45}
+.tt2 b{font-weight:600;color:var(--ink)}
+.tw{font-size:11px;color:var(--faint);margin-top:2px}
+
+/* ---------- sign in and connectors ---------- */
+.signin{background:var(--brand-wash);border:1px solid var(--brand-edge);border-radius:var(--r);padding:16px 18px;margin-top:12px}
+.signin h3{font-size:14.5px}
+.signin p{font-size:12.5px;color:var(--ink-2);margin-top:7px;line-height:1.5}
+.bigb{margin-top:14px;padding:10px 20px;border-radius:999px;background:var(--grad);color:#fff;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:8px}
+.ccards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.cc2{background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);padding:12px 13px;box-shadow:var(--shadow);text-align:left;transition:border-color .14s}
+.cc2:hover{border-color:var(--brand-edge)}
+.cn2{font-size:13px;font-weight:600}
+.cd2{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.4}
+.ctag{font-size:9.5px;font-weight:700;letter-spacing:.06em;color:var(--ok);margin-top:8px;display:block}
+
+/* ---------- blocked list ---------- */
+.blocks{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.blk{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted)}
+.blk i{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:none}
+
+/* ---------- empty KPI ---------- */
+.kpi.dead{border-style:dashed;box-shadow:none;background:transparent}
+.kpi.dead .big{color:var(--faint);opacity:.5}
+.kpi .need{font-size:11.5px;font-weight:600;color:var(--brand);margin-top:9px}
+
+@media (max-width:1000px){.ccards{grid-template-columns:1fr}}
+@media (max-width:860px){.tk2{grid-template-columns:1fr;gap:9px}.tside{text-align:left}}
+</style>
+
+<div class="app">
+
+  <!-- ===================== RAIL ===================== -->
+  <nav class="rail" aria-label="Navigation">
+    <div class="co"><i>V</i><b>Vectorize</b><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 3.5l3 3M5 9.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 7l6-5 6 5v6a1 1 0 01-1 1H3a1 1 0 01-1-1V7z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Home</button>
+    <button class="ri" data-go="queue"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8v3.6M8 11.1v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Needs you<span class="pill">4</span></button>
+
+    <div class="rh">TEAMS</div>
+
+    <button class="ri open" id="vt-toggle" aria-expanded="true">
+      <svg class="caret" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="dot" style="background:var(--warn)"></span>Video Production
+    </button>
+    <div class="sub-nav" id="vt-sub">
+      <button class="ri on" data-go="team">Dashboard</button>
+      <button class="ri" data-go="queue">Waiting on a person<span class="ct">4</span></button>
+      <button class="ri" data-go="board">Task Board<span class="ct">6</span></button>
+      <button class="ri">Published work<span class="ct">0</span></button>
+
+      <div class="sub-lbl">BUSINESS FUNCTIONS</div>
+      <button class="ri fn"><span class="nm">Generated Genius AI</span><span class="ct">setup</span></button>
+
+      <button class="ri" style="margin-top:10px">Settings</button>
+    </div>
+
+    <button class="ri"><svg class="caret" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="dot" style="background:var(--ok)"></span>Marketing<span class="ct">3</span></button>
+    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add a team</button>
+
+    <div class="rh">COMPANY</div>
+    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 9.5L4 12a2.8 2.8 0 004 4l2.5-2.5M9.5 6.5L12 4a2.8 2.8 0 00-4-4L5.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" transform="translate(0,1)"/></svg>Connectors</button>
+    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3h11M2.5 8h11M2.5 13h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Audit</button>
+    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M14.5 8h-2M3.5 8h-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Settings</button>
+  </nav>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="crumb" id="crumb"></div>
+      <div class="right">
+        <button class="gbtn" data-go="queue">4 waiting on you</button>
+        <button class="gbtn">Pause setup</button>
+      </div>
+    </div>
+
+    <!-- ===================== DAY ZERO DASHBOARD ===================== -->
+    <section class="screen on" id="team"><div class="pg">
+      <div class="thead">
+        <div>
+          <h1>Video Production</h1>
+          <p class="s">Started 28 October, 09:12. One business function. 6 agents hired and waiting.</p>
+        </div>
+        <div class="lead">
+          <span class="ava">ND</span>
+          <div><div class="n">Network Director</div><div class="r">Team lead</div></div>
+          <button class="msg">Ask</button>
+        </div>
+      </div>
+
+      <div class="setup">
+        <div class="sline">
+          <span class="sttl">Setting up the YouTube channel</span>
+          <span class="snum">2 of 8 settled</span>
+        </div>
+        <div class="bar">
+          <i class="b-ok" style="width:25%"></i>
+          <i class="b-you" style="width:50%"></i>
+          <i class="b-run" style="width:12.5%"></i>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--ok)"></i>2 settled</span>
+          <span><i style="background:var(--warn)"></i>4 wait on you</span>
+          <span><i style="background:var(--brand)"></i>1 an agent is doing now</span>
+          <span><i style="background:var(--faint);opacity:.5"></i>1 blocked until YouTube is connected</span>
+        </div>
+        <p class="note" style="margin-top:13px">The team starts producing on its own as soon as the content direction and the YouTube connection are settled. <b>Nothing else is blocking.</b></p>
+      </div>
+
+      <div class="sh"><h2>The numbers this function will report</h2><span class="k">Empty until the connection that feeds each one is live</span></div>
+      <div class="kpis">
+        <div class="kpi dead">
+          <div class="k">VIDEO VIEWS</div>
+          <div class="row"><span class="big">&mdash;</span></div>
+          <div class="f">Read from YouTube Studio, once a day at 07:00 CT.</div>
+          <div class="need" data-go="connect">Connect YouTube Studio &rarr;</div>
+        </div>
+        <div class="kpi dead">
+          <div class="k">AVERAGE PERCENT WATCHED</div>
+          <div class="row"><span class="big">&mdash;</span></div>
+          <div class="f">Read from YouTube Studio. No other platform reports it.</div>
+          <div class="need" data-go="connect">Connect YouTube Studio &rarr;</div>
+        </div>
+        <div class="kpi dead">
+          <div class="k">ENGAGED VIEWS</div>
+          <div class="row"><span class="big">&mdash;</span></div>
+          <div class="f">Read from YouTube Studio, advanced mode.</div>
+          <div class="need" data-go="connect">Connect YouTube Studio &rarr;</div>
+        </div>
+      </div>
+
+      <div class="sh"><h2>Waiting on you</h2><button class="lk" data-go="queue">See all 4</button></div>
+      <div class="tix">
+        <button class="tk2 t-you" data-go="ask">
+          <span class="kind k-dec">DECIDE</span>
+          <div>
+            <h3>What should this channel be about?</h3>
+            <p class="tsub">Nothing starts until this is answered. Say what you have in mind, or ask the team to research it for you.</p>
+          </div>
+          <div class="tside"><b>Blocks everything</b>Asked 2h 14m ago</div>
+        </button>
+
+        <button class="tk2 t-you" data-go="connect">
+          <span class="kind k-con">CONNECT</span>
+          <div>
+            <h3>Connect your YouTube channel</h3>
+            <p class="tsub">The team needs it to upload a video, hold a slot, read the numbers and answer comments. Four other things wait on this one.</p>
+          </div>
+          <div class="tside"><b>Blocks 4</b>Required</div>
+        </button>
+
+        <button class="tk2 t-you" data-go="queue">
+          <span class="kind k-con">CONNECT</span>
+          <div>
+            <h3>Pick a tool to build the videos</h3>
+            <p class="tsub">Five in the catalogue do this. The Producer recommends one and says why.</p>
+          </div>
+          <div class="tside"><b>Required</b>5 options</div>
+        </button>
+
+        <button class="tk2 t-you" data-go="queue">
+          <span class="kind k-do">DO</span>
+          <div>
+            <h3>Verify your phone number on YouTube</h3>
+            <p class="tsub">YouTube needs it before the channel can pin a comment or upload a video over 15 minutes. No agent can do this one.</p>
+          </div>
+          <div class="tside"><b>You only</b>About 2 minutes</div>
+        </button>
+      </div>
+
+      <div class="sh"><h2>The team is working on</h2><span class="k">You do not need to do anything here</span></div>
+      <div class="tix">
+        <button class="tk2 t-run">
+          <span class="kind">RESEARCH</span>
+          <div>
+            <h3>Check what this company already has connected</h3>
+            <p class="tsub">The Producer is reading your existing connections, so the tool question below offers what you already pay for before it offers anything new.</p>
+          </div>
+          <div class="tside"><b>Producer</b>Started 10:28</div>
+        </button>
+        <button class="tk2 t-blk">
+          <span class="kind k-con">CONNECT</span>
+          <div>
+            <h3>Connect YouTube Studio analytics</h3>
+            <p class="tsub">Blocked. This uses the same sign in as the channel, so it opens by itself once the channel is connected.</p>
+          </div>
+          <div class="tside"><b>Blocked</b>Waits on the channel</div>
+        </button>
+      </div>
+
+      <div class="sh"><h2>Already settled</h2><span class="k">2 things</span></div>
+      <div class="pane">
+        <div class="lrow"><div><div class="n">Who approves a video before it goes out</div><div class="d">You. Every video. The team holds the slot until you answer.</div></div><div class="side"><b>You chose</b>28 Oct 09:40</div></div>
+        <div class="lrow"><div><div class="n">The team and its agents</div><div class="d">Researcher, Producer, Editor 1, Editor 2, Reviewer, Publisher. Hired from the catalogue entry.</div></div><div class="side"><b>Automatic</b>28 Oct 09:12</div></div>
+      </div>
+
+      <div class="sh"><h2>What this function will produce</h2><span class="k">Once setup is done</span></div>
+      <div class="fnl" style="grid-template-columns:1fr">
+        <div class="fnc">
+          <div class="fnh">
+            <div>
+              <span class="plat yt">YOUTUBE</span>
+              <h3>Generated Genius AI</h3>
+              <div class="pods">6 agents hired &middot; no videos yet</div>
+            </div>
+            <span class="state pause">Not running</span>
+          </div>
+          <dl class="ownr">
+            <dt>Deliverable</dt><dd>Short video, 9:16, 50 to 60 s</dd>
+            <dt>Approves</dt><dd>Chris Latimer <span class="step">after the Reviewer signs off</span></dd>
+            <dt>Pace</dt><dd class="gap">Not set &middot; the Researcher is recommending one now</dd>
+          </dl>
+          <div class="fft">The first video goes out about <b>26 hours</b> after the last thing above is settled. That is one topic, one fact sheet, one script, one build and your approval.</div>
+        </div>
+      </div>
+    </div></section>
+
+    <!-- ===================== THE QUEUE ===================== -->
+    <section class="screen" id="queue"><div class="pg">
+      <div class="bhead">
+        <div>
+          <h1>Waiting on a person</h1>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">The same queue that will later hold finished videos. Right now it holds the things nobody but you can settle.</p>
+        </div>
+        <div class="adh acts"><button class="gbtn">Hand these to someone else</button></div>
+      </div>
+
+      <div class="bfilters" style="margin-bottom:16px">
+        <button class="fp on">Waiting on you 4</button><button class="fp">An agent is on it 1</button><button class="fp">Blocked 1</button><button class="fp">Settled 2</button>
+      </div>
+
+      <div class="rvbar">
+        <span class="n">2</span>
+        <b>Two of these start the whole thing.</b>
+        <span>The content direction and the YouTube connection. The team produces its first video without you after that.</span>
+      </div>
+
+      <div class="tix" style="margin-top:14px">
+
+        <button class="tk2 t-you" data-go="ask">
+          <span class="kind k-dec">DECIDE</span>
+          <div>
+            <h3>What should this channel be about?</h3>
+            <p class="tsub">The team has not guessed and has not looked anything up. Tell it what you want, or pick one of three ways for it to help you decide.</p>
+          </div>
+          <div class="tside"><b>Blocks everything</b>Asked 09:12</div>
+        </button>
+
+        <button class="tk2 t-you" data-go="connect">
+          <span class="kind k-con">CONNECT</span>
+          <div>
+            <h3>Connect your YouTube channel</h3>
+            <p class="tsub">Sign in through the built in browser, or pick a connector. The team never sees your password either way.</p>
+          </div>
+          <div class="tside"><b>Blocks 4</b>Required</div>
+        </button>
+
+        <button class="tk2 t-you">
+          <span class="kind k-con">CONNECT</span>
+          <div>
+            <h3>Pick a tool to build the videos</h3>
+            <p class="tsub">The Producer recommends <b>Creatomate</b>. It renders from a template, so two editors can build at once and the cost per video is fixed. Four others in the catalogue do the same job.</p>
+            <div class="ccards" style="margin-top:11px">
+              <div class="cc2" style="border-color:var(--brand-edge)"><div class="cn2">Creatomate</div><div class="cd2">Template render, fixed cost per video</div><span class="ctag">RECOMMENDED</span></div>
+              <div class="cc2"><div class="cn2">ElevenLabs</div><div class="cd2">Narration only. Pair it with a renderer.</div></div>
+              <div class="cc2"><div class="cn2">HeyGen</div><div class="cd2">Presenter on camera. Not a fit for faceless.</div></div>
+            </div>
+          </div>
+          <div class="tside"><b>Required</b>See all 5</div>
+        </button>
+
+        <button class="tk2 t-you">
+          <span class="kind k-do">DO</span>
+          <div>
+            <h3>Verify your phone number on YouTube</h3>
+            <p class="tsub">YouTube needs it before the channel can pin a comment. No agent can do this one, and no connector works around it. The Publisher will carry on without it and tell you what it could not do.</p>
+          </div>
+          <div class="tside"><b>You only</b>About 2 minutes</div>
+        </button>
+
+        <button class="tk2 t-run">
+          <span class="kind">RESEARCH</span>
+          <div>
+            <h3>Check what this company already has connected</h3>
+            <p class="tsub">Needs nothing from you. The Producer is reading your existing connections so the tool question offers what you already pay for first.</p>
+          </div>
+          <div class="tside"><b>Producer</b>Started 10:28</div>
+        </button>
+
+        <button class="tk2 t-blk">
+          <span class="kind k-con">CONNECT</span>
+          <div>
+            <h3>Connect YouTube Studio analytics</h3>
+            <p class="tsub">Blocked until the channel is connected. Same sign in, so it opens by itself. This is the one that fills the three numbers on the dashboard.</p>
+          </div>
+          <div class="tside"><b>Blocked</b>Opens by itself</div>
+        </button>
+
+        <button class="tk2 t-ok">
+          <span class="kind k-dec">DECIDE</span>
+          <div>
+            <h3>Who approves a video before it goes out?</h3>
+            <p class="tsub">Settled. You approve every video. The Publisher holds the slot until you answer and never publishes without you.</p>
+          </div>
+          <div class="tside"><b>Settled</b>28 Oct 09:40</div>
+        </button>
+
+      </div>
+    </div></section>
+
+    <!-- ===================== THE ASK, UNANSWERED ===================== -->
+    <section class="screen" id="ask"><div class="pg">
+      <div class="bhead">
+        <div>
+          <span class="kind k-dec" style="display:inline-block;margin-bottom:8px">DECIDE</span>
+          <h1>What should this channel be about?</h1>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:5px">Asked by the Network Director, your team lead. Everything the team makes comes from this answer.</p>
+        </div>
+      </div>
+
+      <div class="two-col" style="grid-template-columns:1fr 300px;margin-top:20px">
+        <div>
+          <div class="pane" style="padding:20px 22px">
+            <h3 style="margin-bottom:9px">TELL THE TEAM WHAT YOU WANT</h3>
+            <p class="mission">Say it however you like. One line is enough. The team will work out whether it can make it with the tools you have, and come back if it needs something else.</p>
+            <div style="margin-top:14px;border:1px solid var(--line);border-radius:var(--r-sm);padding:14px 15px;background:var(--page);color:var(--faint);font-size:13px;min-height:84px">Business stories most people half know, told in under a minute&hellip;</div>
+            <div class="oacts" style="margin-top:14px">
+              <button class="ab go">Send this to the team</button>
+            </div>
+          </div>
+
+          <div class="sh"><h2>If you are not sure</h2><span class="k">The team has not looked anything up yet</span></div>
+          <div class="opts">
+            <button class="opt" data-go="asked">
+              <div class="ohead"><h3>Research it for me</h3><span class="orank">SEE WHAT COMES BACK</span></div>
+              <p class="od">The Researcher reads comparable channels, finds what is winning on each, and comes back with three directions. Each one says who already does it, how crowded the lane is, and what it would need. About an hour.</p>
+            </button>
+            <button class="opt">
+              <div class="ohead"><h3>Ask me questions instead</h3></div>
+              <p class="od">The team lead asks you four or five short questions about who you want to reach and what you already know, then proposes a direction from your answers.</p>
+            </button>
+            <button class="opt">
+              <div class="ohead"><h3>Copy a channel I like</h3></div>
+              <p class="od">Give the team a channel or an account. It reads what that channel does and proposes a direction near it, with what makes yours different.</p>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="pane">
+            <h3>HOW THIS GOT HERE</h3>
+            <div class="trail">
+              <div class="trl"><span class="tm"></span><div><div class="tt2">You picked <b>Run a YouTube channel</b> from the catalogue.</div><div class="tw">28 Oct 09:10</div></div></div>
+              <div class="trl"><span class="tm"></span><div><div class="tt2">The team lead hired six agents and worked out what it needed from you. <b>Eight things.</b> It settled two by itself.</div><div class="tw">28 Oct 09:12</div></div></div>
+              <div class="trl"><span class="tm now"></span><div><div class="tt2"><b>Waiting on your answer.</b> The team has not researched or assumed anything.</div><div class="tw">2 hours 14 minutes</div></div></div>
+            </div>
+          </div>
+
+          <div class="pane">
+            <h3>WHAT YOUR ANSWER STARTS</h3>
+            <div class="blocks">
+              <div class="blk"><i style="background:var(--brand)"></i>The Producer writes the channel strategy</div>
+              <div class="blk"><i style="background:var(--brand)"></i>The Researcher builds a ranked topic list</div>
+              <div class="blk"><i style="background:var(--brand)"></i>The first fact sheet starts the same day</div>
+            </div>
+            <p class="note" style="margin-top:12px">You do not have to answer the other questions first. <b>This one and the YouTube connection are enough to start.</b></p>
+          </div>
+
+          <div class="pane">
+            <h3>NOTHING HAPPENS UNTIL YOU ANSWER</h3>
+            <p class="mission" style="font-size:12.5px">The team will not pick a direction for you. It will wait, and it will keep telling you it is waiting.</p>
+          </div>
+        </div>
+      </div>
+    </div></section>
+
+    <!-- ===================== THE ASK, AFTER RESEARCH ===================== -->
+    <section class="screen" id="asked"><div class="pg">
+      <div class="bhead">
+        <div>
+          <span class="kind k-dec" style="display:inline-block;margin-bottom:8px">DECIDE</span>
+          <h1>What should this channel be about?</h1>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:5px">Asked by the Network Director, your team lead. Everything the team makes comes from this answer.</p>
+        </div>
+        <div class="adh acts"><button class="gbtn">Ask the team lead</button></div>
+      </div>
+
+      <div class="two-col" style="grid-template-columns:1fr 300px;margin-top:20px">
+        <div>
+          <div class="sh" style="margin-top:0"><h2>Three directions</h2><span class="k">In the Researcher's order</span></div>
+          <div class="opts">
+
+            <div class="opt pick">
+              <div class="ohead">
+                <h3>Business history, with the known claim flipped</h3>
+                <span class="orank">PUT FIRST</span>
+              </div>
+              <p class="od">Take a business story most people half know. Flip the claim they think is true inside three seconds. Ford doubled pay so workers could buy cars, except he also sent inspectors into their homes.</p>
+              <dl class="ometa">
+                <dt>Who already does this</dt><dd>@zackdfilms, @SimpleHistory, @TheInfographicsShow</dd>
+                <dt>How crowded</dt><dd>Busy on the stories, thin on the flip. Two of the six channels read use it.</dd>
+                <dt>What it needs</dt><dd>One narrator voice, stock footage and motion graphics. No camera, no presenter.</dd>
+                <dt>Why first</dt><dd>The flip gives a hook in the first three seconds without a face or a set, which is the hardest part of a faceless channel.</dd>
+                <dt>Risk</dt><dd>Every claim needs a source before the script. That adds a fact sheet stage to every video.</dd>
+              </dl>
+              <div class="oacts">
+                <button class="ab go">Build the channel on this</button>
+                <button class="ab">Show me three example topics</button>
+              </div>
+            </div>
+
+            <div class="opt">
+              <div class="ohead">
+                <h3>How famous companies nearly died</h3>
+                <span class="orank">SECOND</span>
+              </div>
+              <p class="od">One company, one near death, one decision that saved it. LEGO in 2003. Apple in 1997. Marvel in 1996.</p>
+              <dl class="ometa">
+                <dt>Who already does this</dt><dd>@TheInfographicsShow and several smaller channels</dd>
+                <dt>How crowded</dt><dd>Crowded. The best stories are told often.</dd>
+                <dt>What it needs</dt><dd>Same as the first. No extra tools.</dd>
+                <dt>Why second</dt><dd>It is a narrower version of the first direction. You can run it as a series inside that one.</dd>
+              </dl>
+              <div class="oacts"><button class="ab">Build the channel on this</button></div>
+            </div>
+
+            <div class="opt">
+              <div class="ohead">
+                <h3>The real story behind everyday brands</h3>
+                <span class="orank">THIRD</span>
+              </div>
+              <p class="od">The object in your hand and how it got there. Why the Monopoly story is wrong. Where the diamond engagement ring came from.</p>
+              <dl class="ometa">
+                <dt>Who already does this</dt><dd>@kurzgesagt in a different style, plus short form accounts</dd>
+                <dt>How crowded</dt><dd>Light on YouTube, heavy on TikTok</dd>
+                <dt>What it needs</dt><dd>Product shots. A stock licence the other two do not need.</dd>
+                <dt>Why third</dt><dd>It needs a tool you have not connected and the audience sits on another platform.</dd>
+              </dl>
+              <div class="oacts"><button class="ab">Build the channel on this</button></div>
+            </div>
+
+          </div>
+
+          <div class="pane" style="margin-top:14px">
+            <h3>NONE OF THESE</h3>
+            <p class="mission" style="font-size:12.5px">Write what you want instead. The team will work out whether it can be made with the tools you have, and tell you what else it needs.</p>
+            <div style="margin-top:12px;border:1px solid var(--line);border-radius:var(--r-sm);padding:12px 13px;background:var(--page);color:var(--faint);font-size:12.5px">Type the kind of channel you want&hellip;</div>
+            <div class="oacts">
+              <button class="ab">Send this to the team</button>
+              <button class="ab no">Research three more directions</button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="pane">
+            <h3>HOW THIS GOT HERE</h3>
+            <div class="trail">
+              <div class="trl"><span class="tm"></span><div><div class="tt2"><b>The team lead asked you</b> what the channel should be about.</div><div class="tw">28 Oct 09:12</div></div></div>
+              <div class="trl"><span class="tm"></span><div><div class="tt2">You answered <b>"I do not know, come up with suggestions"</b>.</div><div class="tw">28 Oct 09:40</div></div></div>
+              <div class="trl"><span class="tm"></span><div><div class="tt2">The team lead did not guess. It opened a research task and gave it to the <b>Researcher</b>.</div><div class="tw">28 Oct 09:41</div></div></div>
+              <div class="trl"><span class="tm"></span><div><div class="tt2">The Researcher read <b>six comparable channels</b>, their newest shorts and what is winning on each.</div><div class="tw">28 Oct 09:44 to 10:26</div></div></div>
+              <div class="trl"><span class="tm now"></span><div><div class="tt2"><b>Three directions came back.</b> Waiting on you.</div><div class="tw">28 Oct 10:26, 46 minutes ago</div></div></div>
+            </div>
+          </div>
+
+          <div class="pane">
+            <h3>WHAT THE RESEARCHER READ</h3>
+            <div class="blk" style="margin-bottom:7px"><i></i>@zackdfilms</div>
+            <div class="blk" style="margin-bottom:7px"><i></i>@kurzgesagt</div>
+            <div class="blk" style="margin-bottom:7px"><i></i>@TheInfographicsShow</div>
+            <div class="blk" style="margin-bottom:7px"><i></i>@SimpleHistory</div>
+            <div class="blk" style="margin-bottom:7px"><i></i>@MinuteEarth</div>
+            <div class="blk"><i></i>@WhatIfScienceShow</div>
+            <p class="note" style="margin-top:12px">Newest shorts and their view counts only. <b>No downloads.</b> <button class="linkb">Read the full research</button></p>
+          </div>
+
+          <div class="pane">
+            <h3>THE TEAM STILL HAS NO VIEW</h3>
+            <p class="mission" style="font-size:12.5px">These are three lanes the Researcher found, ranked by how well each suits a faceless channel. <b>It did not pick one.</b> You can take any of them, change one, or write your own.</p>
+          </div>
+        </div>
+      </div>
+    </div></section>
+
+    <!-- ===================== THE CONNECTION ===================== -->
+    <section class="screen" id="connect"><div class="pg">
+      <div class="bhead">
+        <div>
+          <span class="kind k-con" style="display:inline-block;margin-bottom:8px">CONNECT</span>
+          <h1>Connect your YouTube channel</h1>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:5px">Required. Four other things in the queue wait on this one.</p>
+        </div>
+      </div>
+
+      <div class="two-col" style="grid-template-columns:1fr 300px;margin-top:20px">
+        <div>
+          <div class="signin" style="margin-top:0">
+            <h3>Sign in through the built in browser</h3>
+            <p>A browser opens here, inside this workspace. You sign in to YouTube the normal way. We never see your password and it is never stored. The signed in session stays in this workspace and only the Publisher can use it.</p>
+            <button class="bigb">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 5.5h13" stroke="currentColor" stroke-width="1.4"/></svg>
+              Open YouTube and sign in
+            </button>
+            <p style="margin-top:11px;font-size:11.5px;color:var(--muted)">This also connects YouTube Studio, which unblocks the three numbers on your dashboard.</p>
+          </div>
+
+          <div class="sh"><h2>Or connect through a provider</h2><span class="k">If you would rather use an API key</span></div>
+          <div class="ccards">
+            <button class="cc2"><div class="cn2">YouTube Data API</div><div class="cd2">Upload and schedule. Google Cloud project needed.</div><span class="ctag" style="color:var(--muted)">BUILT IN</span></button>
+            <button class="cc2"><div class="cn2">Composio YouTube</div><div class="cd2">Upload, schedule, comments. Signs in with OAuth.</div></button>
+            <button class="cc2"><div class="cn2">Arcade YouTube</div><div class="cd2">Upload and read. No comment access.</div><span class="ctag" style="color:var(--warn)">CANNOT DO EVERYTHING</span></button>
+          </div>
+          <p class="note">The Arcade connector cannot read comments, so the comment reply routine would stay off. The team will tell you what it cannot do before you pick.</p>
+
+          <div class="sh"><h2>What the team does with it</h2></div>
+          <div class="pane">
+            <div class="lrow"><div><div class="n">Upload a finished video</div><div class="d">Only after you approve it. Never before.</div></div><div class="side"><b>Publisher</b>Write</div></div>
+            <div class="lrow"><div><div class="n">Schedule it for a slot</div><div class="d">Sets the video to go public at the time the slot names.</div></div><div class="side"><b>Publisher</b>Write</div></div>
+            <div class="lrow"><div><div class="n">Read the numbers</div><div class="d">Views, watch time, percent watched, impressions, subscribers. Once a day at 07:00 CT.</div></div><div class="side"><b>Publisher</b>Read</div></div>
+            <div class="lrow"><div><div class="n">Answer comments</div><div class="d">Short replies in the channel voice. You can turn this off.</div></div><div class="side"><b>Publisher</b>Write</div></div>
+            <div class="lrow"><div><div class="n">Delete a video</div><div class="d">Not granted. The team cannot delete anything on your channel.</div></div><div class="side"><b>Nobody</b>Refused</div></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="pane">
+            <h3>THIS UNBLOCKS</h3>
+            <div class="blocks">
+              <div class="blk"><i style="background:var(--warn)"></i>Connect YouTube Studio analytics</div>
+              <div class="blk"><i style="background:var(--warn)"></i>The three numbers on your dashboard</div>
+              <div class="blk"><i style="background:var(--warn)"></i>Publish slots, so a video has a time to go out</div>
+              <div class="blk"><i style="background:var(--warn)"></i>The first upload</div>
+            </div>
+          </div>
+
+          <div class="pane">
+            <h3>WHAT IT CANNOT REACH</h3>
+            <p class="mission" style="font-size:12.5px">Signing in here does not give the team your Google account. It reaches one YouTube channel, with the five things listed, and nothing else.</p>
+          </div>
+
+          <div class="pane">
+            <h3>IF YOU STOP IT</h3>
+            <p class="mission" style="font-size:12.5px">Remove the connection at any time in Settings. The team keeps every finished video and stops publishing. Nothing on your channel changes.</p>
+          </div>
+        </div>
+      </div>
+    </div></section>
+
+    <!-- ===================== TASK BOARD ===================== -->
+    <section class="screen" id="board"><div class="pg wide">
+      <div class="bhead">
+        <div>
+          <h1>Task Board</h1>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">Setup is work like any other work. The same board will hold videos once the channel runs.</p>
+        </div>
+        <div class="adh acts"><button class="gbtn">Group by agent</button><button class="gbtn prime">New task</button></div>
+      </div>
+
+      <div class="cols" style="grid-template-columns:repeat(4,1fr)">
+        <div class="col">
+          <div class="col-h"><span class="cd" style="background:var(--faint)"></span><span class="cn">BLOCKED</span><span class="cc">1</span></div>
+          <button class="tk"><div class="tt">Connect YouTube Studio analytics</div><div class="tags"><span class="tag">waits on the channel</span></div><div class="foot"><span class="mini">GU</span><span class="age">1h</span></div></button>
+        </div>
+        <div class="col flag">
+          <div class="col-h"><span class="cd" style="background:var(--warn)"></span><span class="cn">WAITING ON YOU</span><span class="cc">4</span></div>
+          <button class="tk" data-go="ask"><div class="tt">What should this channel be about?</div><div class="tags"><span class="tag warn">3 proposals</span></div><div class="foot"><span class="mini">ND</span><span class="age">1h</span></div></button>
+          <button class="tk" data-go="connect"><div class="tt">Connect your YouTube channel</div><div class="tags"><span class="tag bad">blocks 4</span></div><div class="foot"><span class="mini">GU</span><span class="age">2h</span></div></button>
+          <button class="tk"><div class="tt">Pick a tool to build the videos</div><div class="tags"><span class="tag">5 options</span></div><div class="foot"><span class="mini">GP</span><span class="age">2h</span></div></button>
+          <button class="tk"><div class="tt">Verify your phone number on YouTube</div><div class="tags"><span class="tag">you only</span></div><div class="foot"><span class="mini">GU</span><span class="age">2h</span></div></button>
+        </div>
+        <div class="col">
+          <div class="col-h"><span class="cd" style="background:var(--brand)"></span><span class="cn">AN AGENT IS ON IT</span><span class="cc">1</span></div>
+          <button class="tk"><div class="tt">Check what this company already has connected</div><div class="tags"><span class="tag good">running</span></div><div class="foot"><span class="mini">GR</span><span class="age">24m</span></div></button>
+        </div>
+        <div class="col">
+          <div class="col-h"><span class="cd" style="background:var(--ok)"></span><span class="cn">SETTLED</span><span class="cc">3</span></div>
+          <button class="tk"><div class="tt">Who approves a video before it goes out?</div><div class="tags"><span class="tag good">you, every one</span></div><div class="foot"><span class="mini">ND</span><span class="age">2h</span></div></button>
+          <button class="tk"><div class="tt">Hire the six agents for this function</div><div class="tags"><span class="tag good">done</span></div><div class="foot"><span class="mini">ND</span><span class="age">3h</span></div></button>
+          <button class="tk"><div class="tt">Hire the Reviewer and the Publisher</div><div class="tags"><span class="tag good">done</span></div><div class="foot"><span class="mini">GR</span><span class="age">1h</span></div></button>
+        </div>
+      </div>
+      <p class="note" style="margin-top:16px">Every card here was made by the team lead from the catalogue entry you picked. <b>You did not fill in a form.</b> The team worked out what it needed and asked you only for the parts it could not settle itself.</p>
+    </div></section>
+
+  </div>
+</div>
+
+<script>
+(function(){
+  var screens=[].slice.call(document.querySelectorAll('.screen'));
+  var CRUMB={
+    team:'Vectorize &rsaquo; <b>Video Production</b>',
+    queue:'Vectorize &rsaquo; Video Production &rsaquo; <b>Waiting on a person</b>',
+    ask:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on a person &rsaquo; <b>What should this channel be about?</b>',
+    asked:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on a person &rsaquo; What should this channel be about? &rsaquo; <b>Research</b>',
+    connect:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on a person &rsaquo; <b>Connect your YouTube channel</b>',
+    board:'Vectorize &rsaquo; Video Production &rsaquo; <b>Task Board</b>'
+  };
+  function go(id){
+    screens.forEach(function(s){ s.classList.toggle('on', s.id===id); });
+    document.getElementById('crumb').innerHTML=CRUMB[id]||CRUMB.team;
+    var hl=(id==='ask'||id==='asked'||id==='connect')?'queue':id;
+    document.querySelectorAll('#vt-sub .ri').forEach(function(b){
+      b.classList.toggle('on', b.dataset.go===hl);
+    });
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+  document.addEventListener('click',function(e){
+    var el=e.target.closest('[data-go]'); if(!el) return;
+    e.preventDefault(); go(el.dataset.go);
+  });
+  document.querySelectorAll('.bfilters').forEach(function(row){
+    row.addEventListener('click',function(e){
+      var f=e.target.closest('.fp'); if(!f) return;
+      row.querySelectorAll('.fp').forEach(function(b){ b.classList.toggle('on', b===f); });
+    });
+  });
+  var t=document.getElementById('vt-toggle'), sub=document.getElementById('vt-sub');
+  t.addEventListener('click',function(){
+    var open=t.classList.toggle('open');
+    t.setAttribute('aria-expanded',String(open));
+    sub.style.display=open?'':'none';
+  });
+  go('team');
+})();
+</script>
