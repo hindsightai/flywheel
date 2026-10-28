@@ -11,8 +11,10 @@ into a signed schema.
 
 We tested a type list against real work and it broke. Three examples broke it:
 
-- **An SRE function.** No deliverable. Nothing is produced and approved. Uptime is a ratio over a
-  state history. A work-in-progress cap is meaningless.
+- **An SRE function.** No deliverable at all. Nothing is produced and approved. Uptime is a ratio
+  over a state history. A work-in-progress cap is meaningless. It still has KPIs, and it still owes
+  a person work. So a solution declares **zero or more** deliverable types, and zero is a real
+  answer. See the UX spec, section 3.
 - **A conversion function.** The unit is an experiment that waits weeks on statistics, not on a
   person. Its KPI is per arm, not per function. It has two approvals on one object, separated by
   weeks: approve the test to run, then accept or kill the result.

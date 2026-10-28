@@ -39,7 +39,7 @@ US spelling. Write **catalog**, never catalogue. The existing file
 | Word | Meaning |
 | --- | --- |
 | **Solution catalog** | The entry point. A list of business processes a person can start. |
-| **Solution** | One entry in the catalog. It declares the deliverable, the KPIs, the commitment, the approval rules and the connector slots. |
+| **Solution** | One entry in the catalog. It declares the deliverable types, the KPIs, the commitment, the approval rules and the connector slots. It may declare no deliverable type. |
 | **Team** | A group of business functions with one team lead. The team lead replaces the Chief of Staff. |
 | **Business function** | One unit of work a team owns. It has its own KPIs, its own deliverable type, and its own named approver. |
 | **Work item** | One piece of work. Every piece of work is a work item. Its behaviour comes from traits. |
@@ -59,10 +59,10 @@ of Staff.
 
 This is the distinction the product gets wrong if it is left to judgment. So it is not a judgment.
 
-**A solution declares one deliverable type, and the act that completes it.** For example, the YouTube
-solution declares type `short_video`, completed by `publish`.
+**A solution declares zero or more deliverable types, each with the act that completes it.** For
+example, the YouTube solution declares type `short_video`, completed by `publish`.
 
-- A work item of the declared type is a **deliverable**.
+- A work item whose type is one the solution declared is a **deliverable**.
 - Every other work item the function produces is a **work product**.
 
 An agent never decides whether what it made is a deliverable. The solution decided that before the
@@ -72,14 +72,31 @@ Worked example from the real Media Network channel. Over the same period the tea
 sheets, 27 scripts, 29 builds, 18 retention reads, 11 daily reports, and 18 published videos. The
 Published Work gallery shows 18 items. The other 112 are work products.
 
-Which surface shows which:
+### Functions with no deliverable
 
-| Surface | Shows |
-| --- | --- |
-| Published work | deliverables only |
-| Waiting on a person | deliverables, plus decisions and setup work |
-| Business function page | deliverables, plus a five-line count of work products behind one link |
-| Task board | every work item, deliverables and work products together |
+**Zero is a real answer.** An SRE function produces nothing that leaves the company. It resolves
+incidents and holds uptime. A function like that is judged by its KPIs alone.
+
+For such a function:
+
+- There is no Published Work item in the rail, and no gallery.
+- Its work items are still work items, with traits. An incident has `has_window` and
+  `owed_to_a_person`. It appears in Waiting on a person and on the Task Board.
+- Its KPIs are computed from the work records. Uptime and percent resolved without a person both
+  come from its own rows, not from a connector read.
+- The business function page shows its KPIs, its agents, its commitment and its connections. The
+  deliverables block is absent, not empty.
+
+Do not render an empty gallery for a function that was never going to fill one.
+
+### Which surface shows which
+
+| Surface | Shows | When there is no deliverable type |
+| --- | --- | --- |
+| Published work | deliverables only | the item is absent from the rail |
+| Waiting on a person | deliverables, plus decisions and setup work | decisions, setup work and incidents |
+| Business function page | deliverables, plus a count of work products behind one link | KPIs and work products only |
+| Task board | every work item | unchanged |
 
 A work product never appears beside a deliverable in a gallery.
 
