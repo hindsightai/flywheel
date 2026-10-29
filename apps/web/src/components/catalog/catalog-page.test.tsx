@@ -3,11 +3,11 @@ import { company } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { catalogRoutes, runningFunction, summary, videoSolution } from "@/components/catalog/test-fixtures";
-import { SolutionCatalog } from "./solution-catalog";
+import { CatalogPage } from "./catalog-page";
 
 const render = (extra: Parameters<typeof catalogRoutes>[0] = {}) => {
   mockFetch(catalogRoutes(extra));
-  return renderWithProviders(<SolutionCatalog />, { company: company() });
+  return renderWithProviders(<CatalogPage />, { company: company() });
 };
 
 const cardNamed = async (name: string) => {
@@ -17,7 +17,7 @@ const cardNamed = async (name: string) => {
   return card as HTMLElement;
 };
 
-describe("SolutionCatalog", () => {
+describe("CatalogPage", () => {
   it("draws one card per solution the route returns", async () => {
     render();
     expect(await screen.findByRole("heading", { name: "Publish a daily video" })).toBeInTheDocument();
@@ -71,8 +71,8 @@ describe("SolutionCatalog", () => {
 
   it("gives each chip a link, so a person can send one category", async () => {
     render();
-    expect(await screen.findByRole("link", { name: /Finance/ })).toHaveAttribute("href", "/c/acme/catalog?category=finance");
-    expect(screen.getByRole("link", { name: /All/ })).toHaveAttribute("href", "/c/acme/catalog");
+    expect(await screen.findByRole("link", { name: /Finance/ })).toHaveAttribute("href", "/catalog?category=finance");
+    expect(screen.getByRole("link", { name: /All/ })).toHaveAttribute("href", "/catalog");
   });
 
   /** A second pick is refused with 409. A card that offered one would offer a call that always fails. */

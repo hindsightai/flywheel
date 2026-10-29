@@ -1,5 +1,5 @@
 import type { BusinessFunction, Solution, SolutionSummary } from "@hindsight-os/shared";
-import { api, ids } from "@/test/fixtures";
+import { api, company, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 
 /**
@@ -51,16 +51,20 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     skills: [{ slug: "writing-a-hook", roles: ["producer"] }],
     routines: [],
     documents: [],
+    strategies: [],
+    outputs: [],
+    firstOutputWithin: "",
     startingWork: {
       asks: [{ key: "what-it-is-about", title: "What should this channel be about?", detail: "", ask: { verb: "do", instruction: "Say what it is about.", confirmLabel: "Save it" }, blocks: true }],
+      // A slot is a capability with candidate tools. The person picks one during setup.
       connections: [
-        { key: "airtable", provider: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", signInUrl: "" },
-        { key: "video-builder", provider: "video-builder", label: "A video build tool", required: false, purpose: "Render the video.", signInUrl: "" },
+        { key: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", needs: null, options: [{ provider: "airtable", label: "Airtable", signInUrl: "" }] },
+        { key: "video-builder", label: "A video build tool", required: false, purpose: "Render the video.", needs: null, options: [{ provider: "video-builder", label: "A video build tool", signInUrl: "" }] },
       ],
       begins: [{ key: "read-the-channel", title: "Read the channel", ownerRole: "producer", instruction: "Read it." }],
     },
     ...overrides,
-  }) as Solution;
+  });
 
 /** A solution that produces nothing: no gallery, and nobody reviews its output. */
 export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
@@ -73,9 +77,9 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     behavesLike: "case",
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
     reports: [{ name: "Days from close to cash", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count" }],
-    startingWork: { asks: [], connections: [{ key: "bank", provider: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived.", signInUrl: "" }], begins: [] },
+    startingWork: { asks: [], connections: [{ key: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived.", needs: null, options: [{ provider: "bank", label: "Your bank", signInUrl: "" }] }], begins: [] },
     ...overrides,
-  }) as Solution;
+  });
 
 export const invoiceSummary = (): SolutionSummary =>
   summary({ key: "collect-the-money", name: "Collect the money", oneLine: "Chases every closed deal until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2 });
@@ -122,15 +126,17 @@ export const connectorEntry = (identity: string, methods: { key: string; label: 
  * The connector search answers per name, so a slot whose provider the catalogue does not hold gets an empty
  * page and the screen states nothing about it.
  */
-export function catalogRoutes(options: { summaries?: SolutionSummary[]; solutions?: Solution[]; functions?: BusinessFunction[]; connectors?: Record<string, unknown[]> } = {}): MockRoute[] {
+export function catalogRoutes(options: { summaries?: SolutionSummary[]; solutions?: Solution[]; functions?: BusinessFunction[]; teams?: unknown[]; connectors?: Record<string, unknown[]> } = {}): MockRoute[] {
   const summaries = options.summaries ?? [summary(), invoiceSummary()];
   const solutions = options.solutions ?? [videoSolution(), invoiceSolution()];
   const connectors = options.connectors ?? {};
   return [
     { path: api("/solutions"), body: { items: summaries } },
     ...solutions.map((entry) => ({ path: api(`/solutions/${entry.key}`), body: entry })),
+    // The catalog is a page of its own and resolves the organization itself, so the list is part of its fixture.
+    { path: api("/companies"), body: { items: [company()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: options.functions ?? [] } },
-    { path: api(`/companies/${ids.company}/teams`), body: { items: [] } },
+    { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [] } },
     {
       path: new RegExp(`/companies/${ids.company}/connectors\\?q=`),
       body: (_body: unknown, url: string) => {

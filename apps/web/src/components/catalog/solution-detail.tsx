@@ -1,234 +1,262 @@
 "use client";
 
-import { ArrowLeft, LayoutGrid } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeft, Check, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { traitsOfPreset } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { strategyIsOn, tallySolution, type Solution, type SolutionStrategy } from "@hindsight-os/shared";
+import { Button, cn, Switch } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
-import { useInstantiateSolution, useSolution } from "@/lib/api/solutions";
-import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
-import { PageContainer, PageHeader } from "@/components/app-shell";
-import { useCompany } from "@/components/company-context";
+import { useCompanies } from "@/lib/api/companies";
+import { useSolution, useStartSolution } from "@/lib/api/solutions";
+import { useBusinessFunctions } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { functionHref, teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { ConnectorSlots } from "@/components/catalog/connector-slots";
-import { cadenceLine } from "@/components/catalog/solution-lines";
+import { functionHref, teamHref } from "@/components/nav-items";
 
 /**
- * One solution, before anybody picks it.
+ * One process, before anybody picks it.
  *
- * It says what the pick will do: who it hires, what it installs, what it needs connected, what it starts on
- * day one, and what it waits on a person for. Every line comes from a part the solution declares, so a screen
- * never promises work the solution did not write down.
+ * `specs/mocks/catalog.html` draws this as the discovery screen: the numbers it reports, the strategies with a
+ * switch on each and a live count, what it hands over in a month, then what it costs and when the first thing
+ * lands.
+ *
+ * The switches are the point. A person shapes the team here and the pick hires exactly that, so the figure on
+ * the button is the figure they get.
  */
 export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
-  const company = useCompany();
   const t = useTranslations("catalog");
-  // The numbers keep the words the business function page uses, so one number reads the same on both screens.
   const tn = useTranslations("businessFunction");
-  const ts = useTranslations("stops");
   const router = useRouter();
   const solution = useSolution(solutionKey);
-  const functions = useBusinessFunctions(company.id);
-  const teams = useTeams(company.id);
-  const pick = useInstantiateSolution(company.id);
-  const back = `/c/${company.slug}/catalog`;
+  const organizations = useCompanies();
+  const organization = organizations.data?.[0] ?? null;
+  const functions = useBusinessFunctions(organization?.id ?? "");
+  const pick = useStartSolution();
+  /*
+   * Which strategies are on, not which were switched off.
+   *
+   * A strategy can ship switched off, as long form does, so a list of exclusions could never say that somebody
+   * turned it on. Null until the person touches a switch, which means each strategy's own default stands.
+   */
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [withoutItems, setWithoutItems] = useState<string[]>([]);
 
-  if (solution.isPending) {
+  if (solution.isPending)
     return (
-      <PageContainer>
-        <PageHeader title={t("title")} />
+      <Shell>
         <CardSkeleton />
-      </PageContainer>
+      </Shell>
     );
-  }
-  if (solution.error) {
+  if (solution.error)
     return (
-      <PageContainer>
-        <PageHeader title={t("title")} />
+      <Shell>
         <ErrorState error={solution.error} onRetry={solution.refetch} />
-      </PageContainer>
+      </Shell>
     );
-  }
-  if (!solution.data) {
+  if (!solution.data)
     return (
-      <PageContainer>
-        <PageHeader title={t("title")} />
+      <Shell>
         <EmptyState icon={LayoutGrid} title={t("notFound")} description={t("notFoundDetail")} />
-      </PageContainer>
+      </Shell>
     );
-  }
 
-  const entry = solution.data;
+  const entry: Solution = solution.data;
   const running = functions.data?.items.find((fn) => fn.solutionKey === entry.key) ?? null;
-  const traits = traitsOfPreset(entry.behavesLike);
-  const cadence = cadenceLine(t, entry.promises);
-  const agents = entry.roles.reduce((total, role) => total + role.count, 0);
+  const tally = tallySolution(entry, chosen, withoutItems);
+  const on = entry.strategies.filter((strategy) => strategyIsOn(strategy, chosen)).map((strategy) => strategy.key);
 
-  /** Picking it goes to the queue of the team it just made, which is where the setup work items wait. */
-  const onPick = () => {
-    pick.mutate(
-      { key: entry.key, input: { name: "" } },
-      {
-        onSuccess: async (made) => {
-          const refreshed = await teams.refetch();
-          const team = refreshed.data?.items.find((candidate) => candidate.id === made.teamId);
-          router.push(team ? teamHref(company.slug, team.slug, "waiting") : `/c/${company.slug}/waiting`);
-        },
-      },
-    );
+  // The last one on cannot be switched off: a function with no line of output has nothing to make.
+  const toggleStrategy = (key: string) => {
+    const next = on.includes(key) ? on.filter((item) => item !== key) : [...on, key];
+    if (next.length === 0) return;
+    setChosen(next);
   };
+  const toggleItem = (key: string) => setWithoutItems(withoutItems.includes(key) ? withoutItems.filter((item) => item !== key) : [...withoutItems, key]);
+  const start = () => pick.mutate({ key: entry.key, input: { name: "", strategies: on } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
 
   return (
-    <PageContainer>
-      <PageHeader title={t("title")} crumbs={[{ label: entry.identity.name }]} />
-
-      <Link href={back} className="flex w-fit items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
+    <Shell>
+      <Link href="/catalog" className="flex w-fit items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-3.5" aria-hidden />
         {t("backToCatalog")}
       </Link>
 
-      <header>
-        <h2 className="text-[22px] font-semibold text-foreground">{entry.identity.name}</h2>
-        <p className="mt-1 max-w-[62ch] text-[14px] text-muted-foreground">{entry.identity.oneLine}</p>
-        <p className="mt-2 text-[12px] text-muted-foreground">
-          {t("forWho")}: {entry.identity.forWho}
-        </p>
-        <p className="mt-1 text-[12px] text-muted-foreground">{[cadence, t("agents", { count: agents })].filter((part): part is string => part !== null).join(" · ")}</p>
+      <header className="flex flex-wrap items-start gap-4">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+          <LayoutGrid className="size-6" aria-hidden />
+        </span>
+        <div className="min-w-[260px] flex-1">
+          <h1 className="text-[30px] font-semibold leading-tight text-foreground text-balance">{entry.identity.name}</h1>
+          <p className="mt-1 max-w-[62ch] text-[14px] text-muted-foreground">{entry.identity.oneLine}</p>
+        </div>
       </header>
 
-      {/* Absent, not empty: a solution that produces nothing was never going to fill a gallery or a review. */}
-      {entry.produces.length > 0 ? (
-        <Section title={t("produces")}>
-          <p className="text-[13px] text-foreground">{entry.produces.map((type) => type.label).join(", ")}</p>
-          {traits.reviewableOutput ? <p className="mt-1 text-[12px] text-muted-foreground">{t("reviewed")}</p> : null}
-        </Section>
-      ) : null}
-
-      <Section title={t("theNumbers")}>
-        {entry.reports.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">{t("reportsNothing")}</p>
-        ) : (
-          <>
-            <ul className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
-              {entry.reports.map((report) => (
-                <li key={report.name} data-testid="solution-number" className="bg-card p-3">
-                  <div className="text-[13px] font-medium text-foreground">{report.name}</div>
-                  <div className="mt-1 text-[11px] text-muted-foreground">{tn(`neverRead.${report.source}`, { from: report.from })}</div>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-[12px] text-muted-foreground">{t("noNumbersYet")}</p>
-          </>
-        )}
-      </Section>
-
-      <Section title={t("willHire")}>
-        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-          {entry.roles.map((role) => (
-            <li key={role.key} data-testid="solution-role" className="px-4 py-3">
-              <div className="text-[13px] font-medium text-foreground">
-                {role.title} <span className="font-normal text-muted-foreground">{t("roleCount", { count: role.count })}</span>
-              </div>
-              <p className="mt-0.5 text-[12px] text-muted-foreground">{role.job}</p>
+      {/* The numbers it will report. No readings: no function runs it yet. */}
+      {entry.reports.length > 0 ? (
+        <ul className="grid gap-3 sm:grid-cols-3">
+          {entry.reports.map((report) => (
+            <li key={report.name} data-testid="solution-number" className="rounded-lg border border-border bg-card p-4">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("kpi")}</div>
+              <div className="mt-1 text-[15px] font-semibold text-foreground">{report.name}</div>
+              <div className="mt-1 text-[12px] text-muted-foreground">{tn(`neverRead.${report.source}`, { from: report.from })}</div>
             </li>
           ))}
         </ul>
-      </Section>
+      ) : null}
 
-      <Section title={t("willInstall")}>
-        {entry.skills.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">{t("noSkills")}</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {entry.skills.map((skill) => (
-              <li key={skill.slug} data-testid="solution-skill" className="flex flex-wrap items-baseline gap-x-2 px-4 py-2.5">
-                <span className="text-[13px] text-foreground">{skill.slug}</span>
-                <span className="text-[12px] text-muted-foreground">{t("skillFor", { roles: skill.roles.map((key) => entry.roles.find((role) => role.key === key)?.title ?? key).join(", ") })}</span>
+      {entry.strategies.length > 0 ? (
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h2 className="text-[17px] font-semibold text-foreground">{t("strategy")}</h2>
+              <p className="text-[13px] text-muted-foreground">{t("strategyHint", { count: entry.strategies.length })}</p>
+            </div>
+            <p data-testid="strategy-tally" className="text-[13px] text-muted-foreground">
+              {t("tally", { on: tally.strategiesOn, total: tally.strategiesTotal, agents: tally.agents })}
+            </p>
+          </div>
+
+          <ul className="flex flex-col gap-3">
+            {entry.strategies.map((strategy) => (
+              <StrategyCard
+                key={strategy.key}
+                strategy={strategy}
+                roleTitles={titlesOf(entry, strategy)}
+                on={on.includes(strategy.key)}
+                lastOn={on.length === 1 && on[0] === strategy.key}
+                itemOn={(label) => !withoutItems.includes(`${strategy.key}:${label}`)}
+                onToggle={() => toggleStrategy(strategy.key)}
+                onToggleItem={(label) => toggleItem(`${strategy.key}:${label}`)}
+                t={t}
+              />
+            ))}
+          </ul>
+
+          {/* The label as written. The mock lower-cases "Web analytics"; a label can be a name, and "google" is wrong. */}
+          {tally.connections.length > 0 ? (
+            <p data-testid="needs-connections" className="text-[13px] text-muted-foreground">
+              {t("needsConnections", { count: tally.connections.length, names: tally.connections.map((slot) => slot.label).join(", ") })}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {entry.outputs.length > 0 ? (
+        <section className="rounded-lg border border-border bg-card p-5">
+          <h2 className="text-[15px] font-semibold text-foreground">{t("monthlyOutput")}</h2>
+          <ul className="mt-2 flex flex-col divide-y divide-border">
+            {entry.outputs.map((output) => (
+              <li key={output.label} className="flex items-start gap-2 py-2.5">
+                <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                <span className="min-w-0">
+                  <span className="text-[13px] text-foreground">{output.countsAssets ? `${tally.assetsPerMonth} ${output.label}` : output.label}</span>
+                  {output.detail ? <span className="block text-[12px] text-muted-foreground">{output.detail}</span> : null}
+                </span>
               </li>
             ))}
           </ul>
-        )}
-      </Section>
+        </section>
+      ) : null}
 
-      <Section title={t("needsConnected")}>
-        {entry.startingWork.connections.length === 0 ? <p className="text-[13px] text-muted-foreground">{t("noConnections")}</p> : <ConnectorSlots connections={entry.startingWork.connections} />}
-      </Section>
-
-      <Section title={t("dayOne")}>
-        {entry.startingWork.asks.length === 0 && entry.startingWork.begins.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">{t("noStartingWork")}</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {entry.startingWork.asks.map((ask) => (
-              <li key={ask.key} data-testid="starting-ask" className="px-4 py-3">
-                <div className="text-[13px] font-medium text-foreground">{ask.title}</div>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">
-                  {t("asksYou")}
-                  {ask.blocks ? ` · ${t("blocksTheWork")}` : ""}
-                </p>
-              </li>
-            ))}
-            {entry.startingWork.begins.map((begin) => (
-              <li key={begin.key} data-testid="starting-work" className="px-4 py-3">
-                <div className="text-[13px] font-medium text-foreground">{begin.title}</div>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">
-                  {t("theTeamStarts")} · {t("ownedBy", { role: entry.roles.find((role) => role.key === begin.ownerRole)?.title ?? begin.ownerRole })}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      <Section title={t("stopsAt")}>
-        {entry.stopsAt.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">{t("noStops")}</p>
-        ) : (
-          <>
-            <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-              {entry.stopsAt.map((stop) => (
-                <li key={stop.key} data-testid="solution-stop" className="flex flex-wrap items-baseline justify-between gap-x-3 px-4 py-2.5">
-                  <span className="text-[13px] text-foreground">{stop.act}</span>
-                  <span className="text-[12px] text-muted-foreground">
-                    {t("stopSetting", { setting: ts(`lowerWord.${stop.startsAt}`) })} ·{" "}
-                    {stop.canLoosenTo.length === 0 ? ts("neverLoosens") : ts("loosensTo", { settings: stop.canLoosenTo.map((setting) => ts(`lowerWord.${setting}`)).join(", ") })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {/* P5 wrote the stop record and the offer, so the screen can promise this. */}
-            <p className="mt-2 text-[12px] text-muted-foreground">{t("canLoosen")}</p>
-          </>
-        )}
-      </Section>
-
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-medium text-foreground">{running ? t("alreadyRunning", { name: running.name }) : t("pick")}</p>
-          <p className="mt-0.5 text-[12px] text-muted-foreground">{t("pickSub")}</p>
+      {/* What it costs and when the first thing lands, beside the one button that starts it. */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-primary/30 bg-primary/10 p-5">
+        <div>
+          <p className="text-[15px] font-semibold text-foreground">{tally.agents === 0 ? t("nothingSelected") : t("costLine", { agents: tally.agents, money: formatMoney(tally.costCents) })}</p>
+          {entry.firstOutputWithin ? <p className="mt-0.5 text-[13px] text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
         </div>
         {running ? (
-          <Button asChild>
-            <Link href={functionHref(company.slug, running.slug)}>{t("openFunction", { name: running.name })}</Link>
-          </Button>
+          <Link href={functionHref(organization?.slug ?? "", running.slug)} className="text-[13px] text-primary hover:underline">
+            {t("openRunning", { name: running.name })}
+          </Link>
         ) : (
-          <Button onClick={onPick} disabled={pick.isPending}>
-            {pick.isPending ? t("picking") : t("pick")}
+          <Button variant="gradient" disabled={tally.agents === 0 || pick.isPending} onClick={start}>
+            {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
           </Button>
         )}
-      </div>
-    </PageContainer>
+      </section>
+    </Shell>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** The page's own frame. The catalog has no rail, and neither does one process inside it. */
+function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{title}</h3>
-      {children}
-    </section>
+    <div className="min-h-dvh bg-background">
+      <div className="mx-auto flex w-full max-w-[1024px] flex-col gap-6 px-6 py-10">{children}</div>
+    </div>
+  );
+}
+
+/** The role titles a strategy hires, in the solution's own words. */
+function titlesOf(solution: Solution, strategy: SolutionStrategy): string {
+  return strategy.roles.map((key) => solution.roles.find((role) => role.key === key)?.title ?? key).join(" · ");
+}
+
+const formatMoney = (cents: number): string => `$${(cents / 100).toFixed(0)}`;
+
+function StrategyCard({
+  strategy,
+  roleTitles,
+  on,
+  lastOn,
+  itemOn,
+  onToggle,
+  onToggleItem,
+  t,
+}: {
+  strategy: SolutionStrategy;
+  roleTitles: string;
+  on: boolean;
+  /** The only one left on. Its switch stays on, because a function with no line of output has nothing to make. */
+  lastOn: boolean;
+  itemOn: (label: string) => boolean;
+  onToggle: () => void;
+  onToggleItem: (label: string) => void;
+  t: ReturnType<typeof useTranslations<"catalog">>;
+}) {
+  return (
+    <li data-testid="strategy" data-on={on} className={cn("rounded-lg border border-border bg-card p-4 transition-opacity", on ? null : "opacity-55")}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-semibold text-foreground">{strategy.name}</h3>
+          <p className="mt-0.5 text-[12px] text-muted-foreground">{strategy.description}</p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <Switch checked={on} disabled={lastOn} onCheckedChange={onToggle} aria-label={t("includeStrategy", { name: strategy.name })} />
+          {lastOn ? <span className="text-[11px] text-muted-foreground">{t("keepOne")}</span> : null}
+        </div>
+      </div>
+
+      {strategy.items.length > 0 ? (
+        <ul className="mt-3 flex flex-wrap gap-2">
+          {strategy.items.map((item) => (
+            <li key={item.label}>
+              <button
+                type="button"
+                disabled={!on}
+                aria-pressed={on && itemOn(item.label)}
+                onClick={() => onToggleItem(item.label)}
+                className={cn(
+                  "flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] transition-colors disabled:opacity-50",
+                  on && itemOn(item.label) ? "border-primary/40 bg-primary/10 text-foreground" : "border-border text-muted-foreground",
+                )}
+              >
+                <span className={cn("size-2 rounded-full", on && itemOn(item.label) ? "bg-primary" : "bg-muted-foreground/40")} aria-hidden />
+                {item.label}
+                <span className="text-muted-foreground">{item.output}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[12px]">
+        <span className="text-muted-foreground">
+          {t("output")}: <b className="font-medium text-foreground">{strategy.output}</b>
+        </span>
+        <span className="text-muted-foreground">{roleTitles}</span>
+      </div>
+    </li>
   );
 }

@@ -9,7 +9,8 @@ import { functionHref } from "@/components/nav-items";
 import { cadenceLine, deliverableLabels, reportNames } from "@/components/catalog/solution-lines";
 
 /** Where one entry of the catalog opens. */
-export const solutionHref = (slug: string, key: string): string => `/c/${slug}/catalog/${key}`;
+/** The catalog is a page of its own, so a solution is addressed without an organization in the path. */
+export const solutionHref = (key: string): string => `/catalog/${key}`;
 
 /**
  * One card in the catalog.
@@ -21,7 +22,7 @@ export const solutionHref = (slug: string, key: string): string => `/c/${slug}/c
  * `running` is the business function this company already made from the solution. The server refuses a second
  * pick of it, so the card names that function and links to it instead of offering the pick.
  */
-export function SolutionCard({ slug, summary, running }: { slug: string; summary: SolutionSummary; running: BusinessFunction | null }) {
+export function SolutionCard({ summary, running, organizationSlug }: { summary: SolutionSummary; running: BusinessFunction | null; organizationSlug: string | null }) {
   const t = useTranslations("catalog");
   const solution = useSolution(summary.key).data;
   const numbers = solution ? reportNames(solution) : [];
@@ -34,7 +35,7 @@ export function SolutionCard({ slug, summary, running }: { slug: string; summary
     <article data-testid="solution-card" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
         <h3 className="min-w-0 text-[15px] font-semibold text-foreground">
-          <Link href={solutionHref(slug, summary.key)} className="hover:underline">
+          <Link href={solutionHref(summary.key)} className="hover:underline">
             {summary.name}
           </Link>
         </h3>
@@ -74,7 +75,7 @@ export function SolutionCard({ slug, summary, running }: { slug: string; summary
       {running ? (
         <p className="text-[12px] text-muted-foreground">
           {t("alreadyRunning", { name: running.name })}{" "}
-          <Link href={functionHref(slug, running.slug)} className="text-primary hover:underline">
+          <Link href={functionHref(organizationSlug ?? "", running.slug)} className="text-primary hover:underline">
             {t("openFunction", { name: running.name })}
           </Link>
         </p>

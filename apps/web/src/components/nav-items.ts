@@ -188,5 +188,8 @@ export const teamNavHref = (slug: string, teamSlug: string, item: TeamNavItem): 
 /** One business function's page. Functions are listed flat under a plain label, so this is a row like any other. */
 export const functionHref = (slug: string, functionSlug: string): string => `/c/${slug}/f/${functionSlug}`;
 
+/** The catalog, and one category of it. Picking a solution is how a person adds a team. */
+export const catalogHref = (category?: string): string => (category ? `/catalog?category=${category}` : "/catalog");
+
 /** One deliverable, open for review. */
 export const reviewHref = (slug: string, caseId: string): string => `/c/${slug}/review/${caseId}`;

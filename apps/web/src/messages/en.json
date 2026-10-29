@@ -27,7 +27,7 @@
   },
   "nav": {
     "sidebar": "Navigation",
-    "companySection": "Company",
+    "companySection": "Organization",
     "inbox": "Inbox",
     "approvals": "Approvals",
     "decisions": "Decisions",
@@ -80,6 +80,7 @@
     "needsYou": "Needs you",
     "teamsSection": "Teams",
     "businessFunctions": "Business functions",
+    "addTeam": "Add a team",
     "teamDashboard": "Dashboard",
     "teamWaiting": "Waiting on a person",
     "teamBoard": "Task Board",
@@ -3476,7 +3477,8 @@
     "verbReview": "Review",
     "waitsOn": "Waits on {who}",
     "since": "since",
-    "waitingSince": "Waiting since"
+    "waitingSince": "Waiting since",
+    "verbConnect": "Connect"
   },
   "publishedWork": {
     "title": "Published work",
@@ -3562,7 +3564,7 @@
   },
   "catalog": {
     "title": "Solution catalog",
-    "heading": "Pick a business process",
+    "heading": "Put a business process on autopilot",
     "sub": "Pick one process. A team starts running it. It asks you only the questions a person must answer.",
     "filterByCategory": "Filter by category",
     "everyCategory": "All",
@@ -3619,6 +3621,70 @@
     "reviewed": "You review each one before it goes out.",
     "pick": "Pick this process",
     "picking": "Picking it",
-    "pickSub": "It hires the team, installs the skills and raises the first work items."
+    "pickSub": "It hires the team, installs the skills and raises the first work items.",
+    "product": "Hindsight OS",
+    "myAutomations": "My automations",
+    "eyebrow": "Automation catalog",
+    "searchPlaceholder": "Search processes",
+    "nothingMatches": "Nothing matches that.",
+    "kpi": "KPI",
+    "strategy": "Strategy",
+    "strategyHint": "{count} strategies. Exclude any of them and the team size changes.",
+    "tally": "{on} of {total} strategies · {agents, plural, one {# agent} other {# agents}}",
+    "includeStrategy": "Include {name}",
+    "output": "Output",
+    "needsConnections": "Needs {count, plural, one {# connection} other {# connections}}: {names}. You choose the tool for each during setup.",
+    "monthlyOutput": "Monthly output",
+    "costLine": "{agents, plural, one {# agent} other {# agents}}, {money} per month.",
+    "nothingSelected": "No strategies selected.",
+    "firstOutput": "First one published {when}.",
+    "setUpThisProcess": "Set up this process",
+    "settingUp": "Setting it up",
+    "openRunning": "Open {name}",
+    "keepOne": "Keep at least one"
+  },
+  "workItem": {
+    "yourAnswer": "Your answer",
+    "answerPlaceholder": "Say what you want. The team starts from this.",
+    "send": "Send",
+    "sending": "Sending",
+    "notSure": "Not sure?",
+    "nothingResearched": "The team has researched nothing and guessed nothing. Pick one of these and it will help you decide.",
+    "notePlaceholder": "Anything the team should know (optional)",
+    "browserPath": "Sign in once, in the browser this product runs",
+    "browserPathDetail": "A browser opens here, inside this workspace. You sign in to {account} the normal way. The password goes to the site. We never see it and it is never stored. The signed in session stays in this workspace and only the team can use it.",
+    "opening": "Opening the browser",
+    "noRequest": "Nothing is waiting to be connected on this work item.",
+    "otherWays": "Other ways to connect it",
+    "connectsBy": "This tool also connects by: {ways}.",
+    "openAndSignIn": "Open {account} and sign in",
+    "kind": {
+      "decide": "Decide",
+      "connect": "Connect",
+      "do": "Do"
+    },
+    "orProvider": "Or connect through a provider",
+    "orProviderKicker": "If you would rather use an API key",
+    "auth": {
+      "oauth": "SIGNS IN WITH OAUTH",
+      "api_key": "API KEY",
+      "none": "NO SIGN IN"
+    },
+    "whatItReaches": "What the team does with it",
+    "cannotReach": "What it cannot reach",
+    "cannotReachDetail": "Signing in here does not give the team your whole account. It reaches {account} and nothing else.",
+    "ifYouStop": "If you stop it",
+    "ifYouStopDetail": "Remove the login at any time in Settings. The team keeps every finished piece of work and stops publishing. Nothing on the account changes.",
+    "signInState": {
+      "waiting": "Sign in to {account} in the browser below",
+      "signedIn": "You are signed in to {account}",
+      "kept": "Saved. This work item is done."
+    },
+    "signInStateWaitingDetail": "The product watches the page. It keeps the login by itself once the sign in holds.",
+    "keepTheLogin": "Save the login",
+    "keeping": "Saving",
+    "kept": "Saved the login \"{name}\".",
+    "keptDetail": "The session is in this workspace's vault. The team can use it from now on.",
+    "keepFailed": "The login could not be saved. Try the button again."
   }
 }
