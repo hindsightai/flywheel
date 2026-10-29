@@ -1,0 +1,142 @@
+import type { BusinessFunction, Solution, SolutionSummary } from "@hindsight-os/shared";
+import { api, ids } from "@/test/fixtures";
+import type { MockRoute } from "@/test/mock-fetch";
+
+/**
+ * Two solutions, written here rather than read from the catalog.
+ *
+ * The screen must work for any number of entries, so no test names a real key or counts the real catalog.
+ * Another agent is writing twelve more solutions, and a fixture that read the live catalog would break on
+ * each one.
+ */
+
+const at = "2026-10-28T09:00:00.000Z";
+
+export const teamId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac01";
+export const functionId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac02";
+
+export const summary = (overrides: Partial<SolutionSummary> = {}): SolutionSummary => ({
+  key: "publish-a-daily-video",
+  name: "Publish a daily video",
+  oneLine: "Makes a short video every day and reports how it did.",
+  category: "marketing",
+  behavesLike: "artifact",
+  roleCount: 3,
+  routineCount: 1,
+  ...overrides,
+});
+
+/** A solution that produces something a person reviews. */
+export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
+  ({
+    key: "publish-a-daily-video",
+    identity: { name: "Publish a daily video", oneLine: "Makes a short video every day and reports how it did.", forWho: "A company with a channel", category: "marketing", variables: [] },
+    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null },
+    produces: [{ key: "short-video", label: "Short video", completedBy: "publish", maxBytes: null }],
+    behavesLike: "artifact",
+    steps: [
+      { key: "script", name: "Script", description: "", ownerRole: "producer", next: ["build"] },
+      { key: "build", name: "Build", description: "", ownerRole: "editor", next: [] },
+    ],
+    promises: { kind: "clock_slot", times: ["08:00", "18:00"], timezone: "America/Chicago", count: null, periodMinutes: null, withinMinutes: null, wipCap: 4 },
+    reports: [
+      { name: "Video views", source: "browser", from: "the studio", origin: "https://example.test/studio", readAt: "07:00", unit: "count" },
+      { name: "Engaged views", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
+    ],
+    stopsAt: [{ key: "publish", act: "Publish the video", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] }],
+    roles: [
+      { key: "producer", name: "Producer", title: "Producer", role: "pm", count: 1, models: ["opus"], effort: "high", lead: true, job: "Owns the channel.", charter: "Own it.", toolsDenied: [] },
+      { key: "editor", name: "Editor", title: "Editor", role: "general", count: 2, models: ["opus", "sonnet"], effort: "medium", lead: false, job: "Builds the video.", charter: "Build it.", toolsDenied: [] },
+    ],
+    skills: [{ slug: "writing-a-hook", roles: ["producer"] }],
+    routines: [],
+    documents: [],
+    startingWork: {
+      asks: [{ key: "what-it-is-about", title: "What should this channel be about?", detail: "", ask: { verb: "do", instruction: "Say what it is about.", confirmLabel: "Save it" }, blocks: true }],
+      connections: [
+        { key: "airtable", provider: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", signInUrl: "" },
+        { key: "video-builder", provider: "video-builder", label: "A video build tool", required: false, purpose: "Render the video.", signInUrl: "" },
+      ],
+      begins: [{ key: "read-the-channel", title: "Read the channel", ownerRole: "producer", instruction: "Read it." }],
+    },
+    ...overrides,
+  }) as Solution;
+
+/** A solution that produces nothing: no gallery, and nobody reviews its output. */
+export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
+  ({
+    ...videoSolution(),
+    key: "collect-the-money",
+    identity: { name: "Collect the money", oneLine: "Chases every closed deal until the money arrives.", forWho: "A company paid late", category: "finance", variables: [] },
+    tracks: { key: "deal", label: "Deal", fields: [], completedBy: null, maxBytes: null },
+    produces: [],
+    behavesLike: "case",
+    promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
+    reports: [{ name: "Days from close to cash", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count" }],
+    startingWork: { asks: [], connections: [{ key: "bank", provider: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived.", signInUrl: "" }], begins: [] },
+    ...overrides,
+  }) as Solution;
+
+export const invoiceSummary = (): SolutionSummary =>
+  summary({ key: "collect-the-money", name: "Collect the money", oneLine: "Chases every closed deal until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2 });
+
+export const runningFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction =>
+  ({
+    id: functionId,
+    companyId: ids.company,
+    teamId,
+    name: "Generated Genius AI",
+    slug: "generated-genius-ai",
+    solutionKey: "publish-a-daily-video",
+    status: "running",
+    pipelineId: null,
+    traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true, manyInstances: false, waitsOutside: false, hasWindow: false, hasArms: false },
+    deliverableTypes: [],
+    commitment: null,
+    createdAt: at,
+    updatedAt: at,
+    ...overrides,
+  }) as BusinessFunction;
+
+/** The catalogue entry behind one slot. Only 44 of the 1,622 entries carry a method, so most slots find none. */
+export const connectorPage = (items: unknown[]) => ({ items, total: items.length, nextCursor: null, sourceCounts: {}, categoryCounts: {} });
+
+export const connectorEntry = (identity: string, methods: { key: string; label: string }[]) => ({
+  identity,
+  slug: identity,
+  name: identity,
+  description: "",
+  categories: [],
+  sources: ["builtin"],
+  toolkits: {},
+  branding: { logo: null, darkLogo: null, remoteLogo: null, treatment: "none" },
+  methods: methods.map((method) => ({ ...method, auth: "oauth", transport: "mcp_http", riskTier: "S3", serverUrl: "https://example.test/mcp", fields: [] })),
+  docsUrl: null,
+  featured: false,
+  connected: false,
+});
+
+/**
+ * Every route the catalog screens read.
+ *
+ * The connector search answers per name, so a slot whose provider the catalogue does not hold gets an empty
+ * page and the screen states nothing about it.
+ */
+export function catalogRoutes(options: { summaries?: SolutionSummary[]; solutions?: Solution[]; functions?: BusinessFunction[]; connectors?: Record<string, unknown[]> } = {}): MockRoute[] {
+  const summaries = options.summaries ?? [summary(), invoiceSummary()];
+  const solutions = options.solutions ?? [videoSolution(), invoiceSolution()];
+  const connectors = options.connectors ?? {};
+  return [
+    { path: api("/solutions"), body: { items: summaries } },
+    ...solutions.map((entry) => ({ path: api(`/solutions/${entry.key}`), body: entry })),
+    { path: api(`/companies/${ids.company}/business-functions`), body: { items: options.functions ?? [] } },
+    { path: api(`/companies/${ids.company}/teams`), body: { items: [] } },
+    {
+      path: new RegExp(`/companies/${ids.company}/connectors\\?q=`),
+      body: (_body: unknown, url: string) => {
+        const q = new URL(url, "https://example.test").searchParams.get("q") ?? "";
+        return connectorPage(connectors[q] ?? []);
+      },
+    },
+  ];
+}

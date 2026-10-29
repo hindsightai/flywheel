@@ -202,7 +202,7 @@ export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
 export const solution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "run-a-youtube-channel",
-    identity: { name: "Run a YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", variables: [] },
+    identity: { name: "Run a YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", variables: [] },
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null },
     produces: [],
     behavesLike: "artifact",
@@ -220,11 +220,18 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     documents: [{ key: "channel-recipe", title: "The channel recipe", writtenByRoles: ["editor"], writtenByTeamLead: false, writtenByThePerson: true, template: "" }],
     startingWork: { asks: [], connections: [{ key: "youtube", provider: "youtube", label: "YouTube", required: true, purpose: "Upload, schedule, comments", signInUrl: "" }], begins: [] },
     ...overrides,
+    /*
+     * The cast hides a missing field. Add one to `Solution` and `tsc` stays quiet here, while `Solution.parse`
+     * refuses this object at run time and every screen that reads a solution fails at once.
+     *
+     * P6 added `identity.category` and proved it: typecheck passed, and four web suites went red. So run
+     * `npx jest` in `apps/web` after any change to the `Solution` schema. Typecheck does not cover this file.
+     */
   }) as Solution;
 
 /** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
 export const otherSolution = (key: string): Solution =>
-  solution({ key, identity: { name: key, oneLine: "", forWho: "", variables: [] }, reports: [], stopsAt: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
+  solution({ key, identity: { name: key, oneLine: "", forWho: "", category: "marketing", variables: [] }, reports: [], stopsAt: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
 
 /**
  * One stop, as the server answers it: the act, the setting now, the record, and what it offers.
