@@ -169,9 +169,27 @@ newest fact has source `agent`.
 
 ### Task 3.2 — What read it
 
-- [ ] If the Boss accepts the recommendation above, add `browser` to `REPORT_SOURCES` and let a fact
-      written from inside a browser session carry it. If he does not, the YouTube facts carry `agent`
-      and the tiles show unverified. Either way the screen states the source in words.
+P3.1 added `browser` to `REPORT_SOURCES` and set the three YouTube reports to it. **Nothing can write
+a `browser` fact.** `apps/server/src/routes/facts.ts:50` passes the literal `"agent"`, so every
+YouTube fact records `agent` and every tile reads unverified forever. A declared source no code can
+produce is the fault this phase exists to end: `report_key_result` took `source: "platform"` and
+nothing checked that a `platform` reading came from a connection.
+
+So `browser` has to mean something the server can check, or it has to go.
+
+- [ ] The server grants `browser` only when it can prove the read happened in a browser. When an agent
+      posts a fact, look for a live browser session for this company, owned by this agent, whose
+      current origin matches the measure's source. The pieces exist: `LIVE` at
+      `services/browsers.ts:86`, the `browser_sessions` rows, and `handle.currentOrigin()` at `:1564`.
+- [ ] No live session, wrong origin, or no handle means the fact records `agent`. The server never
+      takes the caller's word.
+- [ ] A measure whose declared source is `browser` and whose newest fact says `agent` is a state the
+      screen must show: the number is there and nothing proved where it came from.
+- [ ] Test: an agent in a live session on the measure's origin writes a fact recording `browser`.
+- [ ] Test: the same agent with no live session writes a fact recording `agent`.
+- [ ] Test: a live session on a different origin writes a fact recording `agent`.
+- [ ] If this check cannot be built, delete `browser` from `REPORT_SOURCES` and set the three YouTube
+      reports back to `agent`. Do not leave a source nothing can write.
 - [ ] A count measure needs no reader. `services/facts.ts` gains `recount(companyId, measureId)` which
       writes a fact with `source: "count"` from our own rows. Nothing in P3 calls it for YouTube; it
       exists so an SRE or order-to-cash solution can.
@@ -190,6 +208,15 @@ newest fact has source `agent`.
 - [ ] A tile with no facts says it has never been read and names what would fill it. The old
       dashboard's `unmeasured` warning is the behaviour to keep and the wording to improve.
 - [ ] An unverified tile is marked. The mark says why: a person or an agent supplied the number.
+- [ ] `apps/web/src/components/teams/kpi-tiles.tsx` branches on `connector` and `count` only. A
+      `browser` measure renders as "Counted from YouTube Studio", which is wrong for a page somebody
+      read. Add the third branch. P3.1 found this and left it.
+- [ ] The endpoint is `GET /api/v1/companies/{companyId}/business-functions/{id}/kpis`, returning
+      `{ items: KpiReading[] }` ordered by position then key. One item carries the KPI, `measureKey`,
+      `measureName`, `unit`, `from`, and a `reading` of `{ value, readAt, source, verified,
+      factCount }`. A KPI with no facts reads `{ value: null, readAt: null, source: null, verified:
+      false, factCount: 0 }`. There is also `GET .../business-functions/{id}/measures`, so a screen
+      can name what a function reports before any KPI has a reading.
 
 ### Task 4.2 — Never add numbers across platforms
 
