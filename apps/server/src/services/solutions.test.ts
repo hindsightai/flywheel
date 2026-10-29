@@ -72,11 +72,18 @@ describe("picking a solution", () => {
     made = await pick();
   });
 
-  it("leaves one team, one function, six agents, eight routines and seven work items", async () => {
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 6, routines: 8, cases: 7 });
+  /**
+   * Two work items, because only two things need a person.
+   *
+   * `companies/media-network/skills/new-channel/SKILL.md` says creating the channel, its handle and its
+   * verification are not board steps. An agent does those under the business login. So the person supplies the
+   * one credential no agent has, and answers the one question nobody else can.
+   */
+  it("leaves one team, one function, six agents, eight routines and two work items", async () => {
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 6, routines: 8, cases: 2 });
     expect(made.agentIds).toHaveLength(6);
     expect(made.routineIds).toHaveLength(8);
-    expect(made.caseIds).toHaveLength(7);
+    expect(made.caseIds).toHaveLength(2);
     expect(made.documentIds).toHaveLength(4);
   });
 
@@ -107,19 +114,17 @@ describe("picking a solution", () => {
     }
   });
 
-  it("owes six of the seven work items to a person, and the seventh to nobody", async () => {
+  it("owes both work items to a person: the one credential and the one question", async () => {
     const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
-    expect(rows.filter((row) => row.asks !== null)).toHaveLength(6);
+    expect(rows.filter((row) => row.asks !== null)).toHaveLength(2);
     const owed = rows.filter((row) => row.asks !== null).map((row) => row.title).sort();
-    expect(owed).toEqual(["Connect A file store", "Connect A video build tool", "Connect YouTube", "Connect YouTube Studio", "Verify your phone number on YouTube", "What should this channel be about?"]);
-    const unowed = rows.filter((row) => row.asks === null);
-    expect(unowed.map((row) => row.title)).toEqual(["Read what this company already pays for"]);
+    expect(owed).toEqual(["Connect Google", "What should this channel be about?"]);
     // Every work item names the function, which is what the Waiting on a person queue groups by.
     for (const row of rows) expect(row.businessFunctionId).toBe(made.businessFunctionId);
   });
 
   it("asks each question with a verb a screen can draw", async () => {
-    const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.title, "Connect YouTube")));
+    const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.title, "Connect Google")));
     expect(rows[0]?.asks).toMatchObject({ verb: "do", confirmLabel: "I connected it" });
     expect(rows[0]?.description).toContain("We never see the password");
   });
@@ -134,19 +139,8 @@ describe("picking a solution", () => {
     const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
     const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
     const titleOf = (caseId: string | null) => rows.find((row) => row.id === caseId)?.title ?? null;
-    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.caseId)]).sort()).toEqual([
-      ["YouTube Studio", ["https://studio.youtube.com"], "Connect YouTube Studio"],
-      ["YouTube", ["https://studio.youtube.com"], "Connect YouTube"],
-    ]);
+    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.caseId)])).toEqual([["Google", ["https://accounts.google.com"], "Connect Google"]]);
     for (const ask of asks) expect(ask.status).toBe("pending");
-  });
-
-  /** The two slots the solution names no page for: a tool to pick, so nothing opens a browser at them. */
-  it("raises no access request for a slot that names no sign-in page, and tells the person to pick one", async () => {
-    const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.title, "Connect A video build tool")));
-    expect((rows[0]?.asks as { instruction: string }).instruction).toContain("A video build tool: pick one and connect it.");
-    const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
-    expect(asks.map((ask) => ask.account)).not.toContain("A video build tool");
   });
 
   it("puts all six agents in the team and makes the Producer its lead", async () => {
@@ -189,19 +183,25 @@ describe("picking a solution", () => {
     expect(built.commitment).toMatchObject({ kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 });
   });
 
-  it("gives the function five stages, each owned by the agent that holds that step, and four edges", async () => {
+  /**
+   * The four stages the live network runs.
+   *
+   * `companies/media-network/skills/channel-playbook/channels.md`, "One video, start to finish": fact sheet,
+   * script, build, upload. The editor whose turn it is writes the script and builds the video, and the
+   * producer reviews both. Review is a step on the build, so it is not a stage of its own.
+   */
+  it("gives the function four stages, each owned by the agent that holds that step, and three edges", async () => {
     const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId)).orderBy(pipelineStages.position);
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     const nameOf = (id: string | null) => rows.find((row) => row.id === id)?.name ?? null;
     expect(stages.map((stage) => [stage.key, nameOf(stage.ownerAgentId)])).toEqual([
       ["fact-sheet", "Generated Genius AI Researcher"],
-      ["script", "Generated Genius AI Producer"],
+      ["script", "Generated Genius AI Editor 1"],
       ["build", "Generated Genius AI Editor 1"],
-      ["review", "Generated Genius AI Reviewer"],
-      ["scheduled", "Generated Genius AI Publisher"],
+      ["upload", "Generated Genius AI Publisher"],
     ]);
-    expect(stages.filter((stage) => stage.isTerminal).map((stage) => stage.key)).toEqual(["scheduled"]);
-    expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, made.pipelineId))).toHaveLength(4);
+    expect(stages.filter((stage) => stage.isTerminal).map((stage) => stage.key)).toEqual(["upload"]);
+    expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, made.pipelineId))).toHaveLength(3);
     // The two rows point at each other, so either one can be read first.
     const [pipeline] = await ctx.db.select().from(pipelines).where(eq(pipelines.id, made.pipelineId));
     expect(pipeline?.businessFunctionId).toBe(made.businessFunctionId);
@@ -328,7 +328,7 @@ describe("a pick that fails part way through", () => {
   it("refuses a second pick of the same solution, and the first one survives", async () => {
     const first = await pick();
     await expect(pick()).rejects.toThrow(/already runs Run a YouTube channel, as Generated Genius AI/);
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 6, routines: 8, cases: 7 });
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 6, routines: 8, cases: 2 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
   });
 
@@ -364,8 +364,8 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, eight agents, twelve routines and thirteen work items", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 8, routines: 12, cases: 13 });
+  it("leaves two teams, two functions, eight agents, twelve routines and eight work items", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 8, routines: 12, cases: 8 });
     expect(cash.agentIds).toHaveLength(2);
     expect(cash.routineIds).toHaveLength(4);
     expect(cash.documentIds).toHaveLength(3);
@@ -377,7 +377,7 @@ describe("a case solution beside the video one", () => {
   it("keeps the work of both functions in cases, under the function that owns it", async () => {
     const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
-    expect(mine(video.businessFunctionId)).toBe(7);
+    expect(mine(video.businessFunctionId)).toBe(2);
     expect(mine(cash.businessFunctionId)).toBe(6);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.

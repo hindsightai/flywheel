@@ -2,11 +2,14 @@ import type { Database, Executor } from "@hindsight-os/db";
 import {
   Slug,
   composeRoleCharter,
+  anyStrategyOn,
   fillVariables,
   findSolution,
   instanceName,
   slugify,
   solutionSummaries,
+  rolesWanted,
+  routinesWanted,
   traitsOfPreset,
   type AgentHarness,
   type CaseCreate,
@@ -19,6 +22,7 @@ import {
   type Solution,
   type SolutionReport,
   type SolutionConnection,
+  type SolutionConnectionOption,
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
@@ -27,7 +31,7 @@ import {
   type SolutionType,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunctionBySolution } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
@@ -65,6 +69,15 @@ export interface SolutionServiceDeps {
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
 }
 
+/**
+ * The body a pick takes.
+ *
+ * `without` is optional here. The route hands over a parsed body where it is always present, and every other
+ * caller picks the whole solution, so making it optional keeps those callers honest rather than making them
+ * write an empty list they do not mean.
+ */
+export type PickInput = Omit<SolutionInstantiate, "strategies"> & { strategies?: readonly string[] | null };
+
 /** One agent to hire: which role it is, which instance, and the model that instance runs. */
 interface Hire {
   role: SolutionRole;
@@ -79,32 +92,49 @@ interface StartingItem {
 }
 
 /**
- * What a connect work item tells the person to do.
+ * The tool a slot is filled by, once the person has chosen on the setup screen.
  *
- * A slot with a sign-in page is answered in the browser this product runs: the ask beside the work item opens
- * it at that page, the person signs in as themselves, and the password goes to the site. A slot with no page
- * is a choice first, so it says to pick a tool.
+ * Null while nobody has chosen. A slot with exactly one tool is already decided: there is nothing to choose
+ * between, so the work item names it.
  */
-export function instructionFor(connection: SolutionConnection): string {
-  if (!connection.signInUrl) return `${connection.label}: pick one and connect it. ${connection.purpose}`;
-  return `Sign in to ${connection.label} at ${connection.signInUrl}, in the browser this product opens. We never see the password. ${connection.purpose}`;
+export function chosenTool(connection: SolutionConnection, picks: Readonly<Record<string, string>>): SolutionConnectionOption | null {
+  const picked = picks[connection.key];
+  if (picked) return connection.options.find((option) => option.provider === picked) ?? null;
+  return connection.options.length === 1 ? (connection.options[0] ?? null) : null;
 }
 
-/** The origin a saved login is matched on. Null for a slot that names no page, and for a page that is not a URL. */
-export function originOfSlot(connection: SolutionConnection): string | null {
-  if (!connection.signInUrl) return null;
+/**
+ * What a connect work item tells the person to do.
+ *
+ * With a tool chosen and a page to sign in on, it is answered in the browser this product runs: the ask opens
+ * it at that page, the person signs in as themselves, and the password goes to the site. With no tool chosen
+ * it is a choice first, and the work item names what there is to choose between.
+ */
+export function instructionFor(connection: SolutionConnection, picks: Readonly<Record<string, string>> = {}): string {
+  const tool = chosenTool(connection, picks);
+  if (!tool) return `${connection.label}: pick one and connect it. ${connection.purpose} Choose from ${connection.options.map((option) => option.label).join(", ")}.`;
+  if (!tool.signInUrl) return `${connection.label}: connect ${tool.label}. ${connection.purpose}`;
+  return `Sign in to ${tool.label} at ${tool.signInUrl}, in the browser this product opens. We never see the password. ${connection.purpose}`;
+}
+
+/** The origin a saved login is matched on. Null when no tool is chosen, or the chosen one names no page. */
+export function originOfSlot(connection: SolutionConnection, picks: Readonly<Record<string, string>> = {}): string | null {
+  const tool = chosenTool(connection, picks);
+  if (!tool?.signInUrl) return null;
   try {
-    return new URL(connection.signInUrl).origin;
+    return new URL(tool.signInUrl).origin;
   } catch {
     return null;
   }
 }
 
 /** Every agent the solution declares, in order, with the model each instance runs. The lead comes first. */
-export function hiresOf(solution: Solution, values: Record<string, string>): Hire[] {
+export function hiresOf(solution: Solution, values: Record<string, string>, chosen: readonly string[] | null = null): Hire[] {
   const hires: Hire[] = [];
-  // The lead is hired first, so everybody else can report to it inside the same loop.
-  const roles = [...solution.roles].sort((left, right) => Number(right.lead) - Number(left.lead));
+  const wanted = rolesWanted(solution, chosen);
+  // The lead is hired first, so everybody else can report to it inside the same loop. The lead is always hired:
+  // somebody owns the function whatever the person switched off.
+  const roles = [...solution.roles].filter((role) => role.lead || wanted === null || wanted.has(role.key)).sort((left, right) => Number(right.lead) - Number(left.lead));
   for (const role of roles) {
     const base = fillVariables(role.name, values);
     for (let index = 0; index < role.count; index += 1) {
@@ -348,7 +378,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       });
     }
     for (const connection of connections) {
-      const where = connection.signInUrl ? ` Sign in at ${connection.signInUrl}.` : "";
+      // One tool and no choice to make, so the work item can name it. Several, and the person chooses first.
+      const tool = chosenTool(connection, {});
+      const where = tool?.signInUrl ? ` Sign in at ${tool.signInUrl}.` : "";
       items.push({
         item: {
           title: `Connect ${connection.label}`,
@@ -390,13 +422,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     tx: Executor,
     companyId: string,
     solution: Solution,
-    input: SolutionInstantiate,
+    input: PickInput,
     actor: RequestActor,
     harness: AgentHarness,
   ): Promise<SolutionInstantiated> {
     // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs, the case
     // identifiers and the pipeline's case counter are all read and bumped under this one lock.
-    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    const organization = await lockCompany(tx, companyId);
+    if (!organization) throw new NotFoundError("Company not found", { companyId });
 
     /*
      * One pick per solution per company, checked under the company lock so two picks at once cannot both pass.
@@ -404,6 +437,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * A second pick derives the same slug and the same pipeline key from the same name, so it would fail on a
      * unique index with rows already written. The person reads the function they already have instead.
      */
+    if (!anyStrategyOn(solution, input.strategies ?? null)) {
+      throw new ValidationError("Keep at least one of these switched on, or the team has nothing to make", { field: "strategies" });
+    }
+
     const already = await findFunctionBySolution(tx, companyId, solution.key);
     if (already) {
       throw new ConflictError(`This company already runs ${solution.identity.name}, as ${already.name}`, { solutionKey: solution.key, businessFunctionId: already.id, businessFunctionSlug: already.slug });
@@ -421,7 +458,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Every instance of a role, because a skill goes to all of them. Both Editors write a video.
     const agentsOfRole = new Map<string, string[]>();
     let leadAgentId: string | null = null;
-    for (const hire of hiresOf(solution, values)) {
+    for (const hire of hiresOf(solution, values, input.strategies ?? null)) {
       const agent = await deps.agents.hireWithin(
         tx,
         companyId,
@@ -506,7 +543,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     const routineIds: string[] = [];
+    // A routine belonging to a strategy nobody switched on ships disabled: the team is not asked for work the
+    // person said they did not want.
+    const liveRoutines = routinesWanted(solution, input.strategies ?? null);
     for (const routine of solution.routines) {
+      const runs = routine.enabled && (liveRoutines === null || liveRoutines.has(routine.key));
       const owner = agentOfRole.get(routine.ownerRole) ?? null;
       // P3.3: a routine that reads numbers carries the keys and the page into every task it materialises.
       const reads = routine.reads.map((key) => measureOfKey.get(key)).filter((measure): measure is Measure => measure !== undefined);
@@ -521,9 +562,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           agentId: owner,
           projectId: null,
           priority: 0,
-          enabled: routine.enabled,
+          enabled: runs,
           skipWhenOpen: true,
-          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone }, enabled: routine.enabled },
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone }, enabled: runs },
         },
         actor,
       );
@@ -555,7 +596,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, measures: measureIds.length, skills: skillIds.length, stops: stopIds.length });
-    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, stopIds };
+    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, stopIds };
   }
 
   return {
@@ -572,7 +613,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * Picking a solution: a team, a function, its agents, its routines, its documents and its first work
      * items, on one transaction.
      */
-    async instantiate(companyId: string, solutionKey: string, input: SolutionInstantiate, actor: RequestActor): Promise<SolutionInstantiated> {
+    async instantiate(companyId: string, solutionKey: string, input: PickInput, actor: RequestActor): Promise<SolutionInstantiated> {
       const solution = solutionOr404(solutionKey);
       // Read before the transaction opens: the registry probes the machine for its recommended harness, and a
       // probe inside the transaction would hold the company lock while it ran.

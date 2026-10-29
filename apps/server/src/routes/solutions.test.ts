@@ -39,11 +39,11 @@ describe("GET /api/v1/solutions", () => {
     expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research"]));
   });
 
-  it("reads one entry with all thirteen parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all sixteen parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "identity", "key", "produces", "promises", "reports", "roles", "routines", "skills", "startingWork", "steps", "stopsAt", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "outputs", "produces", "promises", "reports", "roles", "routines", "skills", "startingWork", "steps", "stopsAt", "strategies", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -55,7 +55,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.agentIds).toHaveLength(6);
     expect(body.routineIds).toHaveLength(8);
     expect(body.documentIds).toHaveLength(4);
-    expect(body.caseIds).toHaveLength(7);
+    expect(body.caseIds).toHaveLength(2);
     expect(typeof body.teamId).toBe("string");
     expect(typeof body.businessFunctionId).toBe("string");
     expect(typeof body.pipelineId).toBe("string");
