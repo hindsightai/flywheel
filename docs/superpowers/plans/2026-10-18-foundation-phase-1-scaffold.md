@@ -1,5 +1,13 @@
 # Foundation Phase 1: Scaffold, Tooling, Compose, Config, Health, Design System — Implementation Plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status:** Implemented on branch `feat/foundation-phase-1`. Every task was reviewed for spec compliance and code quality, and the text below was kept in sync with each reviewed change, so it reads as the record of what shipped.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

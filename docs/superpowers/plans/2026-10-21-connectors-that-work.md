@@ -1,5 +1,13 @@
 # Connectors an agent can actually use — implementation plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** every service in the 1,621-connector catalogue can be connected, carries its real logo in both themes, and its tools are callable by an agent from a task.

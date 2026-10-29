@@ -1,5 +1,13 @@
 # P3: Governance and money — Implementation Plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status:** Complete. P3 shipped on `p3-governance-money`: approvals with typed subjects, comments and linked tasks; interactions in the task thread; budgets with reservations, incidents, and pause propagation; the priced cost ledger with summaries; trust presets with the low-trust boundary and quarantine; the decisions inbox; and P7 slice two (the supervisor). Three items the roadmap's P3 row listed were deferred rather than built, and the roadmap now says so: AI subscriptions and provider quota windows moved to P4 (they belong with the adapter that bills them), and principal grants and the `/decisions` queue pages moved to P6 (they need real roles and decision models).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

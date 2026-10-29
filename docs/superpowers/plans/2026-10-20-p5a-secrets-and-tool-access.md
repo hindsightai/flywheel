@@ -1,5 +1,13 @@
 # P5a: Secrets, the tool-access model, and enforcement — Implementation Plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status: Complete.** All fifteen tasks are done on branch `p5a-secrets-tool-access` (worktree `.worktrees/p5a`), cut from `main` at `9cd7a61`.
 
 **What shipped.** The secrets vault grew versions, rotation, bindings, usage and access events, provider configs, agent-raised proposals with approve and reject, and user secret definitions — and still has no endpoint, anywhere, that returns a stored value. The tool-access model shipped whole: applications, connections, catalogue entries with a derived effect the operator can correct, profiles with entries and bindings, policies with ordering, duplication and a test endpoint, grants and delegations, invocations and call events, an audit trail, approval-gated signed action requests, rate-limit counters, runtime slots and stdio templates. Enforcement is real rather than advisory because a tool call runs in the server process: `allowedToolClasses` is read before any allow, binding a write connection to a reviewed agent is refused in one sentence, the low-trust boundary carries its allowed secret bindings, and `HARNESS_SECRET_KEYS` is still six model-provider keys long with a test that fails if it grows. The agent sees its tools as dynamic MCP tools and can ask for a credential it has not got; the operator reads every decision on `/c/[slug]/apps`, `/c/[slug]/secrets` and `/c/[slug]/tools`, and answers the two new inbox decisions there.

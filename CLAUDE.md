@@ -18,6 +18,21 @@ or judge whether a screen is right, read:
 Do not use the words objective, key result, assumption, org proposal, workstream or Chief of Staff in
 new work. They name things we are removing.
 
+### The solution catalog program is the roadmap
+
+The Boss replaced the roadmap on 29 October 2026. Nothing agreed before it holds. Seven plan files
+are live, and `docs/superpowers/plans/README.md` lists them. Every other file in that directory
+carries a banner saying it is superseded.
+
+**The phase numbers collide.** The old roadmap ran P0 to P11e and the live one runs P0 to P6, so P1
+to P6 each name two different plans. `2026-10-19-p2-runtime-core.md` and
+`2026-10-28-p2-one-function-end-to-end.md` are both "the P2 plan". Name the file in full and check
+the date in it.
+
+Read a superseded plan only to learn why some code is the way it is. Never take work from one. The
+same goes for a spec: `2026-10-28-the-code-we-have.md` is a survey of the code on 28 October 2026,
+so check a claim in it against the code before you act on it.
+
 ## Writing
 
 This applies to everything you write: replies to the Boss, commit messages, code comments, prompts, skills, test

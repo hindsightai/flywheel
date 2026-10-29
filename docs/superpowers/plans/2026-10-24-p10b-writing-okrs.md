@@ -1,5 +1,13 @@
 # P10b: OKRs that hold — implementation plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status: built, 2026-10-24.** Sixteen tasks on `p10b/writing-okrs`, plus eight fixes of my own and two the live walk found. Gate green (typecheck, eslint 0 errors, token lint, every package suite, 797 web tests, three server shards, the scripts suite, the build). The walk is below.

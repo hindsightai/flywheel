@@ -1,5 +1,13 @@
 # Paperclip parity roadmap
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status:** P0, P1, P2, P3, P4a, P5a, **P5b (closed 2026-10-22; iMessage and voice deferred)**, P6a and **P6b (2026-10-22)** are shipped. **P5b was substantially done** — the catalogue, brand marks, browse, four aggregators, per-app status, connect-through-an-aggregator, six channels and both MCP gateways all landed on 2026-10-21 (see its section: the catalogue, the brand marks, browse, aggregator accounts over MCP OAuth, and connect-through-an-aggregator all landed on 2026-10-21; the gateways and every channel have not). **P7 (2026-10-22) is built as a supervisor agent on the operator's harness; its live drill is opt-in and not yet run.** **P4b's browser slice shipped 2026-10-23** (`2026-10-22-p4b-browsers-in-production.md`: launchers per environment, the browser image and relay, sessions as leases, the endpoint in the vault, caps and a pool, egress and minutes, the full browser view). The rest of P4b — adapters, the runtime images, the six providers, workspaces — is the remaining path to parity. P8 follows parity and is deliberately not designed yet. **P10a, the Chief of Staff and the orientation, shipped 2026-10-24** (`docs/superpowers/plans/2026-10-23-p10a-chief-of-staff-orientation.md`): a new company opens on a conversation with its Chief of Staff, who drafts the objective and key results and proposes the team that owns them; no CEO, no ONB-1.
 
 **Goal:** A feature-complete clone of Paperclip, branded as Hindsight OS, with Hindsight as the memory, trace, and artifact store underneath, that is easier to install and run than Paperclip and never makes the operator babysit stuck work.

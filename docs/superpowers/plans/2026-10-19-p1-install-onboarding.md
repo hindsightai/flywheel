@@ -1,5 +1,13 @@
 # P1: One-Command Install and Onboarding — Implementation Plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status:** Implemented and verified. Planned against main at `44c9847`; built on `p1-install-onboarding` on top of P0 and the P2 minimum, finished on 2026-10-19 with `pnpm check` green and `pnpm verify:install` — the scripted install from an empty home to a first completed run — passing. Every step below is ticked. Where the code and this plan disagree the code is right: **Deviations, as built** (below) is the whole list, and no code listing in this plan should be trusted over the file it describes.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

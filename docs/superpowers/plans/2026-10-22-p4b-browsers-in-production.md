@@ -1,5 +1,13 @@
 # P4b, browser slice: the browser in production — a dedicated VM, Docker, and Kubernetes sandboxes
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status: built 2026-10-23 on `p4b/browsers`, merged to `develop`.** Seven tasks, each a commit, each reviewed before the next started and the review's must-fix findings folded into the following commit (the sweep's starting grace, attached handles that detach rather than kill, attach by target id, a reaped lease reaching the session row, attach failures and the pool's names made replica-safe, billing from the running flip, a proxy URL that must parse, the relay's frame backpressure). Verified in Docker: the bare image starts a sandboxed Chromium under the shipped seccomp profile and answers DevTools through the relay; the full image streams frames of a real window and replays input. Not run here: the gated live Kubernetes test (`HOS_LIVE_KUBERNETES=1`), which needs a cluster the API can reach pod IPs in, so Task 5's "traffic leaves only through the gateway" acceptance is a manifest and a test, not an observation. The seven tasks below were planned 2026-10-22 after browsers parts 1 to 3 shipped; the detailed breakdown that follows them was written from the code on 2026-10-23 before the first commit. This is the browser section of P4b; the rest of P4b (the remaining harness adapters, the Docker agent-runtime image family, the other six sandbox providers, workspaces) is in the roadmap row and gets its own plan when it starts.
 
 **Why this is its own slice.** Chris: the browser cannot be limited to running on his laptop. A real production environment will have a dedicated VM for the control plane and sandboxes on Kubernetes, and the cloud will manage a large number of users. The target use cases are people and small businesses managing social media and building a YouTube channel with agents, in the cloud and in a production open-source deployment (today: one VM with every agent on it, as his Paperclip setup is). Everything below must hold in all three shapes.

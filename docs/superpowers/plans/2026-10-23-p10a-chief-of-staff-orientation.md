@@ -1,5 +1,13 @@
 # P10a: the Chief of Staff and the orientation — implementation plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status: built and merged to `develop` 2026-10-24** (merge 2f30e0d, walk fixes 9ca1f97). Seventeen tasks on `p10a/chief-of-staff`, each with a spec and a quality review; gate green (typecheck, eslint, token lint, every package suite, three server shards, the full web suite, the build); the live walk below done on the dev stack with a real Claude Code harness.

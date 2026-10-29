@@ -1,5 +1,13 @@
 # P2: Runtime core — Implementation Plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status:** Implemented on branch `p2-runtime-core` (seventeen task commits), planned against main at `06f55b4` (P0 merged: `agents.role`, no `draft` status, tasks default `todo`, migrations `0001_p0_roles_and_defaults` and `0002_p0_inbox_read_states`, inbox read states with `unread`/`unreadCount`, `repos/inbox.ts`, the role-picker hire dialog). `pnpm check` green; `HOS_HINDSIGHT_MODE=fake pnpm e2e` green (two specs); the gated live `claude_local` test green against the operator's own CLI. Outstanding: Task 17 Step 5's screenshot walkthrough of the nine stall causes (the inactivity causes need 5 and 15 minute waits and a browser session); the induced-pause cause is covered by the Playwright flow instead, and standing rule 3 was checked by grep over the built web output and `en.json`.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

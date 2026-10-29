@@ -1,5 +1,13 @@
 # P4a: Environments, the provider capability model, and two sandbox providers — Implementation Plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 **Status: Complete.** All thirteen tasks are done on branch `p4a-environments` (worktree `.worktrees/p4a`), cut from `main` at `3c21b8c`. Task 1 Step 7's typecheck sweep ran against that branch point and its thirteen findings are recorded under Task 1 and were applied inline to the tasks that own them.
 
 **What shipped.** An agent stopped being something that can only run as a child process on the operator's laptop. A company has **environments** — named places work runs — on three drivers behind one `ExecutionBackend` whose local implementation *is* `spawnWithStreams`, so the refactor that put the `process` adapter behind the seam changed no behaviour and the adapter no longer imports `node:child_process`. Every company gets a `Local` environment in its create transaction, marked default, with no field added to any form: an operator who never opens the Environments page sees no change at all. An agent carries an optional `environmentId`, settable on the agent page's "Where it runs" and nowhere else, filtered by what its harness actually declares and refused at both doors with `422 environment_unsupported_driver` when it is not. A run resolves its place, takes a lease, works, and releases it in the same `finally` as the key revoke; a provider that will not give one stops the run before the adapter is reached, with `environment_unavailable`, two retries thirty seconds apart, and one sentence naming the place and the agent. A lease is a row before it is a sandbox, and it snapshots the environment's name, provider and config at acquire time so the `environment-lease-reaper` can still tear down a sandbox whose environment has since been deleted. Two providers ship behind a capability model whose eight declarations are the only thing the operator's forms are generated from: **`kubernetes`**, the reference implementation, which needs no vendor account, and **`modal`**, with a live test against a real account skipped unless `HOS_LIVE_MODAL=1`. A credential is a vault key everywhere it is stored and a resolved value only in the provider call; `HARNESS_SECRET_KEYS` is still six keys long.

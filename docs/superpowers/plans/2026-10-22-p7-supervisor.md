@@ -1,5 +1,13 @@
 # P7: the supervisor — Implementation Plan
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status: built 2026-10-22 on branch `p7/supervisor` (W1–W6; the live drill is written and opt-in, not yet run — see "Live drill, recorded").** The first two drafts made the supervisor a set of rules over the blocked-reason codes with no model anywhere. Chris rejected the premise: his Paperclip supervisor is a Claude Code session that reads tasks, threads and transcripts to find where agents have broken down, and the breakdowns that cost time (an agent confidently doing the wrong thing, work marked done that was not done, two agents contradicting each other, a plan that stopped making sense) are not visible in any row. The "no LLM on the server" rule those drafts rested on was never a decision of his; it was an inference carried forward in the plans, and it is withdrawn. This draft makes the supervisor **a company agent on the operator's harness**, with the rules demoted to a cheap first pass that pages it and a set of bounds on what it may do.

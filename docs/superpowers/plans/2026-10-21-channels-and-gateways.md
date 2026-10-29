@@ -1,5 +1,13 @@
 # P5b, the rest: channels and gateways
 
+> **Superseded. Do not take work from this file.**
+>
+> It belongs to the roadmap that ran to 27 October 2026. The Boss replaced that roadmap on
+> 29 October 2026. The live one is `2026-10-28-p12-program.md`, phases P0 to P6.
+>
+> The phase numbers here collide with the live ones and mean something else. This file is a record
+> of why some code is the way it is. It is not a statement of what to build.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Steps use `- [ ]`.
 
 **Goal:** an agent can reach a person where that person already is, and an outside assistant can reach this company's tools. P5b's own review criterion — *"connect one aggregator and one channel and have an agent use each from a task"* — passes.
