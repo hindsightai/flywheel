@@ -61,6 +61,12 @@ export const ApiErrorCode = z.enum([
   "link_no_longer_valid",
   /** Browsers: the hosted-browser provider refused or could not be reached. */
   "browser_use",
+  /**
+   * P2.4. 416 from `GET /api/v1/assets/{assetId}/content`: the request named a byte range the file does not hold.
+   * A video player seeks by asking for a range, so the player has to be told the range was wrong rather than
+   * handed the wrong bytes.
+   */
+  "range_not_satisfiable",
 ]);
 
 export const ApiError = z

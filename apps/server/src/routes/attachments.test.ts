@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { assets } from "@hindsight-os/db";
-import { createCompany, createTask } from "../test/fixtures";
+import { createBusinessFunction, createCompany, createTask, createTeam, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -16,9 +17,10 @@ beforeEach(async () => {
 const base = () => `/api/v1/companies/${companyId}`;
 
 /** Upload goes as multipart, like the browser sends it; `ctx.request` takes a JSON body, so this is direct. */
-async function upload(filename: string, contentType: string, bytes = "hello"): Promise<Response> {
+async function upload(filename: string, contentType: string, bytes = "hello", fields: Record<string, string> = {}): Promise<Response> {
   const form = new FormData();
   form.set("file", new File([bytes], filename, { type: contentType }));
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
   return ctx.app.request(`${base()}/assets`, { method: "POST", body: form });
 }
 
@@ -116,6 +118,148 @@ describe("uploads", () => {
     const disposition = res.headers.get("content-disposition") ?? "";
     expect(disposition).not.toContain('";');
     expect(disposition.match(/filename=/g)).toHaveLength(1);
+  });
+});
+
+/**
+ * P2.4. The gate is the Boss watching a video and approving it, so the web route has to be able to send one.
+ * Without `as` the content type list refuses an 18 MB mp4, whatever its size.
+ */
+describe("deliverable uploads", () => {
+  const EIGHTEEN_MB = 18 * 1024 * 1024;
+
+  it("takes an 18 MB mp4 as a deliverable, and refuses the same file as an attachment", async () => {
+    const video = "v".repeat(EIGHTEEN_MB);
+    const asDeliverable = await upload("short.mp4", "video/mp4", video, { as: "deliverable" });
+    expect(asDeliverable.status).toBe(201);
+    expect(await asDeliverable.json()).toMatchObject({ filename: "short.mp4", contentType: "video/mp4", byteSize: EIGHTEEN_MB });
+
+    const asAttachment = await upload("short.mp4", "video/mp4", video);
+    expect(asAttachment.status).toBe(400);
+    // The content type list is what refuses it. 18 MB sits under the 25 MB attachment ceiling.
+    expect((await asAttachment.json()).error.details).toMatchObject({ field: "contentType" });
+  });
+
+  it("stores the digest of what it wrote, counting the bytes as they go past", async () => {
+    const video = "v".repeat(1024 * 1024);
+    const asset = await (await upload("one.mp4", "video/mp4", video, { as: "deliverable" })).json();
+    const [row] = await ctx.db.select().from(assets);
+    expect(row?.byteSize).toBe(video.length);
+    expect(row?.sha256).toBe(createHash("sha256").update(video).digest("hex"));
+    expect(asset.byteSize).toBe(video.length);
+  });
+
+  it("refuses an `as` it does not know", async () => {
+    expect((await upload("short.mp4", "video/mp4", "x", { as: "whatever" })).status).toBe(400);
+  });
+
+  /**
+   * One global number cannot be right for both a 58-second video and a PDF invoice, so the number is per
+   * deliverable type. A type only narrows the deliverable ceiling; it can never raise it.
+   */
+  describe("a type's own maxBytes", () => {
+    const typeWithLimit = async (maxBytes: number | null) => {
+      const teamId = (await createTeam(ctx, companyId)).id;
+      const fn = await createBusinessFunction(ctx, companyId, {
+        teamId,
+        name: "Generated Genius AI",
+        slug: `channel-${maxBytes ?? "none"}`,
+        traits: { reviewableOutput: true },
+        deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", maxBytes }],
+      });
+      const type = fn.deliverableTypes[0];
+      if (!type) throw new Error("the function has no deliverable type");
+      return type.id;
+    };
+
+    it("refuses a file over the type's number and takes one under it", async () => {
+      const deliverableTypeId = await typeWithLimit(1024 * 1024);
+      const over = await upload("big.mp4", "video/mp4", "v".repeat(2 * 1024 * 1024), { deliverableTypeId });
+      expect(over.status).toBe(400);
+      expect((await over.json()).error.details).toMatchObject({ field: "file", maxBytes: 1024 * 1024 });
+      expect(await ctx.db.select().from(assets)).toEqual([]);
+
+      const under = await upload("small.mp4", "video/mp4", "v".repeat(1000), { deliverableTypeId });
+      expect(under.status).toBe(201);
+    });
+
+    /** Naming a type is asking for the deliverable treatment: the type is what the file is for. */
+    it("lets a video through on the type alone, with no `as`", async () => {
+      const deliverableTypeId = await typeWithLimit(null);
+      expect((await upload("short.mp4", "video/mp4", "v".repeat(1000), { deliverableTypeId })).status).toBe(201);
+    });
+
+    it("leaves the deliverable ceiling in place when the type names no number", async () => {
+      const deliverableTypeId = await typeWithLimit(null);
+      const res = await upload("short.mp4", "video/mp4", "v".repeat(EIGHTEEN_MB), { deliverableTypeId });
+      expect(res.status).toBe(201);
+    });
+
+    it("refuses a type this company does not have", async () => {
+      const res = await upload("short.mp4", "video/mp4", "x", { deliverableTypeId: UNKNOWN_ID });
+      expect(res.status).toBe(404);
+      expect(await ctx.db.select().from(assets)).toEqual([]);
+    });
+  });
+});
+
+/** A `<video>` element cannot seek without these. The scrub bar does nothing when the server answers no range. */
+describe("ranges", () => {
+  const BODY = "0123456789abcdef";
+  const stored = async () => (await (await upload("clip.mp4", "video/mp4", BODY, { as: "deliverable" })).json()) as { id: string };
+  const get = (id: string, range?: string) => ctx.app.request(`/api/v1/assets/${id}/content`, range ? { headers: { range } } : undefined);
+
+  it("says it takes ranges, and serves the whole file when none is asked for", async () => {
+    const res = await get((await stored()).id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(res.headers.get("content-length")).toBe(String(BODY.length));
+    expect(res.headers.get("content-range")).toBeNull();
+    expect(await res.text()).toBe(BODY);
+  });
+
+  it("answers a range with a 206, the right bytes and the right Content-Range", async () => {
+    const res = await get((await stored()).id, "bytes=2-5");
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe(`bytes 2-5/${BODY.length}`);
+    expect(res.headers.get("content-length")).toBe("4");
+    expect(await res.text()).toBe("2345");
+  });
+
+  it("answers an open-ended range with the rest of the file", async () => {
+    const res = await get((await stored()).id, "bytes=10-");
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe(`bytes 10-15/${BODY.length}`);
+    expect(await res.text()).toBe("abcdef");
+  });
+
+  it("answers a suffix range with the last bytes", async () => {
+    const res = await get((await stored()).id, "bytes=-4");
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe(`bytes 12-15/${BODY.length}`);
+    expect(await res.text()).toBe("cdef");
+  });
+
+  it("refuses a range outside the file, and one it cannot read", async () => {
+    const id = (await stored()).id;
+    expect((await get(id, "bytes=100-200")).status).toBe(416);
+    expect((await get(id, "bytes=abc")).status).toBe(416);
+    const refused = await get(id, "bytes=100-200");
+    expect(await refused.json()).toMatchObject({ error: { code: "range_not_satisfiable", details: { totalBytes: BODY.length } } });
+  });
+
+  /** RFC 7233: a server ignores a range unit it does not understand. */
+  it("serves the whole file for a unit it does not understand", async () => {
+    const res = await get((await stored()).id, "items=0-4");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(BODY);
+  });
+
+  it("still refuses to execute as a page", async () => {
+    const res = await get((await stored()).id, "bytes=0-3");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-disposition")).toContain("attachment");
   });
 });
 

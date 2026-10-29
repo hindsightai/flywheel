@@ -1,11 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { assets, folderItems, folders, labels, newId, taskAttachments, taskLabels, tasks, type Database } from "@hindsight-os/db";
 import { slugify, type Actor, type Asset, type Folder, type FolderCreate, type FolderKind, type FolderPatch, type Label, type LabelCreate, type TaskAttachment } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError, RangeNotSatisfiableError, ValidationError } from "../errors";
+import { findDeliverableType } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 
 /**
@@ -52,6 +56,80 @@ export const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   txt: "text/plain", csv: "text/csv", md: "text/markdown", json: "application/json", zip: "application/zip",
 };
 
+/** `start` and `end` are both inclusive, the way a `Range` header and a `Content-Range` state them. */
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
+/**
+ * One `Range` header, read against the length of the file.
+ *
+ * A `<video>` element seeks by asking for a byte range. A server that answers no range makes the player pull
+ * 250 MB before it shows a frame. There are three answers, and they differ on purpose:
+ *
+ * - `null`: no range to serve, so the whole file goes out as a 200. A header in another unit, or one naming more
+ *   than one range, lands here, because RFC 7233 says a server ignores a range unit it does not understand and
+ *   this product serves one part per response.
+ * - a range: the bytes to serve as a 206.
+ * - a throw: the unit is bytes and the numbers are nonsense or outside the file, which is a 416.
+ */
+export function parseByteRange(header: string | null | undefined, totalBytes: number): ByteRange | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (!/^bytes=/i.test(trimmed)) return null;
+  const spec = trimmed.slice("bytes=".length).trim();
+  if (spec.includes(",")) return null;
+  const unsatisfiable = () => new RangeNotSatisfiableError("That part of the file does not exist", totalBytes);
+  const match = /^(\d*)-(\d*)$/.exec(spec);
+  if (!match) throw unsatisfiable();
+  const [, rawStart = "", rawEnd = ""] = match;
+  if (rawStart === "" && rawEnd === "") throw unsatisfiable();
+  if (totalBytes === 0) throw unsatisfiable();
+  // `bytes=-500` asks for the last 500 bytes, which is how a player reads a trailing index.
+  if (rawStart === "") {
+    const length = Number(rawEnd);
+    if (length === 0) throw unsatisfiable();
+    return { start: Math.max(0, totalBytes - length), end: totalBytes - 1 };
+  }
+  const start = Number(rawStart);
+  // `bytes=1000-` asks for everything from there on, and an end past the last byte is clamped rather than refused.
+  const end = rawEnd === "" ? totalBytes - 1 : Math.min(Number(rawEnd), totalBytes - 1);
+  if (start >= totalBytes || start > end) throw unsatisfiable();
+  return { start, end };
+}
+
+/** The bytes of one asset, as a stream. `range` is null when the whole file is going out. */
+export interface AssetContent {
+  stream: ReadableStream<Uint8Array>;
+  contentType: string;
+  filename: string | null;
+  /** The whole file, whatever `range` carries. This is the number `Content-Range` ends with. */
+  totalBytes: number;
+  range: ByteRange | null;
+}
+
+/** The whole file, when the caller already holds it. The agent's `hand_over` reads a file off disk and arrives here. */
+interface UploadBytes {
+  bytes: Uint8Array;
+}
+
+/** The file as it arrives. `byteSize` is the length the sender declared, checked before any byte is written. */
+interface UploadStream {
+  stream: ReadableStream<Uint8Array>;
+  byteSize: number;
+}
+
+export type UploadInput = {
+  filename: string | null;
+  contentType: string;
+  by: Actor | null;
+  /** Which ceiling and which content type list. An attachment by default, so every existing caller keeps what it had. */
+  as?: "attachment" | "deliverable";
+  /** The deliverable type this file is for. Its own `maxBytes` narrows the ceiling. */
+  deliverableTypeId?: string | null;
+} & (UploadBytes | UploadStream);
+
 export interface AttachmentServiceDeps {
   db: Database;
   /** Where the bytes go. Under the instance directory, never inside the repository. */
@@ -79,6 +157,92 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
     // Always this shape. Nothing anywhere returns a provider path, so nothing can be made to serve one.
     url: `/api/v1/assets/${row.id}/content`,
   });
+
+  // ---- the storage driver ----
+  //
+  // `assets.provider` names which driver stored a file and `local` is the only one today. These functions are
+  // the only code that knows what `local` means, so a second driver replaces them and nothing above changes.
+  // A driver that stores elsewhere answers the same three questions: where to put bytes, how long a stored file
+  // is, and how to open a byte range of it.
+
+  type AssetRow = typeof assets.$inferSelect;
+
+  function requireLocal(provider: string): void {
+    if (provider !== "local") throw new Error(`there is no storage driver for provider ${provider}`);
+  }
+
+  function objectPath(objectKey: string): string {
+    return join(deps.dataDir, "assets", objectKey);
+  }
+
+  /** How long the stored file is. Read from the store rather than the row, so a truncated file cannot be mis-served. */
+  async function sizeOf(row: AssetRow): Promise<number> {
+    requireLocal(row.provider);
+    const stats = await stat(objectPath(row.objectKey)).catch(() => null);
+    if (!stats) throw new NotFoundError("File not found", { assetId: row.id });
+    return stats.size;
+  }
+
+  function openObject(row: AssetRow, range: ByteRange | null): ReadableStream<Uint8Array> {
+    requireLocal(row.provider);
+    const path = objectPath(row.objectKey);
+    const node = range ? createReadStream(path, { start: range.start, end: range.end }) : createReadStream(path);
+    return Readable.toWeb(node) as ReadableStream<Uint8Array>;
+  }
+
+  /**
+   * Writes the bytes and returns their length and digest.
+   *
+   * The stream arm hashes and counts as the bytes go past, so nothing holds a second copy of a 250 MB video. A
+   * body that runs past the ceiling is cut off and the part-written file is removed. The declared length was
+   * already checked against the ceiling, so a longer body means the sender declared the wrong length.
+   */
+  async function putObject(objectKey: string, body: UploadBytes | UploadStream, maxBytes: number): Promise<{ byteSize: number; sha256: string }> {
+    const path = objectPath(objectKey);
+    const hash = createHash("sha256");
+    if ("bytes" in body) {
+      hash.update(body.bytes);
+      await writeFile(path, body.bytes);
+      return { byteSize: body.bytes.byteLength, sha256: hash.digest("hex") };
+    }
+    let byteSize = 0;
+    let overrun = false;
+    const measure = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        byteSize += chunk.byteLength;
+        if (byteSize > maxBytes) {
+          overrun = true;
+          done(new Error("the body is longer than it said"));
+          return;
+        }
+        hash.update(chunk);
+        done(null, chunk);
+      },
+    });
+    try {
+      await pipeline(Readable.fromWeb(body.stream as Parameters<typeof Readable.fromWeb>[0]), measure, createWriteStream(path));
+    } catch (err) {
+      await rm(path, { force: true });
+      if (overrun) throw new ValidationError("That file is too large", { field: "file", maxBytes });
+      throw err;
+    }
+    return { byteSize, sha256: hash.digest("hex") };
+  }
+
+  /**
+   * The ceiling this upload is held to.
+   *
+   * A deliverable type's own `maxBytes` only narrows it. One global number cannot be right for both a 58-second
+   * video and a PDF invoice, which is why the number is per type, but a type must not be able to raise what one
+   * upload may cost the disk.
+   */
+  async function ceilingFor(companyId: string, deliverable: boolean, deliverableTypeId: string | null): Promise<number> {
+    const ceiling = deliverable ? MAX_DELIVERABLE_BYTES : MAX_ASSET_BYTES;
+    if (!deliverableTypeId) return ceiling;
+    const type = await findDeliverableType(db, companyId, deliverableTypeId);
+    if (!type) throw new NotFoundError("Deliverable type not found", { field: "deliverableTypeId", deliverableTypeId });
+    return type.maxBytes === null ? ceiling : Math.min(ceiling, type.maxBytes);
+  }
 
   return {
     async listLabels(companyId: string): Promise<Label[]> {
@@ -141,19 +305,21 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
      * content type is checked against an allowlist before anything is written, so a rejected upload costs
      * no disk at all.
      */
-    async upload(companyId: string, input: { filename: string | null; contentType: string; bytes: Uint8Array; by: Actor | null; as?: "attachment" | "deliverable" }): Promise<Asset> {
+    async upload(companyId: string, input: UploadInput): Promise<Asset> {
       await requireCompany(companyId);
-      // An attachment by default, so every existing caller keeps the ceiling and the list it had.
-      const deliverable = input.as === "deliverable";
+      // An attachment by default, so every existing caller keeps the ceiling and the list it had. Naming a
+      // deliverable type is also asking for the deliverable treatment: the type is what the file is for.
+      const deliverableTypeId = input.deliverableTypeId ?? null;
+      const deliverable = input.as === "deliverable" || deliverableTypeId !== null;
       const allowed = deliverable ? DELIVERABLE_CONTENT_TYPES : ALLOWED_CONTENT_TYPES;
-      const maxBytes = deliverable ? MAX_DELIVERABLE_BYTES : MAX_ASSET_BYTES;
       if (!allowed.has(input.contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
-      if (input.bytes.byteLength > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
+      const maxBytes = await ceilingFor(companyId, deliverable, deliverableTypeId);
+      const declared = "bytes" in input ? input.bytes.byteLength : input.byteSize;
+      if (declared > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
       const id = newId();
       const objectKey = `${companyId}/${randomBytes(16).toString("hex")}`;
-      const directory = join(deps.dataDir, "assets", companyId);
-      await mkdir(directory, { recursive: true });
-      await writeFile(join(deps.dataDir, "assets", objectKey), input.bytes);
+      await mkdir(join(deps.dataDir, "assets", companyId), { recursive: true });
+      const stored = await putObject(objectKey, input, maxBytes);
       const [row] = await db
         .insert(assets)
         .values({
@@ -161,8 +327,8 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
           companyId,
           objectKey,
           contentType: input.contentType,
-          byteSize: input.bytes.byteLength,
-          sha256: createHash("sha256").update(input.bytes).digest("hex"),
+          byteSize: stored.byteSize,
+          sha256: stored.sha256,
           // Kept as a label only. It is never joined into a path, here or anywhere.
           originalFilename: input.filename,
           createdByKind: input.by?.kind ?? null,
@@ -173,14 +339,27 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       return toAsset(row);
     },
 
-    /** The bytes, by id. The key comes from the row, never from the request. */
-    async content(assetId: string): Promise<{ bytes: Buffer; contentType: string; filename: string | null }> {
+    /**
+     * The bytes, by id, as a stream. The key comes from the row, never from the request.
+     *
+     * A range is read off the header here rather than by the route, because the length of the file is known here
+     * and a range is only meaningful against it. One read of the store serves both a whole file and one part of
+     * it, so a video that seeks costs the same as a video that plays from the start.
+     */
+    async openContent(assetId: string, rangeHeader?: string | null): Promise<AssetContent> {
       const [row] = await db.select().from(assets).where(eq(assets.id, assetId)).limit(1);
       if (!row) throw new NotFoundError("File not found", { assetId });
-      const bytes = await readFile(join(deps.dataDir, "assets", row.objectKey)).catch(() => {
-        throw new NotFoundError("File not found", { assetId });
-      });
-      return { bytes, contentType: row.contentType, filename: row.originalFilename };
+      const totalBytes = await sizeOf(row);
+      const range = parseByteRange(rangeHeader, totalBytes);
+      return { stream: openObject(row, range), contentType: row.contentType, filename: row.originalFilename, totalBytes, range };
+    },
+
+    /** The whole file in memory, for the one caller that hands a small file straight back: the download ticket. */
+    async content(assetId: string): Promise<{ bytes: Buffer; contentType: string; filename: string | null }> {
+      const { stream, contentType, filename } = await this.openContent(assetId);
+      const chunks: Buffer[] = [];
+      for await (const chunk of Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0])) chunks.push(chunk as Buffer);
+      return { bytes: Buffer.concat(chunks), contentType, filename };
     },
 
     async attach(companyId: string, taskId: string, assetId: string, commentId: string | null): Promise<TaskAttachment> {

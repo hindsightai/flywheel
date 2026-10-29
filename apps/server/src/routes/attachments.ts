@@ -4,7 +4,7 @@ import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ValidationError } from "../errors";
 import type { AttachmentService } from "../services/attachments";
-import { MAX_ASSET_BYTES } from "../services/attachments";
+import { MAX_ASSET_BYTES, MAX_DELIVERABLE_BYTES } from "../services/attachments";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -28,8 +28,25 @@ const r = {
   taskLabels: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/labels", tags, summary: "A task's labels", request: { params: CompanyScopedIdParam }, responses: { 200: json("Labels", LabelList), 404: errorResponse("Task not found") } }),
   setTaskLabels: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tasks/{id}/labels", tags, summary: "Set a task's labels", request: { params: CompanyScopedIdParam, ...body(SetTaskLabels) }, responses: { 200: json("Labels", LabelList), 400: errorResponse("A label from another company"), 404: errorResponse("Task not found") } }),
 
-  upload: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/assets", tags, summary: "Upload a file", request: { params: CompanyIdParam }, responses: { 201: json("Asset", Asset), 400: errorResponse("Too large, or a kind we will not serve"), 404: errorResponse("Company not found") } }),
-  content: createRoute({ method: "get", path: "/api/v1/assets/{assetId}/content", tags, summary: "The bytes", request: { params: AssetParam }, responses: { 200: { description: "The file" }, 404: errorResponse("Not found") } }),
+  upload: createRoute({
+    method: "post",
+    path: "/api/v1/companies/{companyId}/assets",
+    tags,
+    summary: "Upload a file",
+    description:
+      "`multipart/form-data` with the file under `file`. Two optional fields go beside it. `as` is `attachment` or `deliverable`, and a deliverable gets the deliverable ceiling and the video and audio content types. `deliverableTypeId` names the type the file is for, and narrows the ceiling to that type's own `maxBytes`.",
+    request: { params: CompanyIdParam },
+    responses: { 201: json("Asset", Asset), 400: errorResponse("Too large, or a kind we will not serve"), 404: errorResponse("Company or deliverable type not found") },
+  }),
+  content: createRoute({
+    method: "get",
+    path: "/api/v1/assets/{assetId}/content",
+    tags,
+    summary: "The bytes",
+    description: "Answers a `Range` header with a 206 and a `Content-Range`, which is how a `<video>` element seeks.",
+    request: { params: AssetParam },
+    responses: { 200: { description: "The file" }, 206: { description: "The part of the file the request named" }, 404: errorResponse("Not found"), 416: errorResponse("That part of the file does not exist") },
+  }),
   listAttachments: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/attachments", tags, summary: "What is attached to a task", request: { params: CompanyScopedIdParam }, responses: { 200: json("Attachments", TaskAttachmentList), 404: errorResponse("Task not found") } }),
   attach: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/attachments", tags, summary: "Attach an uploaded file to a task", request: { params: CompanyScopedIdParam, ...body(z.object({ assetId: z.uuid(), commentId: z.uuid().nullable().default(null) })) }, responses: { 201: json("Attachment", TaskAttachment), 404: errorResponse("Task or file not found"), 409: errorResponse("Already attached") } }),
   detach: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/tasks/{id}/attachments/{attachmentId}", tags, summary: "Take a file off a task", request: { params: AttachParam }, responses: { 204: { description: "Detached" }, 404: errorResponse("Attachment not found") } }),
@@ -66,16 +83,37 @@ export function attachmentRoutes(deps: AttachmentRouteDeps) {
    *
    * Not base64 in a JSON body: a 25 MB file becomes 34 MB of string that has to be held in memory twice,
    * and every proxy in the path logs the first kilobyte of it.
+   *
+   * `as` says which ceiling and which content type list. Without it a video is refused on its content type,
+   * which is what blocked the review screen: the Boss watches a video and approves it, so the web has to be
+   * able to send one. The service holds the file to the deliverable type's own `maxBytes` after that.
    */
   app.openapi(r.upload, async (c) => {
     const { companyId } = c.req.valid("param");
     const form = await c.req.formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File)) throw new ValidationError("Send the file as multipart/form-data under `file`", { field: "file" });
-    if (file.size > MAX_ASSET_BYTES) throw new ValidationError("That file is too large", { field: "file", maxBytes: MAX_ASSET_BYTES });
+    const asked = form?.get("as");
+    if (asked !== null && asked !== undefined && asked !== "attachment" && asked !== "deliverable") {
+      throw new ValidationError("`as` is either attachment or deliverable", { field: "as" });
+    }
+    const as = asked === "deliverable" ? "deliverable" : "attachment";
+    const typeId = form?.get("deliverableTypeId");
+    const deliverableTypeId = typeof typeId === "string" && typeId !== "" ? typeId : null;
+    // The declared size, checked before the body is read, so a file over the ceiling costs no disk and no heap.
+    const ceiling = as === "deliverable" || deliverableTypeId !== null ? MAX_DELIVERABLE_BYTES : MAX_ASSET_BYTES;
+    if (file.size > ceiling) throw new ValidationError("That file is too large", { field: "file", maxBytes: ceiling });
     const actor = await deps.currentActor(c);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    return c.json(await attachments.upload(companyId, { filename: file.name || null, contentType: file.type, bytes, by: actor }), 201);
+    const asset = await attachments.upload(companyId, {
+      filename: file.name || null,
+      contentType: file.type,
+      stream: file.stream(),
+      byteSize: file.size,
+      by: actor,
+      as,
+      deliverableTypeId,
+    });
+    return c.json(asset, 201);
   });
 
   /**
@@ -83,17 +121,28 @@ export function attachmentRoutes(deps: AttachmentRouteDeps) {
    *
    * `Content-Disposition: attachment` on everything, and a `Content-Security-Policy` of `sandbox` beside
    * it: between them a file served from the product's own origin cannot execute as a page, whatever the
-   * content type says. The filename in the header is quoted and stripped of anything that could end the
-   * quoting — a header is parsed, and a name is a thing somebody chose.
+   * content type says. A browser applies neither to a `<video src>`, so a video still plays. The filename in
+   * the header is quoted and stripped of anything that could end the quoting. A header is parsed, and a name
+   * is a thing somebody chose.
+   *
+   * `Accept-Ranges` and the 206 are what let a player seek. Without them a `<video>` element has to pull the
+   * whole file before it shows a frame, and the scrub bar does nothing.
    */
   app.openapi(r.content, async (c) => {
-    const { bytes, contentType, filename } = await attachments.content(c.req.valid("param").assetId);
+    const { stream, contentType, filename, totalBytes, range } = await attachments.openContent(c.req.valid("param").assetId, c.req.header("range") ?? null);
     const safe = (filename ?? "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120);
     c.header("content-type", contentType);
     c.header("content-disposition", `attachment; filename="${safe}"`);
     c.header("content-security-policy", "sandbox; default-src 'none'");
     c.header("x-content-type-options", "nosniff");
-    return c.body(bytes as unknown as ArrayBuffer, 200);
+    c.header("accept-ranges", "bytes");
+    if (!range) {
+      c.header("content-length", String(totalBytes));
+      return c.body(stream, 200);
+    }
+    c.header("content-range", `bytes ${range.start}-${range.end}/${totalBytes}`);
+    c.header("content-length", String(range.end - range.start + 1));
+    return c.body(stream, 206);
   });
 
   app.openapi(r.listAttachments, async (c) => {

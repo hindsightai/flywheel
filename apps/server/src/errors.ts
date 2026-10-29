@@ -28,6 +28,17 @@ export class ValidationError extends DomainError {
 export class UnauthorizedError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) { super("unauthorized", 401, message, details); }
 }
+/**
+ * 416. The request named a byte range the file does not hold.
+ *
+ * `totalBytes` is on the error so a caller can say how long the file really is. A player that asks past the end
+ * has to learn it asked wrongly; handing it the last bytes instead would show the wrong frame.
+ */
+export class RangeNotSatisfiableError extends DomainError {
+  constructor(message: string, readonly totalBytes: number) {
+    super("range_not_satisfiable", 416, message, { totalBytes });
+  }
+}
 /** `details.code = "run_not_active"` or `"missing_claim"` answers that code; the status stays 403. */
 export class ForbiddenError extends DomainError {
   constructor(message: string, details?: Record<string, unknown>) {
