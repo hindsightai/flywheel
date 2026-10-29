@@ -94,6 +94,13 @@ export const KpiReading = z
     unit: MeasureUnit,
     /** What supplies the number, named: `YouTube Studio`. */
     from: z.string(),
+    /**
+     * What the measure declares reads it: a connector, a count, an agent's word, or a page in the browser.
+     *
+     * A tile nothing has read says what would fill it from this alone, so a screen needs no second request to
+     * the measures route. Optional in the shape and always present in a response.
+     */
+    measureSource: ReportSource.optional(),
     reading: KpiEvaluation,
   })
   .meta({ id: "KpiReading" });

@@ -1,0 +1,2 @@
+ALTER TABLE "hindsight_os"."measures" ADD COLUMN "origin" text;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."measures" ADD CONSTRAINT "measures_browser_origin" CHECK ("hindsight_os"."measures"."source" <> 'browser' or "hindsight_os"."measures"."origin" is not null);

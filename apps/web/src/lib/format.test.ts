@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatMoney } from "./format";
+import { formatDate, formatDateTime, formatMeasureValue, formatMoney } from "./format";
 
 /**
  * Two kinds of value that look alike and must not be treated alike.
@@ -33,5 +33,21 @@ describe("formatting a time", () => {
   it("formats cents as money, and rounds only for display", () => {
     expect(formatMoney(1000)).toBe("$10.00");
     expect(formatMoney(1.6825)).toBe("$0.02");
+  });
+});
+
+/**
+ * A measure's unit decides how its value reads. A percent must never render as a count.
+ *
+ * A percent fact carries percent points, because the page it was read from reports percent points: YouTube
+ * Studio shows 74.3%, and the fact stores 74.3.
+ */
+describe("formatting a measure", () => {
+  it("renders each unit in its own form", () => {
+    expect(formatMeasureValue(22_140, "count")).toBe("22,140");
+    expect(formatMeasureValue(74.32, "percent")).toBe("74.3%");
+    expect(formatMeasureValue(1000, "money_cents")).toBe("$10.00");
+    expect(formatMeasureValue(35, "seconds")).toBe("35s");
+    expect(formatMeasureValue(95, "seconds")).toBe("1m 35s");
   });
 });

@@ -18,7 +18,7 @@ beforeEach(async () => {
   const measure = await ctx.services.facts.define(
     companyId,
     functionId,
-    MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", readAtClock: "07:00" }),
+    MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }),
   );
   measureId = measure.id;
   await ctx.services.kpis.define(companyId, functionId, KpiDefine.parse({ key: "video-views", name: "Video views", measureId, windowDays: 30 }));
@@ -41,6 +41,8 @@ describe("GET .../business-functions/{id}/kpis", () => {
       measureName: "Video views",
       unit: "count",
       from: "YouTube Studio",
+      // What is meant to read it, so a tile with no reading says what would fill it without a second request.
+      measureSource: "browser",
       kpi: { name: "Video views", windowDays: 30, combine: "latest", target: null, position: 0 },
       reading: { value: 22_140, source: "browser", verified: true, factCount: 1 },
     });
@@ -52,6 +54,8 @@ describe("GET .../business-functions/{id}/kpis", () => {
     expect(res.status).toBe(200);
     // Never zero. The screen says this number has never been read.
     expect(body.items[0]!.reading).toEqual({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
+    // The tile still says what would fill it: a page in the browser.
+    expect(body.items[0]!.measureSource).toBe("browser");
   });
 
   it("answers an empty list for a function that reports nothing, and 404 for a company that does not exist", async () => {
@@ -66,6 +70,6 @@ describe("GET .../business-functions/{id}/kpis", () => {
   it("names the measures the function reports, and what reads each one", async () => {
     const res = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${functionId}/measures`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ items: [{ key: "video-views", source: "browser", from: "YouTube Studio", readAtClock: "07:00" }] });
+    expect(await res.json()).toMatchObject({ items: [{ key: "video-views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }] });
   });
 });

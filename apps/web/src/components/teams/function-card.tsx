@@ -74,7 +74,8 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
         <dd className="min-w-0 truncate text-foreground">{approver}</dd>
       </dl>
 
-      <KpiTiles reports={solution.data?.reports ?? []} />
+      {/* This function's own numbers. Four cards side by side keep four rows of tiles, and nothing adds them. */}
+      <KpiTiles functionId={fn.id} />
 
       <p className="text-[12px] text-muted-foreground">{t("publishedCount", { count: published })}</p>
     </article>

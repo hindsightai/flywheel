@@ -545,7 +545,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * P3: the numbers. `facts` holds the measures and their readings; `kpis` reads them over a window. Picking a
    * solution writes both, so they are built before the solution service that writes through them.
    */
-  const facts = createFactService({ db: deps.db, log: deps.log });
+  // P3.3: a fact says `browser` only when a live browser of that agent is on the page the measure names. The
+  // browser service is the only thing that can read a page's origin, so `facts` takes it.
+  const facts = createFactService({ db: deps.db, log: deps.log, browsers });
   const kpis = createKpiService({ db: deps.db, log: deps.log });
   /**
    * P2: picking a solution. Built on the seven services it writes through, because the whole pick is one

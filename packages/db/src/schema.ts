@@ -5159,6 +5159,14 @@ export const measures = hos.table(
     unit: measureUnit("unit").notNull().default("count"),
     source: reportSource("source").notNull(),
     fromName: text("from_name").notNull().default(""),
+    /**
+     * The page the number is read on, as `https://studio.youtube.com`. Null for every source but `browser`.
+     *
+     * The server compares it to the origin the agent's browser is on now, and writes a fact saying `browser`
+     * only when the two match. The check below is what keeps `browser` provable: a row that declares `browser`
+     * and names no page would be a source nothing could check.
+     */
+    origin: text("origin"),
     /** The time of day it is read, as `07:00`. Null for a number counted from our own rows. */
     readAtClock: text("read_at_clock"),
     /** The zone that time of day is read in. The function's own promise supplies it; `UTC` when it has none. */
@@ -5166,7 +5174,11 @@ export const measures = hos.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("measures_function_key_uq").on(t.businessFunctionId, t.key), index("measures_company_idx").on(t.companyId)],
+  (t) => [
+    uniqueIndex("measures_function_key_uq").on(t.businessFunctionId, t.key),
+    index("measures_company_idx").on(t.companyId),
+    check("measures_browser_origin", sql`${t.source} <> 'browser' or ${t.origin} is not null`),
+  ],
 );
 
 /**

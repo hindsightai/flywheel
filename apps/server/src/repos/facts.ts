@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
-import { facts, kpis, measures, type Executor } from "@hindsight-os/db";
+import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
+import { cases, facts, kpis, measures, type Executor } from "@hindsight-os/db";
 import type { Actor, Fact, Kpi, Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
@@ -22,6 +22,7 @@ export function toMeasure(row: MeasureRow): Measure {
     unit: row.unit,
     source: row.source,
     from: row.fromName,
+    origin: row.origin,
     readAtClock: row.readAtClock,
     timezone: row.timezone,
     createdAt: row.createdAt.toISOString(),
@@ -125,6 +126,15 @@ export async function listFactsOfMeasure(db: Executor, companyId: string, measur
     .from(facts)
     .where(and(eq(facts.companyId, companyId), eq(facts.measureId, measureId)))
     .orderBy(desc(facts.readAt));
+}
+
+/** The work items of one function that are resolved. The one count P3 can take from our own rows. */
+export async function countResolvedCases(db: Executor, companyId: string, functionId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(cases)
+    .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), eq(cases.status, "resolved")));
+  return row?.n ?? 0;
 }
 
 export async function insertKpi(db: Executor, row: NewKpiRow): Promise<KpiRow> {

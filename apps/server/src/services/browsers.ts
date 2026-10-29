@@ -115,6 +115,14 @@ export function providerOf(row: Pick<ToolConnectionRow, "config">): BrowserProvi
   if (url === LOCAL_BROWSER_URL) return "self_hosted";
   return null;
 }
+/** One URL as its origin, or null for text that is not a URL. Two origins are compared through this. */
+export function originOrNull(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
 const Ref = z.string().regex(/^e\d{1,4}$/, "a ref looks like e12");
 const LocalStartArgs = z.object({ url: z.string().url().optional(), identityId: z.string().min(1).max(200).optional(), profileId: z.string().min(1).max(200).optional() });
@@ -1579,6 +1587,35 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       else if (!settings.allowedProfileIds.includes(identity.id)) await db.update(browserSettings).set({ allowedProfileIds: [...settings.allowedProfileIds, identity.id], updatedAt: now }).where(eq(browserSettings.connectionId, s.connectionId));
       return identityView(updated!);
     },
+    /**
+     * Proof that an agent is on a page now (P3.3): the fact store asks before it writes a fact saying `browser`.
+     *
+     * True only when this agent holds a live session whose browser is on that origin now. The server never
+     * takes the caller's word. Three answers are false: no live session, no handle this replica can build,
+     * and a browser on another origin. The fact then records `agent`.
+     *
+     * A hosted browser answers false. Its pages are driven at the provider, so nothing here reads the origin.
+     */
+    async readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> {
+      const wanted = originOrNull(origin);
+      if (!wanted) return false;
+      const rows = await db
+        .select()
+        .from(browserSessions)
+        .where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.agentId, agentId), inArray(browserSessions.status, LIVE)));
+      for (const s of rows) {
+        // A handle this replica cannot build proves nothing. The next session of the same agent gets its turn.
+        const handle = await handleFor(s).catch(() => null);
+        if (!handle) continue;
+        const current = await handle.currentOrigin().catch(() => null);
+        if (current && originOrNull(current) === wanted) {
+          log.info("a browser proved where a number was read", { companyId, agentId, sessionId: s.id, origin: wanted });
+          return true;
+        }
+      }
+      return false;
+    },
+
     /** For the attention feed: every saved login a person needs to renew. */
     async needingSignIn(companyId: string): Promise<Array<{ id: string; connectionId: string; name: string; since: string }>> {
       const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.status, "needs_sign_in")));

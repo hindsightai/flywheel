@@ -1,7 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { Fact, FactRecord, Measure, MeasureDefine, ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { RequestActor } from "../auth/current-actor";
 import { findCompanyById } from "../repos/companies";
@@ -10,7 +10,25 @@ import * as repo from "../repos/facts";
 export interface FactServiceDeps {
   db: Database;
   log: Logger;
+  /**
+   * P3.3: what proves a reading happened in the browser.
+   *
+   * The fact store asks whether this agent holds a live browser on the page the measure names. Absent, every
+   * agent-written fact records `agent`, which is what the server does when it cannot prove anything better.
+   */
+  browsers?: { readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> };
 }
+
+/**
+ * The counts this server can take from its own rows, by measure key.
+ *
+ * `recount` writes a fact from one of these. A measure whose key is not here is refused with a sentence,
+ * because a count nobody wrote is not a zero. The YouTube solution calls none of them: its three numbers are
+ * read on a page. The table is here so an order to cash or an SRE solution adds a row rather than a service.
+ */
+const COUNTS: Record<string, (db: Database, companyId: string, functionId: string) => Promise<number>> = {
+  "work-items-resolved": (db, companyId, functionId) => repo.countResolvedCases(db, companyId, functionId),
+};
 
 /**
  * The fact store: the measures a function reports, and the readings of them.
@@ -22,8 +40,9 @@ export interface FactServiceDeps {
  * newest reading could disagree, and a redraft destroyed the history.
  *
  * The server decides a fact's source. The caller says what the number is and when it was true; what read it
- * comes from who wrote it. An agent writing through the API gets `agent` whatever its body says. Server code
- * that counted the number itself passes `count`, and a reading taken in the browser passes `browser`.
+ * comes from who wrote it and from what the server can prove. An agent writing through the API gets `agent`
+ * whatever its body says, unless its browser is open on the page the measure names: then the fact says
+ * `browser`. `recount` counts our own rows and writes `count`.
  */
 export function createFactService(deps: FactServiceDeps) {
   const { db, log } = deps;
@@ -34,6 +53,11 @@ export function createFactService(deps: FactServiceDeps) {
 
   /** One measure, from one REPORTS line. The key names it inside its function and may be used once. */
   async function defineWithin(tx: Executor, companyId: string, functionId: string, input: MeasureDefine): Promise<Measure> {
+    // The page is what makes `browser` provable, so a measure that declares `browser` names one. The table
+    // carries the same check, and `MeasureDefine` refuses it too: the invariant holds at all three.
+    if (input.source === "browser" && !input.origin) {
+      throw new ValidationError("A number read in the browser names the page it is read on", { field: "origin" });
+    }
     try {
       const row = await repo.insertMeasure(tx, {
         id: newId(),
@@ -44,6 +68,7 @@ export function createFactService(deps: FactServiceDeps) {
         unit: input.unit,
         source: input.source,
         fromName: input.from,
+        origin: input.origin,
         readAtClock: input.readAtClock,
         timezone: input.timezone,
       });
@@ -55,12 +80,30 @@ export function createFactService(deps: FactServiceDeps) {
   }
 
   /**
+   * What an agent's reading records.
+   *
+   * `agent`, unless the server can prove better. A measure that declares `browser` names the page it is read
+   * on. The browser service then says whether this agent holds a live browser on that page now. It answers
+   * from the session rows and from the browser, never from the request.
+   *
+   * Three answers record `agent`: a measure that declares another source, a writer that is not an agent, and
+   * a browser that is somewhere else. `report_key_result` took `source: "platform"` from its caller and
+   * checked nothing. This is the check.
+   */
+  async function sourceForAgent(companyId: string, actor: RequestActor, measure: repo.MeasureRow): Promise<ReportSource> {
+    if (measure.source !== "browser" || !measure.origin) return "agent";
+    if (actor.kind !== "agent") return "agent";
+    if (!deps.browsers) return "agent";
+    return (await deps.browsers.readsOrigin(companyId, actor.id, measure.origin)) ? "browser" : "agent";
+  }
+
+  /**
    * One reading, written down.
    *
-   * `source` comes from the caller inside the server and never from a request body. The route passes `agent`,
-   * because an agent is the only writer the API has.
+   * `source` comes from the caller inside the server and never from a request body. The route passes what
+   * `sourceForAgent` decided, and server code that counted a number itself passes `count`.
    */
-  async function recordWithin(tx: Executor, companyId: string, input: FactRecord, actor: RequestActor, source: ReportSource): Promise<Fact> {
+  async function recordWithin(tx: Executor, companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
     const measure = await repo.findMeasure(tx, companyId, input.measureId);
     if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
     const row = await repo.insertFact(tx, {
@@ -75,8 +118,9 @@ export function createFactService(deps: FactServiceDeps) {
       sampleSize: input.sampleSize,
       source,
       readAt: new Date(input.readAt),
-      recordedByKind: actor.kind,
-      recordedById: actor.id,
+      // Null for a fact nobody is behind: a count the server took from its own rows.
+      recordedByKind: actor?.kind ?? null,
+      recordedById: actor?.id ?? null,
     });
     log.info("fact recorded", { companyId, measureId: measure.id, measureKey: measure.key, source, readAt: row.readAt.toISOString() });
     return repo.toFact(row);
@@ -86,10 +130,51 @@ export function createFactService(deps: FactServiceDeps) {
     defineWithin,
     recordWithin,
 
-    /** One reading, on its own transaction. */
-    async record(companyId: string, input: FactRecord, actor: RequestActor, source: ReportSource): Promise<Fact> {
+    /** One reading, on its own transaction. The caller inside the server names the source. */
+    async record(companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
       await requireCompany(companyId);
       return db.transaction((tx) => recordWithin(tx, companyId, input, actor, source));
+    },
+
+    /**
+     * One reading posted through the API. The server decides the source and the writer only says the number.
+     *
+     * The decision comes before the transaction opens. Proving a browser read talks to a browser. A
+     * transaction held open across that call holds its rows for as long as the page takes to answer.
+     */
+    async recordByAgent(companyId: string, input: FactRecord, actor: RequestActor): Promise<Fact> {
+      await requireCompany(companyId);
+      const measure = await repo.findMeasure(db, companyId, input.measureId);
+      if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
+      const source = await sourceForAgent(companyId, actor, measure);
+      return db.transaction((tx) => recordWithin(tx, companyId, input, actor, source));
+    },
+
+    /**
+     * One reading counted from our own rows.
+     *
+     * A count measure needs no reader: the number is in this database already. `COUNTS` holds the count,
+     * keyed by the measure's key, so adding one is a line there. A measure this server cannot count is
+     * refused with a sentence. A zero would read as "nothing happened" when nobody counted.
+     *
+     * Nothing in P3 calls this for YouTube. Its three numbers are read on a page.
+     */
+    async recount(companyId: string, measureId: string): Promise<Fact> {
+      await requireCompany(companyId);
+      const measure = await repo.findMeasure(db, companyId, measureId);
+      if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId });
+      if (measure.source !== "count") {
+        throw new ValidationError(`${measure.name} is read from ${measure.fromName}, so this server does not count it`, { field: "measureId" });
+      }
+      const counter = COUNTS[measure.key];
+      if (!counter) {
+        throw new ValidationError(`This server has no count for ${measure.key}, so there is no number to write`, { field: "measureId" });
+      }
+      const value = await counter(db, companyId, measure.businessFunctionId);
+      const readAt = new Date().toISOString();
+      return db.transaction((tx) =>
+        recordWithin(tx, companyId, { measureId: measure.id, caseId: null, value, dimensions: {}, sampleSize: null, readAt }, null, "count"),
+      );
     },
 
     async define(companyId: string, functionId: string, input: MeasureDefine): Promise<Measure> {

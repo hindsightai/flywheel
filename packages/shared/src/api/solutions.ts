@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentRole, HOW_YOU_WORK } from "../domain/roles";
-import { Slug } from "../domain/slug";
+import { Slug, slugify } from "../domain/slug";
 import { ClockTime, CommitmentUpsert, DeliverableField, FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { CaseAsk } from "./cases";
 
@@ -125,10 +125,21 @@ export const SolutionReport = z
     source: ReportSource,
     /** What supplies it, named: `YouTube Studio`, or `deal rows`. */
     from: z.string().min(1).max(120),
+    /**
+     * The page the number is read on, as a URL. Null for every source but `browser`.
+     *
+     * The server compares this to the origin the agent's browser is on now, and records `browser` only when the
+     * two match. So a `browser` line names the page, and a source nothing can check cannot be declared.
+     */
+    origin: z.url().max(2048).nullable().default(null),
     /** The time of day it is read. Null for a number counted from our own rows. */
     readAt: ClockTime.nullable().default(null),
     /** What it is measured in. The tile formats on this, so a percent never renders as a count. */
     unit: MeasureUnit.default("count"),
+  })
+  .refine((report) => report.source !== "browser" || report.origin !== null, {
+    message: "A number read in the browser names the page it is read on",
+    path: ["origin"],
   })
   .meta({ id: "SolutionReport" });
 export type SolutionReport = z.infer<typeof SolutionReport>;
@@ -218,6 +229,13 @@ export const SolutionRoutine = z
     ownerRole: Slug,
     /** What one run does. It becomes the routine's instructions. */
     instruction: z.string().min(1).max(50_000),
+    /**
+     * The measure keys this run reads, if any. A key is the slug of a REPORTS line's name.
+     *
+     * The run's task names each key and the page to read it on, so the agent posts one fact per key. A routine
+     * that reads no number leaves this empty.
+     */
+    reads: z.array(Slug).max(20).default([]),
     /** False for a routine that ships paused. */
     enabled: z.boolean().default(true),
   })
@@ -344,8 +362,11 @@ export const Solution = z
     solution.skills.forEach((skill, index) => {
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
     });
+    // A REPORTS line's key is the slug of its name, which is what a routine's `reads` names.
+    const reportKeys = new Set(solution.reports.map((report) => slugify(report.name)));
     solution.routines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
+      for (const key of routine.reads) if (!reportKeys.has(key)) at(["routines", index, "reads"], `No number called ${key}`);
     });
     solution.documents.forEach((doc, index) => {
       for (const role of doc.writtenByRoles) if (!roleKeys.has(role)) at(["documents", index, "writtenByRoles"], `No role called ${role}`);

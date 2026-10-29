@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { facts } from "@hindsight-os/db";
-import { MeasureDefine, type MeasureDefineInput } from "@hindsight-os/shared";
+import { CaseCreate, MeasureDefine, type MeasureDefineInput } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -27,6 +27,7 @@ const videoViews = (over: Partial<MeasureDefineInput> = {}): MeasureDefineInput 
   unit: "count",
   source: "browser",
   from: "YouTube Studio",
+  origin: "https://studio.youtube.com",
   readAtClock: "07:00",
   timezone: "America/Chicago",
   ...over,
@@ -34,6 +35,9 @@ const videoViews = (over: Partial<MeasureDefineInput> = {}): MeasureDefineInput 
 
 /** Through the shape the route parses, so a test gets the defaults a request would get. */
 const define = (over: Partial<MeasureDefineInput> = {}) => ctx.services.facts.define(companyId, functionId, MeasureDefine.parse(videoViews(over)));
+
+/** One work item in the function, for the count `recount` takes from our own rows. */
+const caseIn = (businessFunctionId: string, title: string) => CaseCreate.parse({ title, businessFunctionId });
 
 describe("defining a measure", () => {
   it("keeps the name, the unit, what reads it and the time of day", async () => {
@@ -46,9 +50,24 @@ describe("defining a measure", () => {
       unit: "count",
       source: "browser",
       from: "YouTube Studio",
+      origin: "https://studio.youtube.com",
       readAtClock: "07:00",
       timezone: "America/Chicago",
     });
+  });
+
+  /**
+   * What keeps `browser` provable.
+   *
+   * The server grants `browser` by comparing the page the measure names to the origin the agent's browser is
+   * on. A measure that declares `browser` and names no page could never be checked, so three places refuse
+   * it: the shape, this service, and the table's own check.
+   */
+  it("refuses a number read in the browser that names no page", async () => {
+    expect(MeasureDefine.safeParse(videoViews({ origin: null })).success).toBe(false);
+    await expect(
+      ctx.services.facts.define(companyId, functionId, { ...MeasureDefine.parse(videoViews()), origin: null }),
+    ).rejects.toMatchObject({ status: 400, details: { field: "origin" } });
   });
 
   it("names each measure once per function", async () => {
@@ -94,9 +113,37 @@ describe("recording a fact", () => {
   });
 
   it("carries a label and a sample size, which an A/B test needs and nothing else does yet", async () => {
-    const measure = await define({ key: "signups", name: "Signups", source: "count", from: "signup rows", readAtClock: null });
+    const measure = await define({ key: "signups", name: "Signups", source: "count", from: "signup rows", origin: null, readAtClock: null });
     const fact = await ctx.services.facts.record(companyId, { measureId: measure.id, caseId: null, value: 2.8, dimensions: { variant: "B" }, sampleSize: 4_120, readAt: "2026-10-28T12:00:00.000Z" }, operator, "count");
     expect(fact).toMatchObject({ value: 2.8, dimensions: { variant: "B" }, sampleSize: 4_120 });
+  });
+
+  it("counts our own rows and says a count read it", async () => {
+    const measure = await define({ key: "work-items-resolved", name: "Work items resolved", source: "count", from: "our own work items", origin: null, readAtClock: null });
+    const first = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Publish the Tuesday short"), operator);
+    await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Publish the Wednesday short"), operator);
+    await ctx.services.pipelines.resolve(companyId, first.id, "Published", operator);
+    const fact = await ctx.services.facts.recount(companyId, measure.id);
+    // One of the two work items is resolved, and nobody is behind the number: the server counted it.
+    expect(fact).toMatchObject({ measureId: measure.id, value: 1, source: "count", recordedBy: null });
+  });
+
+  /** Never a zero. A zero reads as "nothing happened" when the truth is "nobody counted". */
+  it("refuses a recount of a measure it has no count for, with a sentence", async () => {
+    const measure = await define({ key: "invoices-paid", name: "Invoices paid", source: "count", from: "invoice rows", origin: null, readAtClock: null });
+    await expect(ctx.services.facts.recount(companyId, measure.id)).rejects.toMatchObject({
+      status: 400,
+      message: "This server has no count for invoices-paid, so there is no number to write",
+    });
+    expect(await ctx.services.facts.listFacts(companyId, measure.id)).toEqual([]);
+  });
+
+  it("refuses a recount of a number that is read on a page", async () => {
+    const measure = await define();
+    await expect(ctx.services.facts.recount(companyId, measure.id)).rejects.toMatchObject({
+      status: 400,
+      message: "Video views is read from YouTube Studio, so this server does not count it",
+    });
   });
 
   it("refuses a measure from another company, naming the field", async () => {

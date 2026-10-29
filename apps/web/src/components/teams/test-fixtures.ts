@@ -1,4 +1,4 @@
-import type { Artifact, BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Solution, Team, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
 import { api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow } from "@/components/cases/test-fixtures";
@@ -16,6 +16,18 @@ export const functionIds = {
 export const typeIds = {
   shortVideo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f21",
   factSheet: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f22",
+};
+
+export const measureIds = {
+  views: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa1",
+  watched: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa2",
+  engaged: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa3",
+};
+
+export const kpiIds = {
+  views: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fb1",
+  watched: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fb2",
+  engaged: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fb3",
 };
 
 export const deliverableCaseId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31";
@@ -164,21 +176,106 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     ...overrides,
   }) as Solution;
 
+export const measure = (overrides: Partial<Measure> = {}): Measure => ({
+  id: measureIds.views,
+  companyId: ids.company,
+  businessFunctionId: functionIds.shorts,
+  key: "video-views",
+  name: "Video views",
+  unit: "count",
+  source: "browser",
+  from: "YouTube Studio",
+  // A number read in the browser names the page it is read on. The other three sources have no page.
+  origin: "https://studio.youtube.com",
+  readAtClock: "07:00",
+  timezone: "America/Chicago",
+  createdAt: at,
+  updatedAt: at,
+  ...overrides,
+});
+
+export const kpi = (overrides: Partial<Kpi> = {}): Kpi => ({
+  id: kpiIds.views,
+  companyId: ids.company,
+  businessFunctionId: functionIds.shorts,
+  key: "video-views",
+  name: "Video views",
+  measureId: measureIds.views,
+  windowDays: 7,
+  combine: "latest",
+  ratioDenominatorMeasureId: null,
+  dependsOn: [],
+  target: null,
+  position: 0,
+  createdAt: at,
+  updatedAt: at,
+  ...overrides,
+});
+
+/**
+ * One tile's worth of server answer: the KPI, the measure behind it, and what it reads.
+ *
+ * The reading defaults to the state every tile is in before a fact is written: a null value, no time, and
+ * unverified. A test that wants a number passes its own reading.
+ */
+export const kpiReading = (overrides: Partial<KpiReading> = {}): KpiReading => ({
+  kpi: kpi(),
+  measureKey: "video-views",
+  measureName: "Video views",
+  unit: "count",
+  from: "YouTube Studio",
+  reading: { value: null, readAt: null, source: null, verified: false, factCount: 0 },
+  ...overrides,
+});
+
+/** The three numbers the YouTube solution declares: two read from a page, one counted from our own rows. */
+export const youtubeMeasures = (): Measure[] => [
+  measure(),
+  measure({ id: measureIds.watched, key: "average-percent-watched", name: "Average percent watched", unit: "percent" }),
+  measure({ id: measureIds.engaged, key: "engaged-views", name: "Engaged views", source: "count", from: "video rows", origin: null, readAtClock: null }),
+];
+
+export const youtubeReadings = (): KpiReading[] => [
+  kpiReading(),
+  kpiReading({ kpi: kpi({ id: kpiIds.watched, key: "average-percent-watched", name: "Average percent watched", measureId: measureIds.watched, position: 1 }), measureKey: "average-percent-watched", measureName: "Average percent watched", unit: "percent" }),
+  kpiReading({ kpi: kpi({ id: kpiIds.engaged, key: "engaged-views", name: "Engaged views", measureId: measureIds.engaged, position: 2 }), measureKey: "engaged-views", measureName: "Engaged views", from: "video rows" }),
+];
+
 /**
  * Every route the team screens read, with one team, one function, one published deliverable and one ask.
  *
  * The screens share four queries, so one route table answers the rail, the dashboard, the queue and the
  * gallery. A test that wants a different shape passes its own rows over the top.
  */
-export function teamRoutes(options: { teams?: Team[]; functions?: BusinessFunction[]; cases?: Case[]; groups?: WaitingGroup[]; artifacts?: Artifact[] } = {}): MockRoute[] {
+export function teamRoutes(
+  options: {
+    teams?: Team[];
+    functions?: BusinessFunction[];
+    cases?: Case[];
+    groups?: WaitingGroup[];
+    artifacts?: Artifact[];
+    /** The KPI readings of each function, by function id. A function left out answers no readings. */
+    readings?: Record<string, KpiReading[]>;
+    /** The measures of each function, by function id. */
+    measures?: Record<string, Measure[]>;
+  } = {},
+): MockRoute[] {
   const items = options.cases ?? [deliverable(), workProduct()];
   const artifacts = options.artifacts ?? [videoArtifact()];
+  const functions = options.functions ?? [businessFunction()];
+  const readings = options.readings ?? { [functionIds.shorts]: youtubeReadings() };
+  const measures = options.measures ?? { [functionIds.shorts]: youtubeMeasures() };
   return [
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
-    { path: api(`/companies/${ids.company}/business-functions`), body: { items: options.functions ?? [businessFunction()] } },
+    { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
     { path: api(`/companies/${ids.company}/cases?status=all`), body: { items } },
     { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()] } },
     { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
     { path: api("/solutions/run-a-youtube-channel"), body: solution() },
+    // One pair of routes per function: the tiles of one function never read another function's numbers.
+    ...functions.flatMap((fn) => [
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/measures`), body: { items: measures[fn.id] ?? [] } },
+    ]),
   ];
 }

@@ -12,6 +12,7 @@ import {
   type CaseCreate,
   type DeliverableTypeCreate,
   type KpiDefine,
+  type Measure,
   type MeasureDefine,
   type PipelineStageCreate,
   type PipelineTransition,
@@ -156,9 +157,38 @@ export function measuresOf(solution: Solution): MeasureDefine[] {
     unit: report.unit,
     source: report.source,
     from: report.from,
+    // The page a `browser` number is read on. The server compares it to the origin the agent's browser is on.
+    origin: report.origin,
     readAtClock: report.readAt,
     timezone,
   }));
+}
+
+/**
+ * What a routine that reads numbers tells its agent to do.
+ *
+ * The solution's instruction names the numbers in words. This adds what the agent needs to write them down:
+ * each measure key, the page it is read on, and where to post the reading. A routine that reads no number
+ * gets its instruction unchanged.
+ *
+ * The keys come from the measures this pick just wrote, so a task never names a number the function does not
+ * report. The agent reads the measure ids from the measures route, because the ids are new on every pick.
+ */
+export function readingInstruction(instruction: string, functionId: string, measures: Array<{ key: string; name: string; origin: string | null }>): string {
+  if (measures.length === 0) return instruction;
+  const lines = measures.map((measure) => `- ${measure.key} (${measure.name})${measure.origin ? `, on ${measure.origin}` : ""}`);
+  return [
+    instruction,
+    "",
+    "Read these numbers, one fact each:",
+    ...lines,
+    "",
+    `Read the measure ids from GET /api/v1/companies/{companyId}/business-functions/${functionId}/measures.`,
+    "Then post each reading to POST /api/v1/companies/{companyId}/facts.",
+    "Give the measure id, the value and the time you read the number.",
+    "Open the page in the browser this product runs.",
+    "The server records a page read only while that browser is open on the page.",
+  ].join("\n");
 }
 
 /**
@@ -212,7 +242,8 @@ export function teamSlugFor(functionSlug: string): string {
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
  * 7. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
- * 8. The routines, one per repeating piece of work, each owned by the agent that starts it.
+ * 8. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
+ *    reads numbers names their keys and the page they are read on, so its task says what to post.
  * 9. The documents, owned by the pipeline, each with the template the solution ships.
  * 10. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
  */
@@ -391,9 +422,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // reaches a tile when something reads it, so a new function reports three numbers nobody has read yet.
     const measureIds: string[] = [];
     const kpiIds: string[] = [];
+    const measureOfKey = new Map<string, Measure>();
     for (const [index, input] of measuresOf(solution).entries()) {
       const measure = await deps.facts.defineWithin(tx, companyId, businessFunctionId, input);
       measureIds.push(measure.id);
+      measureOfKey.set(measure.key, measure);
       const kpi = await deps.kpis.defineWithin(tx, companyId, businessFunctionId, kpiOf(measure, index));
       kpiIds.push(kpi.id);
     }
@@ -401,13 +434,15 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const routineIds: string[] = [];
     for (const routine of solution.routines) {
       const owner = agentOfRole.get(routine.ownerRole) ?? null;
+      // P3.3: a routine that reads numbers carries the keys and the page into every task it materialises.
+      const reads = routine.reads.map((key) => measureOfKey.get(key)).filter((measure): measure is Measure => measure !== undefined);
       const created = await deps.routines.createWithin(
         tx,
         companyId,
         {
           name: fillVariables(routine.name, values),
           description: `From ${solution.identity.name}. It runs for ${name}.`,
-          instructions: fillVariables(routine.instruction, values),
+          instructions: readingInstruction(fillVariables(routine.instruction, values), businessFunctionId, reads),
           taskTitle: `${fillVariables(routine.name, values)}: {date}`,
           agentId: owner,
           projectId: null,

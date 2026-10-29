@@ -69,11 +69,14 @@ const definition: SolutionInput = {
    * `browser` and not `connector`: both YouTube entries in `connectors/catalogue.json` carry `methods: []`, so
    * nothing can call an API for a view count. The Publisher opens `studio.youtube.com` in the browser this
    * product runs and reads the three numbers there. The tile then says where the number came from in words.
+   *
+   * Each line names that page. The server records `browser` only while the agent's browser is on that origin,
+   * and records `agent` otherwise.
    */
   reports: [
-    { name: "Video views", source: "browser", from: "YouTube Studio", readAt: "07:00", unit: "count" },
-    { name: "Average percent watched", source: "browser", from: "YouTube Studio", readAt: "07:00", unit: "percent" },
-    { name: "Engaged views", source: "browser", from: "YouTube Studio", readAt: "07:00", unit: "count" },
+    { name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
+    { name: "Average percent watched", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "percent" },
+    { name: "Engaged views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
   ],
   stopsAt: [
     { key: "publish", act: "Publish to YouTube", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
@@ -246,6 +249,8 @@ const definition: SolutionInput = {
       timezone: "America/Chicago",
       ownerRole: "publisher",
       instruction: "Read the lifetime numbers in Studio: video views, average percent watched and engaged views. Record each one with the time you read it.",
+      /** The three numbers this run reads. The task names each key and the page, so the Publisher posts three facts. */
+      reads: ["video-views", "average-percent-watched", "engaged-views"],
     },
     {
       key: "comment-replies",

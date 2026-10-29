@@ -415,8 +415,8 @@ describe("0003 the fact store and the KPIs", () => {
       values (${functionId}, ${c.id}, ${teamId}, 'Generated Genius AI', 'generated-genius-ai')`;
     const measureId = newId();
     await t.sql`
-      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source, from_name, read_at_clock)
-      values (${measureId}, ${c.id}, ${functionId}, 'video-views', 'Video views', 'browser', 'YouTube Studio', '07:00')`;
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source, from_name, origin, read_at_clock)
+      values (${measureId}, ${c.id}, ${functionId}, 'video-views', 'Video views', 'browser', 'YouTube Studio', 'https://studio.youtube.com', '07:00')`;
     return { companyId: c.id, functionId, measureId };
   }
 
@@ -441,8 +441,8 @@ describe("0003 the fact store and the KPIs", () => {
   it("names each measure once per function, and keeps the reading time apart from the writing time", async () => {
     const { companyId, functionId, measureId } = await aMeasure();
     await expect(t.sql`
-      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source)
-      values (${newId()}, ${companyId}, ${functionId}, 'video-views', 'Video views again', 'browser')`).rejects.toSatisfy((err) => pgCode(err) === "23505");
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source, origin)
+      values (${newId()}, ${companyId}, ${functionId}, 'video-views', 'Video views again', 'browser', 'https://studio.youtube.com')`).rejects.toSatisfy((err) => pgCode(err) === "23505");
     // Two readings of one measure, at two reading times. Both survive, and neither edits the other.
     const older = "2026-10-27T12:00:00.000Z";
     const newer = "2026-10-28T12:00:00.000Z";
@@ -474,6 +474,23 @@ describe("0003 the fact store and the KPIs", () => {
     await t.sql`delete from hindsight_os.business_functions where id = ${functionId}`;
     expect(await t.sql`select id from hindsight_os.measures where id = ${measureId}`).toHaveLength(0);
     expect(await t.sql`select id from hindsight_os.kpis where business_function_id = ${functionId}`).toHaveLength(0);
+  });
+
+  /**
+   * 0004: a page read names its page.
+   *
+   * The server grants `browser` by comparing the page the measure names to the origin the agent's browser is
+   * on. A row that says `browser` and names no page could never be checked, so the table refuses one.
+   */
+  it("refuses a measure read in the browser that names no page", async () => {
+    const { companyId, functionId } = await aMeasure();
+    await expect(t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source)
+      values (${newId()}, ${companyId}, ${functionId}, 'engaged-views', 'Engaged views', 'browser')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    // Every other source needs no page: nobody reads a count on one.
+    await expect(t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source)
+      values (${newId()}, ${companyId}, ${functionId}, 'videos-published', 'Videos published', 'count')`).resolves.toBeDefined();
   });
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {

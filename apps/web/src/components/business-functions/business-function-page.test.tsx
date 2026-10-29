@@ -29,7 +29,7 @@ describe("BusinessFunctionPage", () => {
     const tiles = await screen.findByTestId("kpi-tiles");
     expect(within(tiles).getByText("Video views")).toBeInTheDocument();
     expect(within(tiles).getByText("Engaged views")).toBeInTheDocument();
-    expect(within(tiles).getByText("Counted from video rows. Nothing counted yet.")).toBeInTheDocument();
+    expect(within(tiles).getByText("Never counted. It counts video rows.")).toBeInTheDocument();
   });
 
   it("names what it promises", async () => {

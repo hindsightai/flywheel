@@ -19,7 +19,7 @@ beforeEach(async () => {
   const measure = await ctx.services.facts.define(
     companyId,
     functionId,
-    MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", readAtClock: "07:00" }),
+    MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }),
   );
   measureId = measure.id;
   const agent = (await hireAgent(ctx, companyId, { role: "general", name: "Publisher" })) as { apiKey: { token: string } };

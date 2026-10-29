@@ -54,6 +54,9 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("topic-backlog")).toMatchObject({ cron: "0 5 * * 1,3,5", ownerRole: "researcher" });
     expect(byKey.get("channel-scouting")).toMatchObject({ cron: "20 11 * * 1,4", ownerRole: "researcher" });
     expect(byKey.get("studio-reading")).toMatchObject({ cron: "0 7,19 * * *", ownerRole: "publisher" });
+    // The only routine that reads numbers. Its task names these three keys and the page they are read on.
+    expect(byKey.get("studio-reading")?.reads).toEqual(["video-views", "average-percent-watched", "engaged-views"]);
+    for (const routine of RUN_A_YOUTUBE_CHANNEL.routines.filter((r) => r.key !== "studio-reading")) expect(routine.reads).toEqual([]);
     expect(byKey.get("comment-replies")).toMatchObject({ cron: "10 17 * * *", ownerRole: "publisher" });
     expect(byKey.get("weekly-explainer")).toMatchObject({ cron: "45 7 * * *", ownerRole: "producer", enabled: false });
     for (const routine of RUN_A_YOUTUBE_CHANNEL.routines) expect(routine.timezone).toBe("America/Chicago");
@@ -109,7 +112,10 @@ describe("run a YouTube channel", () => {
   it("reads three numbers from a page, and stops at three acts", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.reports).toHaveLength(3);
     // `browser` and not `connector`: no connector can read a view count, so the solution names what reads it.
-    for (const report of RUN_A_YOUTUBE_CHANNEL.reports) expect(report).toMatchObject({ source: "browser", from: "YouTube Studio", readAt: "07:00" });
+    // Each line names the page as well, which is what the server compares the agent's browser against.
+    for (const report of RUN_A_YOUTUBE_CHANNEL.reports) {
+      expect(report).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00" });
+    }
     expect(RUN_A_YOUTUBE_CHANNEL.stopsAt.map((stop) => [stop.key, stop.startsAt, stop.canLoosenTo])).toEqual([
       ["publish", "every_one", ["a_sample", "never"]],
       ["change-the-strategy", "every_one", []],

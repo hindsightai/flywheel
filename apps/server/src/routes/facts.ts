@@ -23,8 +23,9 @@ const json = <T extends z.ZodType>(description: string, schema: T) => ({ descrip
  * a number reaches a tile because something read it, never because somebody typed it. A person who wants a
  * number recorded connects the account the number comes from.
  *
- * The body carries the number and the time it was true. It does not decide what read it: the service writes
- * `agent` because an agent is calling. An agent that posts `source: "connector"` gets a row saying `agent`.
+ * The body carries the number and the time it was true. It does not decide what read it. The service writes
+ * `browser` when this agent's browser is open on the page the measure names, and `agent` every other time. An
+ * agent that posts `source: "connector"` gets a row saying `agent`.
  */
 const recordRoute = createRoute({
   method: "post",
@@ -47,7 +48,7 @@ export function factRoutes(deps: FactRouteDeps) {
     // Agents only, and the company guard has already refused an agent from another company.
     await requireAgentPrincipal(deps.principal, c);
     const actor = await deps.currentActor(c);
-    return c.json(await deps.facts.record(companyId, c.req.valid("json"), actor, "agent"), 201);
+    return c.json(await deps.facts.recordByAgent(companyId, c.req.valid("json"), actor), 201);
   });
   return app;
 }

@@ -218,4 +218,11 @@ export const queryKeys = {
   /** The catalog does not belong to a company: a solution is the same for everybody who reads it. */
   solutions: () => ["solutions"] as const,
   solution: (key: string) => ["solutions", "one", key] as const,
+  /**
+   * P3.4: the numbers one function reports, and what each one reads.
+   *
+   * Both sit under the function, so writing a fact invalidates the tiles of that function and of no other.
+   */
+  kpis: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "kpis"] as const,
+  measures: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "measures"] as const,
 };

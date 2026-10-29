@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Kpi, KpiDefine, KpiEvaluation, KpiReading } from "@hindsight-os/shared";
+import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, MeasureUnit } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -28,8 +28,12 @@ export const NEVER_READ: KpiEvaluation = { value: null, readAt: null, source: nu
  * `latest` takes the newest. `sum` adds them. `average` divides the sum by the count. `ratio` divides this
  * measure's sum by the denominator measure's sum, and answers null when the denominator is zero, because a
  * ratio over nothing is not a number anybody can act on.
+ *
+ * A `ratio` whose measure is a percent answers percent points. 3 invoices of 4 reads 75. Every percent value
+ * this product stores is percent points, because that is what a page reports and what a tile prints. A
+ * fraction here prints "0.8%" for a number that is three quarters.
  */
-export function combineValues(combine: Kpi["combine"], values: number[], denominator: number[]): number | null {
+export function combineValues(combine: Kpi["combine"], values: number[], denominator: number[], unit: MeasureUnit = "count"): number | null {
   if (values.length === 0) return null;
   const total = values.reduce((sum, value) => sum + value, 0);
   if (combine === "latest") return values[0] ?? null;
@@ -37,7 +41,7 @@ export function combineValues(combine: Kpi["combine"], values: number[], denomin
   if (combine === "average") return total / values.length;
   const below = denominator.reduce((sum, value) => sum + value, 0);
   if (denominator.length === 0 || below === 0) return null;
-  return total / below;
+  return (total / below) * (unit === "percent" ? 100 : 1);
 }
 
 /**
@@ -91,17 +95,25 @@ export function createKpiService(deps: KpiServiceDeps) {
     }
   }
 
-  /** What one KPI reads. The window is read from the clock at call time, so a tile is never cached. */
-  async function evaluateRow(kpi: repo.KpiRow): Promise<KpiEvaluation> {
+  /**
+   * What one KPI reads. The window is read from the clock at call time, so a tile is never cached.
+   *
+   * The measure comes in from `readingsOf`, which has already read it, and is read here for `evaluate`. The
+   * unit decides how a ratio answers, so the combine cannot be done without it.
+   */
+  async function evaluateRow(kpi: repo.KpiRow, loaded?: repo.MeasureRow): Promise<KpiEvaluation> {
     const since = windowStart(now(), kpi.windowDays);
     const rows = await repo.factsSince(db, kpi.measureId, since);
     if (rows.length === 0) return NEVER_READ;
     const newest = rows[0]!;
+    const measure = loaded ?? (await repo.findMeasure(db, kpi.companyId, kpi.measureId));
+    if (!measure) throw new NotFoundError("Measure not found in this company", { kpiId: kpi.id, measureId: kpi.measureId });
     const denominator = kpi.ratioDenominatorMeasureId ? await repo.factsSince(db, kpi.ratioDenominatorMeasureId, since) : [];
     const value = combineValues(
       kpi.combine,
       rows.map((row) => Number(row.value)),
       denominator.map((row) => Number(row.value)),
+      measure.unit,
     );
     let verified = !rows.some((row) => row.source === "agent") && !denominator.some((row) => row.source === "agent");
     if (verified && kpi.dependsOn.length > 0) {
@@ -155,7 +167,9 @@ export function createKpiService(deps: KpiServiceDeps) {
           measureName: measure.name,
           unit: measure.unit,
           from: measure.fromName,
-          reading: await evaluateRow(row),
+          // What is meant to read it. A tile nothing has read says what would fill it from this alone.
+          measureSource: measure.source,
+          reading: await evaluateRow(row, measure),
         });
       }
       return readings;

@@ -24,7 +24,7 @@ const DAY_MS = 86_400_000;
 
 /** Through the shapes the route parses, so a test gets the defaults a request would get. */
 const measure = (over: Partial<MeasureDefineInput> = {}) =>
-  ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", readAtClock: "07:00", ...over }));
+  ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00", ...over }));
 
 const kpi = (over: Partial<KpiDefineInput> & { measureId: string }) =>
   ctx.services.kpis.define(companyId, functionId, KpiDefine.parse({ key: "video-views", name: "Video views", windowDays: 7, ...over }));
@@ -44,6 +44,11 @@ describe("combining the facts in a window", () => {
     expect(combineValues("sum", [3, 4], [])).toBe(7);
     expect(combineValues("average", [3, 4], [])).toBe(3.5);
     expect(combineValues("ratio", [3], [4])).toBe(0.75);
+    // A percent measure answers percent points: 3 invoices of 4 is 75, which the tile prints as "75%".
+    expect(combineValues("ratio", [3], [4], "percent")).toBe(75);
+    expect(combineValues("ratio", [3], [4], "count")).toBe(0.75);
+    // The other three combines are the number itself, whatever the unit.
+    expect(combineValues("average", [61.3, 58.7], [], "percent")).toBe(60);
     // A ratio over nothing is not a number anybody can act on.
     expect(combineValues("ratio", [3], [])).toBeNull();
     expect(combineValues("ratio", [3], [0])).toBeNull();
@@ -81,10 +86,25 @@ describe("reading a KPI", () => {
     expect((await ctx.services.kpis.evaluate(companyId, total.id)).value).toBe(40);
     const mean = await kpi({ key: "views-mean", name: "Views a day", measureId: views.id, combine: "average" });
     expect((await ctx.services.kpis.evaluate(companyId, mean.id)).value).toBe(20);
-    const published = await measure({ key: "videos-published", name: "Videos published", source: "count", from: "video rows", readAtClock: null });
+    const published = await measure({ key: "videos-published", name: "Videos published", source: "count", from: "video rows", origin: null, readAtClock: null });
     await reading(published.id, 8, 1, "count");
     const perVideo = await kpi({ key: "views-per-video", name: "Views a video", measureId: views.id, combine: "ratio", ratioDenominatorMeasureId: published.id });
     expect((await ctx.services.kpis.evaluate(companyId, perVideo.id)).value).toBe(5);
+  });
+
+  /**
+   * The spec's own example: percent of invoices paid with no human touch, as a percentage of all invoices.
+   *
+   * The number is one count over another, and the unit is percent. The tile prints a percent value as percent
+   * points, so 3 of 4 has to read 75. A fraction would print "0.8%" for a number that is three quarters.
+   */
+  it("answers percent points for a ratio whose measure is a percent", async () => {
+    const paid = await measure({ key: "paid-with-no-touch", name: "Paid with no human touch", unit: "percent", source: "count", from: "invoice rows", origin: null, readAtClock: null });
+    const all = await measure({ key: "invoices", name: "Invoices", source: "count", from: "invoice rows", origin: null, readAtClock: null });
+    await reading(paid.id, 3, 1, "count");
+    await reading(all.id, 4, 1, "count");
+    const row = await kpi({ key: "paid-with-no-touch", name: "Paid with no human touch", measureId: paid.id, combine: "ratio", ratioDenominatorMeasureId: all.id });
+    expect((await ctx.services.kpis.evaluate(companyId, row.id)).value).toBe(75);
   });
 
   it("leaves out a reading one second past the window's edge", async () => {
@@ -115,7 +135,7 @@ describe("reading a KPI", () => {
    * the whole number unverified.
    */
   it("marks the number unverified when a measure it depends on is an agent's word, or has never been read", async () => {
-    const paid = await measure({ key: "paid-with-no-touch", name: "Paid with no human touch", unit: "percent", source: "count", from: "invoice rows", readAtClock: null });
+    const paid = await measure({ key: "paid-with-no-touch", name: "Paid with no human touch", unit: "percent", source: "count", from: "invoice rows", origin: null, readAtClock: null });
     const confirmed = await measure({ key: "bank-confirmed", name: "Bank confirmed", source: "connector", from: "the bank", readAtClock: null });
     const row = await kpi({ key: "paid-with-no-touch", name: "Paid with no human touch", measureId: paid.id, dependsOn: ["bank-confirmed"] });
     await reading(paid.id, 61.3, 1, "count");

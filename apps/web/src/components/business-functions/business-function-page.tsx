@@ -88,7 +88,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
         <p className="mt-1 text-[13px] text-muted-foreground">{t("headerLine", { team: team?.team.name ?? "", approver })}</p>
       </header>
 
-      <KpiTiles reports={solution.data?.reports ?? []} />
+      <KpiTiles functionId={fn.id} />
 
       <section className="flex flex-col gap-3">
         <SectionLabel count={teamAgents.length}>{t("agents")}</SectionLabel>

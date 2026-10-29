@@ -1,3 +1,5 @@
+import type { MeasureUnit } from "@hindsight-os/shared";
+
 /**
  * An instant, in the reader's own clock. No `timeZone`, so `Intl` uses the runtime's — the browser's, for every
  * caller: nothing in this app fetches on the server, so a component that shows a time has no data until the client
@@ -20,6 +22,27 @@ const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD
 /** Integer or fractional cents as "$10.00". Fractions of a cent are rounded for display only; the ledger keeps them. */
 export function formatMoney(cents: number): string {
   return money.format(cents / 100);
+}
+
+/** Up to one decimal, with separators. A count of 22140 reads as "22,140" and an average of 12.25 as "12.3". */
+const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+/**
+ * One measure's value, in the unit the measure declares.
+ *
+ * A percent fact carries percent points, because the page it was read from reports percent points: 74.3 reads
+ * as "74.3%". A `money_cents` fact goes through the money formatter above. Seconds read as minutes and
+ * seconds once the value passes a minute.
+ */
+export function formatMeasureValue(value: number, unit: MeasureUnit): string {
+  if (unit === "percent") return `${decimal.format(value)}%`;
+  if (unit === "money_cents") return formatMoney(value);
+  if (unit === "seconds") {
+    const total = Math.round(value);
+    const minutes = Math.floor(total / 60);
+    return minutes === 0 ? `${total}s` : `${minutes}m ${total % 60}s`;
+  }
+  return decimal.format(value);
 }
 
 /**

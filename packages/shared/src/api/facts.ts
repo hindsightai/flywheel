@@ -28,6 +28,8 @@ export const Measure = z
     source: ReportSource,
     /** What supplies it, named: `YouTube Studio`, or `deal rows`. */
     from: z.string(),
+    /** The page it is read on. Null for every source but `browser`. */
+    origin: z.string().nullable(),
     /** The time of day it is read. Null for a number counted from our own rows. */
     readAtClock: ClockTime.nullable(),
     /** The zone that time of day is read in. */
@@ -48,8 +50,19 @@ export const MeasureDefine = z
     unit: MeasureUnit.default("count"),
     source: ReportSource,
     from: z.string().trim().min(1).max(120),
+    /**
+     * The page the number is read on. Required by `browser` and null for the other three sources.
+     *
+     * The server compares it to the origin the agent's browser is on now. A `browser` measure with no page is
+     * a source nothing could check, so the shape refuses one.
+     */
+    origin: z.url().max(2048).nullable().default(null),
     readAtClock: ClockTime.nullable().default(null),
     timezone: z.string().trim().min(1).max(64).default("UTC"),
+  })
+  .refine((measure) => measure.source !== "browser" || measure.origin !== null, {
+    message: "A number read in the browser names the page it is read on",
+    path: ["origin"],
   })
   .meta({ id: "MeasureDefine" });
 export type MeasureDefine = z.infer<typeof MeasureDefine>;

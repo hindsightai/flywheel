@@ -1,8 +1,8 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, sreFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, functionIds, kpi, kpiIds, kpiReading, measureIds, sreFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
 import { TeamDashboard } from "./team-dashboard";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -41,7 +41,39 @@ describe("TeamDashboard", () => {
     expect(within(card).getByText("Local Operator")).toBeInTheDocument();
     // Spec section 6.2 rule 1: no number, and the line says what would fill it.
     expect(within(card).getByText("Video views")).toBeInTheDocument();
-    expect(within(card).getAllByText("Read from YouTube Studio at 07:00. Nothing read yet.")).toHaveLength(2);
+    expect(await within(card).findAllByText("Never read. The team reads the YouTube Studio page to fill it.")).toHaveLength(2);
+  });
+
+  /**
+   * Spec section 6.2 rule 3, and the mock: two functions that report the same number keep two tiles.
+   *
+   * Both functions here report impressions. The dashboard draws 14,820 and 6,240 on two cards. It never draws
+   * 21,060, which is a figure neither LinkedIn profile reported.
+   */
+  it("gives two functions that report the same number two tiles, and never one sum", async () => {
+    const second = businessFunction({ id: functionIds.sre, name: "DevRel", slug: "devrel" });
+    const impressions = (functionId: string, kpiId: string, measureId: string, value: number) =>
+      kpiReading({
+        kpi: kpi({ id: kpiId, businessFunctionId: functionId, key: "impressions", name: "Impressions", measureId }),
+        measureKey: "impressions",
+        measureName: "Impressions",
+        from: "LinkedIn analytics",
+        reading: { value, readAt: "2026-10-28T11:45:00.000Z", source: "browser", verified: true, factCount: 1 },
+      });
+    render({
+      functions: [businessFunction(), second],
+      readings: {
+        [functionIds.shorts]: [impressions(functionIds.shorts, kpiIds.views, measureIds.views, 14_820)],
+        [functionIds.sre]: [impressions(functionIds.sre, kpiIds.watched, measureIds.watched, 6_240)],
+      },
+      measures: { [functionIds.shorts]: [], [functionIds.sre]: [] },
+    });
+    const cards = await screen.findAllByTestId("function-card");
+    expect(cards).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText("Impressions")).toHaveLength(2));
+    expect(screen.getByText("14,820")).toBeInTheDocument();
+    expect(screen.getByText("6,240")).toBeInTheDocument();
+    expect(screen.queryByText("21,060")).toBeNull();
   });
 
   it("shows what waits on the person, mixed across functions", async () => {

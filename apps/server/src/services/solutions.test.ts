@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, businessFunctions, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routines, teams } from "@hindsight-os/db";
+import { accessRequests, agents, businessFunctions, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routines, tasks, teams } from "@hindsight-os/db";
 import { RUN_A_YOUTUBE_CHANNEL, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -209,7 +209,10 @@ describe("picking a solution", () => {
     const measures = await ctx.services.facts.listMeasures(companyId, made.businessFunctionId);
     expect(measures.map((measure) => measure.key)).toEqual(["average-percent-watched", "engaged-views", "video-views"]);
     // `browser` and not `connector`: no connector can read a view count, so the measure names what reads it.
-    for (const measure of measures) expect(measure).toMatchObject({ source: "browser", from: "YouTube Studio", readAtClock: "07:00", timezone: "America/Chicago" });
+    // `browser` names the page as well, which is what the server compares the agent's browser against.
+    for (const measure of measures) {
+      expect(measure).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00", timezone: "America/Chicago" });
+    }
     expect(measures.find((measure) => measure.key === "average-percent-watched")?.unit).toBe("percent");
     expect(made.measureIds).toHaveLength(3);
     expect(made.kpiIds).toHaveLength(3);
@@ -218,6 +221,29 @@ describe("picking a solution", () => {
     // Nothing has read any of them, so every tile says so. Never a nought.
     for (const tile of readings) expect(tile.reading).toEqual({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
     expect(await ctx.db.select().from(facts).where(eq(facts.companyId, companyId))).toHaveLength(0);
+  });
+
+  /**
+   * P3 Task 3.1: the routine that reads the numbers.
+   *
+   * `studio-reading` runs at 07:00 and 19:00. Its task has to say which numbers to read, the page to read them
+   * on, and where to post each one, or the Publisher reads three numbers and writes nothing down.
+   */
+  it("gives the studio reading routine a task that names all three numbers and the page", async () => {
+    const built = await ctx.services.routines.list(companyId);
+    const studio = built.find((routine) => routine.name === "Studio reading")!;
+    const run = await ctx.services.routines.runNow(companyId, studio.id, { kind: "user", id: operatorId });
+    expect(run.outcome).toBe("materialised");
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!));
+    for (const key of ["video-views", "average-percent-watched", "engaged-views"]) expect(task!.description).toContain(key);
+    expect(task!.description).toContain("https://studio.youtube.com");
+    expect(task!.description).toContain(`business-functions/${made.businessFunctionId}/measures`);
+    expect(task!.description).toContain("POST /api/v1/companies/{companyId}/facts");
+    // The Publisher owns the reading, so the task it makes is the Publisher's.
+    expect(task!.assigneeKind).toBe("agent");
+    // Every other routine's instruction is the one the solution wrote, with no numbers added.
+    const daily = built.find((routine) => routine.name === "Comment replies")!;
+    expect(daily.instructions).not.toContain("video-views");
   });
 
   it("takes the name the person gave, and falls back to the solution's own", async () => {

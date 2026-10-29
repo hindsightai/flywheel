@@ -67,6 +67,34 @@ describe("the solution schema", () => {
     expect(Solution.safeParse(solution).success).toBe(false);
   });
 
+  /**
+   * The rule that keeps `browser` provable.
+   *
+   * The server grants `browser` by comparing the page the measure names to the origin the agent's browser is
+   * on. A line that declares `browser` and names no page is a source nothing can check, so it is refused here.
+   */
+  it("refuses a number read in the browser that names no page", () => {
+    const solution = base();
+    (solution.reports as { origin: string | null }[])[0]!.origin = null;
+    expect(Solution.safeParse(solution).success).toBe(false);
+  });
+
+  it("takes a number from a connector, a count or an agent with no page named", () => {
+    for (const source of ["connector", "count", "agent"]) {
+      const solution = base();
+      const report = (solution.reports as { source: string; origin: string | null }[])[0]!;
+      report.source = source;
+      report.origin = null;
+      expect(Solution.safeParse(solution).success, source).toBe(true);
+    }
+  });
+
+  it("refuses a routine that reads a number no REPORTS line declares", () => {
+    const solution = base();
+    (solution.routines as { key: string; reads: string[] }[]).find((routine) => routine.key === "studio-reading")!.reads = ["watch-time"];
+    expect(Solution.safeParse(solution).success).toBe(false);
+  });
+
   it("refuses two roles with the same key, and two steps with the same key", () => {
     const roles = base();
     (roles.roles as { key: string }[])[1]!.key = (roles.roles as { key: string }[])[0]!.key;

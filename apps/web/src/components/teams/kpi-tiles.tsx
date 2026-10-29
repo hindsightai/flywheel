@@ -1,32 +1,132 @@
 "use client";
 
+import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { SolutionReport } from "@hindsight-os/shared";
+import type { KpiReading, Measure, MeasureUnit, ReportSource } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
+import { useKpiReadings, useMeasures } from "@/lib/api/kpis";
+import { formatDateTime, formatMeasureValue } from "@/lib/format";
+import { useCompany } from "@/components/company-context";
+
+/** One tile: what the number is, what it reads, and what the reader may act on. */
+export interface Tile {
+  key: string;
+  label: string;
+  /** Null while nothing has read it. Never zero: zero is a number somebody could act on. */
+  value: number | null;
+  unit: MeasureUnit;
+  target: number | null;
+  /** When the newest fact behind the number was true. Null while nothing has read it. */
+  readAt: string | null;
+  /** What read the newest fact. Null while nothing has read it. */
+  readBy: ReportSource | null;
+  /** What the function declared would read it. It names what would fill a tile nothing has read. */
+  declared: ReportSource;
+  /** What supplies it, named: `YouTube Studio`, or `video rows`. */
+  from: string;
+  verified: boolean;
+}
+
+/**
+ * The tiles of one function, from its KPI readings and its measures.
+ *
+ * Spec section 6.2 rule 3: one tile per KPI row, in the order the server sent. Two functions that both report
+ * impressions keep two tiles with two numbers. Nothing here groups tiles by name and adds their values. No
+ * platform reported a total across two platforms. The mock puts the two numbers side by side, and each card
+ * names the platform that reported its own.
+ *
+ * A function with measures and no KPI row still names what it reports. The measures answer the name, the unit
+ * and the source, and every tile then says it has never been read.
+ */
+export function buildTiles(readings: readonly KpiReading[], measures: readonly Measure[]): Tile[] {
+  const byId = new Map(measures.map((measure) => [measure.id, measure]));
+  if (readings.length > 0) {
+    return readings.map((item) => ({
+      key: item.kpi.id,
+      label: item.kpi.name,
+      value: item.reading.value,
+      unit: item.unit,
+      target: item.kpi.target,
+      readAt: item.reading.readAt,
+      readBy: item.reading.source,
+      declared: byId.get(item.kpi.measureId)?.source ?? item.reading.source ?? "agent",
+      from: item.from,
+      verified: item.reading.verified,
+    }));
+  }
+  return measures.map((measure) => ({
+    key: measure.id,
+    label: measure.name,
+    value: null,
+    unit: measure.unit,
+    target: null,
+    readAt: null,
+    readBy: null,
+    declared: measure.source,
+    from: measure.from,
+    verified: false,
+  }));
+}
+
+/**
+ * Why the reader may not act on the number yet.
+ *
+ * `agentInstead` is the state the fact store makes visible: the measure declares a connector, a count or a
+ * page, and an agent supplied the number instead, so nothing proved where it came from. `agent` is the same
+ * number from a measure that declares an agent reads it. `dependency` is a count whose own facts are fine and
+ * one of the measures it rests on is not.
+ */
+export function unverifiedKey(tile: Tile): string | null {
+  if (tile.value === null || tile.verified) return null;
+  if (tile.readBy === "agent") return tile.declared === "agent" ? "unverified.agent" : "unverified.agentInstead";
+  return "unverified.dependency";
+}
 
 /**
  * The numbers a function reports.
  *
- * Spec section 6.2 rule 1: a tile shows a real number with the date it was read, or it shows nothing and
- * names the connection that would fill it. There is no fact store yet, so every tile here shows nothing and
- * names its source. A tile never shows a number a person typed, and this one cannot: it has no number to
- * show. P3 writes the facts and fills them.
+ * Spec section 6.2 rule 1: a tile shows a real number with the time it was read. A tile with no number names
+ * what would fill it. The time sits on the tile and under no row, so no tile carries a number on its own. No
+ * form writes a fact, so no number here is one a person typed.
  */
-export function KpiTiles({ reports, className }: { reports: readonly SolutionReport[]; className?: string }) {
+export function KpiTiles({ functionId, className }: { functionId: string; className?: string }) {
+  const company = useCompany();
   const t = useTranslations("businessFunction");
-  if (reports.length === 0) return null;
+  const readings = useKpiReadings(company.id, functionId);
+  const measures = useMeasures(company.id, functionId);
+  const tiles = buildTiles(readings.data?.items ?? [], measures.data?.items ?? []);
+  if (tiles.length === 0) return null;
   return (
     <div className={cn("grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3", className)} data-testid="kpi-tiles">
-      {reports.map((report) => (
-        <div key={report.name} className="bg-card p-3">
-          <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{report.name}</div>
-          {/* The dash is the number this tile does not have. The line under it says what would fill it. */}
-          <div className="mt-1 text-[22px] font-semibold leading-[22px] text-muted-foreground">&mdash;</div>
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            {report.source === "connector" ? (report.readAt ? t("readFromAt", { from: report.from, at: report.readAt }) : t("readFrom", { from: report.from })) : t("countedFrom", { from: report.from })}
+      {tiles.map((tile) => {
+        const warning = unverifiedKey(tile);
+        return (
+          <div key={tile.key} className="bg-card p-3" data-testid="kpi-tile">
+            <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{tile.label}</div>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+              {tile.value === null ? (
+                // The dash is the number this tile does not have. The line under it names what would fill it.
+                <span className="text-[22px] font-semibold leading-[22px] text-muted-foreground">
+                  &mdash;<span className="sr-only">{t("neverRead.value")}</span>
+                </span>
+              ) : (
+                <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(tile.value, tile.unit)}</span>
+              )}
+              {tile.target === null ? null : <span className="text-[11px] tabular-nums text-muted-foreground">{t("target", { target: formatMeasureValue(tile.target, tile.unit) })}</span>}
+            </div>
+            <div className="mt-1 text-[11px] text-muted-foreground">
+              {/* Four sources, four sentences. Each one names the act that supplied the number. */}
+              {tile.readAt === null || tile.readBy === null ? t(`neverRead.${tile.declared}`, { from: tile.from }) : t(`readBy.${tile.readBy}`, { from: tile.from, at: formatDateTime(tile.readAt) })}
+            </div>
+            {warning === null ? null : (
+              <p className="mt-1 flex items-start gap-1 text-[11px] text-warning" data-testid="kpi-unverified">
+                <CircleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
+                {t(warning, { from: tile.from })}
+              </p>
+            )}
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
