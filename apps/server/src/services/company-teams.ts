@@ -76,8 +76,24 @@ export function createTeamService(deps: TeamServiceDeps) {
     return id;
   }
 
+  /**
+   * The team's lead and its membership, on the caller's transaction.
+   *
+   * P2: picking a solution makes the team before it hires anybody, because a function needs a team and a hire
+   * needs no team. So the roster is written after the hires, on the same transaction, rather than passed to
+   * `createWithin` with ids that do not exist yet.
+   */
+  async function setRosterWithin(tx: Executor, companyId: string, teamId: string, roster: { leadAgentId: string | null; agentIds: string[] }): Promise<void> {
+    const current = await repo.findTeam(tx, companyId, teamId);
+    if (!current) throw new NotFoundError("Team not found", { companyId, teamId });
+    await requireAgents(tx, companyId, roster.leadAgentId ? [...roster.agentIds, roster.leadAgentId] : roster.agentIds);
+    await repo.updateTeam(tx, companyId, teamId, { leadAgentId: roster.leadAgentId, updatedAt: now() });
+    await repo.setTeamMembers(tx, companyId, teamId, roster.agentIds);
+  }
+
   return {
     createWithin,
+    setRosterWithin,
 
     async list(companyId: string): Promise<Team[]> {
       await requireCompany(companyId);

@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { PRESETS, Solution } from "../api/solutions";
+import { RUN_A_YOUTUBE_CHANNEL } from "./run-a-youtube-channel";
+import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
+
+/**
+ * The catalog entry, against the schema and against the spec's own figures.
+ *
+ * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
+ * figure moved when one does: six agents, eleven skills, eight routines, four documents, seven work items.
+ */
+describe("run a YouTube channel", () => {
+  it("parses against the schema", () => {
+    expect(Solution.safeParse(RUN_A_YOUTUBE_CHANNEL).success).toBe(true);
+  });
+
+  it("is in the catalog under its own key", () => {
+    expect(findSolution("run-a-youtube-channel")).toBe(RUN_A_YOUTUBE_CHANNEL);
+    expect(findSolution("send-invoices")).toBeNull();
+    expect(Object.keys(SOLUTIONS)).toEqual(["run-a-youtube-channel"]);
+    expect(solutionSummaries()).toEqual([{ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, behavesLike: "artifact", roleCount: 6, routineCount: 8 }]);
+  });
+
+  it("declares five roles and six agents, with the models and the effort the catalog records", () => {
+    const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.roles.map((role) => [role.key, role]));
+    expect(RUN_A_YOUTUBE_CHANNEL.roles).toHaveLength(5);
+    expect(RUN_A_YOUTUBE_CHANNEL.roles.reduce((total, role) => total + role.count, 0)).toBe(6);
+    expect(byKey.get("producer")).toMatchObject({ models: ["opus"], effort: "high", count: 1, lead: true });
+    expect(byKey.get("researcher")).toMatchObject({ models: ["sonnet"], effort: "medium", count: 1 });
+    expect(byKey.get("editor")).toMatchObject({ models: ["opus", "sonnet"], effort: "medium", count: 2 });
+    expect(byKey.get("reviewer")).toMatchObject({ models: ["sonnet"], effort: "medium", count: 1 });
+    expect(byKey.get("publisher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1 });
+  });
+
+  it("gives eleven skills to the four roles that make or judge a video, and eight to the other two", () => {
+    const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(11);
+    for (const role of ["producer", "editor", "reviewer"]) expect(skillsOf(role)).toHaveLength(11);
+    for (const role of ["researcher", "publisher"]) {
+      expect(skillsOf(role)).toHaveLength(8);
+      expect(skillsOf(role)).not.toContain("motion-design");
+      expect(skillsOf(role)).not.toContain("script-craft");
+      expect(skillsOf(role)).not.toContain("visual-review");
+    }
+  });
+
+  it("declares eight routines, seven of them running, with the cron the live channel uses", () => {
+    const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => [routine.key, routine]));
+    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(8);
+    expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(7);
+    expect(byKey.get("daily-shorts-start")).toMatchObject({ cron: "15 8 * * *", ownerRole: "producer" });
+    expect(byKey.get("daily-report")).toMatchObject({ cron: "40 6 * * *", ownerRole: "producer" });
+    expect(byKey.get("weekly-direction")).toMatchObject({ cron: "40 14 * * 0", ownerRole: "producer" });
+    expect(byKey.get("topic-backlog")).toMatchObject({ cron: "0 5 * * 1,3,5", ownerRole: "researcher" });
+    expect(byKey.get("channel-scouting")).toMatchObject({ cron: "20 11 * * 1,4", ownerRole: "researcher" });
+    expect(byKey.get("studio-reading")).toMatchObject({ cron: "0 7,19 * * *", ownerRole: "publisher" });
+    expect(byKey.get("comment-replies")).toMatchObject({ cron: "10 17 * * *", ownerRole: "publisher" });
+    expect(byKey.get("weekly-explainer")).toMatchObject({ cron: "45 7 * * *", ownerRole: "producer", enabled: false });
+    for (const routine of RUN_A_YOUTUBE_CHANNEL.routines) expect(routine.timezone).toBe("America/Chicago");
+  });
+
+  it("gives no routine to an Editor or to the Reviewer", () => {
+    const owners = new Set(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => routine.ownerRole));
+    expect(owners).toEqual(new Set(["producer", "researcher", "publisher"]));
+  });
+
+  it("tracks and produces the same type, and says what finishes one", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.tracks.key).toBe("short-video");
+    expect(RUN_A_YOUTUBE_CHANNEL.tracks.fields.map((field) => field.name)).toEqual(["title", "duration-seconds", "resolution", "file", "sha256", "hook", "slot"]);
+    expect(RUN_A_YOUTUBE_CHANNEL.produces).toHaveLength(1);
+    expect(RUN_A_YOUTUBE_CHANNEL.produces[0]).toMatchObject({ key: "short-video", completedBy: "publish" });
+  });
+
+  it("behaves like an artifact, and promises four slots a day with a cap of eight", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.behavesLike).toBe("artifact");
+    expect(PRESETS[RUN_A_YOUTUBE_CHANNEL.behavesLike].reviewableOutput).toBe(true);
+    expect(RUN_A_YOUTUBE_CHANNEL.promises).toMatchObject({ kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 });
+  });
+
+  it("runs five steps, each owned by one role, ending at scheduled", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.steps.map((step) => [step.key, step.ownerRole])).toEqual([
+      ["fact-sheet", "researcher"],
+      ["script", "producer"],
+      ["build", "editor"],
+      ["review", "reviewer"],
+      ["scheduled", "publisher"],
+    ]);
+    expect(RUN_A_YOUTUBE_CHANNEL.steps.at(-1)?.next).toEqual([]);
+  });
+
+  it("keeps four documents, and says who writes each", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => doc.key)).toEqual(["direction", "release-record", "channel-changes", "targets"]);
+    const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => [doc.key, doc]));
+    expect(byKey.get("direction")).toMatchObject({ writtenByRoles: ["producer"], writtenByThePerson: true });
+    expect(byKey.get("release-record")).toMatchObject({ writtenByRoles: ["publisher"] });
+    expect(byKey.get("channel-changes")).toMatchObject({ writtenByRoles: ["publisher"] });
+    expect(byKey.get("targets")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
+  });
+
+  it("asks a person two questions, needs four connections, and can begin one piece of work alone", () => {
+    const { asks, connections, begins } = RUN_A_YOUTUBE_CHANNEL.startingWork;
+    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about", "verify-a-phone-number"]);
+    expect(asks.filter((ask) => ask.blocks)).toHaveLength(1);
+    expect(connections.map((connection) => connection.provider)).toEqual(["youtube", "youtube-studio", "video-builder", "file-store"]);
+    expect(connections.every((connection) => connection.required)).toBe(true);
+    expect(begins.map((begin) => begin.ownerRole)).toEqual(["producer"]);
+  });
+
+  it("reads three numbers from a connector, and stops at three acts", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.reports).toHaveLength(3);
+    for (const report of RUN_A_YOUTUBE_CHANNEL.reports) expect(report).toMatchObject({ source: "connector", from: "YouTube Studio", readAt: "07:00" });
+    expect(RUN_A_YOUTUBE_CHANNEL.stopsAt.map((stop) => [stop.key, stop.startsAt, stop.canLoosenTo])).toEqual([
+      ["publish", "every_one", ["a_sample", "never"]],
+      ["change-the-strategy", "every_one", []],
+      ["reply-to-a-comment", "never", []],
+    ]);
+  });
+});

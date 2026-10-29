@@ -1,0 +1,97 @@
+import { createCompany, UNKNOWN_ID } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+let ctx: TestContext;
+let companyId: string;
+beforeAll(async () => {
+  // Its own database: one pick is a single transaction of some forty statements, and it holds the company
+  // row lock across every one of them. A suite sharing the database would stall on its own `reset()`
+  // truncate while that lock is held, and the failure reads as an unrelated timeout.
+  ctx = await createTestContext({}, { databaseSuffix: "solutionroutes" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+});
+afterAll(() => ctx.close());
+
+const instantiate = async (body: Record<string, unknown> = {}, company = companyId, key = "run-a-youtube-channel") => {
+  const res = await ctx.request("POST", `/api/v1/companies/${company}/solutions/${key}/instantiate`, body);
+  return { res, body: await res.json() };
+};
+
+describe("GET /api/v1/solutions", () => {
+  it("lists the catalog, enough per entry to choose one", async () => {
+    const res = await ctx.request("GET", "/api/v1/solutions");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      items: [{ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", behavesLike: "artifact", roleCount: 6, routineCount: 8 }],
+    });
+  });
+
+  it("reads one entry with all thirteen parts, and answers 404 for a key nothing declares", async () => {
+    const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
+    expect(res.status).toBe(200);
+    const solution = await res.json();
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "identity", "key", "produces", "promises", "reports", "roles", "routines", "skills", "startingWork", "steps", "stopsAt", "tracks"]);
+    expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
+  });
+});
+
+describe("POST .../solutions/{key}/instantiate", () => {
+  it("answers 201 with the ids of everything it made", async () => {
+    const { res, body } = await instantiate({ name: "Generated Genius AI" });
+    expect(res.status).toBe(201);
+    expect(body.agentIds).toHaveLength(6);
+    expect(body.routineIds).toHaveLength(8);
+    expect(body.documentIds).toHaveLength(4);
+    expect(body.caseIds).toHaveLength(7);
+    expect(typeof body.teamId).toBe("string");
+    expect(typeof body.businessFunctionId).toBe("string");
+    expect(typeof body.pipelineId).toBe("string");
+  });
+
+  it("puts the function on the list, with its team and its traits", async () => {
+    const { body } = await instantiate({ name: "Generated Genius AI" });
+    const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
+    expect(functions.items).toHaveLength(1);
+    expect(functions.items[0]).toMatchObject({
+      id: body.businessFunctionId,
+      teamId: body.teamId,
+      slug: "generated-genius-ai",
+      solutionKey: "run-a-youtube-channel",
+      status: "setting_up",
+      traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false },
+    });
+    const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
+    expect(teams.items[0]).toMatchObject({ slug: "generated-genius-ai-team", leadAgentName: "Generated Genius AI Producer" });
+    expect(teams.items[0].agentIds).toHaveLength(6);
+  });
+
+  it("takes the solution's own name when the caller gives none", async () => {
+    const { res } = await instantiate({});
+    expect(res.status).toBe(201);
+    const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
+    expect(functions.items[0]).toMatchObject({ name: "Run a YouTube channel", slug: "run-a-youtube-channel" });
+  });
+
+  it("answers 404 for a solution nothing declares, and for a company that does not exist", async () => {
+    expect((await instantiate({}, companyId, "run-a-tv-channel")).res.status).toBe(404);
+    expect((await instantiate({}, UNKNOWN_ID)).res.status).toBe(404);
+  });
+
+  it("answers 409 on a second pick under the same name, and leaves the first alone", async () => {
+    await instantiate({ name: "Generated Genius AI" });
+    const { res, body } = await instantiate({ name: "Generated Genius AI" });
+    expect(res.status).toBe(409);
+    expect(body.error.message).toMatch(/Nothing was created/);
+    const agents = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json();
+    expect(agents.items).toHaveLength(6);
+  });
+
+  /** The same capability that hires, because hiring a roster is the biggest part of what one call does. */
+  it("needs agents:hire", async () => {
+    const { ROUTE_CAPABILITIES } = await import("../auth/capability-table");
+    expect(ROUTE_CAPABILITIES).toContainEqual(["POST", "solutions/{key}/instantiate", "agents:hire"]);
+  });
+});

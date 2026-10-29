@@ -290,6 +290,13 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "teams", "agents:hire"],
   ["PATCH", "teams/{id}", "agents:hire"],
   /**
+   * P2: picking a solution is `agents:hire`, and it is the sharpest write in the table.
+   *
+   * One call makes a team, a business function, six agents, eight routines, four documents and seven work
+   * items. The capability is the one that hires, because hiring a roster is the biggest part of what it does.
+   */
+  ["POST", "solutions/{key}/instantiate", "agents:hire"],
+  /**
    * Plugins: turning one on for the company, its config and pressing Run now are the company's configuration.
    * The bridge is the plugin's own page talking to its own worker and is open to anybody who can see the
    * company; what the plugin does with it is the plugin's, gated by the capabilities it declared.

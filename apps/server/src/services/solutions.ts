@@ -1,0 +1,364 @@
+import type { Database, Executor } from "@hindsight-os/db";
+import {
+  Slug,
+  composeRoleCharter,
+  fillVariables,
+  findSolution,
+  instanceName,
+  slugify,
+  solutionSummaries,
+  traitsOfPreset,
+  type AgentHarness,
+  type CaseCreate,
+  type DeliverableTypeCreate,
+  type PipelineStageCreate,
+  type PipelineTransition,
+  type Solution,
+  type SolutionInstantiate,
+  type SolutionInstantiated,
+  type SolutionRole,
+  type SolutionSummary,
+  type SolutionType,
+} from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
+import { ConflictError, NotFoundError } from "../errors";
+import type { Logger } from "../log";
+import { lockCompany } from "../repos/companies";
+import type { AgentService } from "./agents";
+import type { BusinessFunctionService } from "./business-functions";
+import type { TeamService } from "./company-teams";
+import type { DocumentService } from "./documents";
+import type { PipelineService } from "./pipelines";
+import type { RoutineService } from "./routines";
+
+export interface SolutionServiceDeps {
+  db: Database;
+  log: Logger;
+  teams: Pick<TeamService, "createWithin" | "setRosterWithin">;
+  businessFunctions: Pick<BusinessFunctionService, "createWithin">;
+  pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin" | "createCaseWithin">;
+  agents: Pick<AgentService, "hireWithin">;
+  routines: Pick<RoutineService, "createWithin">;
+  documents: Pick<DocumentService, "createWithin">;
+  /** The harness a hire gets. The solution's model and effort ride on its config. */
+  defaultHarness: () => AgentHarness | Promise<AgentHarness>;
+}
+
+/** One agent to hire: which role it is, which instance, and the model that instance runs. */
+interface Hire {
+  role: SolutionRole;
+  name: string;
+  model: string;
+}
+
+/** Every agent the solution declares, in order, with the model each instance runs. The lead comes first. */
+export function hiresOf(solution: Solution, values: Record<string, string>): Hire[] {
+  const hires: Hire[] = [];
+  // The lead is hired first, so everybody else can report to it inside the same loop.
+  const roles = [...solution.roles].sort((left, right) => Number(right.lead) - Number(left.lead));
+  for (const role of roles) {
+    const base = fillVariables(role.name, values);
+    for (let index = 0; index < role.count; index += 1) {
+      hires.push({ role, name: instanceName(role, base, index), model: role.models[index] ?? role.models[0] ?? "" });
+    }
+  }
+  return hires;
+}
+
+/**
+ * The types the function gets, from TRACKS and PRODUCES.
+ *
+ * A solution can track and produce the same type, as a video does, and a function names each type once. So a
+ * PRODUCES entry whose key matches the tracked type marks that type a deliverable rather than adding a second
+ * row. A type named only under TRACKS is a work product: the function makes it and it never leaves the company.
+ */
+export function typesOf(solution: Solution): DeliverableTypeCreate[] {
+  const toInput = (type: SolutionType, isDeliverable: boolean): DeliverableTypeCreate => ({
+    key: type.key,
+    label: type.label,
+    fields: type.fields,
+    completedBy: type.completedBy,
+    maxBytes: type.maxBytes,
+    isDeliverable,
+  });
+  const types = [toInput(solution.tracks, false)];
+  for (const produced of solution.produces) {
+    const tracked = types.find((type) => type.key === produced.key);
+    if (!tracked) {
+      types.push(toInput(produced, true));
+      continue;
+    }
+    tracked.isDeliverable = true;
+    tracked.completedBy = produced.completedBy;
+    tracked.maxBytes = produced.maxBytes;
+    if (produced.fields.length > 0) tracked.fields = produced.fields;
+  }
+  return types;
+}
+
+/** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
+export function slugFor(name: string, fallback: string): string {
+  const derived = slugify(name);
+  return Slug.safeParse(derived).success ? derived : fallback;
+}
+
+/** The team's slug: the function's, with room left for the suffix, so a long name still produces a valid slug. */
+export function teamSlugFor(functionSlug: string): string {
+  return `${functionSlug.slice(0, 59).replace(/-+$/, "")}-team`;
+}
+
+/**
+ * Picking a solution.
+ *
+ * One transaction. The person presses one button. Either the whole function exists or none of it does. A team
+ * with four of its six agents, or a function whose stages nobody owns, gives the person a screen that cannot
+ * say which half is missing.
+ *
+ * The company lock comes first, before anything is minted under it. `hireWithin` takes the same lock and reads
+ * the slugs already taken, so two roles whose names suggest the same slug get numbered rather than colliding.
+ *
+ * What it writes, in order:
+ *
+ * 1. The team, with no members yet. A function needs a team and a hire needs no team.
+ * 2. The agents, one per role instance, each on the model and effort the solution declares. The lead first.
+ * 3. The team's lead and its membership, now that the ids exist.
+ * 4. The pipeline, its stages owned by the agents just hired, and the transitions between them.
+ * 5. The business function, its traits expanded from the preset, its types and its promise.
+ * 6. The pipeline's own link back to the function.
+ * 7. The routines, one per repeating piece of work, each owned by the agent that starts it.
+ * 8. The documents, owned by the pipeline, each with the template the solution ships.
+ * 9. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
+ */
+export function createSolutionService(deps: SolutionServiceDeps) {
+  const { db, log } = deps;
+
+  function solutionOr404(key: string): Solution {
+    const solution = findSolution(key);
+    if (!solution) throw new NotFoundError("No solution with that key", { solutionKey: key });
+    return solution;
+  }
+
+  /** The stages, each owned by the agent that holds that step. */
+  function stagesOf(solution: Solution, agentOfRole: Map<string, string>, values: Record<string, string>): PipelineStageCreate[] {
+    return solution.steps.map((step, index) => ({
+      key: step.key,
+      name: fillVariables(step.name, values),
+      description: fillVariables(step.description, values),
+      position: index,
+      ownerAgentId: agentOfRole.get(step.ownerRole) ?? null,
+      automation: { kind: "none" as const },
+      isTerminal: step.next.length === 0,
+      slaMinutes: null,
+    }));
+  }
+
+  /** The edges the solution drew. A step with no `next` is where the work finishes. */
+  function transitionsOf(solution: Solution, stageIds: Map<string, string>): PipelineTransition[] {
+    const edges: PipelineTransition[] = [];
+    for (const step of solution.steps) {
+      const from = stageIds.get(step.key);
+      for (const next of step.next) {
+        const to = stageIds.get(next);
+        if (from && to) edges.push({ fromStageId: from, toStageId: to, requiresApproval: false });
+      }
+    }
+    return edges;
+  }
+
+  /** Every work item the solution starts with, in the order a person reads them. */
+  function startingWork(solution: Solution, functionId: string, values: Record<string, string>): CaseCreate[] {
+    const { asks, connections, begins } = solution.startingWork;
+    const items: CaseCreate[] = [];
+    for (const ask of asks) {
+      items.push({
+        title: fillVariables(ask.title, values),
+        description: fillVariables(ask.detail, values),
+        fields: {},
+        // A question that blocks everything is read first.
+        priority: ask.blocks ? 3 : 2,
+        pipelineId: null,
+        parentCaseId: null,
+        labelIds: [],
+        businessFunctionId: functionId,
+        deliverableTypeId: null,
+        asks: ask.ask,
+      });
+    }
+    for (const connection of connections) {
+      const where = connection.signInUrl ? ` Sign in at ${connection.signInUrl}.` : "";
+      items.push({
+        title: `Connect ${connection.label}`,
+        description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
+        fields: {},
+        priority: connection.required ? 3 : 1,
+        pipelineId: null,
+        parentCaseId: null,
+        labelIds: [],
+        businessFunctionId: functionId,
+        deliverableTypeId: null,
+        asks: { verb: "do", instruction: `Connect ${connection.label}. ${connection.purpose}`, confirmLabel: "I connected it" },
+      });
+    }
+    for (const begin of begins) {
+      items.push({
+        title: fillVariables(begin.title, values),
+        description: fillVariables(begin.instruction, values),
+        fields: {},
+        priority: 1,
+        pipelineId: null,
+        parentCaseId: null,
+        labelIds: [],
+        businessFunctionId: functionId,
+        deliverableTypeId: null,
+        // No ask: this work needs nobody's answer, so nobody owes it.
+        asks: null,
+      });
+    }
+    return items;
+  }
+
+  async function instantiateWithin(
+    tx: Executor,
+    companyId: string,
+    solution: Solution,
+    input: SolutionInstantiate,
+    actor: RequestActor,
+    harness: AgentHarness,
+  ): Promise<SolutionInstantiated> {
+    // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs, the case
+    // identifiers and the pipeline's case counter are all read and bumped under this one lock.
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+
+    const name = input.name || solution.identity.name;
+    const values = { ...input.variables, function_name: input.variables.function_name ?? name };
+    const slug = slugFor(name, solution.key);
+
+    const teamId = await deps.teams.createWithin(tx, companyId, { name, slug: teamSlugFor(slug), leadAgentId: null, agentIds: [] });
+
+    // The hires. One per role instance, the lead first, everybody else reporting to it.
+    const agentIds: string[] = [];
+    const agentOfRole = new Map<string, string>();
+    let leadAgentId: string | null = null;
+    for (const hire of hiresOf(solution, values)) {
+      const agent = await deps.agents.hireWithin(
+        tx,
+        companyId,
+        {
+          role: hire.role.role,
+          name: hire.name,
+          title: fillVariables(hire.role.title, values),
+          charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillVariables(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
+          status: "active",
+          reportsToAgentId: hire.role.lead ? null : leadAgentId,
+          // The model and the effort the solution declares, on the harness this instance recommends. An
+          // adapter that reads neither key ignores them; `claude_local` declares both.
+          harness: { kind: harness.kind, config: { ...harness.config, model: hire.model, effort: hire.role.effort } },
+        },
+        actor,
+      );
+      agentIds.push(agent.id);
+      if (hire.role.lead) leadAgentId = agent.id;
+      // The first instance of a role owns that role's step and its routines. The second Editor does the same
+      // work and owns neither.
+      if (!agentOfRole.has(hire.role.key)) agentOfRole.set(hire.role.key, agent.id);
+    }
+    await deps.teams.setRosterWithin(tx, companyId, teamId, { leadAgentId, agentIds });
+
+    const pipeline = await deps.pipelines.createPipelineWithin(
+      tx,
+      companyId,
+      { key: slug, name, description: fillVariables(solution.identity.oneLine, values), intakeForm: [], stages: stagesOf(solution, agentOfRole, values) },
+      actor,
+    );
+    await deps.pipelines.putTransitionsWithin(tx, companyId, pipeline.id, transitionsOf(solution, pipeline.stageIds));
+
+    const businessFunctionId = await deps.businessFunctions.createWithin(tx, companyId, {
+      teamId,
+      name,
+      slug,
+      solutionKey: solution.key,
+      // It is setting up until the questions are answered and the tools are connected.
+      status: "setting_up",
+      pipelineId: pipeline.id,
+      traits: traitsOfPreset(solution.behavesLike),
+      deliverableTypes: typesOf(solution),
+      commitment: solution.promises,
+    });
+    await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
+
+    const routineIds: string[] = [];
+    for (const routine of solution.routines) {
+      const owner = agentOfRole.get(routine.ownerRole) ?? null;
+      const created = await deps.routines.createWithin(
+        tx,
+        companyId,
+        {
+          name: fillVariables(routine.name, values),
+          description: `From ${solution.identity.name}. It runs for ${name}.`,
+          instructions: fillVariables(routine.instruction, values),
+          taskTitle: `${fillVariables(routine.name, values)}: {date}`,
+          agentId: owner,
+          projectId: null,
+          priority: 0,
+          enabled: routine.enabled,
+          skipWhenOpen: true,
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone }, enabled: routine.enabled },
+        },
+        actor,
+      );
+      routineIds.push(created.id);
+    }
+
+    const documentIds: string[] = [];
+    for (const document of solution.documents) {
+      // Owned by the pipeline: documents have no business function owner kind, and the pipeline is the
+      // function's own row in every table that names an owner.
+      const row = await deps.documents.createWithin(
+        tx,
+        companyId,
+        { ownerKind: "pipeline", ownerId: pipeline.id, key: document.key, title: fillVariables(document.title, values), body: fillVariables(document.template, values), summary: `Started by ${solution.identity.name}` },
+        actor,
+      );
+      documentIds.push(row.id);
+    }
+
+    const caseIds: string[] = [];
+    for (const item of startingWork(solution, businessFunctionId, values)) {
+      const created = await deps.pipelines.createCaseWithin(tx, companyId, item, actor);
+      caseIds.push(created.id);
+    }
+
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length });
+    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, routineIds, documentIds, caseIds };
+  }
+
+  return {
+    /** The catalog. One entry in P2. */
+    list(): SolutionSummary[] {
+      return solutionSummaries();
+    },
+
+    get(key: string): Solution {
+      return solutionOr404(key);
+    },
+
+    /**
+     * Picking a solution: a team, a function, its agents, its routines, its documents and its first work
+     * items, on one transaction.
+     */
+    async instantiate(companyId: string, solutionKey: string, input: SolutionInstantiate, actor: RequestActor): Promise<SolutionInstantiated> {
+      const solution = solutionOr404(solutionKey);
+      // Read before the transaction opens: the registry probes the machine for its recommended harness, and a
+      // probe inside the transaction would hold the company lock while it ran.
+      const harness = await deps.defaultHarness();
+      try {
+        return await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, harness));
+      } catch (err) {
+        if (err instanceof ConflictError) throw new ConflictError(`${err.message}. Nothing was created.`, err.details);
+        throw err;
+      }
+    },
+  };
+}
+
+export type SolutionService = ReturnType<typeof createSolutionService>;

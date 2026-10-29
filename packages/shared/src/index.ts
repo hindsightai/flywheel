@@ -17,6 +17,8 @@ export * from "./api/decisions";
 export * from "./api/cases";
 export * from "./api/teams";
 export * from "./api/business-functions";
+export * from "./api/solutions";
+export * from "./solutions";
 export * from "./api/skills";
 export * from "./api/plugins";
 export * from "./api/portability";

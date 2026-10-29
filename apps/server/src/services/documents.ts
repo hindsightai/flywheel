@@ -103,7 +103,55 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 
   const keyTaken = (key: string) => new ConflictError(`Document key "${key}" is already used by this owner`, { field: "key" });
 
+  /** The key the document gets: the one the caller gave, or one derived from the title. Refused when neither works. */
+  function keyFor(input: DocumentCreate): string {
+    const key = input.key ?? slugify(input.title);
+    const parsedKey = Slug.safeParse(key);
+    if (parsedKey.success) return key;
+    // Only a derived key can land here: an explicit one is validated by the request schema.
+    const why = parsedKey.error.issues.map((issue) => issue.message).join("; ");
+    throw new ValidationError("Request validation failed", {
+      fields: [{ path: "key", message: `Provide a key; "${key}" derived from the title is not valid: ${why}` }],
+    });
+  }
+
+  /**
+   * The document, revision 1 and the current pointer, on the caller's transaction.
+   *
+   * P2: picking a solution makes the function's documents beside its agents and its work items. The owner is a
+   * row created a few lines earlier, so the owner check reads through the caller's transaction.
+   */
+  async function createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<repo.DocumentRow> {
+    const key = keyFor(input);
+    await requireLockedCompany(tx, companyId);
+    await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
+    const id = newId();
+    try {
+      await repo.insertDocument(tx, { id, companyId, ownerKind: input.ownerKind, ownerId: input.ownerId, key, title: input.title, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw keyTaken(key);
+      throw err;
+    }
+    const revision = await repo.insertRevision(tx, {
+      id: newId(),
+      companyId,
+      documentId: id,
+      revisionNumber: 1,
+      body: input.body,
+      authorKind: actor.kind,
+      authorId: actor.id,
+      summary: input.summary ?? null,
+      runId: actor.runId ?? null,
+    });
+    const current = await repo.setCurrentRevision(tx, id, revision.id);
+    if (!current) throw new Error("document vanished inside its own transaction");
+    log.info("document created", { companyId, documentId: id, ownerKind: current.ownerKind, ownerId: current.ownerId, key });
+    return current;
+  }
+
   return {
+    createWithin,
+
     async list(companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<Document[]> {
       await requireCompany(companyId);
       await validateOwner(db, companyId, ownerKind, ownerId);
@@ -113,41 +161,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     /** Spec §5: the document, revision 1, and the current pointer in one transaction. */
     async create(companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
       await requireCompany(companyId);
-      const key = input.key ?? slugify(input.title);
-      const parsedKey = Slug.safeParse(key);
-      if (!parsedKey.success) {
-        // Only a derived key can land here: an explicit one is validated by the request schema.
-        const why = parsedKey.error.issues.map((issue) => issue.message).join("; ");
-        throw new ValidationError("Request validation failed", {
-          fields: [{ path: "key", message: `Provide a key; "${key}" derived from the title is not valid: ${why}` }],
-        });
-      }
-      const row = await db.transaction(async (tx) => {
-        await requireLockedCompany(tx, companyId);
-        await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
-        const id = newId();
-        try {
-          await repo.insertDocument(tx, { id, companyId, ownerKind: input.ownerKind, ownerId: input.ownerId, key, title: input.title, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
-        } catch (err) {
-          if (isUniqueViolation(err)) throw keyTaken(key);
-          throw err;
-        }
-        const revision = await repo.insertRevision(tx, {
-          id: newId(),
-          companyId,
-          documentId: id,
-          revisionNumber: 1,
-          body: input.body,
-          authorKind: actor.kind,
-          authorId: actor.id,
-          summary: input.summary ?? null,
-          runId: actor.runId ?? null,
-        });
-        const current = await repo.setCurrentRevision(tx, id, revision.id);
-        if (!current) throw new Error("document vanished inside its own transaction");
-        return current;
-      });
-      log.info("document created", { companyId, documentId: row.id, ownerKind: row.ownerKind, ownerId: row.ownerId, key });
+      const row = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
       return detail(db, row);
     },
 

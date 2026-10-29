@@ -180,8 +180,16 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     }));
   }
 
-  async function loadPipelineRow(companyId: string, pipelineId: string): Promise<PipelineRow> {
-    const [row] = await db.select().from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
+  /**
+   * The executor every read below takes.
+   *
+   * It defaults to `db`, which is what every caller outside a transaction wants. A caller that is mid
+   * transaction passes its own `tx`, because a pipeline created a line earlier is not visible through `db`.
+   * P2 added that caller: picking a solution makes the pipeline, the function and the first work items on one
+   * transaction.
+   */
+  async function loadPipelineRow(companyId: string, pipelineId: string, on: Executor = db): Promise<PipelineRow> {
+    const [row] = await on.select().from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
     if (!row) throw new NotFoundError("Pipeline not found", { pipelineId });
     return row;
   }
@@ -288,8 +296,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     });
   }
 
-  async function loadCaseRow(companyId: string, caseId: string): Promise<CaseRow> {
-    const [row] = await db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);
+  async function loadCaseRow(companyId: string, caseId: string, on: Executor = db): Promise<CaseRow> {
+    const [row] = await on.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);
     if (!row) throw new NotFoundError("Case not found", { caseId });
     return row;
   }
@@ -302,15 +310,15 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   }
 
   /** The field list of the type a work item says it is. Empty for a case with no type. */
-  async function typeFields(companyId: string, deliverableTypeId: string | null): Promise<DeliverableField[]> {
+  async function typeFields(companyId: string, deliverableTypeId: string | null, on: Executor = db): Promise<DeliverableField[]> {
     if (!deliverableTypeId) return [];
-    const row = await findDeliverableType(db, companyId, deliverableTypeId);
+    const row = await findDeliverableType(on, companyId, deliverableTypeId);
     if (!row) throw new NotFoundError("Deliverable type not found in this company", { field: "deliverableTypeId", deliverableTypeId });
     return (row.fields as DeliverableField[] | null) ?? [];
   }
 
-  async function requireFunction(companyId: string, businessFunctionId: string): Promise<void> {
-    if (!(await findFunction(db, companyId, businessFunctionId))) {
+  async function requireFunction(companyId: string, businessFunctionId: string, on: Executor = db): Promise<void> {
+    if (!(await findFunction(on, companyId, businessFunctionId))) {
       throw new NotFoundError("Business function not found in this company", { field: "businessFunctionId", businessFunctionId });
     }
   }
@@ -338,6 +346,135 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     if (!company) throw new NotFoundError("Company not found", { companyId });
     await tx.update(companies).set({ nextCaseNumber: company.nextCaseNumber + 1 }).where(eq(companies.id, company.id));
     return `CASE-${company.nextCaseNumber}`;
+  }
+
+  /**
+   * A pipeline and its stages, on the caller's transaction.
+   *
+   * P2: picking a solution makes the pipeline, the function, the agents and the first work items together, and
+   * a stage's owner is an agent hired a few lines earlier. So the write takes the caller's transaction and
+   * answers the stage ids by key, which is how the transitions and the first work items name a stage.
+   */
+  async function createPipelineWithin(
+    tx: Executor,
+    companyId: string,
+    input: PipelineCreate,
+    actor: RequestActor | null,
+    options: { businessFunctionId?: string | null } = {},
+  ): Promise<{ id: string; stageIds: Map<string, string> }> {
+    const id = newId();
+    const stageIds = new Map<string, string>();
+    try {
+      await tx.insert(pipelines).values({
+        id,
+        companyId,
+        key: input.key,
+        name: input.name.trim(),
+        description: input.description,
+        intakeForm: input.intakeForm,
+        businessFunctionId: options.businessFunctionId ?? null,
+        createdByKind: actor?.kind ?? null,
+        createdById: actor?.id ?? null,
+      });
+      for (const [index, stage] of input.stages.entries()) {
+        const stageId = newId();
+        stageIds.set(stage.key, stageId);
+        await tx.insert(pipelineStages).values({
+          id: stageId,
+          companyId,
+          pipelineId: id,
+          key: stage.key,
+          name: stage.name.trim(),
+          description: stage.description,
+          position: stage.position || index,
+          ownerAgentId: stage.ownerAgentId,
+          automation: stage.automation,
+          isTerminal: stage.isTerminal,
+          slaMinutes: stage.slaMinutes,
+        });
+      }
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictError("A pipeline with that key already exists", { field: "key" });
+      throw err;
+    }
+    return { id, stageIds };
+  }
+
+  /** The transition graph, replaced, on the caller's transaction. Every edge is checked before anything is written. */
+  async function putTransitionsWithin(tx: Executor, companyId: string, pipelineId: string, transitions: PipelineTransition[]): Promise<void> {
+    const stages = await tx.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId));
+    const known = new Set(stages.map((row) => row.id));
+    for (const edge of transitions) {
+      if (!known.has(edge.fromStageId) || !known.has(edge.toStageId)) throw new ValidationError("A transition must join two stages of this pipeline", { field: "transitions" });
+      if (edge.fromStageId === edge.toStageId) throw new ValidationError("A stage cannot follow itself", { field: "transitions" });
+    }
+    await tx.delete(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, pipelineId));
+    if (transitions.length > 0) {
+      await tx.insert(pipelineTransitions).values(
+        transitions.map((edge) => ({ companyId, pipelineId, fromStageId: edge.fromStageId, toStageId: edge.toStageId, requiresApproval: edge.requiresApproval })),
+      );
+    }
+  }
+
+  /**
+   * Which function these stages belong to, on the caller's transaction.
+   *
+   * The two rows point at each other: the function names its pipeline and the pipeline names its function. One
+   * of them has to be written second, and this is it.
+   */
+  async function setPipelineFunctionWithin(tx: Executor, companyId: string, pipelineId: string, businessFunctionId: string | null): Promise<void> {
+    await tx.update(pipelines).set({ businessFunctionId, updatedAt: now() }).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId)));
+  }
+
+  /**
+   * One work item, on the caller's transaction.
+   *
+   * Everything `createCase` does except the stage automation, which makes a task and therefore a wake: that
+   * runs after the transaction commits. The answer carries the first stage so the caller can run it.
+   */
+  async function createCaseWithin(tx: Executor, companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<{ id: string; firstStage: StageRow | undefined }> {
+    let firstStage: StageRow | undefined;
+    let form: IntakeField[] = [];
+    if (input.pipelineId) {
+      const pipeline = await loadPipelineRow(companyId, input.pipelineId, tx);
+      if (!pipeline.enabled) throw new ConflictError("That pipeline is turned off", { field: "pipelineId" });
+      form = (pipeline.intakeForm as IntakeField[] | null) ?? [];
+      const stages = await tx.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, pipeline.id)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+      firstStage = stages[0];
+      if (!firstStage) throw new ConflictError("That pipeline has no stages yet", { field: "pipelineId" });
+    }
+    const businessFunctionId = input.businessFunctionId ?? null;
+    const deliverableTypeId = input.deliverableTypeId ?? null;
+    if (businessFunctionId) await requireFunction(companyId, businessFunctionId, tx);
+    const declared = await typeFields(companyId, deliverableTypeId, tx);
+    validateFields(form, input.fields);
+    validateDeliverableValues(declared, input.fields);
+    // Answers neither list asks for are dropped rather than refused; see `validateFields`.
+    const kept = keepDeclared(form, declared, input.fields);
+    if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId, tx);
+    const id = newId();
+    const identifier = await allocateIdentifier(tx, companyId, input.pipelineId);
+    await tx.insert(cases).values({
+      id,
+      companyId,
+      pipelineId: input.pipelineId,
+      stageId: firstStage?.id ?? null,
+      identifier,
+      title: input.title.trim(),
+      description: input.description,
+      fields: kept,
+      priority: input.priority,
+      parentCaseId: input.parentCaseId,
+      businessFunctionId,
+      deliverableTypeId,
+      asks: input.asks ?? null,
+      enteredStageAt: firstStage ? now() : null,
+      createdByKind: actor?.kind ?? null,
+      createdById: actor?.id ?? null,
+    });
+    if (input.labelIds.length > 0) await tx.insert(caseLabels).values(input.labelIds.map((labelId) => ({ caseId: id, labelId })));
+    await record(tx, companyId, id, "created", { identifier, stageId: firstStage?.id ?? null }, actor);
+    return { id, firstStage };
   }
 
   /**
@@ -388,6 +525,13 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   }
 
   const service = {
+    // ---- the transactional seams P2's solution instantiation writes through ----
+
+    createPipelineWithin,
+    putTransitionsWithin,
+    setPipelineFunctionWithin,
+    createCaseWithin,
+
     // ---- pipelines ----
 
     async listPipelines(companyId: string): Promise<Pipeline[]> {
@@ -400,39 +544,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
 
     async createPipeline(companyId: string, input: PipelineCreate, actor: RequestActor | null): Promise<Pipeline> {
       await requireCompany(companyId);
-      const id = newId();
-      try {
-        await db.transaction(async (tx) => {
-          await tx.insert(pipelines).values({
-            id,
-            companyId,
-            key: input.key,
-            name: input.name.trim(),
-            description: input.description,
-            intakeForm: input.intakeForm,
-            createdByKind: actor?.kind ?? null,
-            createdById: actor?.id ?? null,
-          });
-          for (const [index, stage] of input.stages.entries()) {
-            await tx.insert(pipelineStages).values({
-              id: newId(),
-              companyId,
-              pipelineId: id,
-              key: stage.key,
-              name: stage.name.trim(),
-              description: stage.description,
-              position: stage.position || index,
-              ownerAgentId: stage.ownerAgentId,
-              automation: stage.automation,
-              isTerminal: stage.isTerminal,
-              slaMinutes: stage.slaMinutes,
-            });
-          }
-        });
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new ConflictError("A pipeline with that key already exists", { field: "key" });
-        throw err;
-      }
+      const { id } = await db.transaction((tx) => createPipelineWithin(tx, companyId, input, actor));
       return onePipeline(companyId, id);
     },
 
@@ -520,20 +632,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
      */
     async putTransitions(companyId: string, pipelineId: string, transitions: PipelineTransition[]): Promise<Pipeline> {
       await loadPipelineRow(companyId, pipelineId);
-      const stages = await db.select({ id: pipelineStages.id }).from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId));
-      const known = new Set(stages.map((row) => row.id));
-      for (const edge of transitions) {
-        if (!known.has(edge.fromStageId) || !known.has(edge.toStageId)) throw new ValidationError("A transition must join two stages of this pipeline", { field: "transitions" });
-        if (edge.fromStageId === edge.toStageId) throw new ValidationError("A stage cannot follow itself", { field: "transitions" });
-      }
-      await db.transaction(async (tx) => {
-        await tx.delete(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, pipelineId));
-        if (transitions.length > 0) {
-          await tx.insert(pipelineTransitions).values(
-            transitions.map((edge) => ({ companyId, pipelineId, fromStageId: edge.fromStageId, toStageId: edge.toStageId, requiresApproval: edge.requiresApproval })),
-          );
-        }
-      });
+      await db.transaction((tx) => putTransitionsWithin(tx, companyId, pipelineId, transitions));
       return onePipeline(companyId, pipelineId);
     },
 
@@ -643,50 +742,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
      */
     async createCase(companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<Case> {
       await requireCompany(companyId);
-      let firstStage: StageRow | undefined;
-      let form: IntakeField[] = [];
-      if (input.pipelineId) {
-        const pipeline = await loadPipelineRow(companyId, input.pipelineId);
-        if (!pipeline.enabled) throw new ConflictError("That pipeline is turned off", { field: "pipelineId" });
-        form = (pipeline.intakeForm as IntakeField[] | null) ?? [];
-        const stages = await db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, pipeline.id)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
-        firstStage = stages[0];
-        if (!firstStage) throw new ConflictError("That pipeline has no stages yet", { field: "pipelineId" });
-      }
-      const businessFunctionId = input.businessFunctionId ?? null;
-      const deliverableTypeId = input.deliverableTypeId ?? null;
-      if (businessFunctionId) await requireFunction(companyId, businessFunctionId);
-      const declared = await typeFields(companyId, deliverableTypeId);
-      validateFields(form, input.fields);
-      validateDeliverableValues(declared, input.fields);
-      // Answers neither list asks for are dropped rather than refused; see `validateFields`.
-      const kept = keepDeclared(form, declared, input.fields);
-      if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId);
-
-      const id = newId();
-      await db.transaction(async (tx) => {
-        const identifier = await allocateIdentifier(tx, companyId, input.pipelineId);
-        await tx.insert(cases).values({
-          id,
-          companyId,
-          pipelineId: input.pipelineId,
-          stageId: firstStage?.id ?? null,
-          identifier,
-          title: input.title.trim(),
-          description: input.description,
-          fields: kept,
-          priority: input.priority,
-          parentCaseId: input.parentCaseId,
-          businessFunctionId,
-          deliverableTypeId,
-          asks: input.asks ?? null,
-          enteredStageAt: firstStage ? now() : null,
-          createdByKind: actor?.kind ?? null,
-          createdById: actor?.id ?? null,
-        });
-        if (input.labelIds.length > 0) await tx.insert(caseLabels).values(input.labelIds.map((labelId) => ({ caseId: id, labelId })));
-        await record(tx, companyId, id, "created", { identifier, stageId: firstStage?.id ?? null }, actor);
-      });
+      const { id, firstStage } = await db.transaction((tx) => createCaseWithin(tx, companyId, input, actor));
       // Outside the transaction: the automation makes a task, and a task's creation enqueues a wake.
       if (firstStage) await runAutomation(companyId, id, firstStage, actor);
       return oneCase(companyId, id);

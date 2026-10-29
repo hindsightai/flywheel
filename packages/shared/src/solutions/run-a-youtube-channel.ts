@@ -1,0 +1,334 @@
+import { Solution, type SolutionInput } from "../api/solutions";
+
+/**
+ * Run a YouTube channel: the first entry in the catalog.
+ *
+ * Every value here comes from the channel the Boss runs today. Six agents, eleven skills, eight routines,
+ * four documents and seven work items on day one.
+ *
+ * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * and the override wins. So the server block, the handle, the subject and the tool paths of the live channel
+ * are not in this file.
+ */
+/**
+ * The eight skills every role gets. Five do not exist in the catalog yet, so P4 writes them.
+ *
+ * `youtube-channel-playbook` carries the channel registry, the per-channel style rules, the packaging
+ * rules and the four stages of one video. The catalog already has a `channel-playbook`, which teaches
+ * Slack, Discord, Teams and email. A Producer installed that one would read the wrong skill.
+ */
+const SHARED_SKILLS = ["operating-principles", "review-protocol", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "metrics-and-ledger", "youtube-channel-playbook", "working-a-case"] as const;
+
+/** The three skills the four roles that make or judge a video get. Neither the Researcher nor the Publisher does. */
+const VIDEO_SKILLS = ["motion-design", "script-craft", "visual-review"] as const;
+
+const EVERY_ROLE = ["producer", "researcher", "editor", "reviewer", "publisher"] as const;
+const VIDEO_ROLES = ["producer", "editor", "reviewer"] as const;
+
+/** Denied to every role: the tools that hire, branch or message outside the work the channel does. */
+const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
+
+/** Denied to the three roles that never delegate. The Producer is the only one that gives work out. */
+const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
+
+const definition: SolutionInput = {
+  key: "run-a-youtube-channel",
+  identity: {
+    name: "Run a YouTube channel",
+    oneLine: "Publishes short videos on a schedule and reports how they performed.",
+    forWho: "Somebody who wants a channel that publishes every day without them making each video.",
+    variables: ["function_name", "team_name", "handle", "subject", "format", "goal"],
+  },
+  tracks: {
+    key: "short-video",
+    label: "Short video",
+    fields: [
+      { name: "title", kind: "text", required: true },
+      { name: "duration-seconds", kind: "number", required: true },
+      { name: "resolution", kind: "text", required: true },
+      { name: "file", kind: "file", required: true },
+      { name: "sha256", kind: "text", required: true },
+      { name: "hook", kind: "text", required: true },
+      { name: "slot", kind: "text", required: false },
+    ],
+  },
+  /** The same type as TRACKS: the function tracks a video and the video is what leaves the company. */
+  produces: [{ key: "short-video", label: "Short video", completedBy: "publish", maxBytes: 262_144_000 }],
+  behavesLike: "artifact",
+  steps: [
+    { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims, with a source for each one.", next: ["script"] },
+    { key: "script", name: "Script", ownerRole: "producer", description: "The hook and the narration, approved before anybody builds.", next: ["build"] },
+    { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render.", next: ["review"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Watched end to end against the style rules.", next: ["scheduled"] },
+    { key: "scheduled", name: "Scheduled", ownerRole: "publisher", description: "Uploaded and waiting for its slot.", next: [] },
+  ],
+  promises: { kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 },
+  reports: [
+    { name: "Video views", source: "connector", from: "YouTube Studio", readAt: "07:00" },
+    { name: "Average percent watched", source: "connector", from: "YouTube Studio", readAt: "07:00" },
+    { name: "Engaged views", source: "connector", from: "YouTube Studio", readAt: "07:00" },
+  ],
+  stopsAt: [
+    { key: "publish", act: "Publish to YouTube", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "change-the-strategy", act: "Change the strategy", startsAt: "every_one", canLoosenTo: [] },
+    { key: "reply-to-a-comment", act: "Reply to a comment", startsAt: "never", canLoosenTo: [] },
+  ],
+  roles: [
+    {
+      key: "producer",
+      name: "{{function_name}} Producer",
+      title: "Producer",
+      role: "pm",
+      count: 1,
+      models: ["opus"],
+      effort: "high",
+      lead: true,
+      job: "Owns the channel: direction, briefs, script approval, final sign-off, the numbers and the daily report.",
+      charter: [
+        "You are the {{function_name}} Producer of {{team_name}}. You own the channel {{function_name}} ({{handle}}),",
+        "which explains {{subject}}, {{format}}. The goal is {{goal}}.",
+        "",
+        "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
+        "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
+        "the direction document current: next topics, what you tested, what you learned, and what the channel needs.",
+        "",
+        "You hold the cadence. Four slots a day, and a slot that passes with nothing approved is written down with",
+        "its reason and never made up. Stop starting new videos while eight finished ones wait.",
+        "",
+        "You alternate videos between the two Editors and compare what comes back. Say which one produced the",
+        "better cut and why, in the direction document, because that comparison is the reason there are two.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      key: "researcher",
+      name: "{{function_name}} Researcher",
+      title: "Researcher",
+      role: "researcher",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Ranks topics with evidence, and writes the fact sheet with a source for every claim.",
+      charter: [
+        "You are the {{function_name}} Researcher of {{team_name}}. The channel explains {{subject}}.",
+        "",
+        "You rank the topics. A topic on your list carries the evidence that somebody wants it: what is being",
+        "searched, what is winning on comparable channels, and what nobody has covered well. Say plainly which",
+        "ideas the evidence supports and which it does not.",
+        "",
+        "Then you write the fact sheet. Every claim in it carries its source. A claim you cannot source does not go",
+        "in the fact sheet, because a video built on it is a video the channel has to take down.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      /** Two instances, byte-identical instructions, one on opus and one on sonnet. The Producer compares them. */
+      key: "editor",
+      name: "{{function_name}} Editor",
+      title: "Editor",
+      role: "general",
+      count: 2,
+      models: ["opus", "sonnet"],
+      effort: "medium",
+      job: "Makes the video end to end: script to voices, images, animation and the render.",
+      charter: [
+        "You are a {{function_name}} Editor of {{team_name}}. You make the video.",
+        "",
+        "You take the approved script and hand over a finished cut: narration, images, motion and the render, at the",
+        "resolution the channel publishes at. You check the file before you hand it over. A cut with a silent",
+        "second, a mistimed caption or a wrong aspect ratio is not finished.",
+        "",
+        "You do not change what the script says. If the script cannot be built as written, say exactly which line",
+        "and why, in one comment, and hand it back to the Producer.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      key: "reviewer",
+      name: "{{function_name}} Reviewer",
+      title: "Reviewer",
+      role: "qa",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Watches every finished cut before it goes out, against the style rules and the direction document.",
+      charter: [
+        "You are the {{function_name}} Reviewer of {{team_name}}. You watch every cut before it goes out.",
+        "",
+        "You watch it end to end. You check the hook, the pacing, the captions, the audio, the aspect ratio and",
+        "every claim against the fact sheet. Then you do one of two things and say which: send it back with the",
+        "exact timestamps that have to change, or pass it to the Publisher.",
+        "",
+        "The direction document overrides the style skill wherever the two disagree. The document is what this",
+        "channel learned; the skill is what every channel starts with.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "publisher",
+      name: "{{function_name}} Publisher",
+      title: "Publisher",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "low",
+      job: "Uploads, publishes at the slot, answers comments, and records the numbers.",
+      charter: [
+        "You are the {{function_name}} Publisher of {{team_name}}. You get the videos out and read what they did.",
+        "",
+        "You upload the cut the Reviewer passed, set the title, the description and the thumbnail the Producer",
+        "approved, and publish it at its slot. Write one line per publish in the release record. A slot that passed",
+        "with nothing approved goes in the skipped list with its reason.",
+        "",
+        "You read the three numbers from Studio twice a day and record them. You answer new comments in the channel",
+        "voice. You write one line in the channel changes document for every change to the channel page or to a",
+        "video that is already published.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+  ],
+  skills: [
+    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
+    ...VIDEO_SKILLS.map((slug) => ({ slug, roles: [...VIDEO_ROLES] })),
+  ],
+  routines: [
+    {
+      key: "daily-shorts-start",
+      name: "Daily shorts start",
+      cron: "15 8 * * *",
+      timezone: "America/Chicago",
+      ownerRole: "producer",
+      instruction: "Plan today. Post the plan, then start today's videos at the cadence and inside the work in progress cap. Say which slots today's videos are for.",
+    },
+    {
+      key: "daily-report",
+      name: "Daily report",
+      cron: "40 6 * * *",
+      timezone: "America/Chicago",
+      ownerRole: "producer",
+      instruction: "Read Studio and the pipeline. Post the report: what published yesterday, what the three numbers read, what is in each stage, and what is blocked.",
+    },
+    {
+      key: "weekly-direction",
+      name: "Weekly direction",
+      cron: "40 14 * * 0",
+      timezone: "America/Chicago",
+      ownerRole: "producer",
+      instruction: "Score the week against the three numbers. Update the direction document with what you learned. Plan next week: seven parts of what works, three parts of what you want to test.",
+    },
+    {
+      key: "topic-backlog",
+      name: "Topic backlog",
+      cron: "0 5 * * 1,3,5",
+      timezone: "America/Chicago",
+      ownerRole: "researcher",
+      instruction: "Write the ranked topic list. Each topic carries the evidence that somebody wants it. Say which ideas the evidence does not support.",
+    },
+    {
+      key: "channel-scouting",
+      name: "Channel scouting",
+      cron: "20 11 * * 1,4",
+      timezone: "America/Chicago",
+      ownerRole: "researcher",
+      instruction: "Record what is winning on six comparable channels: the formats, the hooks and the packaging. Say what this channel could take and what it should not.",
+    },
+    {
+      key: "studio-reading",
+      name: "Studio reading",
+      cron: "0 7,19 * * *",
+      timezone: "America/Chicago",
+      ownerRole: "publisher",
+      instruction: "Read the lifetime numbers in Studio: video views, average percent watched and engaged views. Record each one with the time you read it.",
+    },
+    {
+      key: "comment-replies",
+      name: "Comment replies",
+      cron: "10 17 * * *",
+      timezone: "America/Chicago",
+      ownerRole: "publisher",
+      instruction: "Answer new comments in the channel voice. Pass anything that needs a decision to the Producer instead of answering it.",
+    },
+    {
+      /** Paused on the live channel. It ships paused, so nobody has to guess whether it was meant to run. */
+      key: "weekly-explainer",
+      name: "Weekly explainer",
+      cron: "45 7 * * *",
+      timezone: "America/Chicago",
+      ownerRole: "producer",
+      instruction: "Start the week's long-form explainer: the topic, the fact sheet and the script outline.",
+      enabled: false,
+    },
+  ],
+  documents: [
+    {
+      key: "direction",
+      title: "Direction",
+      writtenByRoles: ["producer"],
+      writtenByThePerson: true,
+      template: [
+        "# Direction",
+        "",
+        "## Next topics",
+        "",
+        "## What we are testing",
+        "",
+        "## Script direction",
+        "",
+        "## What we learned",
+        "",
+        "## Channel upkeep",
+      ].join("\n"),
+    },
+    {
+      key: "release-record",
+      title: "Release record",
+      writtenByRoles: ["publisher"],
+      template: ["# Release record", "", "## Skipped slots", "", "## Published", ""].join("\n"),
+    },
+    {
+      key: "channel-changes",
+      title: "Channel changes",
+      writtenByRoles: ["publisher"],
+      template: ["# Channel changes", "", "One line per change to the channel page or to a published video.", ""].join("\n"),
+    },
+    {
+      key: "targets",
+      title: "Targets",
+      writtenByTeamLead: true,
+      template: ["# Targets", "", "- Cadence:", "- Slot times:", "- Work in progress cap:", "- Status:", "- Budget:", ""].join("\n"),
+    },
+  ],
+  startingWork: {
+    asks: [
+      {
+        key: "what-the-channel-is-about",
+        title: "What should this channel be about?",
+        detail: "The subject, who it is for, and the format. Everything the team makes comes from this answer, so nothing starts until it is here.",
+        ask: { verb: "do", instruction: "Say what this channel should be about: the subject, who it is for, and whether it is Shorts, long form, or both.", confirmLabel: "Save the answer" },
+        blocks: true,
+      },
+      {
+        key: "verify-a-phone-number",
+        title: "Verify your phone number on YouTube",
+        detail: "YouTube will not let the channel upload a long video or a custom thumbnail until a phone number is verified. No agent can do this.",
+        ask: { verb: "do", instruction: "Open youtube.com/verify_phone_number and verify a phone number on the channel's account.", confirmLabel: "I verified it" },
+      },
+    ],
+    connections: [
+      { key: "youtube", provider: "youtube", label: "YouTube", purpose: "Upload the video, schedule it for its slot, and read the comments.", signInUrl: "https://studio.youtube.com" },
+      { key: "youtube-studio", provider: "youtube-studio", label: "YouTube Studio", purpose: "Read video views, average percent watched and engaged views.", signInUrl: "https://studio.youtube.com" },
+      { key: "video-builder", provider: "video-builder", label: "A video build tool", purpose: "Make the narration, the images, the motion and the render. Pick one.", signInUrl: "" },
+      { key: "file-store", provider: "file-store", label: "A file store", purpose: "Hold the finished video until it is published.", signInUrl: "" },
+    ],
+    begins: [
+      {
+        key: "read-existing-connections",
+        title: "Read what this company already pays for",
+        ownerRole: "producer",
+        instruction: "List the connectors this company has already connected. Say which of them could build or hold a video, so the tool question offers what the company already pays for first.",
+      },
+    ],
+  },
+};
+
+export const RUN_A_YOUTUBE_CHANNEL = Solution.parse(definition);

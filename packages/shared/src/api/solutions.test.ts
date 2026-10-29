@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { TRAIT_NAMES } from "./business-functions";
+import { PRESETS, PRESET_NAMES, Solution, composeRoleCharter, fillVariables, instanceName, traitsOfPreset } from "./solutions";
+import { RUN_A_YOUTUBE_CHANNEL } from "../solutions/run-a-youtube-channel";
+
+/** A solution that parses, used as the base for each refinement test. A deep copy, so one test cannot move another. */
+const base = () => JSON.parse(JSON.stringify(RUN_A_YOUTUBE_CHANNEL)) as Record<string, unknown>;
+
+describe("the presets", () => {
+  it("answers the seven traits the spec names, and no others", () => {
+    expect(PRESETS.artifact).toEqual({ reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false });
+    expect(PRESETS.case).toEqual({ reviewableOutput: false, owedToAPerson: true, hasStages: true, waitsOutside: true, hasWindow: false, hasArms: false, manyInstances: true });
+    expect(PRESETS.incident).toEqual({ reviewableOutput: false, owedToAPerson: true, hasStages: false, waitsOutside: false, hasWindow: true, hasArms: false, manyInstances: false });
+    expect(PRESETS.experiment).toEqual({ reviewableOutput: false, owedToAPerson: true, hasStages: false, waitsOutside: false, hasWindow: true, hasArms: true, manyInstances: false });
+  });
+
+  it("names every trait in every preset, so nothing is left undefined", () => {
+    for (const name of PRESET_NAMES) expect(Object.keys(PRESETS[name]).sort()).toEqual([...TRAIT_NAMES].sort());
+  });
+
+  it("hands out a copy, so a caller cannot edit the table", () => {
+    const traits = traitsOfPreset("artifact");
+    traits.hasWindow = true;
+    expect(PRESETS.artifact.hasWindow).toBe(false);
+  });
+});
+
+describe("the solution schema", () => {
+  it("refuses a step whose owner is not a declared role", () => {
+    const solution = base();
+    (solution.steps as { ownerRole: string }[])[0]!.ownerRole = "nobody";
+    expect(Solution.safeParse(solution).success).toBe(false);
+  });
+
+  it("refuses a step that leads to a step nothing declares", () => {
+    const solution = base();
+    (solution.steps as { next: string[] }[])[0]!.next = ["polish"];
+    expect(Solution.safeParse(solution).success).toBe(false);
+  });
+
+  it("refuses a routine, a skill, a document or a begin that names a role nothing declares", () => {
+    for (const break_ of [
+      (s: Record<string, unknown>) => ((s.routines as { ownerRole: string }[])[0]!.ownerRole = "nobody"),
+      (s: Record<string, unknown>) => ((s.skills as { roles: string[] }[])[0]!.roles = ["nobody"]),
+      (s: Record<string, unknown>) => ((s.documents as { writtenByRoles: string[] }[])[0]!.writtenByRoles = ["nobody"]),
+      (s: Record<string, unknown>) => (((s.startingWork as { begins: { ownerRole: string }[] }).begins[0]!.ownerRole = "nobody")),
+    ]) {
+      const solution = base();
+      break_(solution);
+      expect(Solution.safeParse(solution).success).toBe(false);
+    }
+  });
+
+  it("insists on exactly one lead", () => {
+    const none = base();
+    for (const role of none.roles as { lead: boolean }[]) role.lead = false;
+    expect(Solution.safeParse(none).success).toBe(false);
+    const two = base();
+    for (const role of two.roles as { lead: boolean }[]) role.lead = true;
+    expect(Solution.safeParse(two).success).toBe(false);
+  });
+
+  it("insists on one model per instance", () => {
+    const solution = base();
+    const editor = (solution.roles as { key: string; models: string[] }[]).find((role) => role.key === "editor");
+    editor!.models = ["opus"];
+    expect(Solution.safeParse(solution).success).toBe(false);
+  });
+
+  it("refuses two roles with the same key, and two steps with the same key", () => {
+    const roles = base();
+    (roles.roles as { key: string }[])[1]!.key = (roles.roles as { key: string }[])[0]!.key;
+    expect(Solution.safeParse(roles).success).toBe(false);
+    const steps = base();
+    (steps.steps as { key: string }[])[1]!.key = (steps.steps as { key: string }[])[0]!.key;
+    expect(Solution.safeParse(steps).success).toBe(false);
+  });
+});
+
+describe("reading a template", () => {
+  it("fills the holes the company supplied and leaves the rest alone", () => {
+    expect(fillVariables("The {{function_name}} Producer of {{team_name}}", { function_name: "Generated Genius AI" })).toBe("The Generated Genius AI Producer of {{team_name}}");
+  });
+
+  it("numbers an instance only when the role has more than one", () => {
+    expect(instanceName({ count: 1 }, "GG Producer", 0)).toBe("GG Producer");
+    expect(instanceName({ count: 2 }, "GG Editor", 0)).toBe("GG Editor 1");
+    expect(instanceName({ count: 2 }, "GG Editor", 1)).toBe("GG Editor 2");
+  });
+
+  it("puts the title, the role, the job and the shared rules in the charter", () => {
+    const charter = composeRoleCharter({ roleTitle: "Producer", roleCharter: "You own the channel.", job: "Signs off every cut." });
+    expect(charter).toContain("# Producer");
+    expect(charter).toContain("You own the channel.");
+    expect(charter).toContain("Signs off every cut.");
+    expect(charter).toContain("## How you work");
+  });
+});
