@@ -6,27 +6,33 @@ import { apiFetch } from "@/lib/api/client";
 import { LAST_COMPANY_COOKIE } from "@/lib/last-company";
 
 /**
- * Spec §8: `/` redirects to the last company's home (P10a: the Chief's conversation, or the dashboard when the
- * company has no Chief; the home page decides), or to sign-in on first run. The cookie
- * is written by the client (see lib/last-company.ts); when it is absent the server asks the API for
- * the first company, and when the API is down the create page's shell shows the outage banner.
+ * `/` opens the organization.
+ *
+ * There is no sign-in and no registration, so there is nobody to send anywhere else. The server seeds an
+ * organization at boot, and this reads it: the one the person used last, or the first one there is.
+ *
+ * It used to ask the API without the caller's cookie, take the 401, and send the person to a sign-in form. A
+ * person who had just signed in went back to the form, signed in again, and went back again.
  */
 export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   setRequestLocale(locale);
   const remembered = Slug.safeParse((await cookies()).get(LAST_COMPANY_COOKIE)?.value);
-  const href = remembered.success ? `/c/${remembered.data}` : await firstCompanyHref();
+  const href = remembered.success ? `/c/${remembered.data}` : await firstOrganizationHref();
   redirect({ href, locale });
 }
 
-// Straight through client.ts (pure) rather than companies.ts, so no hook module enters the server component graph.
-async function firstCompanyHref(): Promise<string> {
+/**
+ * The first organization, or the catalog with no organization named.
+ *
+ * The boot seed means there is one. If the API is still coming up, the catalog is the screen that says what
+ * this product does, which beats a blank page or a form nobody can fill in.
+ */
+async function firstOrganizationHref(): Promise<string> {
   try {
     const first = (await apiFetch("/companies", { schema: CompanyList })).items[0];
-    // No company yet, and nothing to make one with: the wizard is gone and the solution catalog is not built. The
-    // dashboard of the first company is the only screen there is, so an empty instance waits here.
-    return first ? `/c/${first.slug}` : "/auth";
+    return first ? `/c/${first.slug}` : "/catalog";
   } catch {
-    return "/auth";
+    return "/catalog";
   }
 }

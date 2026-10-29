@@ -5,7 +5,7 @@ import { createDatabase } from "@hindsight-os/db";
 import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createAdapterRegistry } from "./adapters/registry";
 import { createApp, createServices } from "./app";
-import { sessionResolver } from "./auth/current-user";
+import { localOperatorResolver } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
 import { migrateOnBoot } from "./db/migrate-on-boot";
@@ -54,7 +54,14 @@ export async function main() {
     db: database,
     sql: db.sql,
     hindsight,
-    currentUser: sessionResolver(database),
+    /*
+     * The seeded operator, always, with no credential.
+     *
+     * The Boss installs this and uses it. There is no registration and no sign-in: `sessionResolver` switched
+     * the product to sessions the moment anybody set a password, which turned a working install into a login
+     * wall. `localOperatorResolver` is the one the one-command install was built on.
+     */
+    currentUser: localOperatorResolver(database),
     registry,
     pingPostgres: () => db.ping(),
     pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),
@@ -70,6 +77,12 @@ export async function main() {
   void services.environments
     .ensureLocalForAllCompanies()
     .catch((err) => log.error("could not give every company a local environment", { error: describeError(err) }));
+
+  // An install opens on an organization that already exists. Nothing used to make one, so a fresh install had
+  // nowhere to go and sent the person to a sign-in form instead.
+  void services.companies
+    .ensureFirst()
+    .catch((err) => log.error("could not make the first organization", { error: describeError(err) }));
 
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a

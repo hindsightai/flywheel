@@ -1,10 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { BudgetPolicyUpsert, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyCreate, type CompanyMemory, type CompanyPatch, type User } from "@hindsight-os/shared";
+import { BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyMemory, type CompanyPatch, type User } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/companies";
+import { findOperator } from "../repos/users";
 import type { EnvironmentService } from "./environments";
 
 export interface CompanyServiceDeps {
@@ -32,6 +33,12 @@ export function bankUrl(uiUrl: string | undefined, bankId: string): string | und
   return uiUrl ? `${uiUrl.replace(/\/$/, "")}/banks/${encodeURIComponent(bankId)}` : undefined;
 }
 
+/**
+ * The organization every install starts with. The Boss renames it; the slug is what the first URLs carry.
+ */
+export const FIRST_ORGANIZATION_NAME = "My organization";
+export const FIRST_ORGANIZATION_SLUG = "my-organization";
+
 export function createCompanyService(deps: CompanyServiceDeps) {
   const { db, hindsight, log } = deps;
 
@@ -46,6 +53,30 @@ export function createCompanyService(deps: CompanyServiceDeps) {
   return {
     async list(user: User): Promise<Company[]> {
       return (await repo.listCompaniesForUser(db, user.id)).map(repo.toCompany);
+    },
+
+    /**
+     * The organization an install opens on.
+     *
+     * The Boss installs Hindsight OS and there is an organization waiting. Nothing made one before, so a fresh
+     * install had no screen to open and the product sent the person to a sign-in form.
+     *
+     * It goes through `create`, so the organization gets everything a real one gets, including the month budget
+     * policy. Idempotent by the row count, and it names the operator as its member.
+     */
+    async ensureFirst(): Promise<Company | null> {
+      const operator = await findOperator(db);
+      if (!operator) return null;
+      const existing = await repo.listCompaniesForUser(db, operator.id);
+      if (existing.length > 0) return repo.toCompany(existing[0]!);
+      const input = CompanyCreate.parse({ name: FIRST_ORGANIZATION_NAME, slug: FIRST_ORGANIZATION_SLUG });
+      try {
+        return await this.create(input, operator);
+      } catch (err) {
+        // Two boots at once, or a slug somebody already took by hand. Either way one exists now.
+        if (err instanceof ConflictError) return repo.findCompanyBySlug(db, FIRST_ORGANIZATION_SLUG).then((row) => (row ? repo.toCompany(row) : null));
+        throw err;
+      }
     },
 
     async create(input: CompanyCreate, user: User): Promise<Company> {
