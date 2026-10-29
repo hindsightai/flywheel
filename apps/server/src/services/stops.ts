@@ -146,6 +146,22 @@ export function createStopService(deps: StopServiceDeps) {
   }
 
   /**
+   * Count one decision on one stop, by the stop's id, on the caller's transaction.
+   *
+   * P5.2: the approval a stop opened carries the stop's id in its payload. So the count reaches the stop from
+   * the decision without reading the work item again, and it still reaches it when the work item is gone.
+   *
+   * Null when the stop is gone. A deleted business function takes its stops with it, and a decision on an
+   * approval it left behind has nothing to count.
+   */
+  async function recordDecisionWithin(tx: Executor, companyId: string, stopId: string, decision: "clean" | "change"): Promise<Stop | null> {
+    const row = await repo.findStopById(tx, companyId, stopId);
+    if (!row) return null;
+    const updated = decision === "clean" ? await repo.countOneClean(tx, row.id) : await repo.countOneChange(tx, row.id);
+    return updated ? repo.toStop(updated) : null;
+  }
+
+  /**
    * May this act go ahead?
    *
    * `allow` for an act with no stop on it, and for a stop set to `never`. `wait` for a stop set to `every_one`.
@@ -240,6 +256,7 @@ export function createStopService(deps: StopServiceDeps) {
     setSettingWithin,
     recordCleanWithin,
     recordChangeWithin,
+    recordDecisionWithin,
     checkWithin,
     guard,
 

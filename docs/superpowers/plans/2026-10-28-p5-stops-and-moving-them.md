@@ -202,39 +202,89 @@ work item stays open. That is the state `approvals.effect_state` and `effect_err
 `the-code-we-have.md` section 7 recorded that a `generic` approval had no way to say the act failed,
 so the row read as approved while nothing went out.
 
-- [ ] Deciding an approval `approved` runs its effect. `publish_deliverable` resolves the work item
+- [x] Deciding an approval `approved` runs its effect. `publish_deliverable` resolves the work item
       through the act the deliverable type names in `completedBy`, the same path
       `POST /cases/{id}/resolve` takes, with the stop check skipped because the person just approved.
-- [ ] The effect runs in the decision's transaction. `effect_state` moves to `done`, or to `failed`
+- [x] The effect runs in the decision's transaction. `effect_state` moves to `done`, or to `failed`
       with the sentence in `effect_error`. A failed effect never leaves the row reading approved with
       nothing done.
-- [ ] Model it on `taskInteractions.resolve`'s `onAccept` hook at `services/interactions.ts:108`,
+- [x] Model it on `taskInteractions.resolve`'s `onAccept` hook at `services/interactions.ts:108`,
       which P2's plan named as the only decision-materialises-a-thing callback in the repo.
-- [ ] Test: a person approves and the work item resolves, with `effect_state` `done`.
-- [ ] Test: an effect that throws leaves `effect_state` `failed`, `effect_error` set, and the work
+- [x] Test: a person approves and the work item resolves, with `effect_state` `done`.
+- [x] Test: an effect that throws leaves `effect_state` `failed`, `effect_error` set, and the work
       item open.
-- [ ] Test: an agent still cannot decide it. Keep the `approvals:decide` check.
+- [x] Test: an agent still cannot decide it. Keep the `approvals:decide` check.
 
 ### Task 2.1 — Count clean approvals
 
-- [ ] Deciding an approval that carries an effect updates the stop behind it. Approved with no change
+- [x] Deciding an approval that carries an effect updates the stop behind it. Approved with no change
       asked increments `clean_in_a_row`. Revision requested or rejected increments `changes_asked`
       and sets `clean_in_a_row` to zero.
-- [ ] Do this in the same transaction as the decision. A decision that counts nothing is a decision
+- [x] Do this in the same transaction as the decision. A decision that counts nothing is a decision
       the offer cannot rest on.
-- [ ] Test: approve three, ask for a change, approve two. `clean_in_a_row` is 2 and `changes_asked`
+- [x] Test: approve three, ask for a change, approve two. `clean_in_a_row` is 2 and `changes_asked`
       is 1.
 
 ### Task 2.2 — Show the record
 
-- [ ] `GET .../business-functions/{id}/stops` returns each stop with its setting, its counts, and
+- [x] `GET .../business-functions/{id}/stops` returns each stop with its setting, its counts, and
       whether it may loosen.
-- [ ] The settings screen lists one row per stop: the act, the setting, the record, and the control.
+- [x] The settings screen lists one row per stop: the act, the setting, the record, and the control.
       Follow the UX spec section 5.8.
+
+### What P5.2 did
+
+**Saying yes does the act.** `services/approval-effects.ts` is what a decision hands the effect to.
+`approvals.decide` calls it inside the deciding transaction, so one transaction holds the decision, the
+act and the count. `publish_deliverable` closes the work item through `pipelines.resolveCaseWithin`,
+which is the close `POST /cases/{id}/resolve` performs.
+
+**It cannot re-enter the stop check.** The route calls `stops.guard`. The close does not call it, and the
+effect calls the close straight. `guard` also answers `allow` to anybody but an agent, and the person
+deciding is signed in, so a second guard would have nothing to refuse either way.
+
+**A failed act keeps the decision and says why.** The act runs in a savepoint. An act that throws rolls
+back to the savepoint, the row still reads approved, `effect_state` reads `failed`, and `effect_error`
+carries the sentence. A rejection writes `failed` with "A person refused it, so the act did not happen."
+A revision requested leaves `pending`, because the requester may resubmit and a person may then approve.
+
+**The count records what the person decided.** A clean approval counts even when the act then fails:
+the number is what the person decided about the work, and an act that broke afterwards is not a change
+they asked for. The stop is read by the id the approval's payload carries, so the count reaches it even
+when the work item is gone.
+
+**The screen.** `GET .../business-functions/{id}/stops` lists every stored stop, and
+`PUT .../stops/{actKey}` moves one setting. Settings has a page of its own, Who approves what, with one
+row per stop: the act, the record, where it may move, and the control. The control offers every
+tightening and only the loosenings `canLoosenTo` declares, and the server refuses anything else.
+
+**What P5.2 did not do.** The business function page's "who approves what" list still reads the
+solution's declared `startsAt`. It never reads the stored setting, so it is wrong for a stop a person
+has moved (`apps/web/src/components/business-functions/business-function-page.tsx:220`). The approval
+screens show neither `effect_state` nor `effect_error`, so a person reads a failed act on the work item
+and never on the approval.
 
 ---
 
 ## P5.3 — The offer
+
+### Task 3.0 — The function page shows the wrong setting
+
+P5.2 found this and could not fix it inside its own scope.
+
+`apps/web/src/components/business-functions/business-function-page.tsx:220` reads the solution's
+declared `startsAt`. It never reads the stored setting. So a person moves a stop to a sample on the
+settings screen, returns to the function page, and the page still says every one.
+
+This matters more now than it did an hour ago. P5.3 puts the offer on that page, and an offer that
+rests on a setting the page is reading wrong is worse than no offer.
+
+- [ ] The function page reads the stored stop, through the route P5.2 shipped:
+      `GET .../business-functions/{id}/stops`.
+- [ ] Add the stops route to the shared `teamRoutes` fixture. Every team screen test uses it, which is
+      why P5.2 left this alone.
+- [ ] Test: a stop stored at `a_sample` shows as a sample on the function page, whatever the solution
+      declared.
 
 ### Task 3.1 — When to offer
 

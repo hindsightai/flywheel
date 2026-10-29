@@ -55,6 +55,7 @@
     "import": "Import",
     "plugins": "Plugins",
     "supervisor": "Supervisor",
+    "stops": "Who approves what",
     "instanceSettings": "Instance settings",
     "instancePlugins": "Instance plugins",
     "newTask": "New task",
@@ -3518,6 +3519,24 @@
   },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."
+  },
+  "stops": {
+    "title": "Who approves what",
+    "subtitle": "Every act a function waits on you for. You set how often each one waits.",
+    "noFunctions": "No business function yet",
+    "noFunctionsHint": "Pick a solution, and it writes the acts it waits on you for.",
+    "noStops": "{name} waits on you for nothing.",
+    "record": "Approved with no change: {clean} in a row. Changes asked: {changes}.",
+    "loosensTo": "Loosens to {settings}.",
+    "neverLoosens": "Never loosens.",
+    "settingFor": "How often {act} waits",
+    "oneIn": "One in {count}",
+    "moved": "{act} now waits on {setting}.",
+    "word": {
+      "every_one": "Every one",
+      "a_sample": "A sample",
+      "never": "Never"
+    }
   },
   "workTable": {
     "work": "Work",

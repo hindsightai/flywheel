@@ -39,6 +39,16 @@ export async function findStop(db: Executor, companyId: string, functionId: stri
   return row ?? null;
 }
 
+/** One stop, by its id. The approval a stop opened carries the id, so a decision reads the stop back by it. */
+export async function findStopById(db: Executor, companyId: string, id: string): Promise<StopRow | null> {
+  const [row] = await db
+    .select()
+    .from(stops)
+    .where(and(eq(stops.companyId, companyId), eq(stops.id, id)))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function listStops(db: Executor, companyId: string, functionId: string): Promise<StopRow[]> {
   return db
     .select()

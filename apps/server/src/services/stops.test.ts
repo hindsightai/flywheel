@@ -273,5 +273,130 @@ describe("an agent acting past a stop", () => {
     const refused = await ctx.request("POST", `${base()}/approvals/${approval!.id}/approve`, { decisionNote: "" }, key);
     expect(refused.status).toBe(403);
     expect((await refused.json()).error.code).toBe("operator_only");
+
+    // The act did not happen either: the effect waits, and the work item is still open.
+    const [after] = await approvalsOfCompany();
+    expect(after).toMatchObject({ status: "pending", effectState: "pending", effectError: null });
+    expect(((await (await ctx.request("GET", `${base()}/cases/${video.id}`)).json()) as Case).status).toBe("open");
+  });
+});
+
+/**
+ * Saying yes does the act, and counts.
+ *
+ * P5.1 left the approval carrying the act and nothing ran it. So a person approved, the row read approved, and
+ * the work item stayed open. These are the three things a decision now does: it runs the act, it says where the
+ * act got to, and it counts the decision on the stop the offer to loosen rests on.
+ */
+describe("a person deciding the act an agent was refused", () => {
+  const approvalsOfCompany = () => ctx.db.select().from(approvalsTable).where(eq(approvalsTable.companyId, companyId));
+
+  /** The agent is refused, which is the only way an approval carrying the act is opened. */
+  async function refusedVideo(functionId: string, typeId: string, key: Record<string, string>, title: string) {
+    const video = await aVideo(functionId, typeId, title);
+    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key);
+    expect(res.status).toBe(409);
+    const approvalId = String((await res.json()).error.details.approvalId);
+    return { video, approvalId };
+  }
+
+  const caseOf = async (caseId: string) => (await (await ctx.request("GET", `${base()}/cases/${caseId}`)).json()) as Case;
+  const approvalOf = async (approvalId: string) => (await approvalsOfCompany()).find((row) => row.id === approvalId);
+  const stopOf = async (functionId: string) => (await ctx.services.stops.get(companyId, functionId, "publish"))!;
+
+  it("publishes the video, says the act is done, and counts one clean approval", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId);
+    const key = await aPublisher();
+    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Why bridges stand up");
+
+    const decided = await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, { decisionNote: "Good one." });
+    expect(decided.status, await decided.clone().text()).toBe(200);
+    expect(await decided.json()).toMatchObject({ status: "approved", effectState: "done", effectError: null });
+
+    // The act happened: the work item is closed, with the act in the resolution a person reads.
+    const after = await caseOf(video.id);
+    expect(after.status).toBe("resolved");
+    expect(after.resolution).toBe("Publish to YouTube. A person approved it.");
+    expect(await stopOf(functionId)).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
+  });
+
+  it("counts three clean approvals, then a change asked, then two more: two in a row and one change", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId);
+    const key = await aPublisher();
+    const decide = async (verb: "approve" | "request-revision", title: string) => {
+      const { approvalId } = await refusedVideo(functionId, typeId, key, title);
+      const res = await ctx.request("POST", `${base()}/approvals/${approvalId}/${verb}`, { decisionNote: verb === "approve" ? "" : "Cut the first ten seconds." });
+      expect(res.status, await res.clone().text()).toBe(200);
+    };
+    for (const title of ["One", "Two", "Three"]) await decide("approve", title);
+    expect(await stopOf(functionId)).toMatchObject({ cleanInARow: 3, changesAsked: 0 });
+    await decide("request-revision", "Four");
+    expect(await stopOf(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
+    for (const title of ["Five", "Six"]) await decide("approve", title);
+    expect(await stopOf(functionId)).toMatchObject({ cleanInARow: 2, changesAsked: 1 });
+  });
+
+  /** A rejection counts as a change asked, and the act never happens. */
+  it("leaves the work item open on a rejection, and says the act did not happen", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId);
+    const key = await aPublisher();
+    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Not this one");
+
+    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/reject`, { decisionNote: "Wrong subject." })).status).toBe(200);
+    expect(await approvalOf(approvalId)).toMatchObject({ status: "rejected", effectState: "failed", effectError: "A person refused it, so the act did not happen." });
+    expect((await caseOf(video.id)).status).toBe("open");
+    expect(await stopOf(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
+  });
+
+  /**
+   * An act that fails after the person said yes.
+   *
+   * The row keeps the decision and reads `failed` with the reason, and the work item is untouched. Here the act
+   * fails because the work item it names belongs to another company, so this company's close cannot find it.
+   */
+  it("says why the act failed, leaves the work item open, and still counts the approval", async () => {
+    const { functionId } = await theChannel();
+    const stop = await writeStop(functionId);
+    const elsewhere = await createCompany(ctx, { name: "Another company", slug: "another-company" });
+    const elsewhereTeam = await createTeam(ctx, elsewhere.id, { name: "Another team", slug: "another-team" });
+    const theirFunction = await createBusinessFunction(ctx, elsewhere.id, {
+      teamId: elsewhereTeam.id,
+      name: "Their channel",
+      slug: "their-channel",
+      traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
+      deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
+    });
+    const theirVideo = (await (
+      await ctx.request("POST", `/api/v1/companies/${elsewhere.id}/cases`, { title: "Theirs", businessFunctionId: theirFunction.id, deliverableTypeId: theirFunction.deliverableTypes[0]!.id })
+    ).json()) as Case;
+
+    const approval = await ctx.services.approvals.create(
+      companyId,
+      {
+        title: "Publish to YouTube: theirs",
+        rationale: "Publish to YouTube waits for a person.",
+        payload: { stopId: stop.id, actKey: "publish", caseId: theirVideo.id },
+        subject: { kind: "task_action", action: "Publish to YouTube", taskIdentifier: theirVideo.identifier, taskTitle: "Theirs", taskId: null },
+        taskIds: [],
+        effect: { kind: "publish_deliverable", caseId: theirVideo.id },
+      },
+      { kind: "user", id: operatorId },
+    );
+
+    const decided = await ctx.request("POST", `${base()}/approvals/${approval.id}/approve`, { decisionNote: "" });
+    expect(decided.status).toBe(200);
+    const body = await decided.json();
+    expect(body.status).toBe("approved");
+    expect(body.effectState).toBe("failed");
+    expect(String(body.effectError)).toContain("not found");
+
+    // The work item it named is as it was.
+    const theirs = (await (await ctx.request("GET", `/api/v1/companies/${elsewhere.id}/cases/${theirVideo.id}`)).json()) as Case;
+    expect(theirs.status).toBe("open");
+    // The count records what the person decided. An act that failed afterwards is not a change they asked for.
+    expect(await ctx.services.stops.get(companyId, functionId, "publish")).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
   });
 });

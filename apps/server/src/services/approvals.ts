@@ -17,6 +17,7 @@ import { findAgent } from "../repos/agents";
 import * as repo from "../repos/approvals";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary } from "../repos/tasks";
+import type { ApprovalEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
@@ -37,6 +38,8 @@ export interface ApprovalServiceDeps {
   governance: GovernanceBlockers;
   /** Where a tool call's decision goes, whichever door it arrived through. */
   toolActions: ToolActionsSeam;
+  /** What saying yes does, and the stop it counts on. P5.2: the decision and the act are one transaction. */
+  effects: ApprovalEffectsSeam;
 }
 
 /**
@@ -122,6 +125,14 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
       if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
       const updated = (await repo.updateApproval(tx, id, { status: next, decisionNote, decidedByKind: decidedBy.kind, decidedById: decidedBy.id, decidedAt: new Date() }))!;
+      /**
+       * P5.2: saying yes does the act, and the decision counts on the stop behind it.
+       *
+       * Both happen on this transaction, so the decision, the act and the count are written together. An
+       * approval with no effect settles nothing: that is every approval written before P5.1.
+       */
+      const settled = updated.effect ? await deps.effects.settleWithin(tx, companyId, repo.toApproval(updated), next, decidedBy) : null;
+      const settledRow = settled ? (await repo.updateApproval(tx, id, { effectState: settled.effectState, effectError: settled.effectError }))! : updated;
       const taskIds = await repo.listTaskIdsForApproval(tx, companyId, id);
       let stillWaiting = false;
       for (const taskId of taskIds) {
@@ -130,7 +141,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
         if (next === "revision_requested") stillWaiting = true;
         else if (await deps.governance.release(tx, { companyId, taskId, codes: ["approval_pending"], resolvedBy: "operator" })) stillWaiting = true;
       }
-      const decided = repo.toApproval(updated);
+      const decided = repo.toApproval(settledRow);
       const requester = decided.requestedBy;
       const wakeTaskId = taskIds[0] ?? null;
       // Paperclip wakes the requester on approve only: a rejection is read in the thread, not acted on. And not while a

@@ -73,6 +73,7 @@ import { routineRoutes } from "./routes/routines";
 import { skillRoutes } from "./routes/skills";
 import { solutionRoutes } from "./routes/solutions";
 import { statusCardRoutes } from "./routes/status-cards";
+import { stopRoutes } from "./routes/stops";
 import { attachmentRoutes } from "./routes/attachments";
 import { attentionRoutes } from "./routes/attention";
 import { instanceRoutes } from "./routes/instance";
@@ -121,6 +122,7 @@ import { createSolutionService } from "./services/solutions";
 import { createFactService } from "./services/facts";
 import { createKpiService } from "./services/kpis";
 import { createStopService } from "./services/stops";
+import { createApprovalEffects, type ApprovalEffectsSeam } from "./services/approval-effects";
 import { createRoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
@@ -317,6 +319,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // puts it there needs the task service to turn an arriving message into a task. One of the two is filled in late.
   // A no-op rather than a thrower: a comment on a task that is not a conversation is the ordinary case.
   const channelsRef: ChannelPublishSeam = { publishComment: async () => undefined };
+  // And the sixth (P5.2): approving an act does the act. It closes a work item and counts on a stop, so it is
+  // built after the case service and the stop service, and both of those are built after the approval service.
+  const approvalEffectsRef: ApprovalEffectsSeam = { settleWithin: notBuiltYet };
   const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: { kind: "agent" | "user"; id: string }) => Promise<void>) | null } = { current: null };
   const agents = createAgentService({
     db: deps.db,
@@ -335,7 +340,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
   // task's single open blocker; each service registers its provider when it is built.
   const governance = createGovernanceBlockers({ blockers });
-  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance, toolActions: toolActionsRef });
+  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance, toolActions: toolActionsRef, effects: approvalEffectsRef });
   // The dep holds this very object, so replacing its fields is enough; nothing re-reads a service reference.
   approvalRef.createWithin = approvals.createWithin;
   approvalRef.resolveHireApproval = approvals.resolveHireApproval;
@@ -557,6 +562,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const stops = createStopService({ db: deps.db, log: deps.log, approvals });
   /**
+   * P5.2: saying yes does the act. A person approving a stopped act closes the work item it named, through the
+   * same close the act path performs, and the decision counts on the stop. The approval service holds the
+   * reference this fills in, because the decision and the act are one transaction.
+   */
+  approvalEffectsRef.settleWithin = createApprovalEffects({ log: deps.log, pipelines, stops }).settleWithin;
+  /**
    * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
    * instance directory and hands a source's credential to git through an askpass helper, never an argument.
    *
@@ -775,6 +786,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ businessFunctions }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", kpiRoutes({ kpis, facts }));
+  app.route("/", stopRoutes({ stops }));
   app.route("/", solutionRoutes({ solutions, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));

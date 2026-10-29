@@ -91,6 +91,14 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "business-functions", "agents:hire"],
   ["PATCH", "business-functions/{id}", "agents:hire"],
   ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],
+  /**
+   * P5.2: moving a stop is `approvals:decide`.
+   *
+   * The same hand that approves decides how often it is asked. The Boss moved governance out of scope on
+   * 2026-10-28, so there are no roles here: any signed-in user with this claim is the person a stop waits for.
+   * No agent holds the claim, so no agent moves a stop.
+   */
+  ["PUT", "business-functions/{id}/stops/{actKey}", "approvals:decide"],
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],

@@ -39,6 +39,15 @@ export const StopList = z.object({ items: z.array(Stop) }).meta({ id: "StopList"
 export type StopList = z.infer<typeof StopList>;
 
 /**
+ * A person moves one stop's setting.
+ *
+ * The server refuses a loosening the solution never offered, and allows a tightening to `every_one` whatever
+ * `canLoosenTo` says. So the body carries the setting and nothing else: the rule lives on the server.
+ */
+export const StopSettingUpdate = z.object({ setting: StopSetting }).meta({ id: "StopSettingUpdate" });
+export type StopSettingUpdate = z.infer<typeof StopSettingUpdate>;
+
+/**
  * What the server answers an act path that asks whether it may act.
  *
  * `allow` is a stop set to `never`, or no stop on that act at all. `sample_allow` is a sampled stop letting

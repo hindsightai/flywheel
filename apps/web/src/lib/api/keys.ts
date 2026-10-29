@@ -225,4 +225,6 @@ export const queryKeys = {
    */
   kpis: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "kpis"] as const,
   measures: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "measures"] as const,
+  /** P5.2: the acts one function waits on a person for. Under the function, because a stop belongs to one. */
+  stops: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "stops"] as const,
 };
