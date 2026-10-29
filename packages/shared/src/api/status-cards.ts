@@ -15,7 +15,6 @@ export const StatusCardQuery = z
     statuses: z.array(TaskStatus).max(8).default([]),
     assigneeId: Id.nullable().default(null),
     projectId: Id.nullable().default(null),
-    goalId: Id.nullable().default(null),
     labelIds: z.array(Id).max(10).default([]),
     /** Only tasks that are stopped. The question "what is stuck" is the one a card is most often made for. */
     blockedOnly: z.boolean().default(false),
@@ -81,7 +80,7 @@ export type StatusCardPatch = z.infer<typeof StatusCardPatch>;
 export const StatusCardRefresh = z.object({ card: StatusCard, changed: z.number().int().nonnegative() }).meta({ id: "StatusCardRefresh" });
 export type StatusCardRefresh = z.infer<typeof StatusCardRefresh>;
 
-export const SUMMARY_SCOPE_KINDS = ["company", "project", "goal", "agent"] as const;
+export const SUMMARY_SCOPE_KINDS = ["company", "project", "agent"] as const;
 export const SummaryScopeKind = z.enum(SUMMARY_SCOPE_KINDS);
 export type SummaryScopeKind = z.infer<typeof SummaryScopeKind>;
 

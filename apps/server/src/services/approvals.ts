@@ -13,7 +13,6 @@ import type {
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { lockCompany } from "../repos/companies";
 import * as repo from "../repos/approvals";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary } from "../repos/tasks";
@@ -30,11 +29,6 @@ export interface ToolActionsSeam {
   decideFromApproval(companyId: string, approvalId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; decisionNote: string }): Promise<void>;
 }
 
-/**
- * P10a Task 10: what an `org_proposal` decision does — hire the team, or tell the Chief why not. A holder rather than
- * the service, because the org-proposal service is built after this one (it needs the agent, key-result, orientation and
- * task services, and the orientation service needs this one).
- */
 export interface ApprovalServiceDeps {
   db: Database;
   log: Logger;
@@ -102,8 +96,6 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     next: Extract<ApprovalStatus, "approved" | "rejected" | "revision_requested">,
     decisionNote: string,
     decidedBy: Actor,
-    /** On a team proposal: the hires the operator ticked. Omitted means all of them; it is ignored by every other kind. */
-    approvedHires?: readonly string[] | undefined,
   ): Promise<Approval> {
     // P5a, the other door: the operator can decide a tool call from the Approvals page as well as from the inbox
     // row, and both have to do exactly the same thing — check the signature, make the call, release the sentence.
@@ -132,7 +124,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       }
       const decided = repo.toApproval(updated);
       const requester = decided.requestedBy;
-      let wakeTaskId = taskIds[0] ?? null;
+      const wakeTaskId = taskIds[0] ?? null;
       // Paperclip wakes the requester on approve only: a rejection is read in the thread, not acted on. And not while a
       // task of this approval is still held by another governance cause: the agent could not act on the answer, and its
       // run would clear the sentence that says the work is still waiting.
@@ -148,8 +140,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
 
   /**
    * The requester takes an open approval back, inside the caller's transaction: `cancelled`, decided by the requester,
-   * and every linked task's sentence released. P10a's `propose_team` cancels the proposal it is replacing this way, so
-   * the Boss never has two team proposals on the desk. Not a decision: nobody is woken.
+   * and every linked task's sentence released. Not a decision: nobody is woken.
    */
   async function cancelWithin(tx: Executor, companyId: string, id: string, by: Actor): Promise<Approval> {
     const row = await repo.lockApproval(tx, companyId, id);
@@ -190,8 +181,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       return { ...repo.toApproval(row), tasks, comments: (await repo.listApprovalComments(db, companyId, id)).map(repo.toApprovalComment) };
     },
 
-    approve: (companyId: string, id: string, decisionNote: string, by: Actor, approvedHires?: readonly string[] | undefined) =>
-      decide(companyId, id, "approved", decisionNote, by, approvedHires),
+    approve: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "approved", decisionNote, by),
     reject: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "rejected", decisionNote, by),
     requestRevision: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "revision_requested", decisionNote, by),
 

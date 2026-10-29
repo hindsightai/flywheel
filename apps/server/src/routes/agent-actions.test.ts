@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys } from "@hindsight-os/db";
-import { createCompany, createGoal, createTask, hireAgent } from "../test/fixtures";
+import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -52,13 +52,11 @@ describe("agent action routes", () => {
     const second = await (await me("/documents", { key: "draft", title: "Draft", body: "# v2", summary: "tightened" })).json();
     expect(second.currentRevision).toMatchObject({ revisionNumber: 2, summary: "tightened" });
   });
-  it("upsert_document needs an ownerId for a goal (400) and refuses an owner from another company (404)", async () => {
-    const missing = await me("/documents", { ownerKind: "goal", key: "brief", title: "Brief", body: "x" });
+  it("upsert_document needs an ownerId for a routine (400) and refuses an owner this company does not have (404)", async () => {
+    const missing = await me("/documents", { ownerKind: "routine", key: "brief", title: "Brief", body: "x" });
     expect(missing.status).toBe(400);
     expect((await missing.json()).error.details.fields[0].path).toBe("ownerId");
-    const other = await createCompany(ctx, { name: "Northwind", slug: "northwind" });
-    const foreign = await createGoal(ctx, other.id, { title: "Theirs", slug: "theirs", owner: null });
-    expect((await me("/documents", { ownerKind: "goal", ownerId: foreign.id, key: "brief", title: "Brief", body: "x" })).status).toBe(404);
+    expect((await me("/documents", { ownerKind: "routine", ownerId: UNKNOWN_ID, key: "brief", title: "Brief", body: "x" })).status).toBe(404);
   });
   it("request_review comments, moves the task to in_review, and marks the run", async () => {
     const res = await me(`/tasks/${task.id}/request-review`, { summary: "Ready for a look." });

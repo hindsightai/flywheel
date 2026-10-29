@@ -10,7 +10,6 @@ const base = api(`/companies/${ids.company}`);
 const routes = () => [
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: `${base}/projects`, body: { items: [project()] } },
-  { path: `${base}/goals`, body: { items: [] } },
   { path: api("/me"), body: me() },
 ];
 
@@ -33,7 +32,7 @@ describe("QuickTask", () => {
     await user.click(screen.getByRole("combobox", { name: "Assignee" }));
     await user.click(await screen.findByRole("option", { name: /Wren Ito/ }));
     await user.type(field, "Cut the trailer{Shift>}{Enter}{/Shift}Under 30 seconds.{Enter}");
-    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Cut the trailer", description: "Under 30 seconds.", assignee: { kind: "agent", id: ids.writer }, projectId: null, goalId: null, priority: 0, parentTaskId: null, dueDate: null }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ title: "Cut the trailer", description: "Under 30 seconds.", assignee: { kind: "agent", id: ids.writer }, projectId: null, priority: 0, parentTaskId: null, dueDate: null }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ACME-9 created"));
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(window.localStorage.getItem(`hos-quick-task-assignee:${ids.company}`)).toBe(`agent:${ids.writer}`);

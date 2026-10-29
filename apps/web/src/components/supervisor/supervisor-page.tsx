@@ -33,7 +33,7 @@ export function SupervisorPage() {
     if (limits.data) setDraft(limits.data);
   }, [limits.data]);
   // P10a: the Chief of Staff supervises too (the supervising skill is granted at her hire), so she is listed here.
-  const supervisors = (agents.data ?? []).filter((a) => (a.role === "supervisor" || a.role === "chief_of_staff") && a.status !== "retired");
+  const supervisors = (agents.data ?? []).filter((a) => a.role === "supervisor" && a.status !== "retired");
   const byId = new Map((agents.data ?? []).map((a) => [a.id, a.name]));
 
   return (

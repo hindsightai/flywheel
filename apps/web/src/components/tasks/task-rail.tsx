@@ -7,7 +7,6 @@ import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectT
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useTaskCost } from "@/lib/api/costs";
-import { useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
 import { usePatchTask } from "@/lib/api/tasks";
@@ -54,7 +53,6 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
   const agents = useAgents(companyId);
   const me = useMe();
   const projects = useProjects(companyId);
-  const goals = useGoals(companyId);
   const label = useActorLabel(companyId);
   const busy = patch.isPending;
   const update = (changes: TaskPatch) => patch.mutate(changes, { onSuccess: () => toast.success(t("updated")) });
@@ -124,21 +122,6 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
                   {(projects.data ?? []).map((project) => (
                     <SelectItem key={project.id} value={project.id} description={project.name}>
                       {project.key}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </PropertyRow>
-            <PropertyRow label={t("goal")}>
-              <Select value={task.goalId ?? NONE} onValueChange={(value) => update({ goalId: value === NONE ? null : value })} {...disabled}>
-                <SelectTrigger aria-label={t("goal")} className={CHIP}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>{tt("noGoal")}</SelectItem>
-                  {(goals.data ?? []).map((goal) => (
-                    <SelectItem key={goal.id} value={goal.id}>
-                      {goal.title}
                     </SelectItem>
                   ))}
                 </SelectContent>

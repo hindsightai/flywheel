@@ -23,7 +23,7 @@ function decisions(): Inbox["decisions"] {
       tasks: [],
     },
     // `taskSummary` takes a whole Task, not overrides: `taskSummary(t: Task = task()): TaskSummary`.
-    { kind: "question", sentence: "confirmation", params: { agent: "Writer", title: "Go?" }, since: "2026-10-19T01:00:00.000Z", actions: ["answer"], interaction: interaction(), task: taskSummary(task({ identifier: "OPS-12" })), atChief: false },
+    { kind: "question", sentence: "confirmation", params: { agent: "Writer", title: "Go?" }, since: "2026-10-19T01:00:00.000Z", actions: ["answer"], interaction: interaction(), task: taskSummary(task({ identifier: "OPS-12" })) },
     {
       kind: "promotion",
       sentence: "promotion",
@@ -125,29 +125,18 @@ describe("the decisions group", () => {
     expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
   });
 
-  /**
-   * The Chief's conversation is a task like any other, so a question she raises would otherwise send the Boss to a
-   * raw task page and out of the one view he reads her in.
-   */
-  const asked = (atChief: boolean) =>
+  const asked = () =>
     inboxDecision({
       kind: "question",
       sentence: "question",
-      params: { agent: "Chief", title: "Which name?", identifier: "OPS-12" },
+      params: { agent: "Writer", title: "Which name?", identifier: "OPS-12" },
       actions: ["answer"],
       interaction: interaction(),
       task: taskSummary(task({ identifier: "OPS-12" })),
-      atChief,
     });
 
-  it("answers a question on the Chief's conversation at her page", async () => {
-    mockFetch([{ path: api(`/companies/${co.id}/inbox`), body: inbox({ items: [], decisions: [asked(true)] }) }]);
-    renderWithProviders(<InboxPage />, { company: co });
-    expect(await screen.findByRole("link", { name: "Answer" })).toHaveAttribute("href", `/c/${co.slug}`);
-  });
-
-  it("answers every other question at its own task", async () => {
-    mockFetch([{ path: api(`/companies/${co.id}/inbox`), body: inbox({ items: [], decisions: [asked(false)] }) }]);
+  it("answers a question at its own task", async () => {
+    mockFetch([{ path: api(`/companies/${co.id}/inbox`), body: inbox({ items: [], decisions: [asked()] }) }]);
     renderWithProviders(<InboxPage />, { company: co });
     expect(await screen.findByRole("link", { name: "Answer" })).toHaveAttribute("href", `/c/${co.slug}/tasks/OPS-12`);
   });

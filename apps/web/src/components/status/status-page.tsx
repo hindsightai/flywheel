@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 
-const EMPTY_QUERY = { statuses: [] as TaskStatus[], assigneeId: null, projectId: null, goalId: null, labelIds: [], blockedOnly: false };
+const EMPTY_QUERY = { statuses: [] as TaskStatus[], assigneeId: null, projectId: null, labelIds: [], blockedOnly: false };
 
 /**
  * Cards that watch some work and say what changed.

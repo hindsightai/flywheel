@@ -44,7 +44,6 @@ const definitionOf = (row: RoutineRow): Record<string, unknown> => ({
   taskTitle: row.taskTitle,
   agentId: row.agentId,
   projectId: row.projectId,
-  goalId: row.goalId,
   priority: row.priority,
   enabled: row.enabled,
   skipWhenOpen: row.skipWhenOpen,
@@ -136,7 +135,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         agentName: row.agentId ? (agentName.get(row.agentId) ?? null) : null,
         projectId: row.projectId,
         projectName: row.projectId ? (projectName.get(row.projectId) ?? null) : null,
-        goalId: row.goalId,
         priority: row.priority,
         enabled: row.enabled,
         skipWhenOpen: row.skipWhenOpen,
@@ -245,7 +243,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         taskTitle: input.taskTitle.trim(),
         agentId: input.agentId,
         projectId: input.projectId,
-        goalId: input.goalId,
         priority: input.priority,
         enabled: input.enabled,
         skipWhenOpen: input.skipWhenOpen,
@@ -338,7 +335,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             assignee: row.agentId ? { kind: "agent", id: row.agentId } : null,
             parentTaskId: null,
             projectId: row.projectId,
-            goalId: row.goalId,
             dueDate: null,
           },
           options.actor,
@@ -388,7 +384,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       if (input.taskTitle !== undefined) changes.taskTitle = input.taskTitle.trim();
       if (input.agentId !== undefined) changes.agentId = input.agentId;
       if (input.projectId !== undefined) changes.projectId = input.projectId;
-      if (input.goalId !== undefined) changes.goalId = input.goalId;
       if (input.priority !== undefined) changes.priority = input.priority;
       if (input.enabled !== undefined) changes.enabled = input.enabled;
       if (input.skipWhenOpen !== undefined) changes.skipWhenOpen = input.skipWhenOpen;
@@ -442,7 +437,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             taskTitle: String(definition.taskTitle ?? ""),
             agentId: (definition.agentId as string | null) ?? null,
             projectId: (definition.projectId as string | null) ?? null,
-            goalId: (definition.goalId as string | null) ?? null,
             priority: Number(definition.priority ?? 0),
             enabled: Boolean(definition.enabled),
             skipWhenOpen: Boolean(definition.skipWhenOpen),

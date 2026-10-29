@@ -31,7 +31,7 @@ export type PublicMcpScope = z.infer<typeof PublicMcpScope>;
 
 /** The sentence the consent screen shows for each scope, and the same sentence the grant list shows afterwards. */
 export const PUBLIC_MCP_SCOPE_SENTENCES: Record<PublicMcpScope, string> = {
-  "directory:read": "See the company's agents, projects and goals",
+  "directory:read": "See the company's agents and projects",
   "tasks:read": "Read tasks and their comment threads",
   "tasks:write": "Create tasks, change them, and comment on them as you",
   "documents:read": "Read documents and their revision history",

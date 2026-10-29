@@ -33,7 +33,6 @@ const taskShape = {
   priority: TaskPriority,
   assignee: Actor.nullable(),
   parentTaskId: Id.nullable(),
-  goalId: Id.nullable(),
   dueDate: CalendarDate.nullable(),
   createdBy: Actor.nullable(),
   completedAt: z.iso.datetime().nullable(),
@@ -54,7 +53,7 @@ const taskShape = {
 export const Task = z.object(taskShape).meta({ id: "Task" });
 export type Task = z.infer<typeof Task>;
 
-/** The slice of a task other resources embed (goal groups, parent and children, inbox-free feeds). */
+/** The slice of a task other resources embed (parent and children, inbox-free feeds). */
 /**
  * A conversation with one agent, which is a task that happens to be one (P6b W7).
  *
@@ -81,7 +80,6 @@ export const TaskCreate = z
     assignee: Actor.nullable().default(null),
     projectId: Id.nullable().default(null),
     parentTaskId: Id.nullable().default(null),
-    goalId: Id.nullable().default(null),
     dueDate: CalendarDate.nullable().default(null),
   })
   .meta({ id: "TaskCreate" });
@@ -98,7 +96,6 @@ export const TaskPatch = z
     assignee: Actor.nullable().optional(),
     projectId: Id.nullable().optional(),
     parentTaskId: Id.nullable().optional(),
-    goalId: Id.nullable().optional(),
     dueDate: CalendarDate.nullable().optional(),
   })
   .strict()
@@ -128,7 +125,6 @@ export const TaskListQuery = z.object({
   status: StatusFilter.optional(),
   assignee: ActorParam.optional(),
   projectId: Id.optional(),
-  goalId: Id.optional(),
   parentTaskId: Id.optional(),
   q: z.string().trim().min(1).max(200).optional(),
   /** Only tasks that carry a blocked reason. */

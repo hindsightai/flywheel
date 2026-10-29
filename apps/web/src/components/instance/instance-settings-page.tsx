@@ -15,16 +15,7 @@ import { ErrorState } from "@/components/error-state";
 import { Field } from "@/components/field";
 import { CardSkeleton } from "@/components/page-skeleton";
 
-const FLAGS: readonly (keyof InstanceExperimentalSettings)[] = [
-  "enableAgentChat",
-  "enableBoardChat",
-  "enableStatusCards",
-  "enableDecisions",
-  "enableRoutines",
-  "enablePipelines",
-  "enableSkills",
-  "enablePlugins",
-];
+const FLAGS: readonly (keyof InstanceExperimentalSettings)[] = ["enableAgentChat"];
 
 /** Everything about the instance rather than a company: how it runs, what is in flight, and its backups. */
 export function InstanceSettingsPage() {

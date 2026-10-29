@@ -20,13 +20,6 @@ describe("instance settings", () => {
       general: { censorUsernameInLogs: false, backupRetention: 14, executionMode: "any" },
       experimental: {
         enableAgentChat: false,
-        enableBoardChat: false,
-        enableStatusCards: false,
-        enableDecisions: false,
-        enableRoutines: false,
-        enablePipelines: false,
-        enableSkills: false,
-        enablePlugins: false,
       },
       defaultEnvironmentId: null,
     });
@@ -35,13 +28,6 @@ describe("instance settings", () => {
   it("keeps exactly one row however many times it is read", async () => {
     await Promise.all([ctx.request("GET", "/api/v1/instance/settings"), ctx.request("GET", "/api/v1/instance/settings"), ctx.request("GET", "/api/v1/instance/settings")]);
     expect(await ctx.db.select().from(instanceSettings)).toHaveLength(1);
-  });
-
-  it("merges a patch rather than replacing, so one flag does not clear another", async () => {
-    await ctx.request("PATCH", "/api/v1/instance/settings/experimental", { enableAgentChat: true });
-    await ctx.request("PATCH", "/api/v1/instance/settings/experimental", { enableDecisions: true });
-    const experimental = await (await ctx.request("GET", "/api/v1/instance/settings/experimental")).json();
-    expect(experimental).toMatchObject({ enableAgentChat: true, enableDecisions: true });
   });
 
   /**
@@ -55,9 +41,9 @@ describe("instance settings", () => {
     await ctx.db.update(instanceSettings).set({ experimental: { enableAgentChat: true, enableSomethingFromTheFuture: true } }).where(eq(instanceSettings.singletonKey, "default"));
     const seeded = await ctx.request("GET", "/api/v1/instance/settings/experimental");
     expect(await seeded.json()).not.toHaveProperty("enableSomethingFromTheFuture");
-    await ctx.request("PATCH", "/api/v1/instance/settings/experimental", { enableDecisions: true });
+    await ctx.request("PATCH", "/api/v1/instance/settings/experimental", { enableAgentChat: true });
     const [row] = await ctx.db.select().from(instanceSettings);
-    expect(row?.experimental).toMatchObject({ enableAgentChat: true, enableDecisions: true, enableSomethingFromTheFuture: true });
+    expect(row?.experimental).toMatchObject({ enableAgentChat: true, enableSomethingFromTheFuture: true });
   });
 
   it("falls back to the default for a stored value of the wrong shape, rather than failing the request", async () => {

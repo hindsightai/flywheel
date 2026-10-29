@@ -1,2 +1,0 @@
-ALTER TABLE "hindsight_os"."aggregator_accounts" DROP CONSTRAINT "aggregator_accounts_provider";--> statement-breakpoint
-ALTER TABLE "hindsight_os"."aggregator_accounts" ADD CONSTRAINT "aggregator_accounts_provider" CHECK ("hindsight_os"."aggregator_accounts"."provider" in ('composio', 'arcade', 'zapier', 'executor'));

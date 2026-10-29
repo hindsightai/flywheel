@@ -46,7 +46,6 @@ import type { AgentService } from "./agents";
 import type { AttachmentService } from "./attachments";
 import type { CompanyService } from "./companies";
 import type { DocumentService } from "./documents";
-import type { GoalService } from "./goals";
 import type { PipelineService } from "./pipelines";
 import type { ProjectService } from "./projects";
 import type { RoutineService } from "./routines";
@@ -73,7 +72,6 @@ export interface PortabilityDeps {
   companies: Pick<CompanyService, "get" | "create">;
   agents: Pick<AgentService, "list" | "hire" | "patch" | "pause">;
   skills: Pick<SkillService, "list" | "get" | "create" | "putAgents" | "patch">;
-  goals: Pick<GoalService, "list" | "create" | "patch">;
   projects: Pick<ProjectService, "list" | "create">;
   tasks: Pick<TaskService, "list" | "create" | "patch" | "thread" | "addComment">;
   routines: Pick<RoutineService, "list" | "create" | "addTrigger">;
@@ -85,7 +83,7 @@ export interface PortabilityDeps {
 
 type Bundle = z.infer<typeof CompanyBundle>;
 type Include = BundleInclude;
-const ALL: Include = { company: true, labels: true, agents: true, skills: true, goals: true, projects: true, tasks: true, routines: true, pipelines: true, documents: true };
+const ALL: Include = { company: true, labels: true, agents: true, skills: true, projects: true, tasks: true, routines: true, pipelines: true, documents: true };
 /** Everything on, then whatever the request turned off. */
 function includeOf(partial: { [K in keyof Include]?: boolean | undefined }): Include {
   const include = { ...ALL };
@@ -226,13 +224,9 @@ export function createPortabilityService(deps: PortabilityDeps) {
     for (const key of await deps.secrets.keys(companyId)) needs(key, "the company's vault");
     for (const binding of await deps.secrets.bindings(companyId)) needs(binding.key, `${binding.targetType} ${binding.targetId}`);
 
-    const goalsList = include.goals ? await deps.goals.list(companyId) : [];
-    const goalSlug = new Map(goalsList.map((g) => [g.id, g.slug]));
-    const goals: Bundle["goals"] = goalsList.map((g) => ({ slug: g.slug, title: g.title, description: g.description, status: g.status, parentSlug: g.parentGoalId ? (goalSlug.get(g.parentGoalId) ?? null) : null, ownerSlug: g.owner?.kind === "agent" ? slugOf(g.owner.id) : null, targetDate: g.targetDate }));
-
     const projectsList = include.projects ? await deps.projects.list(companyId) : [];
     const projectKey = new Map(projectsList.map((p) => [p.id, p.key]));
-    const projects: Bundle["projects"] = projectsList.map((p) => ({ key: p.key, name: p.name, summary: p.summary, status: p.status, goalSlug: p.goalId ? (goalSlug.get(p.goalId) ?? null) : null, leadSlug: p.lead?.kind === "agent" ? slugOf(p.lead.id) : null, startDate: p.startDate, targetDate: p.targetDate, scheduleKind: p.scheduleKind }));
+    const projects: Bundle["projects"] = projectsList.map((p) => ({ key: p.key, name: p.name, summary: p.summary, status: p.status, leadSlug: p.lead?.kind === "agent" ? slugOf(p.lead.id) : null, startDate: p.startDate, targetDate: p.targetDate, scheduleKind: p.scheduleKind }));
 
     const tasks: Bundle["tasks"] = [];
     let comments = 0;
@@ -259,7 +253,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
           assigneeSlug: task.assignee?.kind === "agent" ? slugOf(task.assignee.id) : null,
           projectKey: task.projectId ? (projectKey.get(task.projectId) ?? null) : null,
           parentIdentifier: task.parentTaskId ? (identifierOf.get(task.parentTaskId) ?? null) : null,
-          goalSlug: task.goalId ? (goalSlug.get(task.goalId) ?? null) : null,
           dueDate: task.dueDate,
           labels: include.labels ? (await deps.attachments.taskLabels(companyId, task.id)).map((l) => l.name) : [],
           comments: taskComments,
@@ -276,7 +269,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
           taskTitle: r.taskTitle,
           agentSlug: slugOf(r.agentId),
           projectKey: r.projectId ? (projectKey.get(r.projectId) ?? null) : null,
-          goalSlug: r.goalId ? (goalSlug.get(r.goalId) ?? null) : null,
           priority: r.priority,
           enabled: r.enabled,
           skipWhenOpen: r.skipWhenOpen,
@@ -302,7 +294,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
     if (include.documents) {
       const owners: { ownerKind: Bundle["documents"][number]["ownerKind"]; ownerId: string; ref: string | null }[] = [{ ownerKind: "company", ownerId: companyId, ref: null }];
       for (const a of chosen) owners.push({ ownerKind: "agent", ownerId: a.id, ref: a.slug });
-      for (const g of goalsList) owners.push({ ownerKind: "goal", ownerId: g.id, ref: g.slug });
       if (include.routines) for (const r of await deps.routines.list(companyId)) owners.push({ ownerKind: "routine", ownerId: r.id, ref: r.name });
       for (const p of pipelinesList) owners.push({ ownerKind: "pipeline", ownerId: p.id, ref: p.key });
       for (const owner of owners) {
@@ -322,7 +313,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
       labels: include.labels ? (await deps.attachments.listLabels(companyId)).map((l) => ({ name: l.name, color: l.color })) : [],
       agents,
       skills,
-      goals,
       projects,
       tasks,
       routines,
@@ -330,7 +320,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
       documents,
       envInputs: [...envInputs.values()],
     };
-    const counts: BundleCounts = { labels: bundle.labels.length, agents: agents.length, skills: skills.length, goals: goals.length, projects: projects.length, tasks: tasks.length, comments, routines: routines.length, pipelines: pipelines.length, documents: documents.length };
+    const counts: BundleCounts = { labels: bundle.labels.length, agents: agents.length, skills: skills.length, projects: projects.length, tasks: tasks.length, comments, routines: routines.length, pipelines: pipelines.length, documents: documents.length };
     log.info("company bundle built", { companyId, by: user.id, counts });
     return { bundle, counts, warnings };
   }
@@ -398,7 +388,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
       labels: new Set(existing && include.labels ? (await deps.attachments.listLabels(companyId)).map((l) => l.name.toLowerCase()) : []),
       agents: new Set(existing && include.agents ? (await deps.agents.list(companyId)).map((a) => a.slug) : []),
       skills: new Set(existing && include.skills ? (await deps.skills.list(companyId, null)).map((s) => s.slug) : []),
-      goals: new Set(existing && include.goals ? (await deps.goals.list(companyId)).map((g) => g.slug) : []),
       projects: new Set(existing && include.projects ? (await deps.projects.list(companyId)).map((p) => p.key.toLowerCase()) : []),
       routines: new Set(existing && include.routines ? (await deps.routines.list(companyId)).map((r) => r.name.toLowerCase()) : []),
       pipelines: new Set(existing && include.pipelines ? (await deps.pipelines.listPipelines(companyId)).map((p) => p.key) : []),
@@ -425,7 +414,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
     for (const a of bundle.agents) if (a.reportsToSlug && !createdAgents.has(a.reportsToSlug) && createdAgents.has(a.slug)) warnings.push(`${a.slug} reported to ${a.reportsToSlug}, who is not coming; it will report to nobody.`);
     const projectPlans = include.projects ? bundle.projects.map((p) => planFor(p.key, taken.projects, 6, "lettered")) : [];
     const skillPlans = include.skills ? bundle.skills.map((s) => planFor(s.slug, taken.skills)) : [];
-    const goalPlans = include.goals ? bundle.goals.map((g) => planFor(g.slug, taken.goals)) : [];
     const routinePlans = include.routines ? bundle.routines.map((r) => planFor(r.name, taken.routines, 120)) : [];
     const pipelinePlans = include.pipelines ? bundle.pipelines.map((p) => planFor(p.key, taken.pipelines)) : [];
     const labelPlans = include.labels ? bundle.labels.map((l) => (taken.labels.has(l.name.toLowerCase()) ? { ref: l.name, action: "skip" as const, plannedRef: l.name, reason: "already here; reused" } : (taken.labels.add(l.name.toLowerCase()), { ref: l.name, action: "create" as const, plannedRef: l.name, reason: null }))) : [];
@@ -449,7 +437,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
       labels: labelPlans,
       agents: agentPlans,
       skills: skillPlans,
-      goals: goalPlans,
       projects: projectPlans,
       tasks: { create: tasksCreate, skip: include.tasks ? 0 : bundle.tasks.length },
       routines: routinePlans,
@@ -504,8 +491,8 @@ export function createPortabilityService(deps: PortabilityDeps) {
     },
 
     /**
-     * Apply. The order is the dependency order: labels, agents (then who reports to whom), skills, goals
-     * (then parents), projects, tasks (then parents, comments, labels), routines, pipelines, documents.
+     * Apply. The order is the dependency order: labels, agents (then who reports to whom), skills, projects,
+     * tasks (then parents, comments, labels), routines, pipelines, documents.
      */
     async applyImport(companyId: string, request: ImportRequest, user: User): Promise<ImportResult> {
       const jobId = newId();
@@ -514,7 +501,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
       await db.insert(companyImportJobs).values({ id: jobId, companyId, targetCompanyId: planned.targetCompany?.id ?? null, status: "previewed", request: requestForRecord(request, Buffer.byteLength(JSON.stringify(bundle))), preview: preview as unknown as Record<string, unknown>, createdByUserId: user.id });
       const warnings = [...preview.warnings];
       const actor = { kind: "user" as const, id: user.id };
-      const result: ImportResult = { jobId, company: { id: "", name: "", slug: "", action: "reused" }, labels: [], agents: [], skills: [], goals: [], projects: [], tasks: [], routines: [], pipelines: [], documents: { created: 0, skipped: 0 }, warnings };
+      const result: ImportResult = { jobId, company: { id: "", name: "", slug: "", action: "reused" }, labels: [], agents: [], skills: [], projects: [], tasks: [], routines: [], pipelines: [], documents: { created: 0, skipped: 0 }, warnings };
       try {
         let target: Company;
         if (request.target.mode === "new_company") {
@@ -554,15 +541,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
               continue;
             }
             const harness = agent.harness && deps.registry.get(agent.harness.kind) ? { kind: agent.harness.kind, config: agent.harness.config } : undefined;
-            /**
-             * A company has exactly one Chief of Staff, and it is hired when the company is made. A bundle from
-             * another company carries its own, so importing it would leave two, both claiming the same
-             * conversation. The target keeps the one it was born with and the bundle's is recorded as skipped.
-             */
-            if (agent.role === "chief_of_staff") {
-              result.agents.push({ ref: agent.slug, id: null, action: "skipped", plannedRef: agent.slug, reason: "the company already has a Chief of Staff" });
-              continue;
-            }
             const hired = await deps.agents.hire(tid, { role: agent.role as never, name: request.nameOverrides[agent.slug] ?? agent.name, slug: p.plannedRef, title: agent.title, charter: agent.charter, status: "active", reportsToAgentId: null, ...(harness ? { harness } : {}) } as never, actor);
             agentIdBySlug.set(agent.slug, hired.id);
             if (agent.status === "paused" || request.pauseAutomations) await deps.agents.pause(tid, hired.id, "manual");
@@ -597,27 +575,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
           }
         }
 
-        // Goals, then their parents.
-        const goalIdBySlug = new Map<string, string>();
-        if (include.goals) {
-          for (const goal of bundle.goals) {
-            const p = planOf(preview.goals, goal.slug)!;
-            if (p.action === "skip") {
-              result.goals.push({ ref: goal.slug, id: null, action: "skipped", plannedRef: goal.slug, reason: p.reason });
-              continue;
-            }
-            const made = await deps.goals.create(tid, { title: goal.title, slug: p.plannedRef, description: goal.description, status: goal.status as never, parentGoalId: null, owner: actorRef(goal.ownerSlug), targetDate: goal.targetDate });
-            goalIdBySlug.set(goal.slug, made.id);
-            result.goals.push({ ref: goal.slug, id: made.id, action: "created", plannedRef: p.plannedRef, reason: p.reason });
-          }
-          for (const goal of bundle.goals) {
-            const id = goalIdBySlug.get(goal.slug);
-            const parent = goal.parentSlug ? goalIdBySlug.get(goal.parentSlug) : undefined;
-            if (id && parent) await deps.goals.patch(tid, id, { parentGoalId: parent });
-          }
-        }
-        const goalRef = (slug: string | null) => (slug ? (goalIdBySlug.get(slug) ?? null) : null);
-
         // Projects.
         const projectIdByKey = new Map<string, string>();
         if (include.projects) {
@@ -632,7 +589,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
              * A stored date means somebody chose a day, which is `by_date`.
              */
             const scheduleKind = project.targetDate ? "by_date" : project.scheduleKind;
-            const made = await deps.projects.create(tid, { key: p.plannedRef.toUpperCase(), name: project.name, summary: project.summary, status: project.status as never, goalId: goalRef(project.goalSlug), keyResultId: null, lead: actorRef(project.leadSlug), startDate: project.startDate, targetDate: project.targetDate, scheduleKind, parentProjectId: null, deliverable: "", deliverableArtifactId: null });
+            const made = await deps.projects.create(tid, { key: p.plannedRef.toUpperCase(), name: project.name, summary: project.summary, status: project.status as never, lead: actorRef(project.leadSlug), startDate: project.startDate, targetDate: project.targetDate, scheduleKind, parentProjectId: null });
             projectIdByKey.set(project.key, made.id);
             result.projects.push({ ref: project.key, id: made.id, action: "created", plannedRef: made.key, reason: p.reason });
           }
@@ -643,7 +600,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
         const taskIdByIdentifier = new Map<string, string>();
         if (include.tasks) {
           for (const task of bundle.tasks) {
-            const made = await deps.tasks.create(tid, { title: task.title, description: task.description, status: task.status as never, priority: task.priority as never, assignee: actorRef(task.assigneeSlug), projectId: projectRef(task.projectKey), parentTaskId: null, goalId: goalRef(task.goalSlug), dueDate: task.dueDate }, actor);
+            const made = await deps.tasks.create(tid, { title: task.title, description: task.description, status: task.status as never, priority: task.priority as never, assignee: actorRef(task.assigneeSlug), projectId: projectRef(task.projectKey), parentTaskId: null, dueDate: task.dueDate }, actor);
             taskIdByIdentifier.set(task.identifier, made.id);
             for (const comment of task.comments) await deps.tasks.addComment(tid, made.id, { body: comment.authorSlug && !agentRef(comment.authorSlug) ? `(${comment.authorSlug}) ${comment.body}` : comment.body }, actorRef(comment.authorSlug) ?? actor);
             const labelIds = task.labels.flatMap((name) => (labelIdByName.get(name.toLowerCase()) ? [labelIdByName.get(name.toLowerCase())!] : []));
@@ -669,7 +626,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
             const [first, ...rest] = routine.triggers;
             const made = await deps.routines.create(
               tid,
-              { name: p.plannedRef === routine.name.toLowerCase() ? routine.name : p.plannedRef, description: routine.description, instructions: routine.instructions, taskTitle: routine.taskTitle, agentId: agentRef(routine.agentSlug), projectId: projectRef(routine.projectKey), goalId: goalRef(routine.goalSlug), priority: routine.priority, enabled: routine.enabled && !request.pauseAutomations, skipWhenOpen: routine.skipWhenOpen, trigger: first ? ({ kind: first.kind, schedule: first.schedule, enabled: first.enabled } as never) : null },
+              { name: p.plannedRef === routine.name.toLowerCase() ? routine.name : p.plannedRef, description: routine.description, instructions: routine.instructions, taskTitle: routine.taskTitle, agentId: agentRef(routine.agentSlug), projectId: projectRef(routine.projectKey), priority: routine.priority, enabled: routine.enabled && !request.pauseAutomations, skipWhenOpen: routine.skipWhenOpen, trigger: first ? ({ kind: first.kind, schedule: first.schedule, enabled: first.enabled } as never) : null },
               actor,
             );
             for (const trigger of rest) await deps.routines.addTrigger(tid, made.routine.id, { kind: trigger.kind, schedule: trigger.schedule, enabled: trigger.enabled } as never);
@@ -699,7 +656,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
         // Documents, on whichever owner arrived.
         if (include.documents) {
           for (const doc of bundle.documents) {
-            const ownerId = doc.ownerKind === "company" ? tid : doc.ownerKind === "agent" ? agentRef(doc.ownerRef) : doc.ownerKind === "goal" ? goalRef(doc.ownerRef) : doc.ownerKind === "routine" ? (doc.ownerRef ? (routineIdByName.get(doc.ownerRef) ?? null) : null) : doc.ownerRef ? (pipelineIdByKey.get(doc.ownerRef) ?? null) : null;
+            const ownerId = doc.ownerKind === "company" ? tid : doc.ownerKind === "agent" ? agentRef(doc.ownerRef) : doc.ownerKind === "routine" ? (doc.ownerRef ? (routineIdByName.get(doc.ownerRef) ?? null) : null) : doc.ownerRef ? (pipelineIdByKey.get(doc.ownerRef) ?? null) : null;
             if (!ownerId) {
               result.documents.skipped += 1;
               continue;

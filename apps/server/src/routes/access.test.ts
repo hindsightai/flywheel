@@ -45,9 +45,9 @@ describe("members", () => {
 
   it("changes a role, and the new role takes effect on the next request", async () => {
     const colleague = await joinAs("viewer", "viewer@example.com");
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/goals`, { title: "A goal" }, as(colleague.cookie))).status).toBe(403);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "A task" }, as(colleague.cookie))).status).toBe(403);
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/members/${colleague.userId}`, { role: "member" }, as(owner))).status).toBe(200);
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/goals`, { title: "A goal" }, as(colleague.cookie))).status).toBe(201);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "A task" }, as(colleague.cookie))).status).toBe(201);
   });
 
   /** An unrecoverable state refused rather than a recovery path nobody will test. */

@@ -36,7 +36,7 @@ export function splitQuickTask(text: string): { title: string; description: stri
 /**
  * P9 W4: the quick composer the sidebar's New task opens — and ⌘⇧N from anywhere in a company. One field, a project
  * chip, the assignee (the last one used), Send. Enter sends, Shift+Enter is a newline, and "More options" hands the
- * same words to the full dialog for a goal, a priority, a parent or a due date.
+ * same words to the full dialog for a priority, a parent or a due date.
  */
 export function QuickTask({ open, onOpenChange, companyId }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string }) {
   const t = useTranslations("tasks.quick");
@@ -66,7 +66,7 @@ export function QuickTask({ open, onOpenChange, companyId }: { open: boolean; on
     if (!canSend) return;
     const { title, description } = splitQuickTask(text);
     create.mutate(
-      { title, description, assignee, projectId, goalId: null, priority: 0, parentTaskId: null, dueDate: null },
+      { title, description, assignee, projectId, priority: 0, parentTaskId: null, dueDate: null },
       {
         onSuccess: (created) => {
           try {

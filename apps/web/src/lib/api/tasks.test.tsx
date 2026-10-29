@@ -17,10 +17,8 @@ describe("buildTaskListSearch", () => {
     );
   });
 
-  it("adds project, goal, parent, a trimmed q, and the cursor last", () => {
-    expect(buildTaskListSearch({ projectId: ids.project, goalId: ids.goal, parentTaskId: ids.task1, q: " script " }, "abc")).toBe(
-      `?projectId=${ids.project}&goalId=${ids.goal}&parentTaskId=${ids.task1}&q=script&cursor=abc`,
-    );
+  it("adds project, parent, a trimmed q, and the cursor last", () => {
+    expect(buildTaskListSearch({ projectId: ids.project, parentTaskId: ids.task1, q: " script " }, "abc")).toBe(`?projectId=${ids.project}&parentTaskId=${ids.task1}&q=script&cursor=abc`);
   });
 
   /**

@@ -10,7 +10,6 @@ import {
   numeric,
   pgSchema,
   primaryKey,
-  smallint,
   text,
   timestamp,
   unique,
@@ -37,12 +36,10 @@ export const actorKind = hos.enum("actor_kind", ["agent", "user"]);
  */
 export const memberRole = hos.enum("member_role", ["owner", "admin", "operator", "viewer", "member"]);
 /** Kept in step with AGENT_ROLES in packages/shared/src/domain/roles.ts (the migrate test checks the enum against it). */
-export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor", "chief_of_staff"]);
+export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
 export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
-/** `draft` (0053): the Chief of Staff's OKR board before the Boss agrees to it. Kept in step with GoalStatus in packages/shared/src/api/goals.ts. */
-export const goalStatus = hos.enum("goal_status", ["active", "achieved", "abandoned", "draft"]);
-export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "goal", "task", "routine", "pipeline", "case"]);
+export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline", "case"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
 /** D5: how a project is scheduled. `asap` is the default; `by_date` holds a day the world fixed; `recurring` repeats. */
@@ -84,7 +81,7 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
   // Added by 0053 and first written by application code: same one-transaction rule, so nothing in 0053 uses it.
   "key_result_edited",
 ]);
-export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "goal", "document"]);
+export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "document"]);
 export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "operation", "attachment", "mental_model", "directive", "knowledge_page"]);
 
 // ---- P2 runtime core ----
@@ -107,11 +104,8 @@ export const queuedCommentStatus = hos.enum("queued_comment_status", ["queued", 
 export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted", "run_advanced", "operator", "superseded", "supervisor"]);
 
 // ---- P3 governance and money ----
-/** `tool_action` is P5a's: an approval-gated tool call. Added by 0008 and first written by application code (Task 10). */
-export const approvalKind = hos.enum("approval_kind", ["hire_agent", "budget_override", "generic", "tool_action",
-  /** P10a (0053): the Chief of Staff's team proposal; the hires are created on approval. */
-  "org_proposal",
-]);
+/** `tool_action` is an approval-gated tool call, first written by application code. */
+export const approvalKind = hos.enum("approval_kind", ["hire_agent", "generic", "tool_action"]);
 export const approvalStatus = hos.enum("approval_status", ["pending", "revision_requested", "approved", "rejected", "cancelled"]);
 export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks"]);
 export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn"]);
@@ -153,7 +147,7 @@ export const backupStatus = hos.enum("backup_status", ["running", "succeeded", "
 
 // ---- P6b W3 inbox and announcements ----
 export const inboxAgentMode = hos.enum("inbox_agent_mode", ["open", "allowlist", "muted"]);
-export const resourceKind = hos.enum("resource_kind", ["project", "agent", "goal"]);
+export const resourceKind = hos.enum("resource_kind", ["project", "agent"]);
 
 // ---- P6b W4 labels, attachments, folders, assets ----
 export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts", "routines", "cases", "skills"]);
@@ -166,7 +160,7 @@ export const conversationState = hos.enum("conversation_state", ["waiting", "ans
 
 // ---- P6b W8 status cards ----
 export const statusCardState = hos.enum("status_card_state", ["active", "paused", "error"]);
-export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "goal", "agent"]);
+export const summaryScopeKind = hos.enum("summary_scope_kind", ["company", "project", "agent"]);
 
 // ---- P6b W13 plugins ----
 /** Where a plugin stands. `error` is a lifecycle hook that failed: the plugin is off and the manager says why. */
@@ -217,29 +211,6 @@ export const decisionStatus = hos.enum("decision_status", ["open", "decided", "d
 export const decisionUrgency = hos.enum("decision_urgency", ["whenever", "soon", "now"]);
 
 // ---- P10b: OKRs that hold ----
-/**
- * What a key result is *for*. A `gate` is a yes or no the company has to pass before anything else counts; a
- * `leading` number is one a team can move this week; a `lagging` number is the one that follows from the leading
- * ones; an `outcome` is the Boss's own measure of whether it worked. The kind is what makes a review possible: a
- * leading number on track while its lagging one sits flat is the company's theory being wrong, and a board of
- * undifferentiated numbers cannot say that.
- */
-export const keyResultKind = hos.enum("key_result_kind", ["gate", "leading", "lagging", "outcome"]);
-/**
- * Which way is good: reach the number, or stay under it.
- *
- * Agents wrote caps as targets because a target was all the product offered. One company's board said a book
- * was 0% of the way to a 128 page maximum and would read done at the moment it hit its limit.
- */
-export const keyResultDirection = hos.enum("key_result_direction", ["at_least", "at_most", "exactly"]);
-/**
- * What a number rests on. Every key result names one, because a target with no source behind it is a wish: a
- * `finding` the company established, an `assumption` it has not tested yet, or `boss` — the Boss said so, which
- * is a perfectly good reason and the only one that needs no row.
- */
-export const basisKind = hos.enum("basis_kind", ["finding", "assumption", "boss"]);
-/** Where a reading comes from: a connected platform, an agent's own report, or the Boss telling us the figure. */
-export const measurementKind = hos.enum("measurement_kind", ["platform", "agent_report", "boss"]);
 /** An assumption stays `open` until a finding confirms or refutes it; the row keeps which, so a refuted one is not quietly forgotten. */
 export const assumptionStatus = hos.enum("assumption_status", ["open", "confirmed", "refuted"]);
 /** An ask for an account: `pending` until the operator connects it or says no. */
@@ -379,85 +350,6 @@ export const agents = hos.table(
     index("agents_last_check_in_idx").on(t.lastCheckInAt),
   ],
 );
-
-export const goals = hos.table(
-  "goals",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    slug: text("slug").notNull(),
-    title: text("title").notNull(),
-    description: text("description").notNull().default(""),
-    status: goalStatus("status").notNull().default("active"),
-    parentGoalId: uuid("parent_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
-    ownerKind: actorKind("owner_kind"),
-    ownerId: uuid("owner_id"),
-    targetDate: date("target_date"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    unique("goals_company_slug_unique").on(t.companyId, t.slug),
-    index("goals_company_id_idx").on(t.companyId),
-    actorPair("goals_owner_pair", t.ownerKind, t.ownerId),
-  ],
-);
-
-/**
- * P10a: a measurable result under a goal, the row the Chief of Staff's OKR board is made of. `current` and
- * `target` are numerics so a percentage, a count and a dollar figure share one column; `unit` says which.
- * The owner is filled in when the team is approved, because until then the agents do not exist (plan D10).
- */
-export const keyResults = hos.table(
-  "key_results",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    goalId: uuid("goal_id")
-      .notNull()
-      .references(() => goals.id, { onDelete: "cascade" }),
-    position: integer("position").notNull().default(0),
-    metric: text("metric").notNull(),
-    unit: text("unit").notNull().default("count"),
-    current: numeric("current", { precision: 20, scale: 4 }).notNull().default("0"),
-    target: numeric("target", { precision: 20, scale: 4 }).notNull(),
-    dueDate: date("due_date").notNull(),
-    /** P10b: what this number is for. Rows written before P10b read as `lagging`, which is what a board of three results was. */
-    kind: keyResultKind("kind").notNull().default("lagging"),
-    /** Reach the target, or stay at or under it. Rows written before this read as `at_least`, which is what they meant. */
-    direction: keyResultDirection("direction").notNull().default("at_least"),
-    /**
-     * P10b: what the number rests on.
-     *
-     * `basis_id` has no foreign key on purpose: it points at a `findings` row when the kind is `finding` and an
-     * `assumptions` row when it is `assumption`, and one column cannot reference two tables. The service checks
-     * the row exists and belongs to the company. `basis_note` carries the Boss's words when the basis is `boss`,
-     * which is also how every row that existed before P10b reads — and that is true of them.
-     */
-    basisKind: basisKind("basis_kind").notNull().default("boss"),
-    basisId: uuid("basis_id"),
-    basisNote: text("basis_note").notNull().default(""),
-    /**
-     * P10b: how the number will be read, and how often. A `platform` measurement with no connection is the
-     * *unmeasured* state the Chief asks for an account to leave — derived from these two columns rather than
-     * stored, so there is nothing to keep in step (plan D8).
-     */
-    measurementKind: measurementKind("measurement_kind").notNull().default("boss"),
-    measurementCadence: text("measurement_cadence").notNull().default("weekly"),
-    connectionId: uuid("connection_id").references((): AnyPgColumn => toolConnections.id, { onDelete: "set null" }),
-    ownerKind: actorKind("owner_kind"),
-    ownerId: uuid("owner_id"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    index("key_results_goal_idx").on(t.goalId),
-    /** P10b: the Chief reads every key result of a company at once (the brief, the stale marks); the goal index cannot serve that. */
-    index("key_results_company_id_idx").on(t.companyId),
-    actorPair("key_results_owner_pair", t.ownerKind, t.ownerId),
-  ],
-);
-
 export const documents = hos.table(
   "documents",
   {
@@ -513,9 +405,6 @@ export const projects = hos.table(
     name: text("name").notNull(),
     summary: text("summary").notNull().default(""),
     status: projectStatus("status").notNull().default("planned"),
-    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
-    /** P10b: the key result this project exists to move. Set when a hire is given the project that owns their number (plan D11). */
-    keyResultId: uuid("key_result_id").references(() => keyResults.id, { onDelete: "set null" }),
     leadKind: actorKind("lead_kind"),
     leadId: uuid("lead_id"),
     startDate: date("start_date"),
@@ -529,10 +418,6 @@ export const projects = hos.table(
     scheduleKind: projectScheduleKind("schedule_kind").notNull().default("asap"),
     /** P10c R9/R10: the project this one is part of. One level only; the service refuses a parent that has a parent. */
     parentProjectId: uuid("parent_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
-    /** P10c R11: what the project hands over. Empty on the projects that this phase did not create. */
-    deliverable: text("deliverable").notNull().default(""),
-    /** P10c R12: the artifact that satisfies the deliverable, when the deliverable is a document. */
-    deliverableArtifactId: uuid("deliverable_artifact_id").references((): AnyPgColumn => artifacts.id, { onDelete: "set null" }),
     nextTaskNumber: integer("next_task_number").notNull().default(1),
     pauseReason: pauseReason("pause_reason"),
     createdAt: createdAt(),
@@ -560,7 +445,6 @@ export const tasks = hos.table(
     assigneeKind: actorKind("assignee_kind"),
     assigneeId: uuid("assignee_id"),
     parentTaskId: uuid("parent_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
-    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
     dueDate: date("due_date"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
@@ -599,7 +483,6 @@ export const tasks = hos.table(
     unique("tasks_company_identifier_unique").on(t.companyId, t.identifier),
     index("tasks_company_status_idx").on(t.companyId, t.status),
     index("tasks_company_project_idx").on(t.companyId, t.projectId),
-    index("tasks_company_goal_idx").on(t.companyId, t.goalId),
     index("tasks_parent_idx").on(t.parentTaskId),
     index("tasks_company_blocked_idx").on(t.companyId, t.blockedReasonCode),
     /**
@@ -1222,73 +1105,6 @@ export const companySecrets = hos.table(
     check("company_secrets_scope_shape", sql`(${t.scope} = 'company' and ${t.ownerUserId} is null) or (${t.scope} = 'user' and ${t.ownerUserId} is not null)`),
   ],
 );
-
-/**
- * One row per onboarded company: what the wizard's Finish created, so a repeat is a no-op that returns the same ids.
- *
- * P10a (0053): a new company gets a Chief of Staff and a conversation task instead of a CEO, so `ceo_agent_id` is
- * nullable and `chief_agent_id` / `conversation_task_id` sit beside it. Companies that have a CEO keep it (plan D8).
- */
-export const companyOnboarding = hos.table("company_onboarding", {
-  companyId: uuid("company_id")
-    .primaryKey()
-    .references(() => companies.id, { onDelete: "cascade" }),
-  ceoAgentId: uuid("ceo_agent_id").references(() => agents.id, { onDelete: "cascade" }),
-  chiefAgentId: uuid("chief_agent_id").references(() => agents.id, { onDelete: "cascade" }),
-  conversationTaskId: uuid("conversation_task_id").references(() => tasks.id, { onDelete: "set null" }),
-  goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
-  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
-  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-  harnessKind: text("harness_kind").notNull(),
-  completedAt: tz("completed_at").notNull().defaultNow(),
-});
-
-// ---- P10a: the Chief of Staff's orientation ----
-/**
- * Where the conversation with the Boss stands. Transitions happen only in the Chief's tool routes and the Boss's
- * board actions (plan D2).
- *
- * `research` (P10b) is the hours between the objective and the numbers: she has the Boss's words and is finding
- * out what delivering them actually takes, as her own tasks in the company's machinery. It sits before `okr`
- * because no key result may be drafted until the research task exists — research precedes numbers, enforced here
- * rather than advised in a skill. Kept in step with OrientationStage in packages/shared/src/api/chief.ts.
- */
-export const orientationStage = hos.enum("orientation_stage", ["objective", "details", "research", "okr", "team_pending", "team", "running", "complete"]);
-/** P11b D1: the two shapes a company can take. Kept in step with OrientationShape in packages/shared/src/api/shapes.ts. */
-export const orientationShape = hos.enum("orientation_shape", ["initiative", "project"]);
-/** One row per company with a Chief: the stage machine's state, and the ids the home page is drawn from. */
-export const chiefOrientations = hos.table("chief_orientations", {
-  companyId: uuid("company_id")
-    .primaryKey()
-    .references(() => companies.id, { onDelete: "cascade" }),
-  chiefAgentId: uuid("chief_agent_id")
-    .notNull()
-    .references(() => agents.id, { onDelete: "cascade" }),
-  conversationTaskId: uuid("conversation_task_id")
-    .notNull()
-    .references(() => tasks.id, { onDelete: "cascade" }),
-  stage: orientationStage("stage").notNull().default("objective"),
-  /**
-   * P11b D1: initiative or project, as the Chief picked it at the handoff. Null until she picks.
-   *
-   * No default. A default would say every company born before this column was an initiative, and nobody decided
-   * that. Null is the truthful answer for a company whose Chief has not picked yet.
-   */
-  shape: orientationShape("shape"),
-  /** Her one sentence saying why that shape, so the Boss can argue with the reason and not only the label. */
-  shapeBecause: text("shape_because"),
-  questionsAsked: integer("questions_asked").notNull().default(0),
-  draftGoalId: uuid("draft_goal_id").references(() => goals.id, { onDelete: "set null" }),
-  /** P10b: the project her own research and drafting tasks live in, opened at the handoff so the breakdown runs under the cost guards like any other work. */
-  objectiveProjectId: uuid("objective_project_id").references(() => projects.id, { onDelete: "set null" }),
-  proposalApprovalId: uuid("proposal_approval_id").references(() => approvals.id, { onDelete: "set null" }),
-  /** P10b: when she told the Boss to give her a few hours. The `research` stage's clock, and what the stepper counts from. */
-  researchStartedAt: tz("research_started_at"),
-  agreedAt: tz("agreed_at"),
-  completedAt: tz("completed_at"),
-  updatedAt: updatedAt(),
-});
-
 // ---- P5a: the secrets vault's versions, bindings and proposals ----
 
 export const companySecretVersions = hos.table(
@@ -4248,7 +4064,6 @@ export const routines = hos.table(
     /** Whose routine it is. Null is a routine nobody owns yet, which is a legitimate half-written state. */
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
-    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
     priority: integer("priority").notNull().default(0),
     /**
      * Off is a first-class state, not a deletion.
@@ -5019,99 +4834,6 @@ export const supervisorFindings = hos.table(
 );
 
 // ---- P10b: the evidence a number rests on, and the accounts the team needs ----
-
-/**
- * Every reading of a key result, in order.
- *
- * `key_results.current` is one number and says nothing about how it got there; a review needs to know whether a
- * figure moved or was moved, and by how much since last week. `source` is kept per reading because an agent's
- * own report and a platform's figure are not the same evidence, and a history that mixes them without saying so
- * is worse than none.
- */
-export const keyResultProgress = hos.table(
-  "key_result_progress",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    keyResultId: uuid("key_result_id")
-      .notNull()
-      .references(() => keyResults.id, { onDelete: "cascade" }),
-    value: numeric("value", { precision: 20, scale: 4 }).notNull(),
-    source: measurementKind("source").notNull(),
-    note: text("note").notNull().default(""),
-    recordedByKind: actorKind("recorded_by_kind"),
-    recordedById: uuid("recorded_by_id"),
-    /** No FK: the reading outlives a pruned run row, as the cost ledger's `run_id` does. */
-    runId: uuid("run_id"),
-    recordedAt: tz("recorded_at").notNull().defaultNow(),
-  },
-  (t) => [
-    index("key_result_progress_key_result_idx").on(t.keyResultId, t.recordedAt),
-    actorPair("key_result_progress_recorder_pair", t.recordedByKind, t.recordedById),
-  ],
-);
-
-/**
- * A fact the company has established, with where it was read and when.
- *
- * Evidence is company knowledge rather than a run's notes: a key result that rests on a finding can be checked
- * again by anybody, and the Boss can read what the numbers were built on. A fact that has gone out of date is
- * never edited in place — `superseded_by_id` points at the row that replaced it, which is what makes a key
- * result resting on it read as *stale* and puts it in the Chief's brief (plan D9).
- *
- * `confidence` is 1..5 and is about a *fact*, not a guess: something the company does not know belongs in
- * `assumptions`, not here with a 1.
- */
-export const findings = hos.table(
-  "findings",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    statement: text("statement").notNull(),
-    sourceUrl: text("source_url").notNull().default(""),
-    sourceDocumentId: uuid("source_document_id").references(() => documents.id, { onDelete: "set null" }),
-    /** What the fact is about, in a few words, so a list of findings reads without opening each one. */
-    appliesTo: text("applies_to").notNull().default(""),
-    retrievedAt: tz("retrieved_at").notNull().defaultNow(),
-    confidence: smallint("confidence").notNull(),
-    establishedByKind: actorKind("established_by_kind"),
-    establishedById: uuid("established_by_id"),
-    /** No FK: the fact outlives the run that read it. */
-    runId: uuid("run_id"),
-    supersededById: uuid("superseded_by_id").references((): AnyPgColumn => findings.id, { onDelete: "set null" }),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    check("findings_confidence_range", sql`${t.confidence} between 1 and 5`),
-    index("findings_company_created_idx").on(t.companyId, t.createdAt),
-    actorPair("findings_establisher_pair", t.establishedByKind, t.establishedById),
-  ],
-);
-
-/**
- * Something the company is acting on without knowing it, and the task that will find out.
- *
- * A key result may rest on one, and that is the honest thing to do: a target built on a guess the company has
- * named and given a test is sturdier than one built on a source it does not really have. `test_task_id` is the
- * work that settles it; resolving it records the finding that did, so the chain from number to evidence holds.
- */
-export const assumptions = hos.table(
-  "assumptions",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    statement: text("statement").notNull(),
-    testTaskId: uuid("test_task_id").references(() => tasks.id, { onDelete: "set null" }),
-    status: assumptionStatus("status").notNull().default("open"),
-    resolvedByFindingId: uuid("resolved_by_finding_id").references(() => findings.id, { onDelete: "set null" }),
-    raisedByKind: actorKind("raised_by_kind"),
-    raisedById: uuid("raised_by_id"),
-    createdAt: createdAt(),
-    resolvedAt: tz("resolved_at"),
-  },
-  (t) => [actorPair("assumptions_raiser_pair", t.raisedByKind, t.raisedById)],
-);
 
 /**
  * "Connect this account for me": an agent naming an account the work needs, and why.

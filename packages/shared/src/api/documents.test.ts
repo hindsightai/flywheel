@@ -5,7 +5,7 @@ const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 describe("DocumentCreate", () => {
   it("defaults the body, leaves the key optional, and rejects an unknown owner kind", () => {
     expect(DocumentCreate.parse({ ownerKind: "task", ownerId: ID, title: "Script" })).toEqual({ ownerKind: "task", ownerId: ID, title: "Script", body: "" });
-    expect(DocumentCreate.parse({ ownerKind: "goal", ownerId: ID, title: "Direction", key: "direction", body: "# Hi", summary: "first" }).key).toBe("direction");
+    expect(DocumentCreate.parse({ ownerKind: "routine", ownerId: ID, title: "Direction", key: "direction", body: "# Hi", summary: "first" }).key).toBe("direction");
     expect(DocumentCreate.safeParse({ ownerKind: "project", ownerId: ID, title: "x" }).success).toBe(false);
     expect(DocumentCreate.safeParse({ ownerKind: "task", ownerId: ID, title: "x", key: "Bad Key" }).success).toBe(false);
   });

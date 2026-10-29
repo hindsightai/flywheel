@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowUpDown, Check, Layers, List, ListFilter, ListTree, PanelLeftClose, PanelLeftOpen, SquareKanban } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { TaskStatus, type Agent, type Goal, type Project, type User } from "@hindsight-os/shared";
+import { TaskStatus, type Agent, type Project, type User } from "@hindsight-os/shared";
 import {
   Button,
   Checkbox,
@@ -35,7 +35,7 @@ export function hasFilters(filters: TaskFilters): boolean {
 }
 
 export function countFilters(filters: TaskFilters): number {
-  return (filters.status && filters.status.length > 0 ? 1 : 0) + (filters.assignee ? 1 : 0) + (filters.projectId ? 1 : 0) + (filters.goalId ? 1 : 0) + (filters.hideRoutineRuns ? 1 : 0);
+  return (filters.status && filters.status.length > 0 ? 1 : 0) + (filters.assignee ? 1 : 0) + (filters.projectId ? 1 : 0) + (filters.hideRoutineRuns ? 1 : 0);
 }
 
 export interface TaskToolbarProps {
@@ -53,16 +53,15 @@ export interface TaskToolbarProps {
   agents: Agent[];
   person: User | null;
   projects: Project[];
-  goals: Goal[];
   /** The quick view already fixes the statuses, so the status filter is hidden. */
   statusesFixed?: boolean | undefined;
 }
 
 /**
  * P9 W4: one row above the list. Search applies on Enter so each keystroke is not a request; the view is a segment;
- * the four filters that used to sit inline live behind one button with a count; sort and group are menus.
+ * the filters that used to sit inline live behind one button with a count; sort and group are menus.
  */
-export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, group, onGroup, lanes = "all", onLanes, agents, person, projects, goals, statusesFixed = false }: TaskToolbarProps) {
+export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, group, onGroup, lanes = "all", onLanes, agents, person, projects, statusesFixed = false }: TaskToolbarProps) {
   const t = useTranslations("tasks");
   const ts = useTranslations("tasks.status");
   const [q, setQ] = useState(filters.q ?? "");
@@ -134,22 +133,6 @@ export function TaskToolbar({ filters, onFilters, view, onView, sort, onSort, gr
                 {projects.map((project) => (
                   <SelectItem key={project.id} value={project.id} description={project.name}>
                     {project.key}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("filterGoal")}</Label>
-            <Select value={filters.goalId ?? ANY} onValueChange={(value) => set({ goalId: value === ANY ? undefined : value })}>
-              <SelectTrigger aria-label={t("filterGoal")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ANY}>{t("anyGoal")}</SelectItem>
-                {goals.map((goal) => (
-                  <SelectItem key={goal.id} value={goal.id}>
-                    {goal.title}
                   </SelectItem>
                 ))}
               </SelectContent>

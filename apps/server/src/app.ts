@@ -40,12 +40,10 @@ import type { Logger } from "./log";
 import { defaultConnector, type McpConnector } from "./mcp/client";
 import { stubConnector } from "./mcp/stub-connector";
 import { setCompanyPauseReason } from "./repos/companies";
-import { findKeyResult } from "./repos/key-results";
 import { setProjectPauseReason } from "./repos/projects";
 import { accessRequestRoutes } from "./routes/access-requests";
 import { createBrowserLive } from "./routes/browser-live";
 import { activityRoutes } from "./routes/activity";
-import { agentEvidenceRoutes } from "./routes/agent-evidence";
 import { agentGovernanceRoutes } from "./routes/agent-governance";
 import { agentMeRoutes } from "./routes/agent-me";
 import { agentProjectRoutes } from "./routes/agent-projects";
@@ -57,10 +55,7 @@ import { companyRoutes } from "./routes/companies";
 import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
-import { evidenceRoutes } from "./routes/evidence";
-import { goalRoutes } from "./routes/goals";
 import { harnessRoutes } from "./routes/harnesses";
-import { keyResultRoutes } from "./routes/key-results";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
@@ -141,12 +136,9 @@ import { createClaudeLoginService, spawnSetupTokenPty, type PtyChild } from "./s
 import { createDocumentService } from "./services/documents";
 import { createEnvironmentService } from "./services/environments";
 import { createAccessRequestService } from "./services/access-requests";
-import { createEvidenceService } from "./services/evidence";
-import { createGoalService } from "./services/goals";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
 import { createInteractionService } from "./services/interactions";
-import { createKeyResultService } from "./services/key-results";
 import { createMemoryService } from "./services/memory";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
@@ -330,25 +322,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
   // task's single open blocker; each service registers its provider when it is built.
   const governance = createGovernanceBlockers({ blockers });
-  // P10a Task 10: an `org_proposal` decision hires the team, through a service built once the agent, key-result,
   const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance, toolActions: toolActionsRef });
   // The dep holds this very object, so replacing its fields is enough; nothing re-reads a service reference.
   approvalRef.createWithin = approvals.createWithin;
   approvalRef.resolveHireApproval = approvals.resolveHireApproval;
-  // Memory underneath (spec §7a): recall at run start, feedback and verdict retains, goal-close extraction. Nothing of it is on screen.
+  // Memory underneath (spec §7a): recall at run start, feedback and verdict retains. Nothing of it is on screen.
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
-  // P10b: the evidence the numbers rest on — the facts the company established and the guesses it named. Built
-  // before the goals and the key results, which both ask it which numbers have gone *stale* (D9); it depends on
-  // nothing but the db.
-  const evidence = createEvidenceService({ db: deps.db });
-  const goals = createGoalService({ db: deps.db, log: deps.log, evidence, memory });
-  // P10c R25: the objective page's one read. An aggregate over the goal tree, the key results, the projects, the
-  // agents and the tasks, and a reader of all of them — it writes nothing, so nothing depends on it.
-  // P10a: the three numbers under an objective, owned by an agent or a person.
-  const keyResults = createKeyResultService({ db: deps.db, evidence });
   const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
-  // P10b: the objective tree, which is the board. The only writer of it (D12), and the only place that knows how a
-  // decision and a `why` are carried in a goal's description.
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef });
   tasksRef.current = tasks;
   /**
@@ -585,13 +565,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   pluginRef.current = pluginsService;
   /** P6b W14: a company as a bundle. Reads through the services that own each entity, so it carries exactly what they say. */
-  const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, goals, projects, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
+  const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, projects, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
   const overview = createOverviewService({ db: deps.db, inbox, runs, costs, approvals, budgets });
   const activity = createActivityService({ db: deps.db, costs });
-  // One transaction that hires the CEO, creates the goal, the project and the first task, and greets the operator.
-  // P10a: Finish hires the Chief of Staff and opens her conversation; the after-hire step gives her the supervising skill.
-  // P10b Task 11: the Chief's weekly refresh of the findings is created after Finish commits, so the routine service
-  // is a dependency here. It is built above, before this line, so no ref holder is needed for it.
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments, skills: skillsService }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
   if (autoKick) kicker.kick = runtime.kick;
@@ -656,7 +632,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, goals, keyResults, evidence, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -682,7 +658,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, goals, keyResults, evidence, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -731,16 +707,10 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
   app.route("/", supervisionRoutes({ supervision, trust, principal }));
   app.route("/", agentGovernanceRoutes({ principal, approvals, decisions, interactions, agents, trust, secretProposals, secrets }));
-  app.route("/", agentEvidenceRoutes({ principal, trust, evidence }));
-  // P10b Task 7: an agent opens a project against a key result; the same claim as creating a task.
   app.route("/", agentProjectRoutes({ principal, trust, projects }));
   app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
-  app.route("/", goalRoutes({ goals }));
-  app.route("/", keyResultRoutes({ keyResults, currentActor, principal, trust }));
-  // P10b: the Boss reads the evidence her numbers rest on; recording it is the agents' door.
-  app.route("/", evidenceRoutes({ evidence }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));

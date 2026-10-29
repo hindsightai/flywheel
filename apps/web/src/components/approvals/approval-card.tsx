@@ -33,8 +33,6 @@ export function ApprovalCard({ approval, companyId, slug }: { approval: Approval
   // A hire is approve or decline and nothing else: sending one back would leave the pending agent with nobody able
   // to resubmit it, and the two buttons the inbox shows are the whole question.
   const revisable = hireAgentId(approval) === null;
-  // A team proposal is approved line by line: the boxes are drawn by the subject, the count goes on the button.
-  const decidable = approval.status === "pending";
 
   return (
     <article aria-label={approval.title} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">

@@ -1,7 +1,6 @@
-import { screen, within } from "@testing-library/react";
-import type { Approval } from "@hindsight-os/shared";
+import { screen } from "@testing-library/react";
 import { ApprovalSubject } from "./approval-subject";
-import { approval, orgProposalApproval, planSubject, projectPlanApproval } from "@/test/fixtures";
+import { approval } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 
 describe("ApprovalSubject", () => {
@@ -22,8 +21,6 @@ describe("ApprovalSubject", () => {
     );
     expect(screen.getByTestId("approval-act")).toHaveTextContent("Run notion__delete_page through Notion (team), against the real account. This cannot be undone.");
   });
-
-  /** Her sentence already names the count and the objective, and the list names each hire. A second line repeats both. */
 
   it("renders a document, and marks the lines a revision changes", () => {
     renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "document", title: "Launch post", body: "One\nTwo changed", previousBody: "One\nTwo", documentId: null } })} />);
@@ -86,30 +83,4 @@ describe("ApprovalSubject", () => {
     expect(screen.getByText("None")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Identifiers and references" })).toHaveAttribute("aria-expanded", "false");
   });
-
-  /**
-   * P10a: the Chief's team proposal reads as one card — the objective, the budget, and one row per hire — so the
-   * Boss decides on the team, not on a title and an identifier. The metric a hire owns is not on the subject, so the
-   * row says only that it owns one; inventing a name here would be a second source for the OKR board.
-   */
-  /**
-   * The one page the Boss reads before anything is hired, and the thing he ticks. The plan document and the
-   * objective tree were the same promise written twice: one readable and unmeasurable, one measurable and
-   * unreadable. This answers four questions in order and carries the checkboxes on the same object.
-   */
-
-  /** A proposal raised before the plan fields existed, or by a Chief who named no alternative, still reads. */
-
-  /**
-   * D3: the same plan, wherever the Boss reads it. The Inbox row and the approval page render this branch, so the
-   * fifth question has to be here as well as on the desk.
-   */
-
-  /**
-   * D2: the Boss approves the plan from the Inbox too. A project's plan has no key results, so "How we will know"
-   * is gone, and what replaces it is the thing he is being handed.
-   */
-
-  /** An initiative's card does not change. */
-
 });

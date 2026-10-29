@@ -26,7 +26,6 @@ export interface TaskFilters {
   status?: TaskStatus[] | undefined;
   assignee?: Actor | undefined;
   projectId?: string | undefined;
-  goalId?: string | undefined;
   parentTaskId?: string | undefined;
   q?: string | undefined;
   /**
@@ -47,7 +46,6 @@ export function buildTaskListSearch(filters: TaskFilters, cursor?: string): stri
   for (const status of filters.status ?? []) params.append("status", status);
   if (filters.assignee) params.set("assignee", actorParam(filters.assignee));
   if (filters.projectId) params.set("projectId", filters.projectId);
-  if (filters.goalId) params.set("goalId", filters.goalId);
   if (filters.parentTaskId) params.set("parentTaskId", filters.parentTaskId);
   const q = filters.q?.trim();
   if (q) params.set("q", q);

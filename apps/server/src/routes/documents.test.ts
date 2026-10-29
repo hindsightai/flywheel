@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { documentRevisions, documents } from "@hindsight-os/db";
-import { asAgent, createCompany, createGoal, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -41,12 +41,10 @@ describe("POST .../documents", () => {
     });
   });
 
-  it("accepts company, agent, and goal owners and 404s for an owner outside the company", async () => {
+  it("accepts company and agent owners and 404s for an owner outside the company", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    const goal = await createGoal(ctx, companyId, { title: "Video 1" });
     expect((await post({ ownerKind: "company", ownerId: companyId, title: "Direction" })).res.status).toBe(201);
     expect((await post({ ownerKind: "agent", ownerId: agent.id, title: "Charter notes" })).res.status).toBe(201);
-    expect((await post({ ownerKind: "goal", ownerId: goal.id, title: "Brief" })).res.status).toBe(201);
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
     const wrongCompany = await post({ ownerKind: "company", ownerId: other.id, title: "Doc X" });
     expect(wrongCompany.res.status).toBe(404);

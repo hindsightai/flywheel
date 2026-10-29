@@ -105,15 +105,6 @@ describe("the board-room conversation", () => {
     expect(direct.id).toBe(board.id);
   });
 
-  /** P10a: a company that started with a Chief of Staff talks to her, even when it later hires a CEO. */
-  it("prefers the Chief of Staff when the company has one", async () => {
-    await enable();
-    await hireAgent(ctx, companyId, { role: "ceo", name: "Ada" });
-    const chief = (await hireAgent(ctx, companyId, { role: "chief_of_staff", name: "Chief" })) as { id: string };
-    const board = await (await ctx.request("POST", `${base()}/board-chat`)).json();
-    expect(board).toMatchObject({ title: "Chat with Chief", assignee: { kind: "agent", id: chief.id } });
-  });
-
   it("says there is nobody to talk to rather than inventing one", async () => {
     await enable();
     await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" });

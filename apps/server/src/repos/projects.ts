@@ -11,7 +11,6 @@ export interface ProjectChanges {
   name?: string;
   summary?: string;
   status?: ProjectStatus;
-  goalId?: string | null;
   leadKind?: ActorKind | null;
   leadId?: string | null;
   startDate?: string | null;
@@ -20,9 +19,6 @@ export interface ProjectChanges {
   scheduleKind?: ProjectScheduleKind;
   /** P10c R9, R10: the project this one is part of. The one-level rule is the service's; this only writes it. */
   parentProjectId?: string | null;
-  /** P10c R11, R12: what the project hands over, and the artifact that satisfies it. */
-  deliverable?: string;
-  deliverableArtifactId?: string | null;
 }
 
 export function toProject(row: ProjectRow): Project {
@@ -34,15 +30,11 @@ export function toProject(row: ProjectRow): Project {
     summary: row.summary,
     status: row.status,
     pauseReason: row.pauseReason,
-    goalId: row.goalId,
-    keyResultId: row.keyResultId,
     lead: toActor(row.leadKind, row.leadId),
     startDate: row.startDate,
     targetDate: row.targetDate,
     scheduleKind: row.scheduleKind,
     parentProjectId: row.parentProjectId,
-    deliverable: row.deliverable,
-    deliverableArtifactId: row.deliverableArtifactId,
     nextTaskNumber: row.nextTaskNumber,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

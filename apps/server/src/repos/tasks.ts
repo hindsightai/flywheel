@@ -20,7 +20,6 @@ export function toTask(row: TaskRow): Task {
     priority: row.priority,
     assignee: toActor(row.assigneeKind, row.assigneeId),
     parentTaskId: row.parentTaskId,
-    goalId: row.goalId,
     dueDate: row.dueDate,
     createdBy: toActor(row.createdByKind, row.createdById),
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
@@ -43,31 +42,6 @@ export function toTaskSummary(row: TaskRow): TaskSummary {
   };
 }
 
-/** A goal's stage tasks (linked through `goal_id` only, spec §5) in creation order; ids are time-ordered. */
-export async function listTasksByGoal(db: Executor, companyId: string, goalId: string): Promise<TaskRow[]> {
-  return db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goalId))).orderBy(asc(tasks.id));
-}
-
-/**
- * P10c R25: every task the objective page accounts for — the tasks inside its projects and the stage tasks hung
- * straight off its goals — in creation order, in one query.
- *
- * Both links, because a task reaches an objective either way: a project's tasks are its work, and a goal's own
- * tasks are the stages that produce it (spec §5). An empty list on either side simply contributes no rows rather
- * than matching everything, which is what `inArray` with no values would do.
- */
-export async function listTasksForProjectsAndGoals(db: Executor, companyId: string, projectIds: readonly string[], goalIds: readonly string[]): Promise<TaskRow[]> {
-  const links: SQL[] = [];
-  if (projectIds.length > 0) links.push(inArray(tasks.projectId, [...projectIds]));
-  if (goalIds.length > 0) links.push(inArray(tasks.goalId, [...goalIds]));
-  if (links.length === 0) return [];
-  return db
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), links.length === 1 ? links[0] : or(...links)))
-    .orderBy(asc(tasks.id));
-}
-
 /** Built with conditional assignment so no key is ever explicitly undefined. */
 export interface TaskChanges {
   title?: string;
@@ -78,7 +52,6 @@ export interface TaskChanges {
   assigneeId?: string | null;
   projectId?: string | null;
   parentTaskId?: string | null;
-  goalId?: string | null;
   dueDate?: string | null;
   completedAt?: Date | null;
 }
@@ -88,7 +61,6 @@ export interface TaskFilter {
   status?: readonly TaskStatus[];
   assignee?: Actor;
   projectId?: string;
-  goalId?: string;
   parentTaskId?: string;
   q?: string;
   /** Only tasks that carry a blocked reason. */
@@ -173,7 +145,6 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.status && filter.status.length > 0) conditions.push(inArray(tasks.status, [...filter.status]));
   if (filter.assignee) conditions.push(eq(tasks.assigneeKind, filter.assignee.kind), eq(tasks.assigneeId, filter.assignee.id));
   if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
-  if (filter.goalId) conditions.push(eq(tasks.goalId, filter.goalId));
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
   if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));
   // The two are each other's inverse and are never both set by the route; if both arrive, the narrower wins.

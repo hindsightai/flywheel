@@ -2,7 +2,7 @@ import { AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_HEARTBEATS, AG
 
 describe("agent roles", () => {
   it("lists the fourteen presets, each with a name, a title, and a charter headed by the title", () => {
-    expect(AGENT_ROLES).toEqual(["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor", "chief_of_staff"]);
+    expect(AGENT_ROLES).toEqual(["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
     expect(AgentRole.parse("pm")).toBe("pm");
     expect(AgentRole.safeParse("intern").success).toBe(false);
     for (const role of AGENT_ROLES) {
@@ -15,15 +15,8 @@ describe("agent roles", () => {
     expect(AGENT_ROLE_TITLES.ceo).toBe("Chief Executive Officer");
   });
 
-  it("has a chief of staff who is called Chief and looks hourly, only when there is work, under daily caps", () => {
-    expect(AGENT_ROLES).toContain("chief_of_staff");
-    expect(AGENT_ROLE_NAMES.chief_of_staff).toBe("Chief");
-    expect(AGENT_ROLE_TITLES.chief_of_staff).toBe("Chief of Staff");
-    // A quiet Boss is not a reason to run: the first real Chief spent $72 in seven hours on the supervisor's heartbeat.
-    expect(AGENT_ROLE_HEARTBEATS.chief_of_staff).toEqual({ intervalSec: 300, skipTimerWhenNoActionableWork: true });
-    // The supervisor keeps its own: it looks every quarter-hour whether or not there is work, and that is its job.
+  it("gives the supervisor its own heartbeat: every quarter-hour whether or not there is work", () => {
     expect(AGENT_ROLE_HEARTBEATS.supervisor).toEqual({ intervalSec: 900, skipTimerWhenNoActionableWork: false });
-    expect(AGENT_ROLE_CHARTERS.chief_of_staff).toContain("Boss");
   });
 
   it("defaults the manager to the earliest non-retired CEO, to nobody for a CEO hire, and to nobody without one", () => {
@@ -51,8 +44,7 @@ describe("what a role needs to do its job", () => {
 
   it("gives the web to the roles whose charter is about reading the outside, and to no others", () => {
     const withWeb = AGENT_ROLES.filter((role) => AGENT_ROLE_CAPABILITIES[role].webAccess).sort();
-    // The Chief checks a platform's rule before telling the Boss what the road is (P10a discovery).
-    expect(withWeb).toEqual(["chief_of_staff", "cmo", "researcher", "security"]);
+    expect(withWeb).toEqual(["cmo", "researcher", "security"]);
   });
 
   /** The claim the list is built on, asserted rather than left in a comment: the charter says it first. */
@@ -88,7 +80,7 @@ describe("what a role needs to do its job", () => {
  * work went past her to the Boss's inbox, and the Boss got the review queue of a team he had never met.
  */
 describe("pickDefaultManager", () => {
-  const chief = { id: "c", role: "chief_of_staff" as const, status: "active" };
+  const chief = { id: "c", role: "pm" as const, status: "active" };
   const ceo = { id: "a", role: "ceo" as const, status: "active" };
 
   it("reports to whoever asked for the hire, before any CEO", () => {
@@ -130,18 +122,17 @@ describe("a check that needs something the agent does not have", () => {
 /**
  * A date nobody set.
  *
- * The rule ended "An objective's key results have real dates, because the outside world has them", which told
- * an agent a key result ought to carry a real-looking date. So it chose one. A company finished every project
+ * The rule once told an agent that a date ought to look real, so it chose one. A company finished every project
  * in one morning while its projects table read "target: 23 November" on five rows.
  */
-describe("the date on a number", () => {
-  it("is one somebody outside set, or today, and never a deadline the agent chose", () => {
-    expect(HOW_YOU_WORK).toContain("A key result's date is one somebody outside this company set");
-    expect(HOW_YOU_WORK).toContain("the date is today");
+describe("the date on a project", () => {
+  it("is one somebody outside set, or empty, and never a deadline the agent chose", () => {
+    expect(HOW_YOU_WORK).toContain("A project's target date is one somebody outside this company set");
+    expect(HOW_YOU_WORK).toContain("leave it empty");
     expect(HOW_YOU_WORK).toContain("Never choose a date because it looks like a reasonable");
   });
 
-  it("no longer tells the agent that key results have real dates because the world has them", () => {
+  it("no longer tells the agent that dates are real because the world has them", () => {
     expect(HOW_YOU_WORK).not.toContain("because the outside world has them");
   });
 });

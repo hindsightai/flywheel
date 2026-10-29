@@ -108,8 +108,8 @@ describe("GET .../inbox", () => {
 describe("work in review", () => {
   it("leaves out work the agent's own chain reviews, and keeps work nobody above it reviews", async () => {
     const c = (await createCompany(ctx, { name: "Review Inbox", slug: "review-inbox" })) as { id: string };
-    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief" })) as { id: string };
-    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string };
+    const supervisorAgent = (await hireAgent(ctx, c.id, { role: "supervisor", name: "Nia Brand" })) as { id: string };
+    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: supervisorAgent.id })) as { id: string };
 
     const theirs = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Forty species accounts", assignee: { kind: "agent", id: hire.id } })).json();
     await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${theirs.id}`, { status: "in_review" });

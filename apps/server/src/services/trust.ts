@@ -82,7 +82,7 @@ export function createTrustService(deps: TrustServiceDeps) {
       }
       // A standard agent has no boundary: leaving a stale one behind would quietly fence an agent nothing is reviewing.
       // A boundary belongs to the low-trust preset alone; any other preset is the company (P7: the supervisor too; P10a: the Chief).
-      if (next.preset === "standard" || next.preset === "supervisor" || next.preset === "chief_of_staff") next.boundary = null;
+      if (next.preset === "standard" || next.preset === "supervisor") next.boundary = null;
       await setAgentPermissions(db, companyId, agentId, next);
       deps.log.info("agent trust changed", { companyId, agentId, preset: next.preset, boundary: next.boundary !== null });
       return view(agentId, next);

@@ -42,8 +42,6 @@
     "cases": "Cases",
     "pipelines": "Pipelines",
     "projects": "Projects",
-    "goals": "Objectives",
-    "artifacts": "Deliverables",
     "status": "Status",
     "activity": "Activity",
     "costs": "Costs",
@@ -76,7 +74,6 @@
     "running": "{count, plural, one {1 running} other {# running}}",
     "runningTitle": "{count, plural, one {1 agent is working right now} other {# agents are working right now}}",
     "learnings": "Learnings",
-    "chief": "Chief",
     "browser": "Browser"
   },
   "palette": {
@@ -232,19 +229,7 @@
     "noActivity": "No activity yet",
     "noActivityHint": "Hire an agent, then create a task and assign it. The feed starts with the first change.",
     "hireAgent": "Hire agent",
-    "createTask": "Create task",
-    "scoreboard": {
-      "heading": "Where the company stands",
-      "all": "All objectives",
-      "met": "{met} of {total} numbers at target",
-      "unmeasured": "{count} never measured",
-      "ofTarget": "{current} of {target}",
-      "ofCeiling": "{current}, under {target}",
-      "never": "Not measured",
-      "ofExactly": "{current}, need exactly {target}",
-      "rose": "up from {previous}",
-      "fell": "down from {previous}"
-    }
+    "createTask": "Create task"
   },
   "inbox": {
     "title": "Inbox",
@@ -309,7 +294,6 @@
     "sentence": {
       "hire_approval": "{requester} wants to hire {name}.",
       "generic_approval": "{requester} is asking you to approve: {title}.",
-      "org_proposal": "{requester} proposes a team of {count} for \"{objective}\".",
       "question": "{agent} is waiting on an answer about {identifier}: {title}",
       "confirmation": "{agent} needs a yes or no: {title}",
       "suggested_tasks": "{agent} suggested some follow-up tasks: {title}.",
@@ -750,12 +734,9 @@
     "filterStatus": "Status",
     "filterAssignee": "Assignee",
     "filterProject": "Project",
-    "filterGoal": "Objective",
     "anyAssignee": "Any assignee",
     "anyProject": "Any project",
-    "anyGoal": "Any objective",
     "noProject": "No project",
-    "noGoal": "No objective",
     "unassigned": "Unassigned",
     "noPriority": "No priority",
     "noDueDate": "No due date",
@@ -902,10 +883,6 @@
       "showing": "Showing {shown} of {total}",
       "collapseLanes": "Fold the quiet lanes",
       "expandLanes": "Open every lane"
-    },
-    "deliverables": {
-      "heading": "What this task produced",
-      "updated": "Updated {when}"
     }
   },
   "task": {
@@ -977,7 +954,6 @@
     "priority": "Priority",
     "assignee": "Assignee",
     "project": "Project",
-    "goal": "Objective",
     "cost": "Cost",
     "costNotPriced": "Not priced",
     "costIncluded": "Included in your plan",
@@ -1039,7 +1015,6 @@
       "key": "Key",
       "name": "Name",
       "status": "Status",
-      "goal": "Objective",
       "lead": "Lead",
       "targetDate": "Target"
     },
@@ -1050,7 +1025,6 @@
       "cancelled": "Cancelled"
     },
     "noLead": "No lead",
-    "noGoal": "No objective",
     "scheduleKind": {
       "asap": "As soon as possible",
       "by_date": "By a fixed date",
@@ -1082,7 +1056,6 @@
       "summarySaved": "Summary saved",
       "properties": "Properties",
       "status": "Status",
-      "goal": "Objective",
       "lead": "Lead",
       "schedule": "Schedule",
       "startDate": "Start",
@@ -1090,196 +1063,7 @@
       "updated": "Project updated",
       "notFound": "Project not found",
       "notFoundHint": "There is no project with this id in the company.",
-      "backToProjects": "Back to projects",
-      "deliverable": {
-        "heading": "Deliverable",
-        "promiseEmpty": "No deliverable set",
-        "nothingAttached": "Nothing attached yet",
-        "attach": "The thing it hands over",
-        "saved": "Deliverable saved",
-        "asap": "As soon as possible",
-        "recurring": "Repeating work",
-        "dueOn": "Due {date}",
-        "noDay": "By a fixed date"
-      }
-    }
-  },
-  "goals": {
-    "title": "Objectives",
-    "score": "{met} of {total} numbers at target",
-    "scoreNever": "{count} never measured",
-    "scoreUnowned": "{count} with no owner",
-    "subtitle": "Deliverables, with the tasks that produce them as stages.",
-    "create": "Create objective",
-    "empty": "No objectives yet",
-    "emptyHint": "Tell the Chief of Staff what you want. She writes the objective and its numbers here.",
-    "status": {
-      "draft": "Draft",
-      "active": "Active",
-      "achieved": "Achieved",
-      "abandoned": "Abandoned"
-    },
-    "target": "Target {date}",
-    "newDialog": {
-      "heading": "Create objective",
-      "description": "An objective is one deliverable. Its slug names its documents and cannot change later.",
-      "title": "Title",
-      "slug": "Slug",
-      "slugInvalid": "Use lowercase letters, digits, and single hyphens.",
-      "descriptionField": "Description",
-      "parent": "Parent objective",
-      "noParent": "No parent",
-      "owner": "Owner",
-      "targetDate": "Target date",
-      "submit": "Create objective",
-      "submitting": "Creating…",
-      "cancel": "Cancel",
-      "created": "{title} created"
-    },
-    "page": {
-      "stages": "Stage tasks",
-      "createTask": "Create task",
-      "noTasks": "No stage tasks yet",
-      "noTasksHint": "Create the tasks that produce this deliverable; they appear here grouped by status.",
-      "documents": "Documents",
-      "projects": "Projects",
-      "noProjects": "No projects point at this objective.",
-      "description": "Description",
-      "descriptionEmpty": "No description yet. Say what done looks like.",
-      "descriptionSaved": "Description saved",
-      "properties": "Properties",
-      "status": "Status",
-      "owner": "Owner",
-      "noOwner": "No owner",
-      "parent": "Parent objective",
-      "noParent": "No parent",
-      "targetDate": "Target date",
-      "achieve": "Mark achieved",
-      "abandon": "Abandon objective",
-      "reactivate": "Reactivate",
-      "abandonHeading": "Abandon {title}?",
-      "abandonDescription": "The objective and its tasks stay, marked abandoned. You can reactivate it later.",
-      "confirmAbandon": "Abandon objective",
-      "cancel": "Cancel",
-      "statusChanged": "Objective marked {status}",
-      "updated": "Objective updated",
-      "notFound": "Objective not found",
-      "notFoundHint": "There is no objective {slug} in this company.",
-      "backToGoals": "Back to objectives"
-    },
-    "keyResults": {
-      "heading": "Key results",
-      "draft": "Draft",
-      "progress": "{current} → {target}",
-      "progressAtMost": "{current} → stay under {target}",
-      "progressExactly": "{current} → exactly {target}",
-      "neverMeasured": "Not measured",
-      "neverMeasuredMeans": "Nobody has reported a reading of this number, so the zero is not a result",
-      "noOwner": "No owner",
-      "noOwnerMeans": "Nobody's job is to move this number, so nothing will move it",
-      "due": "by {date}",
-      "unowned": "unowned",
-      "kind": {
-        "gate": "gate",
-        "leading": "leading",
-        "lagging": "lagging",
-        "outcome": "outcome"
-      },
-      "kindMeans": {
-        "gate": "A threshold someone else sets. The target is a fact, not a choice.",
-        "leading": "The team moves this number directly.",
-        "lagging": "This follows from the leading numbers, so the target is a forecast.",
-        "outcome": "The number and the date the Boss set."
-      },
-      "basisLabel": "Rests on",
-      "basis": {
-        "finding": "fact",
-        "assumption": "assumption",
-        "boss": "the Boss said"
-      },
-      "basisMissing": "No fact or assumption is recorded for this number.",
-      "measurementLabel": "Measured",
-      "measurement": {
-        "platform": "read from a connected account",
-        "agent_report": "reported by whoever owns it",
-        "boss": "the Boss reports the figure"
-      },
-      "cadence": {
-        "daily": "daily",
-        "weekly": "weekly",
-        "monthly": "monthly",
-        "quarterly": "quarterly"
-      },
-      "measurementLine": "{source}, {cadence}",
-      "unmeasured": "unmeasured",
-      "unmeasuredMeans": "This number is read from a platform, and no account is connected, so nobody is reading it.",
-      "stale": "stale",
-      "staleMeans": "The fact this target rested on has been replaced, so the target may no longer follow.",
-      "projectsLabel": "Work on it",
-      "noProjects": "No project is pointed at this number yet.",
-      "none": "No key results on this objective.",
-      "waitingForTeam": "Nobody owns these numbers yet. Approve a team and each owner starts on theirs."
-    },
-    "objective": {
-      "eyebrow": "Objective",
-      "stat": {
-        "subObjectives": "Sub-objectives",
-        "keyResults": "Numbers",
-        "projects": "Work",
-        "openWithBoss": "Waiting on you"
-      },
-      "basisSplit": "{facts} on facts · {guesses} on guesses or your own words",
-      "projectStatus": {
-        "planned": "{count} planned",
-        "active": "{count} active",
-        "completed": "{count} completed",
-        "cancelled": "{count} cancelled"
-      },
-      "decision": {
-        "as_is": "As you said it",
-        "clarified": "Clarified",
-        "scoped": "Scoped",
-        "pushed_back": "Pushed back"
-      },
-      "decisionMeans": {
-        "as_is": "Your sentence, unchanged.",
-        "clarified": "The Chief of Staff interpreted your words. Her note says how.",
-        "scoped": "The Chief of Staff reduced what you asked for. Her note says to what.",
-        "pushed_back": "The Chief of Staff disagreed with what you asked for. Her note says why."
-      },
-      "horizon": "Target {date}",
-      "by": "By {date}",
-      "targetOnly": "Target {target}. No reading yet.",
-      "ownerOf": "Who holds {metric}",
-      "unownedMeans": "No agent owns this number, so nobody reports on it.",
-      "meterLabel": "{metric} against its target",
-      "ownWork": "Work on the objective itself",
-      "ownWorkHint": "Projects that serve the whole objective and do not move any single number.",
-      "work": "Work",
-      "noWork": "No project points at this sub-objective yet.",
-      "noNodes": "No sub-objectives yet",
-      "noNodesHint": "This objective has no sub-objectives yet. The Chief of Staff breaks it down. Ask her on her page.",
-      "notFound": "Objective not found",
-      "notFoundHint": "There is no objective {slug} in this company.",
-      "backToObjectives": "Back to objectives",
-      "delivers": "Delivers",
-      "noDeliverable": "No deliverable set",
-      "dateRange": "{start} → {target}",
-      "startsOn": "Starts {date}",
-      "dueOn": "Due {date}",
-      "noDates": "No dates set",
-      "taskCount": "{count} {status}",
-      "noTasks": "No tasks yet",
-      "temp": "temp",
-      "tempMeans": "Hired for this project only, and released when it closes.",
-      "rail": "Open items and work in progress",
-      "openWithYou": "Open with you",
-      "nothingOpen": "Nothing is waiting on you.",
-      "inFlight": "In flight now",
-      "nothingInFlight": "Nobody is working on this objective right now.",
-      "held": "{days, plural, =0 {held since today} one {held 1 day} other {held # days}}",
-      "askChief": "Ask {name}",
-      "askChiefHint": "She reads this page before she answers."
+      "backToProjects": "Back to projects"
     }
   },
   "documents": {
@@ -1332,35 +1116,6 @@
     "evidenceId": "Approval",
     "subjectUnavailable": "The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.",
     "postImageAlt": "Image attached to the post",
-    "overrideAmounts": "Limit ${limit} · spent ${observed}",
-    "orgProposal": {
-      "budget": "{amount}/month",
-      "noBudget": "No budget set",
-      "lead": "Lead",
-      "ownsKeyResult": "Owns a key result",
-      "rule": "{count, plural, =0 {Nobody is checked. Approving needs at least 1.} one {# checked. At least 1.} other {# checked. At least 1.}}",
-      "unticked": "Left off. The number this hire would own has no owner.",
-      "whatWeHandOver": "What we hand over",
-      "howWeKnow": "How we will know",
-      "howWeDeliver": "How we will deliver it",
-      "handsOver": "Hands over {deliverable}",
-      "moves": "Moves {metric}",
-      "movesOne": "Moves one of the numbers",
-      "ledBy": "Led by {name}",
-      "repeats": "Repeats: {cadence}",
-      "repeatsUnknown": "Repeats on a set cadence",
-      "by": "By {date}",
-      "asap": "As soon as we can",
-      "aTest": "A test",
-      "whoWillDoIt": "Who will do it",
-      "notDoing": "What we are not doing",
-      "owns": "Owns {metric}",
-      "number": {
-        "at_least": "{metric}: {current} to {target} by {date}",
-        "at_most": "{metric}: {current}, under {target} by {date}",
-        "exactly": "{metric}: {current} to exactly {target} by {date}"
-      }
-    },
     "title": "Approvals",
     "subtitle": "What the agents are waiting on you to decide.",
     "empty": "Nothing is waiting for a decision",
@@ -1402,11 +1157,6 @@
       "documentRevision": "Replace the document \"{title}\" with this revision.",
       "taskAction": "{action}, on {identifier}.",
       "hire": "Hire {name} as {title}, starting at once.",
-      "budget": {
-        "day": "Raise the daily spending limit for {scope}.",
-        "week": "Raise the weekly spending limit for {scope}.",
-        "month": "Raise the monthly spending limit for {scope}."
-      },
       "toolCall": "Run {tool} through {connection}, against the real account.",
       "toolCallDestructive": "Run {tool} through {connection}, against the real account. This cannot be undone."
     }
@@ -2317,10 +2067,6 @@
       "supervisor": {
         "label": "Supervisor",
         "description": "Reads what the agents did, finds where work has stopped or gone wrong, fixes what it may, and asks you one question when it must."
-      },
-      "chief_of_staff": {
-        "label": "Chief of Staff",
-        "description": "Turns what you want into objectives with key results, proposes the team that owns them, and keeps the company moving."
       }
     },
     "hireDialog": {
@@ -2679,14 +2425,7 @@
     "experimental": "Not finished yet",
     "experimentalHint": "Each of these turns on a surface that is still being built.",
     "flag": {
-      "enableAgentChat": "Chat with an agent directly",
-      "enableBoardChat": "Board-room chat and deliverables",
-      "enableStatusCards": "Status cards and summaries",
-      "enableDecisions": "Decision inbox and queues",
-      "enableRoutines": "Routines",
-      "enablePipelines": "Cases and pipelines",
-      "enableSkills": "Skills",
-      "enablePlugins": "Plugins"
+      "enableAgentChat": "Chat with an agent directly"
     },
     "backups": "Database backups",
     "takeBackup": "Back up now",
@@ -2779,31 +2518,6 @@
     "emptyHint": "Actions appear here as agents take them.",
     "more": "Load more",
     "loading": "Loading…"
-  },
-  "artifacts": {
-    "title": "Deliverables",
-    "subtitle": "Everything the agents produced.",
-    "all": "All",
-    "kind": {
-      "image": "Images",
-      "video": "Videos",
-      "document": "Documents",
-      "text": "Text",
-      "file": "Files"
-    },
-    "search": "Search deliverables",
-    "searchPlaceholder": "Search",
-    "arrange": "Arrange",
-    "group": "Group by task",
-    "ungroup": "Show as one list",
-    "noTask": "Not from a task",
-    "count": "{count, plural, one {# deliverable} other {# deliverables}}",
-    "empty": "Nothing produced yet",
-    "emptyHint": "The guide, the report, the deck: what an agent hands over lands here. Its working notes stay on the task that made them.",
-    "download": "Download",
-    "viewRun": "View run",
-    "remove": "Remove {title}",
-    "allStacks": "← All work"
   },
   "chats": {
     "title": "Chats",
@@ -3382,7 +3096,6 @@
         "labels": "Labels",
         "agents": "Agents",
         "skills": "Skills",
-        "goals": "Goals",
         "projects": "Projects",
         "tasks": "Tasks",
         "routines": "Routines",
@@ -3619,182 +3332,5 @@
         "finding": "Finding"
       }
     }
-  },
-  "chief": {
-    "you": "You",
-    "typing": "{name} is speaking…",
-    "transcript": "Conversation with {name}",
-    "empty": "{name} will open the conversation in a moment.",
-    "composerLabel": "Message {name}",
-    "composerPlaceholder": "Talk to {name}…",
-    "send": "Say it",
-    "sending": "Saying it…",
-    "starters": {
-      "label": "Start with",
-      "competitor": "Win more deals against our closest competitor",
-      "channel": "Build a video channel that brings us customers",
-      "somethingElse": "Something else"
-    },
-    "tree": {
-      "heading": "Objective and key results",
-      "draft": "draft",
-      "agreed": "agreed",
-      "digitFlag": "That reads like a key result. A number belongs below, where someone can own it.",
-      "decision": {
-        "as_is": "as is",
-        "clarified": "clarified",
-        "scoped": "scoped",
-        "pushed_back": "pushed back"
-      },
-      "decisionLabel": "What Chief did with your words",
-      "subObjectives": "The road to it",
-      "keyResults": "Key results",
-      "keyResultsOn": "Key results for {objective}",
-      "progress": "{current} → {target} by {date}",
-      "progressAtMost": "{current} → stay under {target} by {date}",
-      "progressExactly": "{current} → exactly {target} by {date}",
-      "ownerName": "owner: {name}",
-      "kind": {
-        "gate": "gate",
-        "leading": "leading",
-        "lagging": "lagging",
-        "outcome": "outcome"
-      },
-      "kindMeans": {
-        "gate": "Someone else's threshold. The target is a fact, not a choice.",
-        "leading": "We move this one. The target is a commitment.",
-        "lagging": "This follows from the leading numbers, so the target is a forecast.",
-        "outcome": "Your number, with your date."
-      },
-      "basis": {
-        "finding": "fact",
-        "assumption": "assumption",
-        "boss": "you said"
-      },
-      "basisOf": "What {metric} rests on",
-      "basisMissing": "Nothing is recorded under this one.",
-      "unmeasured": "unmeasured",
-      "unmeasuredMeans": "Nobody is reading this number: it is measured on a platform with no account connected.",
-      "stale": "stale",
-      "staleMeans": "The fact this target rested on has been replaced, so it may not follow any more.",
-      "lower": "Lower the target for {metric}",
-      "raise": "Raise the target for {metric}",
-      "yourCall": "Tell Chief what to change, in your words, and she redrafts.",
-      "agree": "That's right, Chief"
-    },
-    "findings": {
-      "heading": "What I found",
-      "facts": "Facts",
-      "source": "Source",
-      "read": "read {date}",
-      "appliesTo": "about {subject}",
-      "replaced": "replaced since",
-      "stillToProve": "Still to prove",
-      "assumptions": "Assumptions",
-      "test": "The test: {identifier} {title}",
-      "noTest": "No test for it yet.",
-      "status": {
-        "open": "open",
-        "confirmed": "confirmed",
-        "refuted": "refuted"
-      }
-    },
-    "access": {
-      "heading": "Accounts the team needs",
-      "count": "{count, plural, one {# waiting on you} other {# waiting on you}}",
-      "requests": "Accounts asked for",
-      "connect": "Connect an app instead",
-      "signIn": "Sign in once",
-      "markConnected": "Mark connected",
-      "chooseConnection": "Which connection answers it",
-      "confirmConnected": "That's the one",
-      "cancel": "Never mind",
-      "noConnections": "Nothing is connected yet. Connect the account first, then come back and say which one it is.",
-      "signInHint": "Sign in once opens a browser here, at the account's own sign-in page. You sign in. The team reuses that session. Your password goes to the site and nowhere else.",
-      "openingBrowser": "Opening a browser…",
-      "whichPage": "Which page do you sign in on?",
-      "whichPagePlaceholder": "https://example.com/login"
-    },
-    "team": {
-      "heading": "Team proposal",
-      "oneApproval": "one approval",
-      "budget": "{amount}/month",
-      "noBudget": "No budget set",
-      "hires": "Hires",
-      "lead": "Lead",
-      "ownsKeyResult": "Owns a key result",
-      "owns": "Owns {metric}",
-      "bench": "Bench",
-      "unbench": "Un-bench",
-      "benched": "Benched",
-      "onBoard": "{count, plural, =0 {Nobody is left on the board.} one {# person on the board.} other {# people on the board.}}",
-      "benchedCount": "{count, plural, one {# benched: approving starts without them.} other {# benched: approving starts without them.}}",
-      "approve": "Approve the team",
-      "hireOnBoard": "{count, plural, one {Hire the # on the board} other {Hire the # on the board}}",
-      "decline": "Decline, tell her why",
-      "reasonLabel": "Why not?",
-      "reasonPlaceholder": "What should change about this team",
-      "sendDecline": "Decline",
-      "keepLooking": "Keep looking",
-      "hired": "Hired",
-      "handOver": "What we hand over",
-      "orphanedNumbers": "{names} owned a number. Leave them off and that number has no owner.",
-      "howWeDeliver": "How we will deliver it",
-      "handsOver": "Hands over {deliverable}",
-      "moves": "Moves {metric}",
-      "movesOne": "Moves one of the numbers",
-      "ledBy": "Led by {name}",
-      "repeats": "Repeats: {cadence}",
-      "repeatsUnknown": "Repeats on a set cadence",
-      "by": "By {date}",
-      "asap": "As soon as we can",
-      "aTest": "A test"
-    },
-    "teamNow": {
-      "heading": "Your team, right now",
-      "working": "{count, plural, one {# of them is working} other {# of them are working}} this minute.",
-      "idle": "Nobody is mid-task this minute.",
-      "starting": "Starting up",
-      "waiting": "Nothing in hand yet"
-    },
-    "game": {
-      "yourTeam": "Your team",
-      "nametag": "Chief of Staff · runs on {harness}",
-      "nametagPlain": "Chief of Staff"
-    },
-    "process": {
-      "eyebrow": "Getting started",
-      "stepOf": "{current} of {total}",
-      "steps": {
-        "objective": "Objective",
-        "research": "Research",
-        "keyResults": "Key results",
-        "plan": "Plan",
-        "team": "Team",
-        "go": "Go"
-      },
-      "shape": {
-        "initiative": "This company is an initiative: it runs on, and we measure it.",
-        "project": "This company is a project: one job, with one thing to hand you."
-      },
-      "agreedObjective": "Agreed objective"
-    },
-    "work": {
-      "heading": "What is happening now",
-      "running": "{count, plural, one {# task on this objective is running} other {# tasks on this objective are running}} right now.",
-      "quiet": "No task on this objective is running just now. The sidebar counts every agent in the company.",
-      "state": {
-        "running": "Running now",
-        "waiting": "Waiting its turn",
-        "stopped": "Stopped",
-        "done": "Done"
-      }
-    },
-    "waiting": {
-      "decisions": "{count, plural, one {One decision is waiting on you} other {# decisions are waiting on you}}{other, plural, =0 {} one {, and one task} other {, and # tasks}}",
-      "tasks": "{count, plural, one {One task is waiting on you} other {# tasks are waiting on you}}",
-      "open": "Open the inbox"
-    },
-    "sendKey": "Command and Enter send. Enter starts a new line."
   }
 }

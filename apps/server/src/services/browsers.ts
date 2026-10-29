@@ -709,7 +709,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     const [existing] = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, SIGN_IN_TASK_TITLE), sql`${tasks.description} like ${SIGN_IN_TASK_MARKER + "%"}`)).limit(1);
     if (existing) return existing;
     if (!deps.tasks) throw new ConflictError("This instance cannot make the sign-in task");
-    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press Save login.`, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, goalId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
+    const created = await deps.tasks.create(companyId, { title: SIGN_IN_TASK_TITLE, description: `${SIGN_IN_TASK_MARKER} Browsers opened here are for signing saved logins in. Open the Browser tab, sign in, and press Save login.`, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null } as Parameters<TaskService["create"]>[1], { kind: "user", id: user.id });
     return { id: created.id, identifier: created.identifier };
   }
 

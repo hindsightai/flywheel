@@ -4,7 +4,6 @@ export interface PromptInput {
   agent: { name: string; slug: string; title: string; charter: string };
   company: { name: string };
   task: { identifier: string; title: string; description: string; status: TaskStatus; priority: number; parent: { identifier: string; title: string } | null; children: { identifier: string; title: string; status: TaskStatus }[] } | null;
-  goal: { title: string; slug: string } | null;
   wakeReason: WakeReason;
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
@@ -213,7 +212,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   }
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
-    if (input.goal) lines.push(`- Goal: ${JSON.stringify(input.goal.title)}`);
     if (t.description.trim()) lines.push("", "Description:", fence(t.description));
     if (t.parent) lines.push("", "## Parent", `${t.parent.identifier}: ${JSON.stringify(t.parent.title)}`);
     if (t.children.length > 0) {
@@ -236,15 +234,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- `report_progress` to post a comment on this task as you go (short, concrete).",
       "- `upsert_document` to write or update the task's documents (scripts, drafts, notes).",
       "- `create_task` to delegate a subtask; `set_dependencies` to mark what blocks what; `reassign_task` to hand a task to another agent.",
-      "- `report_key_result` whenever your work changes a number you own: the board is how the company knows it is getting anywhere.",
       // The gallery is what the Boss opens to see what he got. It used to fill itself from every document an agent
       // wrote, so one company's held 93 working notes and not the 31 MB guide it had actually made, because no
       // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.
       "- `hand_over` when you finish something the Boss asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover.",
-      // A deliverable the Boss reads is two things: the sentence the project promised and the thing that
-      // satisfies it. Handing over put the thing in the gallery and left the project pointing at nothing. The
-      // project page then led with half of the deliverable.
-      "- `attach_deliverable` right after `hand_over`, for a project you lead. It points the project at the thing you just handed over. The Boss then reads the promise and the thing together. Attach once. If the project already hands over something else, say so on your task. The operator changes it.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       // `done` was the only closing word an agent was ever taught, so abandoned work went in under it. A Chief
@@ -288,7 +281,6 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- POST /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID/comments  {\"body\": \"...\"}  to report progress.",
       "- PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID  {\"status\": \"in_review\" | \"done\"}  when ready or finished.",
       "- POST /api/v1/companies/$HOS_COMPANY_ID/documents  {\"ownerKind\":\"task\",\"ownerId\":\"$HOS_TASK_ID\",\"title\":\"...\",\"body\":\"...\"}  to write a document.",
-      "- POST /api/v1/agents/me/key-results/<id>/progress  {\"value\": 12, \"source\": \"agent_report\", \"note\": \"how you counted it\"}  whenever your work changes a number you own.",
       "- GET /api/v1/agents/me/inbox for your other tasks.",
       "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
     );

@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { taskActivity } from "@hindsight-os/db";
-import { boundAgent, createCompany, createGoal, createProject, createTask, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
+import { boundAgent, createCompany, createProject, createTask, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -48,7 +48,6 @@ describe("POST .../tasks", () => {
       priority: 0,
       assignee: null,
       parentTaskId: null,
-      goalId: null,
       dueDate: null,
       createdBy: { kind: "user", id: ctx.operator.id },
       completedAt: null,
@@ -78,30 +77,27 @@ describe("POST .../tasks", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/projects/${ops.id}`)).json()).nextTaskNumber).toBe(9);
   });
 
-  it("accepts status, priority, assignee, goal, parent, and due date, and sets completed_at when created done", async () => {
+  it("accepts status, priority, assignee, parent, and due date, and sets completed_at when created done", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    const goal = await createGoal(ctx, companyId, { title: "Video 1" });
     const parent = await createTask(ctx, companyId, { title: "Parent" });
     const { res, body } = await post({
       title: "Child",
       status: "done",
       priority: 1,
       assignee: { kind: "agent", id: agent.id },
-      goalId: goal.id,
       parentTaskId: parent.id,
       dueDate: "2026-11-01",
     });
     expect(res.status).toBe(201);
-    expect(body).toMatchObject({ status: "done", priority: 1, assignee: { kind: "agent", id: agent.id }, goalId: goal.id, parentTaskId: parent.id, dueDate: "2026-11-01" });
+    expect(body).toMatchObject({ status: "done", priority: 1, assignee: { kind: "agent", id: agent.id }, parentTaskId: parent.id, dueDate: "2026-11-01" });
     expect(typeof body.completedAt).toBe("string");
   });
 
-  it("404s for an unknown company, project, goal, parent, or assignee, 400s on bad input, and burns no identifier", async () => {
+  it("404s for an unknown company, project, parent, or assignee, 400s on bad input, and burns no identifier", async () => {
     expect((await post({ title: "x" }, UNKNOWN_ID)).res.status).toBe(404);
     const project = await post({ title: "x", projectId: UNKNOWN_ID });
     expect(project.res.status).toBe(404);
     expect(project.body.error.details.field).toBe("projectId");
-    expect((await post({ title: "x", goalId: UNKNOWN_ID })).body.error.details.field).toBe("goalId");
     expect((await post({ title: "x", parentTaskId: UNKNOWN_ID })).body.error.details.field).toBe("parentTaskId");
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
     const foreign = await hireAgent(ctx, other.id, { name: "Foreign", title: "T" });
@@ -144,12 +140,11 @@ describe("GET .../tasks/{id} and .../tasks/by-identifier/{identifier}", () => {
 });
 
 describe("GET .../tasks", () => {
-  it("filters by repeated status, assignee, project, goal, parent, and q", async () => {
+  it("filters by repeated status, assignee, project, parent, and q", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const ops = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
-    const goal = await createGoal(ctx, companyId, { title: "Video 1" });
     await createTask(ctx, companyId, { title: "Thumbnail", status: "todo", assignee: { kind: "agent", id: agent.id }, projectId: ops.id }); // OPS-1
-    const script = await createTask(ctx, companyId, { title: "Script", status: "in_progress", goalId: goal.id, assignee: { kind: "user", id: ctx.operator.id } }); // ACME-1
+    const script = await createTask(ctx, companyId, { title: "Script", status: "in_progress", assignee: { kind: "user", id: ctx.operator.id } }); // ACME-1
     await createTask(ctx, companyId, { title: "Review", status: "done", parentTaskId: script.id }); // ACME-2
     const ids = async (qs: string) => identifiers(await (await ctx.request("GET", `${base()}${qs}`)).json());
     expect(await ids("")).toEqual(["ACME-2", "ACME-1", "OPS-1"]);
@@ -157,7 +152,6 @@ describe("GET .../tasks", () => {
     expect(await ids(`?assignee=agent:${agent.id}`)).toEqual(["OPS-1"]);
     expect(await ids(`?assignee=user:${ctx.operator.id}`)).toEqual(["ACME-1"]);
     expect(await ids(`?projectId=${ops.id}`)).toEqual(["OPS-1"]);
-    expect(await ids(`?goalId=${goal.id}`)).toEqual(["ACME-1"]);
     expect(await ids(`?parentTaskId=${script.id}`)).toEqual(["ACME-2"]);
     expect(await ids("?q=scr")).toEqual(["ACME-1"]);
     expect(await ids("?q=acme-")).toEqual(["ACME-2", "ACME-1"]);
@@ -200,15 +194,14 @@ describe("PATCH .../tasks/{id}", () => {
     ]);
   });
 
-  it("records priority and assignee changes and nothing for title, description, due date, or goal", async () => {
+  it("records priority and assignee changes and nothing for title, description, or due date", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    const goal = await createGoal(ctx, companyId, { title: "Video 1" });
     const task = await createTask(ctx, companyId, { title: "t" });
-    const { res, body } = await patch(task.id, { title: "T2", description: "d", dueDate: "2026-11-05", goalId: goal.id, priority: 2, assignee: { kind: "agent", id: agent.id } });
+    const { res, body } = await patch(task.id, { title: "T2", description: "d", dueDate: "2026-11-05", priority: 2, assignee: { kind: "agent", id: agent.id } });
     expect(res.status).toBe(200);
-    expect(body).toMatchObject({ title: "T2", description: "d", dueDate: "2026-11-05", goalId: goal.id, priority: 2, assignee: { kind: "agent", id: agent.id } });
-    const cleared = await patch(task.id, { assignee: null, goalId: null });
-    expect(cleared.body).toMatchObject({ assignee: null, goalId: null });
+    expect(body).toMatchObject({ title: "T2", description: "d", dueDate: "2026-11-05", priority: 2, assignee: { kind: "agent", id: agent.id } });
+    const cleared = await patch(task.id, { assignee: null });
+    expect(cleared.body).toMatchObject({ assignee: null });
     expect((await activity(task.id)).slice(1)).toEqual([
       ["priority_changed", { before: 0, after: 2 }],
       ["assigned", { before: null, after: { kind: "agent", id: agent.id } }],
@@ -264,7 +257,6 @@ describe("PATCH .../tasks/{id}", () => {
       priority: 0,
       assignee: null,
       projectId: null,
-      goalId: null,
       parentTaskId: null,
     });
     expect(res.status).toBe(200);
@@ -282,20 +274,6 @@ describe("PATCH .../tasks/{id}", () => {
   });
 });
 
-describe("GET .../goals/{id} with tasks", () => {
-  it("groups the goal's tasks by status, linked through goal_id only", async () => {
-    const goal = await createGoal(ctx, companyId, { title: "Video 1" });
-    const ops = await createProject(ctx, companyId, { key: "OPS", name: "Operations", goalId: goal.id });
-    await createTask(ctx, companyId, { title: "Script", goalId: goal.id, status: "todo" });
-    await createTask(ctx, companyId, { title: "Edit", goalId: goal.id, status: "todo" });
-    await createTask(ctx, companyId, { title: "Publish", goalId: goal.id, status: "done" });
-    await createTask(ctx, companyId, { title: "Project only", projectId: ops.id });
-    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/goals/${goal.id}`)).json();
-    expect(detail.tasks.todo.map((t: { title: string }) => t.title)).toEqual(["Script", "Edit"]);
-    expect(detail.tasks.done.map((t: { title: string }) => t.title)).toEqual(["Publish"]);
-    expect(detail.tasks.triage).toEqual([]);
-  });
-});
 /**
  * A chat is held as a task because everything here is, and it is created in_review because the work is with a
  * person. The board then showed every conversation as a card in the IN REVIEW lane, for the life of the company.

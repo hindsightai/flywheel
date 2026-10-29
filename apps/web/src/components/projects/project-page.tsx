@@ -9,7 +9,6 @@ import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, Select
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { isApiError } from "@/lib/api/client";
-import { useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { usePatchProject, useProject } from "@/lib/api/projects";
 import { ActorSelect } from "@/components/actor-select";
@@ -17,7 +16,6 @@ import { PageContainer } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { BudgetSection } from "@/components/budgets/budget-section";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
-import { DeliverableCard } from "@/components/projects/deliverable-card";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { MarkdownField } from "@/components/markdown-field";
@@ -26,9 +24,7 @@ import { ProjectStatusBadge } from "@/components/project-status-badge";
 import { TaskListView } from "@/components/task-list-view";
 import { NewTaskDialog } from "@/components/tasks/new-task-dialog";
 
-const NONE = "none";
-
-/** Spec §8 project page: the project's tasks and its goal, with editable fields in the context pane. */
+/** Spec §8 project page: the project's tasks, with editable fields in the context pane. */
 export function ProjectPage({ projectId }: { projectId: string }) {
   const company = useCompany();
   const t = useTranslations("projects.page");
@@ -69,9 +65,7 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
   const patch = usePatchProject(companyId, project.id);
   const agents = useAgents(companyId);
   const me = useMe();
-  const goals = useGoals(companyId);
   const [createOpen, setCreateOpen] = useState(false);
-  const goal = project.goalId ? goals.data?.find((candidate) => candidate.id === project.goalId) : undefined;
   const update = (changes: ProjectPatch) => patch.mutate(changes, { onSuccess: () => toast.success(t("updated")) });
   const disabled = patch.isPending ? { disabled: true } : {};
 
@@ -91,24 +85,6 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <DeliverableCard
-            project={project}
-            slug={slug}
-            companyId={companyId}
-            isPending={patch.isPending}
-            onSave={(next, done) =>
-              patch.mutate(
-                { deliverable: next },
-                {
-                  onSuccess: () => {
-                    toast.success(t("deliverable.saved"));
-                    done();
-                  },
-                },
-              )
-            }
-            onAttach={(artifactId) => update({ deliverableArtifactId: artifactId })}
-          />
           <MarkdownField
             id="project-summary-field"
             label={t("summary")}
@@ -163,28 +139,6 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
                 </SelectContent>
               </Select>
             </PropertyRow>
-            <PropertyRow label={t("goal")}>
-              <div className="flex flex-col gap-2">
-                {goal ? (
-                  <Link href={`/c/${slug}/goals/${goal.slug}`} className="font-medium text-primary hover:underline">
-                    {goal.title}
-                  </Link>
-                ) : null}
-                <Select value={project.goalId ?? NONE} onValueChange={(value) => update({ goalId: value === NONE ? null : value })} {...disabled}>
-                  <SelectTrigger aria-label={t("goal")}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>{tp("noGoal")}</SelectItem>
-                    {(goals.data ?? []).map((candidate) => (
-                      <SelectItem key={candidate.id} value={candidate.id}>
-                        {candidate.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </PropertyRow>
             <PropertyRow label={t("lead")}>
               <ActorSelect ariaLabel={t("lead")} value={project.lead} onChange={(actor) => update({ lead: actor })} agents={agents.data ?? []} person={me.data?.user ?? null} noneLabel={tp("noLead")} disabled={patch.isPending} />
             </PropertyRow>
@@ -219,7 +173,7 @@ function ProjectPageContent({ project, companyId, slug }: { project: Project; co
           </ContextPaneSection>
         </ContextPane>
       </div>
-      <NewTaskDialog open={createOpen} onOpenChange={setCreateOpen} companyId={companyId} defaults={{ projectId: project.id, goalId: project.goalId }} />
+      <NewTaskDialog open={createOpen} onOpenChange={setCreateOpen} companyId={companyId} defaults={{ projectId: project.id }} />
     </PageContainer>
   );
 }

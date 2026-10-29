@@ -382,7 +382,6 @@ describe("routines.createWithin", () => {
     taskTitle: "Check the cards: {date}",
     agentId: null,
     projectId: null,
-    goalId: null,
     priority: 0,
     enabled: true,
     skipWhenOpen: true,

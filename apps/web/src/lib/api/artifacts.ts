@@ -1,9 +1,8 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Artifact, ArtifactGallery, type ArtifactKind } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
-import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
 /**
@@ -34,15 +33,5 @@ export function useArtifact(companyId: string, artifactId: string | null) {
     queryKey: queryKeys.artifact(companyId, artifactId ?? ""),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/artifacts/${artifactId}`, { schema: Artifact, signal }),
     enabled: artifactId !== null,
-  });
-}
-
-export function useRemoveArtifact(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: (artifactId: string) => apiFetch(`/companies/${companyId}/artifacts/${artifactId}`, { method: "DELETE" }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.artifactsRoot(companyId) }),
-    onError: (err) => toastError(err),
   });
 }

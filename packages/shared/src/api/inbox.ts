@@ -43,7 +43,7 @@ export const InboxAction = z.enum(["approve", "decline", "request_revision", "an
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
-export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "org_proposal", "question", "confirmation", "suggested_tasks", "budget_incident", "budget_warning", "promotion", "tool_approval", "secret_proposal", "access_request"]);
+export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "question", "confirmation", "suggested_tasks", "budget_incident", "budget_warning", "promotion", "tool_approval", "secret_proposal", "access_request"]);
 export type InboxSentenceKey = z.infer<typeof InboxSentenceKey>;
 
 const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, since: z.iso.datetime(), actions: z.array(InboxAction).max(3) };
@@ -52,12 +52,7 @@ const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, sinc
 export const InboxDecision = z
   .discriminatedUnion("kind", [
     z.object({ kind: z.literal("approval"), ...decision, approval: Approval, tasks: z.array(TaskSummary) }),
-    /**
-     * `atChief` means the question is on the Chief of Staff's own conversation, so the answer belongs on her page
-     * and not on the raw task. Her conversation is a task like any other, and sending the Boss to it would take
-     * him out of the one view he reads her in.
-     */
-    z.object({ kind: z.literal("question"), ...decision, interaction: TaskInteraction, task: TaskSummary, atChief: z.boolean().default(false) }),
+    z.object({ kind: z.literal("question"), ...decision, interaction: TaskInteraction, task: TaskSummary }),
     z.object({ kind: z.literal("budget_incident"), ...decision, incident: BudgetIncident }),
     z.object({ kind: z.literal("promotion"), ...decision, promotion: Promotion, task: TaskSummary.nullable() }),
     // P5a: a call waiting on the operator, and an agent asking for a credential it does not have.

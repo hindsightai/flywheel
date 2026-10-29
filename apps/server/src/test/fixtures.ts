@@ -1,29 +1,5 @@
-import { eq } from "drizzle-orm";
-import { agents, budgetPolicies, chiefOrientations, companies, companyOnboarding, connectionGrants, newId, routines, skills, tasks, toolApplications, toolConnections } from "@hindsight-os/db";
-import {
-  TEAM_TEMPLATES,
-  type Agent,
-  type AgentApiKeyIssued,
-  type Approval,
-  type DecompositionStarted,
-  type Finding,
-  type FindingCreate,
-  type GoalDetail,
-  type GoalTreeNode,
-  type KeyResult,
-  type OkrTreeDraftInput,
-  type OrgProposalHireInput,
-  type OrientationShape,
-  type Project,
-  type Run,
-  type RunOutcome,
-  type RunUsage,
-  type ShapeChoice,
-  type Task,
-  type WakeReason,
-  type WakeupRequest,
-  type WorkstreamInput,
-} from "@hindsight-os/shared";
+import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
+import { type Run, type RunOutcome, type RunUsage, type WakeReason, type WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
 
@@ -41,7 +17,6 @@ export const createCompany = (ctx: TestContext, body: Record<string, unknown> = 
   created(ctx, "/api/v1/companies", body) as Promise<{ id: string; slug: string }>;
 
 export const hireAgent = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/agents`, body);
-export const createGoal = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/goals`, body);
 export const createProject = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/projects`, body);
 export const createTask = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/tasks`, body);
 

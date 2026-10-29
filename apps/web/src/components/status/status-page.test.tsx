@@ -12,7 +12,7 @@ const card = (overrides: Partial<StatusCard> = {}): StatusCard => ({
   id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fa1",
   title: "What is stuck",
   interestPrompt: "",
-  query: { statuses: [], assigneeId: null, projectId: null, goalId: null, labelIds: [], blockedOnly: true },
+  query: { statuses: [], assigneeId: null, projectId: null, labelIds: [], blockedOnly: true },
   state: "active",
   matchCount: 3,
   updates: [],

@@ -10,7 +10,6 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { findGoal, type GoalRow } from "../repos/goals";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, upsertSession } from "../repos/sessions";
@@ -37,7 +36,7 @@ import type { Watchdog } from "./watchdog";
 
 /** Task 11's memory service as the executor sees it; without one the prompt is built without the memory section. */
 export interface RunMemory {
-  recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null; goal: GoalRow | null }): Promise<string[]>;
+  recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]>;
   /** P7: a supervision run recalls what the supervisor found before, by an explicit query, since it has no task to build one from. */
   recallForSupervision?(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]>;
 }
@@ -290,11 +289,10 @@ export function createExecutor(deps: ExecutorDeps) {
         });
       }
     }
-    const goal = task?.goalId ? await findGoal(db, run.companyId, task.goalId) : null;
     const parent = task?.parentTaskId ? await findTask(db, run.companyId, task.parentTaskId) : null;
     const children = task ? await listChildren(db, run.companyId, task.id) : [];
     const stalls = Array.isArray((payload as Record<string, unknown>).stalls) ? ((payload as Record<string, unknown>).stalls as Array<{ taskIdentifier: string; cause: string }>) : [];
-    const recall = () => (run.invocationSource === "supervision" && deps.memory?.recallForSupervision ? deps.memory.recallForSupervision({ company, supervisor: agent, stalls }) : deps.memory!.recallForRun({ company, agent, task, goal }));
+    const recall = () => (run.invocationSource === "supervision" && deps.memory?.recallForSupervision ? deps.memory.recallForSupervision({ company, supervisor: agent, stalls }) : deps.memory!.recallForRun({ company, agent, task }));
     const memory = deps.memory
       ? await recall().catch((err) => {
           log.warn("recall failed; prompt built without memory", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
@@ -324,7 +322,6 @@ export function createExecutor(deps: ExecutorDeps) {
             children: children.map((c) => ({ identifier: c.identifier, title: c.title, status: c.status })),
           }
         : null,
-      goal: goal ? { title: goal.title, slug: goal.slug } : null,
       wakeReason: run.invocationSource as WakeReason,
       wakeComments,
       thread: thread.slice(-30),

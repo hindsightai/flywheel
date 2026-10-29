@@ -8,7 +8,7 @@ import { SourceTrust } from "./trust";
  * needing a table of its own. Paperclip has `routine_documents`, `pipeline_documents` and `case_documents`;
  * three enum values say the same thing and bring revisions, restore and annotations with them.
  */
-export const DocumentOwnerKind = z.enum(["company", "agent", "goal", "task", "routine", "pipeline", "case"]);
+export const DocumentOwnerKind = z.enum(["company", "agent", "task", "routine", "pipeline", "case"]);
 export type DocumentOwnerKind = z.infer<typeof DocumentOwnerKind>;
 
 export const DocumentFormat = z.enum(["markdown"]);

@@ -40,7 +40,6 @@ const REMEDY_FOR: Partial<Record<BlockedReason["code"], Remedy>> = {
 };
 
 export function TaskActionStrip({ task, companyId, taskId, slug }: { task: Task; companyId: string; taskId: string; slug: string }) {
-  const t = useTranslations("tasks.strip");
   const reason = task.blockedReason;
   const agentId = task.assignee?.kind === "agent" ? task.assignee.id : null;
   const remedy = reason ? REMEDY_FOR[reason.code] : undefined;

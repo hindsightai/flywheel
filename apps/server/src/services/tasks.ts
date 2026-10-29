@@ -33,7 +33,6 @@ import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
-import { findGoal } from "../repos/goals";
 import { deleteLinks } from "../repos/hindsight-links";
 import { listInteractionsForTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
@@ -45,7 +44,6 @@ import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
 import type { BlockerService } from "./blockers";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
-import { requireGoal } from "./goals";
 import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
@@ -236,9 +234,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     try {
       const task = await repo.findTask(db, companyId, taskId);
       if (!task || task.assigneeKind !== "agent" || !task.assigneeId) return;
-      const [company, agent, goal] = await Promise.all([findCompanyById(db, companyId), findAgent(db, companyId, task.assigneeId), task.goalId ? findGoal(db, companyId, task.goalId) : null]);
+      const [company, agent] = await Promise.all([findCompanyById(db, companyId), findAgent(db, companyId, task.assigneeId)]);
       if (!company || !agent) return;
-      await deps.memory.retainFeedback({ company, agent, task, goalSlug: goal?.slug ?? null, text, context: context(task.identifier) });
+      await deps.memory.retainFeedback({ company, agent, task, text, context: context(task.identifier) });
     } catch (err) {
       log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
     }
@@ -376,7 +374,7 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * Everything a task create does inside its transaction: the assignee, goal and parent checks, the identifier (last,
+   * Everything a task create does inside its transaction: the assignee and parent checks, the identifier (last,
    * so a rejected request never consumes a number), the insert, the `created` activity, and the wake that an
    * assignment to an agent is. P1's onboarding calls this inside its own transaction, which is what makes the CEO
    * start working on the first task with nothing for the operator to trigger.
@@ -392,12 +390,11 @@ export function createTaskService(deps: TaskServiceDeps) {
    * transaction: a task that exists without saying which routine made it would show up in a list that was
    * filtering routine output out, which is the one thing the stamp exists to prevent.
    *
-   * `extra.silentAssign` skips only the `assigned` wake: P10a's onboarding assigns the Chief of Staff her conversation
-   * with the Boss, and the Boss speaks first (plan D1). The `created` activity is written either way.
+   * `extra.silentAssign` skips only the `assigned` wake: a conversation the person starts gives the agent nothing to
+   * answer yet, and the person speaks first. The `created` activity is written either way.
    */
   async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean } = {}): Promise<Task> {
     await validateActor(tx, companyId, input.assignee, "assignee");
-    if (input.goalId) await requireGoal(tx, companyId, input.goalId);
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
     const identifier = await allocateIdentifier(tx, companyId, input.projectId);
     const id = newId();
@@ -414,7 +411,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       assigneeKind: assignee.kind,
       assigneeId: assignee.id,
       parentTaskId: input.parentTaskId,
-      goalId: input.goalId,
       dueDate: input.dueDate,
       createdByKind: actor?.kind ?? null,
       createdById: actor?.id ?? null,
@@ -441,7 +437,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.status) filter.status = query.status;
       if (query.assignee) filter.assignee = query.assignee;
       if (query.projectId) filter.projectId = query.projectId;
-      if (query.goalId) filter.goalId = query.goalId;
       if (query.parentTaskId) filter.parentTaskId = query.parentTaskId;
       if (query.q) filter.q = query.q;
       if (query.blocked) filter.blocked = true;
@@ -517,10 +512,6 @@ export function createTaskService(deps: TaskServiceDeps) {
           if (patch.projectId !== null) await requireProject(tx, companyId, patch.projectId);
           changes.projectId = patch.projectId; // the identifier stays with the task (spec §5)
           events.push({ kind: "project_changed", data: { before: current.projectId, after: patch.projectId } });
-        }
-        if (patch.goalId !== undefined && patch.goalId !== current.goalId) {
-          if (patch.goalId !== null) await requireGoal(tx, companyId, patch.goalId);
-          changes.goalId = patch.goalId;
         }
         if (patch.parentTaskId !== undefined && patch.parentTaskId !== current.parentTaskId) {
           if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);

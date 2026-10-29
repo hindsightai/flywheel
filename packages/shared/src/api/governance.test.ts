@@ -65,7 +65,7 @@ describe("budgets, blockers, inbox, trust", () => {
 });
 
 describe("approval subjects", () => {
-  it("accepts a post, a document, a task action, a hire, and a budget override, and rejects an unknown subject", () => {
+  it("accepts a post, a document, a task action, and a hire, and rejects an unknown subject", () => {
     expect(ApprovalSubject.parse({ kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: at }).kind).toBe("post");
     // Narrowed through `kind` so the union typechecks: a document with no previous body is an original, not a revision.
     const doc = ApprovalSubject.parse({ kind: "document", title: "Launch post", body: "# Launch" });
@@ -73,7 +73,6 @@ describe("approval subjects", () => {
     expect(doc.kind === "document" ? doc.previousBody : undefined).toBeNull();
     expect(ApprovalSubject.parse({ kind: "task_action", action: "Publish the launch post", taskIdentifier: "OPS-12", taskTitle: "Launch" }).kind).toBe("task_action");
     expect(ApprovalSubject.parse({ kind: "hire", name: "Intern", role: "engineer", title: "Engineer", charter: "Ship the site." }).kind).toBe("hire");
-    expect(ApprovalSubject.parse({ kind: "budget_override", scopeName: "Writer", windowKind: "month", limitCents: 1000, observedCents: 1200 }).kind).toBe("budget_override");
     // The honest fallback: an approval that cannot show its subject says so rather than showing an id.
     expect(ApprovalSubject.parse({ kind: "unrenderable" }).kind).toBe("unrenderable");
     expect(ApprovalSubject.safeParse({ kind: "linkedin_package", id: ID }).success).toBe(false);

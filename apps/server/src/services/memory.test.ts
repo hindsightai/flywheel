@@ -1,7 +1,7 @@
-import { createCompany, createGoal, createTask, hireAgent } from "../test/fixtures";
+import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
-// Spec §7a, through the fake: recall at run start, synchronous feedback and verdict retains, goal-close extraction. Nothing here is on screen.
+// Spec §7a, through the fake: recall at run start, and the synchronous feedback and verdict retains. Nothing here is on screen.
 let ctx: TestContext;
 let companyId: string;
 let agentId: string;
@@ -51,14 +51,13 @@ describe("memory underneath", () => {
   });
 
   it("an operator comment on an agent's task is retained with the §7a tag set and explicit scopes", async () => {
-    const goal = await createGoal(ctx, companyId, { title: "Video One", slug: "video-1", owner: null });
-    const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress", goalId: goal.id });
+    const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "in_progress" });
     expect((await comment(t.id, "Less jargon, please.")).status).toBe(201);
     const items = await retained(1);
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
       content: "Less jargon, please.",
-      tags: ["agent:writer", "company", "goal:video-1", `task:${t.identifier}`, "kind:feedback"],
+      tags: ["agent:writer", "company", `task:${t.identifier}`, "kind:feedback"],
       scopes: [["agent:writer"], ["company"]],
       context: `operator comment on ${t.identifier}`,
       documentId: null,
@@ -116,20 +115,6 @@ describe("memory underneath", () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${t.id}`, { status: "in_review" });
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${t.id}`, { status: "done" });
     expect((await retained(3))[2]?.content).toMatch(/^Verdict on .*: approved/);
-  });
-
-  it("goal close retains one item per document of the goal and its tasks with spec §7a document ids, asynchronously", async () => {
-    const goal = await createGoal(ctx, companyId, { title: "Video One", slug: "video-1", owner: null });
-    const t = await createTask(ctx, companyId, { title: "Hook", assignee: me(), status: "done", goalId: goal.id });
-    await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: t.id, key: "script", title: "Script", body: "# S1" });
-    await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "goal", ownerId: goal.id, key: "brief", title: "Brief", body: "One great video." });
-    await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "goal", ownerId: goal.id, key: "empty", title: "Empty", body: "" });
-    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/goals/${goal.id}`, { status: "achieved" })).status).toBe(200);
-    const items = await retained(2);
-    expect(items.map((i) => i.documentId).sort()).toEqual([`goal/video-1/brief`, `goal/video-1/task/${t.identifier}/script`]);
-    const script = items.find((i) => i.documentId?.endsWith("/script"))!;
-    expect(script).toMatchObject({ content: "# Script\n\n# S1", tags: ["goal:video-1", `task:${t.identifier}`, "company", "kind:work"], scopes: [["company"]] });
-    expect(script.context).toContain("achieved");
   });
 
   it("a Hindsight outage fails neither the operator's comment nor the agent's run", async () => {

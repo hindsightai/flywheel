@@ -5,7 +5,6 @@ import type {
   AgentHired,
   AgentTrust,
   Approval,
-  ApprovalSubject,
   Artifact,
   BlockedReason,
   BlockedReasonCode,
@@ -30,21 +29,11 @@ import type {
   EnvironmentList,
   EnvironmentProbeResult,
   EnvironmentTest,
-  Assumption,
-  Finding,
-  Goal,
-  GoalDetail,
-  GoalTree,
-  GoalTreeNode,
-  KeyResultSummary,
   HealthResponse,
   Inbox,
   InboxItem,
   LiveRun,
   MeResponse,
-  ChiefOnboardingResult,
-  ChiefState,
-  KeyResult,
   OrgChart,
   Overview,
   OverviewSeries,
@@ -60,8 +49,6 @@ import type {
   SessionResponse,
   TaskSummary,
   TaskThread,
-  TasksByStatus,
-  Workstream,
 } from "@hindsight-os/shared";
 import {
   AccessRequest,
@@ -75,13 +62,11 @@ import {
   InboxDecision,
   PRESET_CLAIMS,
   SecretProviderConfig,
-  TaskStatus,
   ToolCatalogEntry,
   ToolConnection,
   ToolInvocationSummary,
   ToolPolicy,
 } from "@hindsight-os/shared";
-import type { ObjectiveStructure, StructureNode, StructureProject } from "@/lib/api/structure";
 import type { MockRoute } from "./mock-fetch";
 
 export const ids = {
@@ -93,8 +78,6 @@ export const ids = {
   ceo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f63",
   operator: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01",
   project: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f70",
-  goal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f80",
-  childGoal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f81",
   task1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f90",
   task2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f91",
   task3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f92",
@@ -147,21 +130,6 @@ export const ids = {
   endpoint: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e5f30",
   /** An external person in a channel nobody here has linked yet. */
   principal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe1",
-  // P10a: the Chief's two key results on the draft goal.
-  keyResult1: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f01",
-  keyResult2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f02",
-  // P10b: the board is a tree, so the draft has two sub-objectives and one of them goes a level deeper.
-  keyResult3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f03",
-  subGoal2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f10",
-  leafGoal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f11",
-  /** The evidence her numbers rest on. */
-  finding: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f20",
-  finding2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f21",
-  assumption: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f22",
-  // P10c: the work the objective page draws — two more projects, and the temp hired for one of them.
-  project2: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f30",
-  project3: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f31",
-  temp: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f32",
   /** P11d: the thing a project hands over, and the document behind it. */
   artifact: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f40",
 } as const;
@@ -294,7 +262,6 @@ export function task(overrides: Partial<Task> = {}): Task {
     priority: 2,
     assignee: { kind: "agent", id: ids.writer },
     parentTaskId: null,
-    goalId: ids.goal,
     dueDate: "2026-11-01",
     createdBy: { kind: "user", id: ids.operator },
     completedAt: null,
@@ -307,7 +274,7 @@ export function task(overrides: Partial<Task> = {}): Task {
 }
 
 export const secondTask = (): Task => task({ id: ids.task2, identifier: "ACME-2", title: "Record voiceover", status: "in_review", priority: 1, createdAt: "2026-10-18T13:00:00.000Z" });
-export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, projectId: ids.project, goalId: null, dueDate: null });
+export const thirdTask = (): Task => task({ id: ids.task3, identifier: "OPS-1", title: "Book the studio", status: "done", priority: 0, assignee: null, projectId: ids.project, dueDate: null });
 
 export function taskSummary(t: Task = task()): TaskSummary {
   return { id: t.id, identifier: t.identifier, title: t.title, status: t.status, priority: t.priority, assignee: t.assignee, blockedReason: t.blockedReason };
@@ -326,16 +293,11 @@ export function project(overrides: Partial<Project> = {}): Project {
     summary: "Studio, gear, and bookings.",
     status: "active",
     pauseReason: null,
-    goalId: ids.goal,
-    keyResultId: null,
     lead: { kind: "agent", id: ids.cmo },
     startDate: "2026-10-01",
     targetDate: null,
     scheduleKind: "asap",
-    /** P10c R9–R12: a project that predates the phase has no parent, hands nothing over, and names no artifact. */
     parentProjectId: null,
-    deliverable: "",
-    deliverableArtifactId: null,
     nextTaskNumber: 2,
     createdAt: at,
     updatedAt: at,
@@ -364,55 +326,6 @@ export function artifact(overrides: Partial<Artifact> = {}): Artifact {
     producedByAgentName: "Wren Ito",
     createdAt: "2026-10-22T00:00:00.000Z",
     ...overrides,
-  };
-}
-
-export function goal(overrides: Partial<Goal> = {}): Goal {
-  return {
-    id: ids.goal,
-    companyId: ids.company,
-    slug: "video-1",
-    title: "Launch video 1",
-    description: "The first channel video, end to end.",
-    status: "active",
-    parentGoalId: null,
-    owner: { kind: "agent", id: ids.cmo },
-    targetDate: "2026-12-01",
-    createdAt: at,
-    updatedAt: at,
-    ...overrides,
-  };
-}
-
-export function emptyTasksByStatus(): TasksByStatus {
-  const out = {} as Record<TaskStatus, TaskSummary[]>;
-  for (const status of ["triage", "backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"] as const) out[status] = [];
-  return out;
-}
-
-export function goalDetail(overrides: Partial<GoalDetail> = {}): GoalDetail {
-  const tasks = emptyTasksByStatus();
-  tasks.todo = [taskSummary(task())];
-  tasks.in_review = [taskSummary(secondTask())];
-  return { ...goal(), tasks, keyResults: [], ...overrides };
-}
-
-export function goalTree(): GoalTree {
-  return {
-    roots: [
-      {
-        id: ids.goal,
-        slug: "video-1",
-        title: "Launch video 1",
-        description: "",
-        status: "active",
-        targetDate: "2026-12-01",
-        keyResults: [],
-        children: [
-          { id: ids.childGoal, slug: "script-approved", title: "Script approved", description: "", status: "achieved", targetDate: null, keyResults: [], children: [] },
-        ],
-      },
-    ],
   };
 }
 
@@ -681,252 +594,6 @@ export function codexHarness(overrides: Partial<DetectedHarness> = {}): Detected
 /** Claude Code detected and signed in, the plain command harness, and a coding agent that is installed but has no adapter. */
 export function harnessList(items: DetectedHarness[] = [harness(), detectedHarness(), detectedHarness({ kind: "cursor", label: "Cursor", binary: "cursor-agent", status: "needs_login", path: "/bin/cursor-agent", adapter: false, fields: [] })], recommended: DetectedHarnessList["recommended"] = "claude_local"): DetectedHarnessList {
   return { items, recommended };
-}
-
-/** What Finish answers with (P10a): the Chief of Staff and the conversation she is waiting in. */
-export function onboardingResult(overrides: Partial<ChiefOnboardingResult> = {}): ChiefOnboardingResult {
-  return {
-    changed: true,
-    chief: agent({ id: ids.ceo, slug: "chief", name: "Chief", role: "chief_of_staff", title: "Chief of Staff", charter: "# Chief of Staff of Acme Video", reportsToAgentId: null }),
-    conversationTaskId: ids.task1,
-    ...overrides,
-  };
-}
-
-/** One key result on the draft goal (P10a): a number and a date, which is what makes it saveable. */
-export function keyResult(overrides: Partial<KeyResult> = {}): KeyResult {
-  return {
-    id: ids.keyResult1,
-    goalId: ids.goal,
-    position: 0,
-    metric: "Returning viewers per video",
-    unit: "count",
-    current: 0,
-    target: 500,
-    dueDate: "2026-12-31",
-    kind: "lagging",
-    direction: "at_least",
-    basis: { kind: "boss", id: null, note: "You said the regulars are what matter" },
-    measurement: { kind: "boss", cadence: "weekly", connectionId: null },
-    owner: null,
-    unmeasured: false,
-    stale: false,
-    latestProgress: null,
-    createdAt: at,
-    updatedAt: at,
-    ...overrides,
-  };
-}
-
-/** P10b: a fact the company has established, with where it was read and when. */
-export function finding(overrides: Partial<Finding> = {}): Finding {
-  return {
-    id: ids.finding,
-    companyId: ids.company,
-    statement: "The Partner Programme asks for 1,000 subscribers and 4,000 public watch hours in twelve months.",
-    sourceUrl: "https://support.google.com/youtube/answer/72851",
-    sourceDocumentId: null,
-    appliesTo: "YouTube monetisation",
-    retrievedAt: "2026-10-18T09:00:00.000Z",
-    confidence: 5,
-    establishedBy: { kind: "agent", id: ids.ceo },
-    supersededById: null,
-    createdAt: at,
-    updatedAt: at,
-    ...overrides,
-  };
-}
-
-/** P10b: something the company is acting on without knowing it, and the task that will find out. */
-export function assumption(overrides: Partial<Assumption> = {}): Assumption {
-  return {
-    id: ids.assumption,
-    companyId: ids.company,
-    statement: "Retention above forty-five percent is achievable in backcountry skiing.",
-    testTaskId: ids.task2,
-    status: "open",
-    resolvedByFindingId: null,
-    raisedBy: { kind: "agent", id: ids.ceo },
-    createdAt: at,
-    resolvedAt: null,
-    ...overrides,
-  };
-}
-
-/** A key result as a tree node carries it: enough for a row, without the basis prose the goal page opens for. */
-export function keyResultSummary(kr: KeyResult): KeyResultSummary {
-  return { id: kr.id, metric: kr.metric, unit: kr.unit, kind: kr.kind, direction: kr.direction, current: kr.current, target: kr.target, dueDate: kr.dueDate, unmeasured: kr.unmeasured, stale: kr.stale, owner: kr.owner, lastMeasuredAt: kr.latestProgress?.at ?? null, previous: null };
-}
-
-/** The decision the Chief made about the Boss's words, as the root objective's description carries it. */
-export const DRAFT_DECISION = "Decision: clarified\nYou said a channel runners come back to; I read that as subscribers who watch more than one video.";
-
-/**
- * P10b: the numbers on the draft tree's leaves, keyed by the leaf they hang off — a gate resting on a fact, a
- * leading number resting on a guess, and one a level deeper that nobody is reading and whose fact has moved.
- */
-export function draftTreeNumbers(): Record<string, KeyResult[]> {
-  return {
-    [ids.childGoal]: [
-      keyResult({ goalId: ids.childGoal, kind: "gate", basis: { kind: "finding", id: ids.finding, note: "" } }),
-      keyResult({ id: ids.keyResult2, goalId: ids.childGoal, position: 1, metric: "Average watch-through", unit: "%", target: 55, kind: "leading", basis: { kind: "assumption", id: ids.assumption, note: "" } }),
-    ],
-    [ids.leafGoal]: [
-      keyResult({
-        id: ids.keyResult3,
-        goalId: ids.leafGoal,
-        metric: "Videos published",
-        unit: "/wk",
-        target: 2,
-        kind: "lagging",
-        basis: { kind: "boss", id: null, note: "You said six hours a week" },
-        measurement: { kind: "platform", cadence: "weekly", connectionId: null },
-        unmeasured: true,
-        stale: true,
-      }),
-    ],
-  };
-}
-
-/** The draft board as a tree: the Boss's objective, the two sub-objectives that are the road to it, one a level deeper. */
-export function draftTree(): GoalTree {
-  const numbers = draftTreeNumbers();
-  const node = (over: Partial<GoalTreeNode> & Pick<GoalTreeNode, "id" | "slug" | "title">): GoalTreeNode => ({ description: "", status: "draft", keyResults: [], children: [], targetDate: null, ...over });
-  return {
-    roots: [
-      node({
-        id: ids.goal,
-        slug: "video-1",
-        title: "Launch video 1",
-        description: DRAFT_DECISION,
-        children: [
-          node({
-            id: ids.childGoal,
-            slug: "partner-programme",
-            title: "Earn a place in the Partner Programme",
-            description: "The channel cannot pay for itself until the platform lets it",
-            keyResults: (numbers[ids.childGoal] ?? []).map(keyResultSummary),
-          }),
-          node({
-            id: ids.subGoal2,
-            slug: "publish-every-week",
-            title: "Publish every week without fail",
-            description: "A channel nobody can predict is a channel nobody comes back to",
-            children: [
-              node({
-                id: ids.leafGoal,
-                slug: "a-week-in-hand",
-                title: "Keep a week of videos in hand",
-                description: "Nothing slips when next week is already shot",
-                keyResults: (numbers[ids.leafGoal] ?? []).map(keyResultSummary),
-              }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  };
-}
-
-/** The two reads the tree board makes: the tree, and each leaf's numbers in full. A leaf with none still answers. */
-export function draftTreeRoutes(): MockRoute[] {
-  return [
-    { path: api(`/companies/${ids.company}/goals/tree`), body: draftTree() },
-    ...Object.entries(draftTreeNumbers()).map(([goalId, items]) => ({ path: api(`/companies/${ids.company}/goals/${goalId}/key-results`), body: { items } })),
-    { path: /\/goals\/[^/]+\/key-results$/, body: { items: [] } },
-  ];
-}
-
-/** One piece of work on the plan, bounded, on the first number, led by the lead hire. */
-export function planStream(overrides: Partial<Workstream> = {}): Workstream {
-  return { name: "Move returning viewers", kind: "project", deliverable: "The week-one work that moves returning viewers", cadence: null, cadenceDescribes: null, movesKeyResultId: ids.keyResult1, ownerName: "Mara Quinn", byDate: null, testsAssumptionId: null, testsAssumption: null, ...overrides };
-}
-
-/** The Chief's team proposal as the approvals list carries it: kind `org_proposal`, subject `org_proposal`, four hires, one lead. */
-export function orgProposalApproval(overrides: Partial<Approval> = {}): Approval {
-  return approval({
-    id: ids.approval2,
-    kind: "org_proposal",
-    title: "A team of 4 for the agreed objective",
-    rationale: "The team to deliver the agreed objective",
-    requestedBy: { kind: "agent", id: ids.ceo },
-    subject: {
-      kind: "org_proposal",
-      objective: "Become the channel runners come back to",
-      budgetCents: 50000,
-      templateKey: "creator",
-      hires: [
-        { name: "Mara Quinn", title: "Head of Content", templateKey: "creator", roleKey: "head_of_content", lead: true, mission: "Owns the publishing calendar and the voice of every video.", ownsKeyResultId: ids.keyResult1 },
-        { name: "Theo Park", title: "Editor", templateKey: "creator", roleKey: "editor", lead: false, mission: "Cuts every video and keeps the watch-through climbing.", ownsKeyResultId: ids.keyResult2 },
-        { name: "Ines Rao", title: "Community Manager", templateKey: "creator", roleKey: "community", lead: false, mission: "Answers every comment and brings the regulars back.", ownsKeyResultId: null },
-        { name: "Sam Okafor", title: "Growth Analyst", templateKey: "creator", roleKey: "growth", lead: false, mission: "Reads the numbers and says which videos to make next.", ownsKeyResultId: null },
-      ],
-      // Read off the agreed tree by the server, so the plan says what the board says.
-      keyResults: [
-        { id: ids.keyResult1, metric: "Returning viewers per video", current: 0, target: 400, unit: "count" as const, direction: "at_least" as const, dueDate: "2027-04-01" },
-        { id: ids.keyResult2, metric: "Average watch-through", current: 0, target: 45, unit: "%" as const, direction: "at_least" as const, dueDate: "2027-04-01" },
-      ],
-      notDoing: ["No shorts. One long video a week beats five of anything."],
-      // P11c D3: how we will deliver it. One bounded piece of work on the first number, and the weekly reading of it.
-      workstreams: [planStream(), { ...planStream(), name: "Read returning viewers", kind: "routine", deliverable: "A weekly reading of returning viewers", cadence: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" }, cadenceDescribes: "Every Monday at 09:00" }],
-    },
-    ...overrides,
-  });
-}
-
-/** The `org_proposal` subject of `orgProposalApproval`, so a test can rebuild it with one field changed. */
-export function planSubject(): Extract<ApprovalSubject, { kind: "org_proposal" }> {
-  return orgProposalApproval().subject as Extract<ApprovalSubject, { kind: "org_proposal" }>;
-}
-
-/**
- * P11b D2: the same approval for a tactical project. A project has no key results, so the plan says the one thing
- * it hands over instead.
- */
-export function projectPlanApproval(overrides: Partial<Approval> = {}): Approval {
-  return approval({
-    id: ids.approval3,
-    kind: "org_proposal",
-    title: "A team of 2 for the competitor battlecards",
-    rationale: "The team to deliver the battlecards",
-    requestedBy: { kind: "agent", id: ids.ceo },
-    subject: {
-      kind: "org_proposal",
-      objective: "Hand sales a battlecard for every named competitor",
-      budgetCents: 20000,
-      templateKey: null,
-      shape: "project",
-      deliverable: "A battlecard for each of the three named competitors",
-      hires: [
-        { name: "Dana Reyes", title: "Competitive Researcher", templateKey: null, roleKey: "researcher", lead: true, mission: "Reads every public page the three competitors publish.", ownsKeyResultId: null },
-        { name: "Omar Said", title: "Sales Writer", templateKey: null, roleKey: "writer", lead: false, mission: "Turns the research into one card a seller can read in a minute.", ownsKeyResultId: null },
-      ],
-      keyResults: [],
-      notDoing: ["No pricing teardown. Sales asked for positioning."],
-    },
-    ...overrides,
-  });
-}
-
-/** The home page's one read (P10a): the Chief at the `okr` stage with a drafted board and no proposal yet. */
-export function chiefState(overrides: Partial<ChiefState> = {}): ChiefState {
-  return {
-    chief: agent({ id: ids.ceo, slug: "chief", name: "Chief", role: "chief_of_staff", title: "Chief of Staff", charter: "# Chief of Staff of Acme Video", reportsToAgentId: null }),
-    conversationTaskId: ids.task1,
-    stage: "okr",
-    // D1: the Chief picked the ongoing shape, and said why in one sentence.
-    shape: "initiative",
-    shapeBecause: "The Boss wants the channel to keep growing, so the work does not end.",
-    draftGoal: goalDetail({ status: "draft", description: DRAFT_DECISION, keyResults: [keyResult(), keyResult({ id: ids.keyResult2, position: 1, metric: "Average watch-through", unit: "%", target: 55 })] }),
-    proposal: null,
-    liveRunId: null,
-    objectiveProjectId: null,
-    findings: [],
-    assumptions: [],
-    accessRequests: [],
-    blocked: null,
-    ...overrides,
-  };
 }
 
 export function environmentTest(overrides: Partial<EnvironmentTest> = {}): EnvironmentTest {
@@ -1342,7 +1009,7 @@ export function inboxDecision(overrides: { kind: InboxDecision["kind"] } & Recor
   const shared = { params: {}, since: at, actions: [] };
   const perKind: Record<InboxDecision["kind"], Record<string, unknown>> = {
     approval: { sentence: "generic_approval", approval: approval(), tasks: [] },
-    question: { sentence: "question", atChief: false },
+    question: { sentence: "question" },
     budget_incident: { sentence: "budget_incident" },
     promotion: { sentence: "promotion", task: null },
     tool_approval: { sentence: "tool_approval", approval: toolActionApproval(), tasks: [] },
@@ -1504,175 +1171,3 @@ export function statefulEnvironments(initial: Environment[] = [environment()]): 
   ];
 }
 
-// ------------------------------------------------------------------------------------------------------------
-// P10c: the objective page's one read (spec §7.2). The shape is in `@/lib/api/structure` until it reaches shared
-// with the endpoint; these fixtures are the Alpine Pass Media walk, trimmed to the cases the page has to get
-// right — a number with a reading and one nobody has read, an unowned number, a temp on a project, a project
-// pointed at nothing, and an item held with no agent holding it.
-// ------------------------------------------------------------------------------------------------------------
-
-export function emptyTaskCounts(): Record<TaskStatus, number> {
-  const out = {} as Record<TaskStatus, number>;
-  for (const status of TaskStatus.options) out[status] = 0;
-  return out;
-}
-
-export function structureProject(overrides: Partial<StructureProject> = {}): StructureProject {
-  return {
-    ...project(),
-    agents: [{ id: ids.cmo, name: "Casey Morgan", temporary: false }],
-    tasksByStatus: emptyTaskCounts(),
-    ...overrides,
-  };
-}
-
-/** The gate the platform sets, read from Studio: a number that has an owner and a reading. */
-export function measuredKeyResult(overrides: Partial<KeyResult> = {}): KeyResult {
-  return keyResult({
-    id: ids.keyResult1,
-    goalId: ids.childGoal,
-    metric: "Subscribers",
-    kind: "gate",
-    unit: "count",
-    current: 120,
-    target: 500,
-    dueDate: "2027-04-30",
-    basis: { kind: "finding", id: ids.finding, note: "YouTube's published fan-funding tier" },
-    measurement: { kind: "platform", cadence: "weekly", connectionId: ids.connection },
-    owner: { kind: "agent", id: ids.cmo },
-    latestProgress: { value: 120, at, source: "platform" },
-    ...overrides,
-  });
-}
-
-/** The number nobody holds and nobody is reading, resting on a guess whose fact has since moved. */
-export function unownedKeyResult(overrides: Partial<KeyResult> = {}): KeyResult {
-  return keyResult({
-    id: ids.keyResult2,
-    goalId: ids.childGoal,
-    position: 1,
-    metric: "Average watch-through",
-    kind: "leading",
-    unit: "%",
-    current: 0,
-    target: 55,
-    dueDate: "2027-04-30",
-    basis: { kind: "assumption", id: ids.assumption, note: "Ten hours a week yields one finished video" },
-    measurement: { kind: "platform", cadence: "weekly", connectionId: null },
-    owner: null,
-    unmeasured: true,
-    stale: true,
-    latestProgress: null,
-    ...overrides,
-  });
-}
-
-function structureNode(over: Partial<StructureNode> & { goal: StructureNode["goal"] }): StructureNode {
-  return { keyResults: [], projects: [], ...over };
-}
-
-const treeNode = (over: Partial<GoalTreeNode> & Pick<GoalTreeNode, "id" | "slug" | "title">): GoalTreeNode => ({
-  description: "",
-  status: "active",
-  targetDate: null,
-  keyResults: [],
-  children: [],
-  ...over,
-});
-
-export function objectiveStructure(overrides: Partial<ObjectiveStructure> = {}): ObjectiveStructure {
-  return {
-    objective: goalDetail({ title: "Launch video 1", targetDate: "2026-12-01", description: DRAFT_DECISION }),
-    decision: { decision: "clarified", note: "You said a channel runners come back to; I read that as subscribers who watch more than one video." },
-    counts: {
-      subObjectives: 2,
-      keyResults: 3,
-      keyResultsOnFindings: 1,
-      projectsByStatus: { planned: 1, active: 1, completed: 1, cancelled: 0 },
-      openWithBoss: 2,
-    },
-    nodes: [
-      structureNode({
-        goal: treeNode({
-          id: ids.childGoal,
-          slug: "partner-programme",
-          title: "Earn a place in the Partner Programme",
-          description: "The channel cannot pay for itself until the platform lets it",
-          targetDate: "2027-04-30",
-        }),
-        keyResults: [measuredKeyResult(), unownedKeyResult()],
-        projects: [
-          structureProject({
-            name: "Launch the channel",
-            status: "active",
-            goalId: ids.childGoal,
-            keyResultId: ids.keyResult1,
-            startDate: "2026-10-27",
-            targetDate: "2026-11-12",
-            deliverable: "A live channel and video one",
-            tasksByStatus: { ...emptyTaskCounts(), done: 1, in_progress: 1, blocked: 2 },
-          }),
-        ],
-      }),
-      structureNode({
-        goal: treeNode({ id: ids.leafGoal, slug: "a-week-in-hand", title: "Keep a week of videos in hand", description: "Nothing slips when next week is already shot" }),
-        keyResults: [keyResult({ id: ids.keyResult3, goalId: ids.leafGoal, metric: "Videos published", unit: "/wk", target: 2, kind: "lagging", owner: null })],
-        projects: [
-          structureProject({
-            id: ids.project2,
-            key: "PITCH",
-            name: "Pitch the ten brands",
-            status: "planned",
-            goalId: ids.leafGoal,
-            keyResultId: null,
-            startDate: null,
-            targetDate: null,
-            deliverable: "A media kit, ten named contacts and what each will pay",
-            agents: [
-              { id: ids.cmo, name: "Casey Morgan", temporary: false },
-              { id: ids.temp, name: "Rafa Linde", temporary: true },
-            ],
-            tasksByStatus: { ...emptyTaskCounts(), todo: 3 },
-          }),
-        ],
-      }),
-    ],
-    objectiveProjects: [
-      structureProject({
-        id: ids.project3,
-        key: "MON",
-        name: "What it takes to monetise this channel",
-        status: "completed",
-        goalId: null,
-        keyResultId: null,
-        startDate: "2026-10-24",
-        targetDate: "2026-10-24",
-        deliverable: "Nine facts with sources and five named guesses",
-        tasksByStatus: { ...emptyTaskCounts(), done: 2 },
-      }),
-    ],
-    openWithBoss: [
-      { kind: "task", id: ids.task1, identifier: "ACME-3", title: "YouTube Studio access", agentName: "Casey Morgan", blockedCode: "question_pending", sinceDays: 3 },
-      { kind: "project", id: ids.project2, identifier: "PITCH", title: "Your route inventory", agentName: null, blockedCode: null, sinceDays: 0 },
-    ],
-    inFlight: [
-      { taskId: ids.task2, identifier: "ACME-2", title: "Lock the 20-video slate", agentName: "Casey Morgan", dueDate: "2026-10-30", blockedCode: null },
-      { taskId: ids.task3, identifier: "OPS-1", title: "Size the search demand", agentName: "Rafa Linde", dueDate: null, blockedCode: null },
-    ],
-    ...overrides,
-  };
-}
-
-/**
- * Everything the objective page asks for: the slug resolved to an id, the structure under that id, and the two
- * company reads an owner chip makes. `GET /goals/by-slug/{slug}` is how the route's slug becomes the id the
- * structure endpoint is addressed by.
- */
-export function objectiveStructureRoutes(body: ObjectiveStructure = objectiveStructure()): MockRoute[] {
-  return [
-    { path: api(`/companies/${ids.company}/goals/by-slug/${body.objective.slug}`), body: body.objective },
-    { path: api(`/companies/${ids.company}/goals/${body.objective.id}/structure`), body },
-    { path: api(`/companies/${ids.company}/agents`), body: { items: [cmo(), writer()] } },
-    { path: api("/me"), body: me() },
-  ];
-}

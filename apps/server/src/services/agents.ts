@@ -268,11 +268,10 @@ export function createAgentService(deps: AgentServiceDeps) {
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness,
-        // P7: a role may start with its own heartbeat and trust. The supervisor looks every fifteen minutes whether or
-        // not it has a task, and holds the preset that lets it see the company and act on it. P10a: so does the Chief
-        // of Staff, on her own preset.
+        // P7: a role may start with its own heartbeat and trust. The supervisor looks every fifteen minutes whether
+        // or not it has a task, and holds the preset that lets it see the company and act on it.
         heartbeat: { ...parseHeartbeatPolicy(null), ...(AGENT_ROLE_HEARTBEATS[input.role] ?? DEFAULT_HIRE_HEARTBEAT) },
-        ...(input.role === "supervisor" || input.role === "chief_of_staff" ? { permissions: { ...DEFAULT_AGENT_PERMISSIONS, preset: input.role } } : {}),
+        ...(input.role === "supervisor" ? { permissions: { ...DEFAULT_AGENT_PERMISSIONS, preset: input.role } } : {}),
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
         ...(input.hiredForProjectId !== undefined ? { hiredForProjectId: input.hiredForProjectId } : {}),
@@ -310,10 +309,6 @@ export function createAgentService(deps: AgentServiceDeps) {
      * company-wide budget stop part way through and leave the hires running. The HTTP route tests the role
      * itself and answers 409, so a person who asks for this gets a sentence.
      */
-    if (current.role === "chief_of_staff") {
-      log.info("pause skipped: the Chief of Staff is never paused", { companyId, agentId: id, name: current.name, reason });
-      return current;
-    }
     // Already paused: the status does not change, but the reason does, and `pausedForBudget` is what stops the
     // cascade of finishes from re-pausing forever. The column only — the agent is already blocked and its pending
     // wakes are already refused.

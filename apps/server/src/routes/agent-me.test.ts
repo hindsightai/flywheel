@@ -89,15 +89,15 @@ describe("the agent's own view", () => {
 describe("requesting review", () => {
   it("wakes the author's manager on the task", async () => {
     const c = (await createCompany(ctx, { name: "Review Routing", slug: "review-routing" })) as { id: string };
-    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief" })) as { id: string };
-    const worker = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string; apiKey: { token: string } };
+    const supervisorAgent = (await hireAgent(ctx, c.id, { role: "supervisor", name: "Nia Brand" })) as { id: string };
+    const worker = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: supervisorAgent.id })) as { id: string; apiKey: { token: string } };
     const task = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Thirty cited profiles", assignee: { kind: "agent", id: worker.id } })).json();
     const run = await startRun(ctx, c.id, worker.id, task.id);
 
     const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Thirty profiles, each with a source." }, boundAgent(worker.apiKey.token, run.id));
     expect(asked.status).toBe(200);
     expect((await asked.json()).status).toBe("in_review");
-    expect(await wakesFor(ctx, c.id, chief.id)).not.toHaveLength(0);
+    expect(await wakesFor(ctx, c.id, supervisorAgent.id)).not.toHaveLength(0);
   });
 
   it("leaves it for a person when the author reports to nobody", async () => {
@@ -117,12 +117,12 @@ describe("requesting review", () => {
 describe("the agent inbox", () => {
   it("carries what is in review by somebody who reports to the agent", async () => {
     const c = (await createCompany(ctx, { name: "Reviewer Inbox", slug: "reviewer-inbox" })) as { id: string };
-    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief" })) as { id: string; apiKey: { token: string } };
-    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string };
+    const supervisorAgent = (await hireAgent(ctx, c.id, { role: "supervisor", name: "Nia Brand" })) as { id: string; apiKey: { token: string } };
+    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: supervisorAgent.id })) as { id: string };
     const theirs = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Candidate taxa matrix", assignee: { kind: "agent", id: hire.id } })).json();
     await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${theirs.id}`, { status: "in_review" });
 
-    const items = (await (await ctx.request("GET", "/api/v1/agents/me/inbox", undefined, asAgent(chief.apiKey.token))).json()).items as { task: { id: string } }[];
+    const items = (await (await ctx.request("GET", "/api/v1/agents/me/inbox", undefined, asAgent(supervisorAgent.apiKey.token))).json()).items as { task: { id: string } }[];
     expect(items.map((row) => row.task.id)).toContain(theirs.id);
   });
 });

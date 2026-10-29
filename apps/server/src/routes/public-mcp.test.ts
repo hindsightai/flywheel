@@ -437,7 +437,7 @@ describe("a scope can only subtract", () => {
     const everything = await connect(company.id, ALL);
     expect(toolNames(await resultOf(await rpc(everything.accessToken, "tools/list")))).toEqual([
       "comment_on_task", "create_download_ticket", "create_task", "create_upload_ticket", "get_agent", "get_document", "get_task", "get_task_thread",
-      "list_agents", "list_document_revisions", "list_documents", "list_goals", "list_projects", "list_subscriptions", "list_tasks",
+      "list_agents", "list_document_revisions", "list_documents", "list_projects", "list_subscriptions", "list_tasks",
       "subscribe_events", "unsubscribe_events", "update_task", "write_document",
     ]);
   });

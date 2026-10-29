@@ -1,5 +1,0 @@
-ALTER TABLE "hindsight_os"."browser_sessions" ADD COLUMN "environment_lease_id" uuid;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."environment_leases" ADD COLUMN "browser_session_id" uuid;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."browser_sessions" ADD CONSTRAINT "browser_sessions_environment_lease_id_environment_leases_id_fk" FOREIGN KEY ("environment_lease_id") REFERENCES "hindsight_os"."environment_leases"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."environment_leases" ADD CONSTRAINT "environment_leases_browser_session_id_browser_sessions_id_fk" FOREIGN KEY ("browser_session_id") REFERENCES "hindsight_os"."browser_sessions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "environment_leases_browser_session_idx" ON "hindsight_os"."environment_leases" USING btree ("browser_session_id");

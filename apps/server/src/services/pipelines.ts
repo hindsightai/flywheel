@@ -328,7 +328,6 @@ export function createPipelineService(deps: PipelineServiceDeps) {
             assignee: assignee ? { kind: "agent", id: assignee } : null,
             parentTaskId: null,
             projectId: null,
-            goalId: null,
             dueDate: null,
           },
           actor,

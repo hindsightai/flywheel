@@ -109,26 +109,16 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
     readOnly: true,
     call: (_a, companyId) => ({ method: "GET", path: company(companyId, "/projects") }),
   }),
-  define({
-    name: "list_goals",
-    title: "List goals",
-    description: "The company's goals, which is what its work is for.",
-    input: {},
-    scopes: ["directory:read"],
-    readOnly: true,
-    call: (_a, companyId) => ({ method: "GET", path: company(companyId, "/goals") }),
-  }),
 
   // ---- Tasks ----
   define({
     name: "list_tasks",
     title: "List tasks",
-    description: "Tasks, filtered by status, assignee (agent:<id> or user:<id>), project, goal, parent, or free text.",
+    description: "Tasks, filtered by status, assignee (agent:<id> or user:<id>), project, parent, or free text.",
     input: {
       status: z.array(z.string()).max(10).optional(),
       assignee: z.string().max(80).optional(),
       projectId: Id.optional(),
-      goalId: Id.optional(),
       parentTaskId: Id.optional(),
       q: z.string().max(200).optional(),
       blocked: z.boolean().optional(),
@@ -165,7 +155,6 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
       assigneeAgentId: Id.optional(),
       parentTaskId: Id.optional(),
       projectId: Id.optional(),
-      goalId: Id.optional(),
       priority: z.number().int().min(0).max(4).optional(),
     },
     scopes: ["tasks:write"],
@@ -201,8 +190,8 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
   define({
     name: "list_documents",
     title: "List documents",
-    description: "Documents belonging to a task, an agent, a goal, or the company itself.",
-    input: { ownerKind: z.enum(["task", "agent", "goal", "company"]), ownerId: Id.optional() },
+    description: "Documents belonging to a task, an agent, or the company itself.",
+    input: { ownerKind: z.enum(["task", "agent", "company"]), ownerId: Id.optional() },
     scopes: ["documents:read"],
     readOnly: true,
     call: (a, companyId) => ({ method: "GET", path: company(companyId, `/documents${query({ ownerKind: a.ownerKind, ownerId: a.ownerKind === "company" ? companyId : a.ownerId })}`) }),

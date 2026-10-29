@@ -13,15 +13,15 @@ describe("what a person may do", () => {
   it("grants each role exactly these capabilities and no others", () => {
     expect(ROLE_CAPABILITIES.viewer).toEqual(["company:read", "members:read"]);
     expect(ROLE_CAPABILITIES.member).toEqual([
-      "company:read", "tasks:write", "cases:write", "skills:write", "projects:write", "goals:write", "members:read",
+      "company:read", "tasks:write", "cases:write", "skills:write", "projects:write", "members:read",
     ]);
     expect(ROLE_CAPABILITIES.operator).toEqual([
       "company:read", "tasks:write", "decisions:answer", "approvals:decide", "agents:run", "runs:control",
-      "routines:run", "cases:write", "skills:write", "projects:write", "goals:write", "members:read", "company:pause",
+      "routines:run", "cases:write", "skills:write", "projects:write", "members:read", "company:pause",
     ]);
     expect(ROLE_CAPABILITIES.admin).toEqual([
       "company:read", "tasks:write", "decisions:answer", "approvals:decide", "agents:run", "runs:control",
-      "routines:run", "cases:write", "skills:write", "company:configure", "projects:write", "goals:write",
+      "routines:run", "cases:write", "skills:write", "company:configure", "projects:write",
       "agents:hire", "agents:configure", "agents:charter", "secrets:write", "tools:configure",
       "connections:configure", "budgets:configure", "policies:configure", "plugins:configure", "members:read",
       "members:invite", "members:manage", "grants:manage", "company:pause", "company:export", "company:import",

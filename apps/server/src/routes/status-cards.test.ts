@@ -15,7 +15,7 @@ beforeEach(async () => {
 });
 
 const base = () => `/api/v1/companies/${companyId}`;
-const EMPTY_QUERY = { statuses: [], assigneeId: null, projectId: null, goalId: null, labelIds: [], blockedOnly: false };
+const EMPTY_QUERY = { statuses: [], assigneeId: null, projectId: null, labelIds: [], blockedOnly: false };
 
 const makeCard = async (query: Record<string, unknown> = EMPTY_QUERY, title = "Everything") =>
   (await (await ctx.request("POST", `${base()}/status-cards`, { title, interestPrompt: "", query })).json()) as { id: string; matchCount: number; updates: unknown[] };

@@ -191,7 +191,6 @@ function PreviewCard({ preview }: { preview: ImportPreview }) {
         <h2 className="text-sm font-semibold">{preview.company.action === "create" ? t("willCreate", { name: preview.company.name, slug: preview.company.slug }) : t("willReuse", { name: preview.company.name })}</h2>
         <PlanList label={t("entity.agents")} plans={preview.agents} />
         <PlanList label={t("entity.skills")} plans={preview.skills} />
-        <PlanList label={t("entity.goals")} plans={preview.goals} />
         <PlanList label={t("entity.projects")} plans={preview.projects} />
         <PlanList label={t("entity.routines")} plans={preview.routines} />
         <PlanList label={t("entity.pipelines")} plans={preview.pipelines} />
@@ -224,7 +223,7 @@ function PreviewCard({ preview }: { preview: ImportPreview }) {
 function ResultCard({ result }: { result: ImportResult }) {
   const t = useTranslations("portability.import");
   const company = useCompany();
-  const counts = { agents: result.agents, skills: result.skills, goals: result.goals, projects: result.projects, tasks: result.tasks, routines: result.routines, pipelines: result.pipelines, labels: result.labels };
+  const counts = { agents: result.agents, skills: result.skills, projects: result.projects, tasks: result.tasks, routines: result.routines, pipelines: result.pipelines, labels: result.labels };
   return (
     <Card data-testid="import-result">
       <CardContent className="flex flex-col gap-2 p-4">

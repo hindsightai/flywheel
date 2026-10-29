@@ -22,13 +22,12 @@ describe("approvalAct", () => {
     expect(act({ kind: "document", title: "Q4 plan", body: "b", previousBody: "a", documentId: null })?.key).toBe("act.documentRevision");
   });
 
-  it("names the task an action acts on, the hire it starts, and the window a budget raise widens", () => {
+  it("names the task an action acts on and the hire it starts", () => {
     expect(act({ kind: "task_action", action: "Cancel the shoot", taskIdentifier: "OPS-12", taskTitle: "Shoot", taskId: null })).toEqual({
       key: "act.taskAction",
       values: { action: "Cancel the shoot", identifier: "OPS-12" },
     });
     expect(act({ kind: "hire", name: "Mara Quinn", role: "general", title: "Head of Content", charter: "" })).toEqual({ key: "act.hire", values: { name: "Mara Quinn", title: "Head of Content" } });
-    expect(act({ kind: "budget_override", scopeName: "Writer", windowKind: "week", limitCents: 100, observedCents: 120 })).toEqual({ key: "act.budget.week", values: { scope: "Writer" } });
   });
 
   /** "Cannot be undone" is the whole of what the operator needs, and a badge inside a card is not a sentence. */
@@ -39,12 +38,7 @@ describe("approvalAct", () => {
     expect(act(call("read"))?.key).toBe("act.toolCall");
   });
 
-  /**
-   * A team proposal's own sentence already names the Chief, the count and the objective, and its itemised list
-   * names each hire. A second sentence here would repeat both.
-   */
-  it("says nothing about a team proposal or an unrenderable subject", () => {
-    expect(act({ kind: "org_proposal", objective: "Grow", budgetCents: 0, templateKey: null, hires: [], keyResults: [], notDoing: [] })).toBeNull();
+  it("says nothing about an unrenderable subject", () => {
     expect(act({ kind: "unrenderable" })).toBeNull();
   });
 });

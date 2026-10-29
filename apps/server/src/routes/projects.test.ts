@@ -1,4 +1,4 @@
-import { createCompany, createGoal, createProject, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { createCompany, createProject, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -29,7 +29,6 @@ describe("POST .../projects", () => {
       name: "Operations",
       summary: "",
       status: "planned",
-      goalId: null,
       lead: null,
       startDate: null,
       targetDate: null,
@@ -37,21 +36,19 @@ describe("POST .../projects", () => {
     });
   });
 
-  it("accepts a lead, a goal, a status, a summary, and dates", async () => {
+  it("accepts a lead, a status, a summary, and dates", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
-    const goal = await createGoal(ctx, companyId, { title: "Channel" });
     const { res, body } = await post({
       key: "VID",
       name: "Videos",
       summary: "All videos",
       status: "active",
       lead: { kind: "agent", id: agent.id },
-      goalId: goal.id,
       startDate: "2026-10-01",
       targetDate: "2026-12-31",
     });
     expect(res.status).toBe(201);
-    expect(body).toMatchObject({ summary: "All videos", status: "active", lead: { kind: "agent", id: agent.id }, goalId: goal.id, startDate: "2026-10-01", targetDate: "2026-12-31" });
+    expect(body).toMatchObject({ summary: "All videos", status: "active", lead: { kind: "agent", id: agent.id }, startDate: "2026-10-01", targetDate: "2026-12-31" });
   });
 
   it("rejects the company task key and a duplicate key with 409, a malformed key with 400, and allows the key in another company", async () => {
@@ -73,17 +70,13 @@ describe("POST .../projects", () => {
     expect((await post({ key: "BYD", name: "By a day", scheduleKind: "by_date", targetDate: "2026-12-31" })).body).toMatchObject({ scheduleKind: "by_date", targetDate: "2026-12-31" });
   });
 
-  it("404s for an unknown company, a lead outside the company, or a goal outside the company", async () => {
+  it("404s for an unknown company or a lead outside the company", async () => {
     expect((await post({ key: "OPS", name: "x" }, UNKNOWN_ID)).res.status).toBe(404);
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
     const foreignAgent = await hireAgent(ctx, other.id, { name: "Foreign", title: "T" });
     const lead = await post({ key: "OPS", name: "x", lead: { kind: "agent", id: foreignAgent.id } });
     expect(lead.res.status).toBe(404);
     expect(lead.body.error.details.field).toBe("lead");
-    const foreignGoal = await createGoal(ctx, other.id, { title: "Foreign" });
-    const goal = await post({ key: "OPS", name: "x", goalId: foreignGoal.id });
-    expect(goal.res.status).toBe(404);
-    expect(goal.body.error.details.field).toBe("goalId");
   });
 });
 
@@ -105,15 +98,13 @@ describe("GET .../projects and .../projects/{id}", () => {
 });
 
 describe("PATCH .../projects/{id}", () => {
-  it("edits fields, sets and clears the lead and goal, and keeps the key", async () => {
-    const goal = await createGoal(ctx, companyId, { title: "Channel" });
+  it("edits fields, sets and clears the lead, and keeps the key", async () => {
     const project = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
     const res = await ctx.request("PATCH", `${base()}/${project.id}`, {
       name: "Ops",
       summary: "s",
       status: "completed",
       lead: { kind: "user", id: ctx.operator.id },
-      goalId: goal.id,
       startDate: "2026-10-01",
       targetDate: null,
     });
@@ -124,12 +115,11 @@ describe("PATCH .../projects/{id}", () => {
       summary: "s",
       status: "completed",
       lead: { kind: "user", id: ctx.operator.id },
-      goalId: goal.id,
       startDate: "2026-10-01",
       targetDate: null,
     });
-    const cleared = await (await ctx.request("PATCH", `${base()}/${project.id}`, { lead: null, goalId: null })).json();
-    expect(cleared).toMatchObject({ lead: null, goalId: null });
+    const cleared = await (await ctx.request("PATCH", `${base()}/${project.id}`, { lead: null })).json();
+    expect(cleared).toMatchObject({ lead: null });
   });
 
   /**
@@ -152,16 +142,14 @@ describe("PATCH .../projects/{id}", () => {
     expect(await (await ctx.request("PATCH", path, { scheduleKind: "recurring" })).json()).toMatchObject({ scheduleKind: "recurring" });
   });
 
-  it("rejects an empty patch, a key change, a foreign lead or goal, and an unknown project", async () => {
+  it("rejects an empty patch, a key change, a foreign lead, and an unknown project", async () => {
     const project = await createProject(ctx, companyId, { key: "OPS", name: "Operations" });
     const url = `${base()}/${project.id}`;
     expect((await ctx.request("PATCH", url, {})).status).toBe(400);
     expect((await ctx.request("PATCH", url, { key: "NEW" })).status).toBe(400);
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
     const foreignAgent = await hireAgent(ctx, other.id, { name: "Foreign", title: "T" });
-    const foreignGoal = await createGoal(ctx, other.id, { title: "Foreign" });
     expect((await ctx.request("PATCH", url, { lead: { kind: "agent", id: foreignAgent.id } })).status).toBe(404);
-    expect((await ctx.request("PATCH", url, { goalId: foreignGoal.id })).status).toBe(404);
     expect((await ctx.request("PATCH", `${base()}/${UNKNOWN_ID}`, { name: "x" })).status).toBe(404);
   });
 });

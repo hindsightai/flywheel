@@ -17,7 +17,6 @@ export const BundleInclude = z
     labels: z.boolean().default(true),
     agents: z.boolean().default(true),
     skills: z.boolean().default(true),
-    goals: z.boolean().default(true),
     projects: z.boolean().default(true),
     tasks: z.boolean().default(true),
     routines: z.boolean().default(true),
@@ -47,8 +46,7 @@ export const BundleAgent = z
   })
   .meta({ id: "BundleAgent" });
 export const BundleSkill = z.object({ slug: Slug, enabled: z.boolean(), files: z.array(z.object({ path: z.string().min(1).max(200), body: Text })).min(1) }).meta({ id: "BundleSkill" });
-export const BundleGoal = z.object({ slug: Slug, title: Name, description: Text, status: z.string(), parentSlug: Slug.nullable(), ownerSlug: Slug.nullable(), targetDate: z.string().nullable() }).meta({ id: "BundleGoal" });
-export const BundleProject = z.object({ key: z.string().min(1).max(10), name: Name, summary: Text, status: z.string(), goalSlug: Slug.nullable(), leadSlug: Slug.nullable(), startDate: z.string().nullable(), targetDate: z.string().nullable(), scheduleKind: ProjectScheduleKind.default("asap") }).meta({ id: "BundleProject" });
+export const BundleProject = z.object({ key: z.string().min(1).max(10), name: Name, summary: Text, status: z.string(), leadSlug: Slug.nullable(), startDate: z.string().nullable(), targetDate: z.string().nullable(), scheduleKind: ProjectScheduleKind.default("asap") }).meta({ id: "BundleProject" });
 export const BundleTask = z
   .object({
     identifier: z.string(),
@@ -59,7 +57,6 @@ export const BundleTask = z
     assigneeSlug: Slug.nullable(),
     projectKey: z.string().nullable(),
     parentIdentifier: z.string().nullable(),
-    goalSlug: Slug.nullable(),
     dueDate: z.string().nullable(),
     labels: z.array(z.string()),
     comments: z.array(z.object({ authorSlug: Slug.nullable(), body: Text, ...Dates })),
@@ -74,7 +71,6 @@ export const BundleRoutine = z
     taskTitle: Name,
     agentSlug: Slug.nullable(),
     projectKey: z.string().nullable(),
-    goalSlug: Slug.nullable(),
     priority: z.number().int().min(0).max(4),
     enabled: z.boolean(),
     skipWhenOpen: z.boolean(),
@@ -94,7 +90,7 @@ export const BundlePipeline = z
   })
   .meta({ id: "BundlePipeline" });
 export const BundleDocument = z
-  .object({ ownerKind: z.enum(["company", "agent", "goal", "routine", "pipeline"]), ownerRef: z.string().nullable(), key: z.string(), title: Name, body: Text })
+  .object({ ownerKind: z.enum(["company", "agent", "routine", "pipeline"]), ownerRef: z.string().nullable(), key: z.string(), title: Name, body: Text })
   .meta({ id: "BundleDocument" });
 /** A value the company needed that the bundle does not carry: a vault key, by name, and where it was used. */
 export const BundleEnvInput = z.object({ key: z.string(), kind: z.literal("secret"), requirement: z.enum(["required", "optional"]), usedBy: z.array(z.string()) }).meta({ id: "BundleEnvInput" });
@@ -109,7 +105,6 @@ export const CompanyBundle = z
     labels: z.array(z.object({ name: z.string().min(1).max(60), color: z.string() })),
     agents: z.array(BundleAgent),
     skills: z.array(BundleSkill),
-    goals: z.array(BundleGoal),
     projects: z.array(BundleProject),
     tasks: z.array(BundleTask),
     routines: z.array(BundleRoutine),
@@ -120,7 +115,7 @@ export const CompanyBundle = z
   .meta({ id: "CompanyBundle" });
 export type CompanyBundle = z.infer<typeof CompanyBundle>;
 
-export const BUNDLE_COUNT_KEYS = ["labels", "agents", "skills", "goals", "projects", "tasks", "comments", "routines", "pipelines", "documents"] as const;
+export const BUNDLE_COUNT_KEYS = ["labels", "agents", "skills", "projects", "tasks", "comments", "routines", "pipelines", "documents"] as const;
 export const BundleCounts = z.record(z.enum(BUNDLE_COUNT_KEYS), z.number().int().nonnegative()).meta({ id: "BundleCounts" });
 export type BundleCounts = z.infer<typeof BundleCounts>;
 
@@ -176,7 +171,6 @@ export const ImportPreview = z
     labels: z.array(ImportPlan),
     agents: z.array(ImportPlan),
     skills: z.array(ImportPlan),
-    goals: z.array(ImportPlan),
     projects: z.array(ImportPlan),
     tasks: z.object({ create: z.number().int(), skip: z.number().int() }),
     routines: z.array(ImportPlan),
@@ -197,7 +191,6 @@ export const ImportResult = z
     labels: z.array(ImportOutcome),
     agents: z.array(ImportOutcome),
     skills: z.array(ImportOutcome),
-    goals: z.array(ImportOutcome),
     projects: z.array(ImportOutcome),
     tasks: z.array(ImportOutcome),
     routines: z.array(ImportOutcome),

@@ -4,7 +4,6 @@ import { useState } from "react";
 import { FolderKanban, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@hindsight-os/ui";
-import { useGoals } from "@/lib/api/goals";
 import { useProjects } from "@/lib/api/projects";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -18,7 +17,6 @@ export function ProjectsPage() {
   const company = useCompany();
   const t = useTranslations("projects");
   const projects = useProjects(company.id);
-  const goals = useGoals(company.id);
   const [createOpen, setCreateOpen] = useState(false);
 
   return (
@@ -40,7 +38,7 @@ export function ProjectsPage() {
       ) : projects.data.length === 0 ? (
         <EmptyState icon={FolderKanban} title={t("empty")} description={t("emptyHint")} />
       ) : (
-        <ProjectsTable projects={projects.data} goals={goals.data ?? []} goalsPending={goals.isPending} slug={company.slug} companyId={company.id} />
+        <ProjectsTable projects={projects.data} slug={company.slug} companyId={company.id} />
       )}
       <NewProjectDialog open={createOpen} onOpenChange={setCreateOpen} company={company} />
     </PageContainer>

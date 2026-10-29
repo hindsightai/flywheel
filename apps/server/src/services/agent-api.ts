@@ -75,13 +75,12 @@ export interface CreateTaskInput {
   parentTaskId?: string | null | undefined;
   priority: number;
   projectId?: string | undefined;
-  goalId?: string | undefined;
   blockedByTaskIds: string[];
 }
 /** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
 export interface UpsertDocumentInput {
   ownerKind: DocumentOwnerKind;
-  /** Omitted: the bound task, the calling agent, or the company, by ownerKind; a goal always needs it. */
+  /** Omitted: the bound task, the calling agent, or the company, by ownerKind. */
   ownerId?: string | undefined;
   key: string;
   title: string;
@@ -258,7 +257,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         assignee: input.assigneeAgentId ? { kind: "agent", id: input.assigneeAgentId } : null,
         projectId: input.projectId ?? null,
         parentTaskId: input.parentTaskId === undefined ? p.taskId : input.parentTaskId,
-        goalId: input.goalId ?? null,
         dueDate: null,
       }, actor);
       for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);

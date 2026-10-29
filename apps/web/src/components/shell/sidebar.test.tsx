@@ -5,7 +5,6 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { FOLDED_ITEMS, NAV_ITEMS } from "@/components/nav-items";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -26,36 +25,7 @@ describe("Sidebar", () => {
     window.localStorage.clear();
   });
 
-  /**
-   * P11d D4. The gallery sat fifth of five in the work group and was called Artifacts, and the word "deliverable"
-   * reached one sub-row in the whole web app. The thing the company hands over is what the Boss came to see, so it
-   * goes first. This reverses P10c R34, which gave the place to Objectives; they keep the second place and the label
-   * the Boss uses.
-   */
-  it("puts the deliverables first in the work group, with the objectives next, at the routes they already had", async () => {
-    mockFetch(routes());
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(within(nav).getByRole("link", { name: "Objectives" })).toHaveAttribute("href", "/c/acme/goals");
-    // The label is the Boss's word, so "Goals" must be gone from the rail entirely, not merely moved.
-    expect(within(nav).queryByRole("link", { name: "Goals" })).toBeNull();
-    /*
-     * The label is the only half that changes. The record stays an artifact in the data and in the API, and the
-     * route stays /artifacts, so a link the Boss saved still opens.
-     */
-    expect(within(nav).getByRole("link", { name: "Deliverables" })).toHaveAttribute("href", "/c/acme/artifacts");
-    expect(within(nav).queryByRole("link", { name: "Artifacts" })).toBeNull();
-    const work = NAV_ITEMS.filter((item) => item.group === "work").map((item) => item.id);
-    expect(work.slice(0, 2)).toEqual(["artifacts", "goals"]);
-    expect(FOLDED_ITEMS.map((item) => item.id)).not.toContain("goals");
-  });
-
-  it("is the company's home: its name at the top, eleven entries in three groups, the viewer at the bottom", async () => {
+  it("is the company's home: its name at the top, ten entries in three groups, the viewer at the bottom", async () => {
     mockFetch(routes());
     globalThis.__hosTestPathname = "/c/acme/agents/019a";
     renderWithProviders(
@@ -71,8 +41,6 @@ describe("Sidebar", () => {
     expect(links).toEqual([
       "/c/acme/overview",
       "/c/acme/inbox",
-      "/c/acme/artifacts",
-      "/c/acme/goals",
       "/c/acme/tasks",
       "/c/acme/projects",
       "/c/acme/routines",
@@ -94,7 +62,7 @@ describe("Sidebar", () => {
   });
 
   it("opens the palette from Search and the task dialog from New task", async () => {
-    mockFetch([...routes(), { path: api(`/companies/${company().id}/agents`), body: { items: [] } }, { path: api(`/companies/${company().id}/projects`), body: { items: [] } }, { path: api(`/companies/${company().id}/goals`), body: { items: [] } }]);
+    mockFetch([...routes(), { path: api(`/companies/${company().id}/agents`), body: { items: [] } }, { path: api(`/companies/${company().id}/projects`), body: { items: [] } }]);
     const user = userEvent.setup();
     renderWithProviders(
       <ShellProvider>

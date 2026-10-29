@@ -1,4 +1,4 @@
-import { asAgent, boundAgent, createCompany, createGoal, createProject, createTask, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, boundAgent, createCompany, createProject, createTask, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -119,9 +119,8 @@ describe("claims at the route", () => {
     const { company, intern, mine, theirs } = await reviewed(["delegation:tasks:create"]);
     const run = await startRun(ctx, company.id, intern.id, mine.id);
     const project = (await createProject(ctx, company.id, { key: "THR", name: "Theirs" })) as { id: string };
-    const goal = (await createGoal(ctx, company.id, { title: "Theirs" })) as { id: string };
     const create = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Child", ...body }, boundAgent(intern.apiKey.token, run.id));
-    // Every field that says where the new task hangs: a parent, a project, a goal, and a task it waits on.
+    // Every field that says where the new task hangs: a parent, a project, and a task it waits on.
     const refused = async (body: Record<string, unknown>) => {
       const res = await create(body);
       expect(res.status).toBe(403);
@@ -129,7 +128,6 @@ describe("claims at the route", () => {
     };
     expect(await refused({ parentTaskId: theirs.id })).toBe("outside_boundary");
     expect(await refused({ projectId: project.id })).toBe("outside_boundary");
-    expect(await refused({ goalId: goal.id })).toBe("outside_boundary");
     expect(await refused({ blockedByTaskIds: [theirs.id] })).toBe("outside_boundary");
     const inside = await create({ parentTaskId: mine.id });
     expect(inside.status).toBe(201);

@@ -1,2 +1,0 @@
-ALTER TABLE "hindsight_os"."browser_sessions" ADD COLUMN "desktop" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."browser_settings" ADD COLUMN "view" text DEFAULT 'page' NOT NULL;

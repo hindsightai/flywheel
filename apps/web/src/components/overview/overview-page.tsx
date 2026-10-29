@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Button, Identity, RelativeTime, SectionLabel, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { openTaskCount, useOverview } from "@/lib/api/overview";
+import { useOverview } from "@/lib/api/overview";
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { useActorLabel } from "@/components/actor-chip";
@@ -15,7 +15,6 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { ObjectiveScoreboard } from "./objective-scoreboard";
 import { AgentStrip } from "@/components/overview/agent-strip";
 import { OverviewCharts } from "@/components/overview/overview-charts";
 import { RecentTasks } from "@/components/overview/recent-tasks";
@@ -65,8 +64,6 @@ export function OverviewPage() {
   return (
     <PageContainer>
       <PageHeader title={t("title")} />
-      {/* First on the page the Boss opens first: whether the company is winning. */}
-      <ObjectiveScoreboard companyId={company.id} slug={company.slug} />
       <AgentStrip runs={data.recentRuns} more={data.moreRuns} slug={company.slug} />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatTile label={t("agentsEnabled")} value={enabled} sub={t("agentsSub", { running: data.running, paused: data.agentsByStatus.paused, errors: data.errored })} icon={<Bot />} />

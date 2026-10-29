@@ -124,11 +124,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
           ? [decision.task]
           : [];
   const answerAt = decision.kind === "question" ? decision.task : null;
-  /**
-   * Where an answer is given. The Chief's conversation is a task like any other, and sending the Boss to it would
-   * take him out of the one view he reads her in, so a question she raised is answered on her page.
-   */
-  const answerHref = decision.kind === "question" && decision.atChief ? `/c/${slug}` : answerAt ? `/c/${slug}/tasks/${answerAt.identifier}` : null;
+  /** Where an answer is given: the task the question was raised on. */
+  const answerHref = answerAt ? `/c/${slug}/tasks/${answerAt.identifier}` : null;
 
   /**
    * The ask in full, and the × — A7's two missing halves on this card.

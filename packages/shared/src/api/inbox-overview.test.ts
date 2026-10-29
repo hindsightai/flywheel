@@ -13,7 +13,6 @@ const task = {
   priority: 2,
   assignee: null,
   parentTaskId: null,
-  goalId: null,
   dueDate: null,
   createdBy: { kind: "user", id: ID },
   completedAt: null,

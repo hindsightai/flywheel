@@ -49,7 +49,6 @@ const routine = (overrides: Partial<Routine> = {}): Routine => ({
   agentName: "Wren Ito",
   projectId: null,
   projectName: null,
-  goalId: null,
   priority: 0,
   enabled: true,
   skipWhenOpen: true,

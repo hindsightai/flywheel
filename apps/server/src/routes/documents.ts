@@ -33,7 +33,7 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/documents",
   tags,
-  summary: "List an owner's documents (company, agent, goal, or task)",
+  summary: "List an owner's documents (company, agent, or task)",
   request: { params: CompanyIdParam, query: DocumentOwnerQuery },
   responses: {
     200: { description: "Document list", content: { "application/json": { schema: DocumentList } } },

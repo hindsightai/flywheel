@@ -107,7 +107,7 @@ export function approvalRoutes(deps: ApprovalRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     const user = await requireUser(deps.principal, c);
     const body = c.req.valid("json");
-    return c.json(await deps.approvals.approve(companyId, id, body.decisionNote, { kind: "user", id: user.id }, body.approvedHires), 200);
+    return c.json(await deps.approvals.approve(companyId, id, body.decisionNote, { kind: "user", id: user.id }), 200);
   });
   app.openapi(rejectRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

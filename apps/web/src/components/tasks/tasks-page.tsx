@@ -7,7 +7,6 @@ import { useSearchParams } from "next/navigation";
 import { Button, cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
 import type { TaskFilters } from "@/lib/api/tasks";
@@ -38,7 +37,6 @@ export function TasksPage() {
   const agents = useAgents(company.id);
   const me = useMe();
   const projects = useProjects(company.id);
-  const goals = useGoals(company.id);
 
   // Read after mount: the server cannot know the viewer's preference.
   useEffect(() => {
@@ -111,7 +109,6 @@ export function TasksPage() {
         agents={agents.data ?? []}
         person={me.data?.user ?? null}
         projects={projects.data ?? []}
-        goals={goals.data ?? []}
         statusesFixed={fixed !== undefined}
       />
       <TaskListView companyId={company.id} slug={company.slug} filters={filters} view={view} sort={sort} group={quick === "recent" ? "day" : group} lanes={lanes} empty={empty} />

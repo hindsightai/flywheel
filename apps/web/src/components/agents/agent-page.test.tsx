@@ -101,23 +101,6 @@ describe("AgentPage", () => {
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
 
-  /**
-   * P10c R8. The server refuses to pause the Chief of Staff for every caller, so a Pause button on her page
-   * would be a control that does nothing. The Boss learns from her that anything else stopped.
-   */
-  it("shows no Pause control for the Chief of Staff, and still shows one for a hire", async () => {
-    const chief = writer({ role: "chief_of_staff", name: "Chief", title: "Chief of Staff" });
-    mockFetch([
-      { path: agentPath, body: chief },
-      { path: `${base}/agents`, body: { items: [chief] } },
-      ...routes().filter((r) => r.path !== agentPath && r.path !== `${base}/agents`),
-    ]);
-    renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
-    await screen.findByRole("textbox", { name: "Charter" });
-    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
-  });
-
   it("disables Retire until the agents list has loaded, since the dialog names where reports go", async () => {
     mockFetch([
       { path: `${base}/agents/${ids.writer}`, body: writer() },

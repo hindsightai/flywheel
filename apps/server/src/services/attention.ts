@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   announcementDismissals,
   announcements,
@@ -194,7 +194,6 @@ export function createAttentionService(deps: AttentionServiceDeps) {
       return {
         projects: rows.filter((row) => row.resourceKind === "project").map((row) => row.resourceId),
         agents: rows.filter((row) => row.resourceKind === "agent").map((row) => row.resourceId),
-        goals: rows.filter((row) => row.resourceKind === "goal").map((row) => row.resourceId),
       };
     },
 

@@ -12,8 +12,8 @@ export const MEMBER_ROLES = ["owner", "admin", "operator", "viewer", "member"] a
 export const MemberRole = z.enum(MEMBER_ROLES);
 export type MemberRole = z.infer<typeof MemberRole>;
 
-/** The presets a hire starts from (roadmap P0). `general` is the fallback for anything the others do not name. P10a adds `chief_of_staff`. */
-export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor", "chief_of_staff"] as const;
+/** The presets a hire starts from (roadmap P0). `general` is the fallback for anything the others do not name. */
+export const AGENT_ROLES = ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"] as const;
 export const AgentRole = z.enum(AGENT_ROLES);
 export type AgentRole = z.infer<typeof AgentRole>;
 
@@ -32,7 +32,6 @@ export const AGENT_ROLE_NAMES: Record<AgentRole, string> = {
   researcher: "Researcher",
   general: "Generalist",
   supervisor: "Supervisor",
-  chief_of_staff: "Chief",
 };
 
 /** The title the hire gets from its role; editable on the agent page afterwards. */
@@ -50,7 +49,6 @@ export const AGENT_ROLE_TITLES: Record<AgentRole, string> = {
   researcher: "Researcher",
   general: "Generalist",
   supervisor: "Supervisor",
-  chief_of_staff: "Chief of Staff",
 };
 
 /**
@@ -81,7 +79,7 @@ export interface RoleHeartbeat {
 /**
  * What every other hire starts on.
  *
- * Only `supervisor` and `chief_of_staff` had an entry below, so every other hire took the column default and
+ * Only `supervisor` had an entry below, so every other hire took the column default and
  * started with its timer off. It then ran only when something woke it. Observed: a team of four, each given one
  * task, each finishing it into review, and none of them ever waking again. Five key results stayed at zero.
  *
@@ -101,7 +99,6 @@ export const DEFAULT_HIRE_HEARTBEAT: RoleHeartbeat = { intervalSec: 300, skipTim
 
 export const AGENT_ROLE_HEARTBEATS: Partial<Record<AgentRole, RoleHeartbeat>> = {
   supervisor: { intervalSec: 900, skipTimerWhenNoActionableWork: false },
-  chief_of_staff: { intervalSec: 300, skipTimerWhenNoActionableWork: true },
 };
 
 /** The working rules every hire shares; `teams.ts` appends them to a composed charter so a template hire works the way a preset hire does. */
@@ -109,7 +106,7 @@ export const HOW_YOU_WORK = `## How you work
 
 - Work from the tasks assigned to you. Read the task, its comments, and its documents before you start.
 - Keep the task's thread current: say what you did, what you decided, and why, as comments.
-- Put anything that should outlive the task in a document on the task, the goal, or the company.
+- Put anything that should outlive the task in a document on the task or the company.
 - When the work is done, say what changed and move the task to review.
 - When you are blocked, say exactly what you need in one comment and ask one clear question.
 - Stay inside your role. If a task belongs to someone else, say so and hand it back rather than doing it badly.
@@ -122,22 +119,15 @@ export const HOW_YOU_WORK = `## How you work
   A deliverable with one named gap is worth more than nothing at all, and the gap written down is what keeps it
   honest. Ask the Boss for the thing once, in one comment, and carry on without it in the meantime.
 
-## The number you own
-
-If you own a key result, moving it is your job and reporting it is part of the work. Whenever what you did changes
-that number, report it with report_key_result and say in the note how you counted it. A company whose numbers all read
-zero while its people produce documents has no way to know whether any of it worked.
-
 ## Reviewing the work of people who report to you
 
 When somebody who reports to you puts a task in review, reviewing it is your work, not the Boss's. Read what they
 produced, then do one of two things and say which:
 
 - Send it back: move the task to in_progress and say in one comment what has to change. Be specific.
-- Accept it: move the task to done and say in one comment what it delivered. Then do two things before you finish
-  your run. Report the number their work moved, if it moved one and they did not report it. And give them the next
-  task, because one accepted deliverable is not an objective met: create it, assign it, and say in its description
-  what done looks like. If the number they own has reached its target, say so instead and leave them idle.
+- Accept it: move the task to done and say in one comment what it delivered. Then give them the next task, because
+  one accepted piece of work is not the whole of it: create it, assign it, and say in its description what done
+  looks like. If there is nothing left to give them, say so instead and leave them idle.
 
 Never leave it in review. A task nobody reviews stops the person who wrote it and everything waiting on it. Raise
 it with the Boss only when accepting it would commit him to something he has not agreed.
@@ -152,12 +142,10 @@ next run, which is minutes away, not tomorrow.
   are waiting for and who has it. The system wakes you when it lands.
 - Never say "I will start this on Monday", "two working days", "next week", "by Friday", or "in a few hours".
 - Never count a deadline as met early or missed. A deadline in days is not a measure of anything here.
-- A key result's date is one somebody outside this company set: a rule that takes effect, a season that closes,
-  a date the Boss gave you. Use that date exactly. If nobody set one, the date is today, because the work is
+- A project's target date is one somebody outside this company set: a rule that takes effect, a season that
+  closes, a date the Boss gave you. Use that date exactly. If nobody set one, leave it empty, because the work is
   measured in hours and you will know the answer today. Never choose a date because it looks like a reasonable
-  deadline. A company here finished every project in one morning while its board read "target: 23 November".
-- A project's target is the date its last key result is due, for the same reason. It is not a guess at how long
-  the work will take.`;
+  deadline. A company here finished every project in one morning while its board read "target: 23 November".`;
 
 function charter(role: AgentRole, owns: readonly string[]): string {
   const title = AGENT_ROLE_TITLES[role];
@@ -254,12 +242,6 @@ You keep the company's work moving.
 - Prefer the smallest fix that unblocks the work. Say what you did and why in the task's thread.
 - You never hire or fire, cancel a task, undo what the operator did by hand, or spend past your budget. Propose those with a decision instead.
 `,
-  /** P10a: the short default; onboarding installs the full charter from `apps/server/src/onboarding/assets/chief-charter.md` on hire. */
-  chief_of_staff: charter("chief_of_staff", [
-    "The objectives the Boss sets: drafting them as goals with measurable key results, and keeping them true.",
-    "The team that owns the numbers: proposing the hires, their missions, and who owns which key result.",
-    "Supervision of the company: finding where work has stopped or gone wrong and fixing what you may.",
-  ]),
 };
 
 /**
@@ -303,9 +285,6 @@ export const AGENT_ROLE_CAPABILITIES: Record<AgentRole, RoleCapabilities> = {
   general: { webAccess: false },
   /** The supervisor reads the company, not the web; what it needs is on the API. */
   supervisor: { webAccess: false },
-  /** The Chief talks to the Boss and reads the company; the team it proposes does the outside reading. */
-  // She checks a monetization rule or a platform's terms before she tells the Boss what the road is.
-  chief_of_staff: { webAccess: true },
 };
 
 /**

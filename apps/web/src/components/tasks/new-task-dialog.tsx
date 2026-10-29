@@ -7,7 +7,6 @@ import type { Actor, TaskSummary } from "@hindsight-os/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
 import { fieldErrors } from "@/lib/api/client";
-import { useGoals } from "@/lib/api/goals";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
 import { useCreateTask } from "@/lib/api/tasks";
@@ -24,11 +23,10 @@ export interface NewTaskDefaults {
   title?: string | undefined;
   description?: string | undefined;
   projectId?: string | null | undefined;
-  goalId?: string | null | undefined;
   assignee?: Actor | null | undefined;
 }
 
-/** Roadmap P0 Create task: title and description; project, goal, priority, assignee, parent, and due date behind More. Status is the server default, todo. */
+/** Roadmap P0 Create task: title and description; project, priority, assignee, parent, and due date behind More. Status is the server default, todo. */
 export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string; defaults?: NewTaskDefaults | undefined }) {
   const t = useTranslations("tasks.newDialog");
   const tp = useTranslations("tasks.priority");
@@ -38,18 +36,16 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
   const agents = useAgents(companyId);
   const me = useMe();
   const projects = useProjects(companyId);
-  const goals = useGoals(companyId);
 
   const [title, setTitle] = useState(defaults.title ?? "");
   const [description, setDescription] = useState(defaults.description ?? "");
   const [projectId, setProjectId] = useState<string | null>(defaults.projectId ?? null);
-  const [goalId, setGoalId] = useState<string | null>(defaults.goalId ?? null);
   const [priority, setPriority] = useState(0);
   const [assignee, setAssignee] = useState<Actor | null>(defaults.assignee ?? null);
   const [parent, setParent] = useState<TaskSummary | null>(null);
   const [dueDate, setDueDate] = useState("");
   const errors = fieldErrors(create.error);
-  const moreHasError = [errors.projectId, errors.goalId, errors.priority, errors.assignee, errors.parentTaskId, errors.dueDate].some(Boolean);
+  const moreHasError = [errors.projectId, errors.priority, errors.assignee, errors.parentTaskId, errors.dueDate].some(Boolean);
   const canSubmit = title.trim().length > 0 && !create.isPending;
 
   const close = (next: boolean) => {
@@ -57,7 +53,6 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
       setTitle("");
       setDescription("");
       setProjectId(defaults.projectId ?? null);
-      setGoalId(defaults.goalId ?? null);
       setPriority(0);
       setAssignee(defaults.assignee ?? null);
       setParent(null);
@@ -71,7 +66,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
     event.preventDefault();
     if (!canSubmit) return;
     create.mutate(
-      { title: title.trim(), description, priority, assignee, projectId, goalId, parentTaskId: parent?.id ?? null, dueDate: dueDate || null },
+      { title: title.trim(), description, priority, assignee, projectId, parentTaskId: parent?.id ?? null, dueDate: dueDate || null },
       {
         onSuccess: (created) => {
           toast.success(t("created", { identifier: created.identifier }));
@@ -107,21 +102,6 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
                     {(projects.data ?? []).map((project) => (
                       <SelectItem key={project.id} value={project.id} description={project.name}>
                         {project.key}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field id="task-goal" label={t("goal")} error={errors.goalId}>
-                <Select value={goalId ?? NONE} onValueChange={(value) => setGoalId(value === NONE ? null : value)}>
-                  <SelectTrigger id="task-goal" {...fieldControlProps("task-goal", { error: errors.goalId })}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>{tt("noGoal")}</SelectItem>
-                    {(goals.data ?? []).map((goal) => (
-                      <SelectItem key={goal.id} value={goal.id}>
-                        {goal.title}
                       </SelectItem>
                     ))}
                   </SelectContent>

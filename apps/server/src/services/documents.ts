@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { artifacts, cases, newId, pipelines, routines, type Database, type documents, type Executor } from "@hindsight-os/db";
+import { cases, newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
 import {
   Slug,
   slugify,
@@ -20,7 +20,6 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
-import { findGoal } from "../repos/goals";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
 
@@ -35,8 +34,6 @@ async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentO
       return ownerId === companyId;
     case "agent":
       return (await findAgent(db, companyId, ownerId)) !== null;
-    case "goal":
-      return (await findGoal(db, companyId, ownerId)) !== null;
     case "task":
       return (await findTask(db, companyId, ownerId)) !== null;
     // P6b W10 and W11: a routine, a pipeline and a case each own documents like anything else, which is why

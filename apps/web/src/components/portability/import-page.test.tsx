@@ -11,12 +11,11 @@ const bundle = (): CompanyBundle => ({
   schema: "hindsight-company-bundle/1",
   generatedAt: "2026-10-22T09:00:00.000Z",
   source: { companyId: ids.other, companySlug: "northwind", companyName: "Northwind" },
-  includes: { company: true, labels: true, agents: true, skills: true, goals: true, projects: true, tasks: true, routines: true, pipelines: true, documents: true },
+  includes: { company: true, labels: true, agents: true, skills: true, projects: true, tasks: true, routines: true, pipelines: true, documents: true },
   company: { name: "Northwind", slug: "northwind", description: "", mission: "", taskKey: "NORTHW", settings: {} },
   labels: [],
   agents: [{ slug: "ada", name: "Ada", role: "ceo", title: "CEO", charter: "", status: "active", reportsToSlug: null, harness: null, heartbeat: {}, skillSlugs: [] }],
   skills: [],
-  goals: [],
   projects: [],
   tasks: [],
   routines: [],
@@ -30,7 +29,6 @@ const preview = (): ImportPreview => ({
   labels: [],
   agents: [{ ref: "ada", action: "create", plannedRef: "ada-2", reason: "ada is already here; renamed" }],
   skills: [],
-  goals: [],
   projects: [],
   tasks: { create: 0, skip: 0 },
   routines: [],
@@ -39,7 +37,7 @@ const preview = (): ImportPreview => ({
   envInputs: [{ key: "API_KEY", status: "missing", usedBy: ["the company's vault"] }],
   warnings: ["ada reported to nobody."],
 });
-const result = (): ImportResult => ({ jobId: preview().jobId, company: { id: ids.company, name: "Acme", slug: "acme", action: "reused" }, labels: [], agents: [{ ref: "ada", id: ids.cmo, action: "created", plannedRef: "ada-2", reason: null }], skills: [], goals: [], projects: [], tasks: [], routines: [], pipelines: [], documents: { created: 0, skipped: 0 }, warnings: [] });
+const result = (): ImportResult => ({ jobId: preview().jobId, company: { id: ids.company, name: "Acme", slug: "acme", action: "reused" }, labels: [], agents: [{ ref: "ada", id: ids.cmo, action: "created", plannedRef: "ada-2", reason: null }], skills: [], projects: [], tasks: [], routines: [], pipelines: [], documents: { created: 0, skipped: 0 }, warnings: [] });
 const routes = (extra: MockRoute[] = []): MockRoute[] => [
   ...extra,
   { path: `${base}/import-jobs`, body: { items: [] } },

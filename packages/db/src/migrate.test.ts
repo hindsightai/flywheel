@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
 import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEMBER_ROLES } from "@hindsight-os/shared";
-import { agents, companies, companySecrets, goals, tasks, users } from "./schema";
+import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
 import { newId } from "./ids";
@@ -128,7 +128,7 @@ describe("migrate", () => {
     await expect(migrate(t.db)).resolves.toBeUndefined();
   });
 
-  it("0003 gives agents the heartbeat default and task_status the blocked label", async () => {
+  it("gives agents the heartbeat default and task_status the blocked label", async () => {
     const [col] = await t.sql<{ column_default: string }[]>`select column_default from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'agents' and column_name = 'heartbeat'`;
     // Postgres re-serializes the jsonb default with spaces after the colons.
     expect(col?.column_default).toMatch(/"maxConcurrentRuns":\s*1/);
@@ -136,7 +136,7 @@ describe("migrate", () => {
     expect(labels.map((l) => l.enumlabel)).toContain("blocked");
   });
 
-  it("0006 creates the governance and money tables, the partial unique index, and the pause and permission columns, and 0007 the approval subject", async () => {
+  it("creates the governance and money tables, the partial unique index, the pause and permission columns, and the approval subject", async () => {
     const tables = await t.sql<{ table_name: string }[]>`
       select table_name from information_schema.tables where table_schema = 'hindsight_os' and table_name in
       ('approvals','task_approvals','approval_comments','task_interactions','budget_policies','budget_reservations','budget_incidents','cost_events','run_usage_receipts','supervisor_actions')
@@ -181,10 +181,10 @@ describe("constraints", () => {
   it("enforces the actor pair (both set or both null)", async () => {
     const c = company();
     await t.db.insert(companies).values(c);
-    const half = { id: newId(), companyId: c.id, slug: "video-1", title: "Video 1", ownerKind: "user" as const, ownerId: null };
-    await expect(t.db.insert(goals).values(half)).rejects.toSatisfy((err) => pgCode(err) === "23514");
-    await expect(t.db.insert(goals).values({ ...half, ownerId: t.operatorId })).resolves.toBeDefined();
-    await expect(t.db.insert(goals).values({ ...half, id: newId(), slug: "video-2", ownerKind: null, ownerId: null })).resolves.toBeDefined();
+    const half = { id: newId(), companyId: c.id, identifier: "ACME-1", title: "Video 1", assigneeKind: "user" as const, assigneeId: null };
+    await expect(t.db.insert(tasks).values(half)).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.db.insert(tasks).values({ ...half, assigneeId: t.operatorId })).resolves.toBeDefined();
+    await expect(t.db.insert(tasks).values({ ...half, id: newId(), identifier: "ACME-2", assigneeKind: null, assigneeId: null })).resolves.toBeDefined();
   });
 
   it("enforces unique company slugs and unique agent slugs per company", async () => {
@@ -249,7 +249,7 @@ describe("constraints", () => {
   });
 });
 
-describe("0008 secrets and tool access", () => {
+describe("secrets and tool access", () => {
   it("creates every P5a table in the hindsight_os schema", async () => {
     // Belt and braces: EXPECTED_TABLES above already asserts the whole list by equality, so this one exists to
     // name P5a's twenty-two in the failure message when the equality diff is 59 names long and unreadable.
@@ -273,28 +273,6 @@ describe("0008 secrets and tool access", () => {
   it("an approval-gated call has somewhere to keep its sealed arguments", async () => {
     // Task 10 needs this column and cannot add it without a second migration; it ships in 0008 or not at all.
     expect(await columnNames("tool_action_requests")).toEqual(expect.arrayContaining(["canonical_arguments_hash", "sealed_arguments", "signature", "arguments_preview", "expires_at"]));
-  });
-
-  it("gives every existing secret a version 1 row, so the vault is never half-migrated", async () => {
-    // 0008 backfills; this asserts the backfill statement is in the file rather than trusting it ran.
-    // `import.meta.url` is .../packages/db/src/migrate.test.ts, so one level up is the package root.
-    const sql = await readFile(new URL("../migrations/0008_secrets_and_tool_access.sql", import.meta.url), "utf8");
-    expect(sql).toMatch(/insert into "hindsight_os"\."company_secret_versions"/i);
-    // The trap: the migrator runs one transaction, so a label added by `ALTER TYPE ... ADD VALUE` cannot be used by
-    // any later statement in the same file. Split on the breakpoint and check statement by statement — a regex with
-    // `[\s\S]*` would span statements and match a correctly written file, because this file both adds labels at the
-    // top and inserts into company_secret_versions further down.
-    const statements = sql.split("--> statement-breakpoint");
-    const added: string[] = [];
-    for (const statement of statements) {
-      const label = /ALTER TYPE[\s\S]*?ADD VALUE\s*'([^']+)'/i.exec(statement)?.[1];
-      if (label) {
-        added.push(label);
-        continue;
-      }
-      for (const used of added) expect(statement, `0008 uses the enum label '${used}' in the same transaction that adds it`).not.toMatch(new RegExp(`'${used}'`));
-    }
-    expect(added.sort()).toEqual(["secret_proposal", "tool_action", "tool_call"]);
   });
 
   it("refuses two active secrets with the same key in a company, and two connections with the same name", async () => {
@@ -360,21 +338,7 @@ describe("0021 the inbound public MCP server", () => {
   });
 });
 
-describe("0026 and 0027: the snapshot catch-up, and real users", () => {
-  /**
-   * 0026 corrects drizzle's snapshot and must touch no data. An empty file is the claim; this is the check,
-   * because a later edit that "just adds one small thing" here would run against every existing instance with
-   * no migration of its own to review.
-   */
-  it("0026 contains no executable statement", async () => {
-    const sql = await readFile(new URL("../migrations/0026_snapshot_catch_up.sql", import.meta.url), "utf8");
-    const executable = sql
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "" && !line.startsWith("--"));
-    expect(executable).toEqual([]);
-  });
-
+describe("real users", () => {
   it("member_role carries all five levels, in authority order, and matches the shared list exactly", async () => {
     const labels = await t.sql<{ enumlabel: string }[]>`
       select e.enumlabel from pg_enum e

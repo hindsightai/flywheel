@@ -679,7 +679,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const task = await deps.tasks.createWithin(
           tx,
           companyId,
-          { title: `Skill test: ${row.slug} — ${input.name}`, description: input.prompt, status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, parentTaskId: null, projectId: null, goalId: null, dueDate: null },
+          { title: `Skill test: ${row.slug} — ${input.name}`, description: input.prompt, status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, parentTaskId: null, projectId: null, dueDate: null },
           actor,
         );
         await tx.insert(skillTestRuns).values({ id, companyId, skillId, versionId: row.currentVersionId, inputId, agentId, taskId: task.id, status: "queued", startedAt: now() });

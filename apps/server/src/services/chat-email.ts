@@ -308,7 +308,6 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
         assignee: { kind: "agent", id: endpoint.agentId },
         projectId: null,
         parentTaskId: null,
-        goalId: null,
         dueDate: null,
       },
       speaker.actor,

@@ -168,7 +168,6 @@ function CreateRoutineDialog({ open, onOpenChange, companyId }: { open: boolean;
                 taskTitle: taskTitle.trim(),
                 agentId: null,
                 projectId: null,
-                goalId: null,
                 priority: 0,
                 enabled: true,
                 skipWhenOpen: true,

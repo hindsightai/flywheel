@@ -2,7 +2,7 @@ import type { DocumentOwnerKind } from "@hindsight-os/shared";
 
 /**
  * Company-scoped data lives under ["company", id, ...] so one invalidation of ["company", id]
- * refreshes agents, org chart, memory, tasks, projects, goals, documents, the inbox, and the
+ * refreshes agents, org chart, memory, tasks, projects, documents, the inbox, and the
  * overview together. The switcher and the slug resolver live under ["companies", ...].
  */
 export const queryKeys = {
@@ -25,10 +25,6 @@ export const queryKeys = {
   thread: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "thread"] as const,
   projects: (companyId: string) => ["company", companyId, "projects"] as const,
   project: (companyId: string, projectId: string) => ["company", companyId, "projects", projectId] as const,
-  goals: (companyId: string) => ["company", companyId, "goals"] as const,
-  goalTree: (companyId: string) => ["company", companyId, "goals", "tree"] as const,
-  goal: (companyId: string, goalId: string) => ["company", companyId, "goals", "detail", goalId] as const,
-  goalBySlug: (companyId: string, slug: string) => ["company", companyId, "goals", "by-slug", slug] as const,
   documents: (companyId: string, ownerKind: DocumentOwnerKind, ownerId: string) => ["company", companyId, "documents", ownerKind, ownerId] as const,
   document: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId] as const,
   revisions: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId, "revisions"] as const,
@@ -202,19 +198,8 @@ export const queryKeys = {
   companyPlugin: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "one", pluginKey] as const,
   pluginDashboard: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "dashboard", pluginKey] as const,
   pluginManaged: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "managed", pluginKey] as const,
-  /** P10a: the Chief of Staff's state for the home page. Under the company, so every company-wide invalidation (a decision, a hire) refreshes it too. */
-  chief: (companyId: string) => ["company", companyId, "chief"] as const,
-  /**
-   * P10b: the evidence under the numbers, and the accounts an agent is waiting on. Under the company for the same
-   * reason the Chief is: superseding a fact or connecting an account changes the board as well as these lists.
-   */
-  findings: (companyId: string) => ["company", companyId, "findings"] as const,
-  assumptions: (companyId: string) => ["company", companyId, "assumptions"] as const,
+  /** P10b: the accounts an agent is waiting on. Under the company, so connecting an account refreshes it. */
   accessRequests: (companyId: string) => ["company", companyId, "access-requests"] as const,
-  /** A goal's key results in full — the basis and the measurement the tree's summaries leave out. */
-  goalKeyResults: (companyId: string, goalId: string) => ["company", companyId, "goals", "detail", goalId, "key-results"] as const,
-  /** P10c R25: everything the objective page draws, in one call. Under the goal, so a hire or a closed project refreshes it. */
-  goalStructure: (companyId: string, goalId: string) => ["company", companyId, "goals", "detail", goalId, "structure"] as const,
   /** P6b W14: a company's exports and import jobs. */
   fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,

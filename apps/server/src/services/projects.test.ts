@@ -77,13 +77,13 @@ describe("deriveProjectKey", () => {
 });
 
 /**
- * P10c R9, R10, R15. What a project is now: a container with a parent, a deliverable, and an end.
+ * P10c R9, R10, R15. What a project is now: a container with a parent and an end.
  *
- * The walk on 2026-10-24 found four projects named after metrics with no dates, no deliverable and twenty-eight
- * tasks between them. The service is where the two structural rules live — a parent is this company's, and the
- * hierarchy is one level deep — because the shape cannot see the other rows.
+ * The walk on 2026-10-24 found four projects named after metrics with no dates and twenty-eight tasks between
+ * them. The service is where the two structural rules live — a parent is this company's, and the hierarchy is one
+ * level deep — because the shape cannot see the other rows.
  */
-describe("a project with a parent and a deliverable", () => {
+describe("a project with a parent", () => {
   let ctx: TestContext;
   beforeAll(async () => {
     ctx = await createTestContext();
@@ -96,9 +96,8 @@ describe("a project with a parent and a deliverable", () => {
   it("takes a parent in the same company, and keeps it on the row the Boss reads", async () => {
     const company = await aCompany();
     const parent = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "EFG", name: "Earn from gear" }));
-    const child = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", parentProjectId: parent.id, deliverable: "Ten pitches sent and three replies read" }));
+    const child = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", parentProjectId: parent.id }));
     expect(child.parentProjectId).toBe(parent.id);
-    expect(child.deliverable).toBe("Ten pitches sent and three replies read");
     expect((await ctx.services.projects.get(company.id, child.id)).parentProjectId).toBe(parent.id);
   });
 
@@ -122,42 +121,22 @@ describe("a project with a parent and a deliverable", () => {
     });
   });
 
-  /**
-   * R12: the artifact that satisfies the deliverable. A project whose deliverable is a document is finished when
-   * that document exists, so the row points at it — and at this company's own, or the link is not made at all. The
-   * foreign key would otherwise answer a stranger's id with a database error instead of a sentence.
-   */
-  it("points at the artifact that satisfies the deliverable, and refuses one that is not this company's", async () => {
-    const company = await aCompany();
-    const theirs = await aCompany({ name: "Northwind", slug: "northwind" });
-    const artifact = await ctx.services.artifacts.create(company.id, { kind: "text", title: "The ranked topic list", body: "Ten topics, ranked", assetId: null, documentId: null, taskId: null }, { runId: null, agentId: null });
-    const elsewhere = await ctx.services.artifacts.create(theirs.id, { kind: "text", title: "Theirs", body: "Not ours", assetId: null, documentId: null, taskId: null }, { runId: null, agentId: null });
-
-    const project = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "TOP", name: "Rank the topics", deliverable: "The ranked topic list", deliverableArtifactId: artifact.id }));
-    expect(project.deliverableArtifactId).toBe(artifact.id);
-    expect((await ctx.services.projects.patch(company.id, project.id, { deliverableArtifactId: null })).deliverableArtifactId).toBeNull();
-    expect((await ctx.services.projects.patch(company.id, project.id, { deliverableArtifactId: artifact.id })).deliverableArtifactId).toBe(artifact.id);
-
-    await expect(ctx.services.projects.patch(company.id, project.id, { deliverableArtifactId: elsewhere.id })).rejects.toMatchObject({ status: 404 });
-    await expect(ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "NOPE", name: "Stray", deliverableArtifactId: UNKNOWN_ID }))).rejects.toMatchObject({ status: 404 });
-  });
-
   /** R15: the five dateless projects that predate this phase stay readable rather than being refused. */
   it("still opens a project with a key and a name alone", async () => {
     const company = await aCompany();
     const old = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "OLD", name: "Production" }));
-    expect(old).toMatchObject({ startDate: null, targetDate: null, scheduleKind: "asap", deliverable: "", parentProjectId: null, deliverableArtifactId: null });
+    expect(old).toMatchObject({ startDate: null, targetDate: null, scheduleKind: "asap", parentProjectId: null });
   });
 
-  /** R9, R10, R11: a project opened before the phase is given an end by hand, and the same two rules apply. */
-  it("gives a project its parent and its deliverable by patch, under the same two rules", async () => {
+  /** R9, R10: a project opened before the phase is given a parent by hand, and the same two rules apply. */
+  it("gives a project its parent by patch, under the same two rules", async () => {
     const company = await aCompany();
     const parent = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "EFG", name: "Earn from gear" }));
     const child = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", parentProjectId: parent.id }));
     const old = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "OLD", name: "Production" }));
 
-    const given = await ctx.services.projects.patch(company.id, old.id, { parentProjectId: parent.id, deliverable: "A week of footage, cut" });
-    expect(given).toMatchObject({ parentProjectId: parent.id, deliverable: "A week of footage, cut" });
+    const given = await ctx.services.projects.patch(company.id, old.id, { parentProjectId: parent.id });
+    expect(given).toMatchObject({ parentProjectId: parent.id });
     expect((await ctx.services.projects.patch(company.id, old.id, { parentProjectId: null })).parentProjectId).toBeNull();
 
     await expect(ctx.services.projects.patch(company.id, old.id, { parentProjectId: child.id })).rejects.toMatchObject({ status: 400 });
@@ -190,7 +169,7 @@ describe("the temps go when their project closes", () => {
   async function aProjectWithATemp(companyId: string, over: { lead?: Actor | null } = {}) {
     const project = await ctx.services.projects.create(
       companyId,
-      ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", status: "active", deliverable: "Ten pitches sent and three replies read", ...(over.lead === undefined ? {} : { lead: over.lead }) }),
+      ProjectCreate.parse({ key: "PTB", name: "Pitch the ten brands", status: "active", ...(over.lead === undefined ? {} : { lead: over.lead }) }),
     );
     const temp = await hired(companyId, { role: "general", name: "Pitch Hand", hiredForProjectId: project.id });
     const todo = (await createTask(ctx, companyId, { title: "Pitch brand one", projectId: project.id, assignee: { kind: "agent", id: temp.id }, status: "todo" })) as Task;

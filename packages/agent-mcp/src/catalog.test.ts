@@ -4,13 +4,12 @@ import { CATALOG, CLAIMS, liveTools } from "./catalog";
 describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
-      "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project", "list_goals", "get_goal",
+      "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
       "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "raise_decision", "get_decisions", "get_approval_context",
       "request_credential", "request_access",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
-      "record_fact", "record_assumption", "resolve_assumption", "amend_key_result", "report_key_result",
-      "create_project", "attach_deliverable",
+      "create_project",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -73,26 +72,23 @@ describe("tool catalog", () => {
   });
 
   /**
-   * P10c R13. The walk on 2026-10-24 opened four projects through this tool — named after metrics, no dates, no
-   * deliverable — and twenty-eight tasks went into them in one evening. The tool now asks for the three fields
-   * that make a project finishable, and says what a deliverable is, because a model that is told "a project" with
-   * no end makes a folder.
+   * P10c R13. The walk on 2026-10-24 opened four projects through this tool — named after metrics, with no dates —
+   * and twenty-eight tasks went into them in one evening. The tool now asks for the fields that make a project
+   * finishable, because a model that is told "a project" with no end makes a folder.
    */
-  it("create_project asks for a deliverable and both dates, and says to name the deliverable as a thing", async () => {
+  it("create_project asks for a start date and says a project is bounded work", async () => {
     const create = CATALOG.find((t) => t.name === "create_project")!;
     expect(create.stub).toBeUndefined();
     expect(create.claims).toEqual(["delegation:tasks:create"]);
-    expect(Object.keys(create.input).sort()).toEqual(["deliverable", "goalId", "key", "keyResultId", "leadAgentId", "name", "parentProjectId", "startDate", "targetDate"]);
+    expect(Object.keys(create.input).sort()).toEqual(["key", "leadAgentId", "name", "parentProjectId", "startDate", "targetDate"]);
     expect(create.description).toMatch(/bounded piece of work/i);
-    expect(create.description).toMatch(/not as an activity/i);
 
     const input = z.object(create.input);
     // A name alone is what the walk sent: it is no longer a project.
     expect(input.safeParse({ name: "Production" }).success).toBe(false);
-    expect(input.safeParse({ name: "Production", deliverable: "A week of footage, cut", startDate: "2026-10-24", targetDate: "2026-11-21" }).success).toBe(true);
-    // A deliverable the model left blank, and a date that is not one, never reach the server.
-    expect(input.safeParse({ name: "Production", deliverable: "", startDate: "2026-10-24", targetDate: "2026-11-21" }).success).toBe(false);
-    expect(input.safeParse({ name: "Production", deliverable: "A week of footage, cut", startDate: "next Friday", targetDate: "2026-11-21" }).success).toBe(false);
+    expect(input.safeParse({ name: "Production", startDate: "2026-10-24", targetDate: "2026-11-21" }).success).toBe(true);
+    // A date that is not one never reaches the server.
+    expect(input.safeParse({ name: "Production", startDate: "next Friday", targetDate: "2026-11-21" }).success).toBe(false);
 
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
@@ -100,37 +96,14 @@ describe("tool catalog", () => {
       return {};
     }) as Parameters<typeof create.call>[1];
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await create.call(input.parse({ name: "Pitch the ten brands", deliverable: "Ten pitches sent and three replies read", startDate: "2026-10-24", targetDate: "2026-11-21" }), api, env);
+    await create.call(input.parse({ name: "Pitch the ten brands", startDate: "2026-10-24", targetDate: "2026-11-21" }), api, env);
     expect(calls).toEqual([
       {
         method: "POST",
         path: "/api/v1/agents/me/projects",
-        body: { name: "Pitch the ten brands", deliverable: "Ten pitches sent and three replies read", startDate: "2026-10-24", targetDate: "2026-11-21" },
+        body: { name: "Pitch the ten brands", startDate: "2026-10-24", targetDate: "2026-11-21" },
       },
     ]);
-  });
-
-  /**
-   * P11d D4: the route exists, and a model reaches a route only through this catalog. The description carries the
-   * two rules a model cannot read off the schema: the lead attaches, and the first attach wins.
-   */
-  it("attach_deliverable needs no claim, writes, and says the lead attaches once", async () => {
-    const attach = CATALOG.find((t) => t.name === "attach_deliverable")!;
-    expect(attach.stub).toBeUndefined();
-    expect(attach.claims).toEqual([]);
-    expect(attach.sideEffect).toBe("write");
-    expect(Object.keys(attach.input).sort()).toEqual(["artifactId", "projectId"]);
-    expect(attach.description).toContain("you lead");
-    expect(attach.description).toContain("The first attach wins");
-
-    const calls: { method: string; path: string; body: unknown }[] = [];
-    const api = (async (method: string, path: string, body?: unknown) => {
-      calls.push({ method, path, body });
-      return {};
-    }) as Parameters<typeof attach.call>[1];
-    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await attach.call(z.object(attach.input).parse({ projectId: "p1", artifactId: "a1" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/projects/p1/deliverable", body: { artifactId: "a1" } }]);
   });
 
   /** P10c R20: a temp is an agent hired for one project; the tool is where the Chief says which project. */
@@ -262,13 +235,13 @@ describe("the supervisor's read tools (P7)", () => {
     await call("company_status", {});
     await call("task_history", { taskId: "t9" });
     await call("run_transcript", { runId: "r9", from: 40 });
-    await call("plan_tree", { goalId: "g1" });
+    await call("plan_tree", { taskId: "t9" });
     await call("supervisor_log", {});
     expect(calls.map((c) => c.path)).toEqual([
       "/api/v1/agents/me/supervision/company",
       "/api/v1/agents/me/supervision/tasks/t9/history",
       "/api/v1/agents/me/supervision/runs/r9/transcript?from=40&limit=500",
-      "/api/v1/agents/me/supervision/plan?goalId=g1",
+      "/api/v1/agents/me/supervision/plan?taskId=t9",
       "/api/v1/agents/me/supervision/log?limit=100",
     ]);
     expect(calls.every((c) => c.method === "GET")).toBe(true);

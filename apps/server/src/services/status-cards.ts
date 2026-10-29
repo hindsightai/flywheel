@@ -47,7 +47,6 @@ export function createStatusCardService(deps: StatusCardServiceDeps) {
     if (query.statuses.length > 0) conditions.push(inArray(tasks.status, query.statuses));
     if (query.assigneeId) conditions.push(eq(tasks.assigneeId, query.assigneeId));
     if (query.projectId) conditions.push(eq(tasks.projectId, query.projectId));
-    if (query.goalId) conditions.push(eq(tasks.goalId, query.goalId));
     if (query.blockedOnly) conditions.push(isNotNull(tasks.blockedReasonCode));
     const rows = await db
       .select({ id: tasks.id, identifier: tasks.identifier, status: tasks.status, title: tasks.title, assigneeId: tasks.assigneeId, blockedReasonCode: tasks.blockedReasonCode })

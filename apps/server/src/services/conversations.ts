@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { agents, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type { Task, User } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError } from "../errors";
@@ -15,8 +15,8 @@ export interface ConversationServiceDeps {
 
 /**
  * What makes a task a conversation: the agent, the person, and whose move it is (`waiting` for the agent's). One
- * write, on the caller's executor, so `open` and P10a's onboarding (which opens the Chief's conversation inside its
- * own transaction) set the triple the same way. The unique index on the pair is what refuses a second conversation.
+ * write, on the caller's executor, so every caller sets the triple the same way. The unique index on the pair is
+ * what refuses a second conversation.
  */
 export async function markConversation(executor: Executor, taskId: string, agentId: string, userId: string): Promise<void> {
   await executor.update(tasks).set({ conversationAgentId: agentId, conversationUserId: userId, conversationState: "waiting" }).where(eq(tasks.id, taskId));
@@ -109,7 +109,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
           assignee: { kind: "agent", id: agent.id },
           projectId: null,
           parentTaskId: null,
-          goalId: null,
           dueDate: null,
         },
         { kind: "user", id: user.id },
@@ -131,18 +130,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     /**
      * The board-room conversation: the same thing, with whoever runs the company.
      *
-     * No code of its own, which is the point. A company that started with a Chief of Staff (P10a) talks to her; one
-     * from before that talks to its CEO. The oldest active one of the preferred role, so the answer is stable.
+     * No code of its own, which is the point. The oldest active CEO, so the answer is stable.
      */
     async board(companyId: string, user: Pick<User, "id">): Promise<Task> {
       await requireEnabled();
       const candidates = await db
         .select()
         .from(agents)
-        .where(and(eq(agents.companyId, companyId), inArray(agents.role, ["chief_of_staff", "ceo"]), eq(agents.status, "active")))
+        .where(and(eq(agents.companyId, companyId), eq(agents.role, "ceo"), eq(agents.status, "active")))
         .orderBy(agents.id);
-      const head = candidates.find((agent) => agent.role === "chief_of_staff") ?? candidates.find((agent) => agent.role === "ceo");
-      if (!head) throw new NotFoundError("This company has no Chief of Staff or CEO to talk to");
+      const head = candidates[0];
+      if (!head) throw new NotFoundError("This company has no CEO to talk to");
       return this.open(companyId, head.slug, user);
     },
 

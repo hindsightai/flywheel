@@ -173,7 +173,7 @@ describe("announcements", () => {
 
 describe("following things", () => {
   it("starts with nothing followed, because following is opt-in", async () => {
-    expect(await get("/resource-memberships/me")).toEqual({ projects: [], agents: [], goals: [] });
+    expect(await get("/resource-memberships/me")).toEqual({ projects: [], agents: [] });
   });
 
   it("follows and unfollows one thing at a time", async () => {

@@ -187,7 +187,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
 
     /**
      * P7: the rules cannot resolve what they are about to list; they wake the supervisor agent with it. Per company
-     * with an active supervising agent (P10a D6: the `supervisor` or `chief_of_staff` role, whatever its preset): Needs-you stalls older than `pageAfterMinutes` with no operator
+     * with an active supervising agent (the `supervisor` role, whatever its preset): Needs-you stalls older than `pageAfterMinutes` with no operator
      * activity since; tasks whose last three runs moved nothing; agents in error that long; live runs silent for
      * ten minutes. One wake per company per `60 / maxRunsPerHour` minutes, at most twenty stalls, a task not listed
      * twice in an hour. A company with no supervisor is left exactly as P3 left it.

@@ -1,7 +1,7 @@
 import { agentApiKeys, sessions, userCredentials } from "@hindsight-os/db";
 import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult } from "@hindsight-os/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createCompany, createGoal, createProject, createTask, hireAgent } from "../test/fixtures";
+import { createCompany, createProject, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -30,9 +30,8 @@ async function richCompany() {
   const labelRes = await ctx.request("POST", `/api/v1/companies/${companyId}/labels`, { name: "Urgent", color: "danger" });
   expect(labelRes.status, await labelRes.clone().text()).toBe(201);
   const label = await labelRes.json();
-  const goal = await createGoal(ctx, companyId, { title: "Ship it", slug: "ship-it", owner: { kind: "agent", id: ceo.id } });
-  const project = await createProject(ctx, companyId, { key: "OPS", name: "Operations", goalId: goal.id, lead: { kind: "agent", id: ceo.id } });
-  const parent = await createTask(ctx, companyId, { title: "Plan the launch", description: "Everything before day one.", projectId: project.id, assignee: { kind: "agent", id: writer.id }, priority: 2, goalId: goal.id });
+  const project = await createProject(ctx, companyId, { key: "OPS", name: "Operations", lead: { kind: "agent", id: ceo.id } });
+  const parent = await createTask(ctx, companyId, { title: "Plan the launch", description: "Everything before day one.", projectId: project.id, assignee: { kind: "agent", id: writer.id }, priority: 2 });
   const child = await createTask(ctx, companyId, { title: "Write the announcement", parentTaskId: parent.id, projectId: project.id });
   await ctx.request("PUT", `/api/v1/companies/${companyId}/tasks/${parent.id}/labels`, { labelIds: [label.id] });
   await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${parent.id}/comments`, { body: "Start with the audience." });
@@ -76,7 +75,7 @@ describe("export", () => {
   });
 
   it("carries everything the company defines, under slugs and keys rather than ids", () => {
-    expect(exported.counts).toEqual({ labels: 1, agents: 2, skills: 1, goals: 1, projects: 1, tasks: 2, comments: 1, routines: 1, pipelines: 1, documents: 1 });
+    expect(exported.counts).toEqual({ labels: 1, agents: 2, skills: 1, projects: 1, tasks: 2, comments: 1, routines: 1, pipelines: 1, documents: 1 });
     expect(bundle.schema).toBe("hindsight-company-bundle/1");
     expect(bundle.company).toMatchObject({ name: "Acme", slug: "acme" });
     expect(bundle.agents.map((a) => [a.slug, a.reportsToSlug, a.skillSlugs])).toEqual([
@@ -84,13 +83,13 @@ describe("export", () => {
       ["wren", "ada", ["house-style"]],
     ]);
     const plan = bundle.tasks.find((t) => t.title === "Plan the launch")!;
-    expect(plan).toMatchObject({ assigneeSlug: "wren", projectKey: "OPS", goalSlug: "ship-it", labels: ["Urgent"], priority: 2 });
+    expect(plan).toMatchObject({ assigneeSlug: "wren", projectKey: "OPS", labels: ["Urgent"], priority: 2 });
     expect(plan.comments).toEqual([expect.objectContaining({ body: "Start with the audience.", authorSlug: null })]);
     expect(bundle.tasks.find((t) => t.title === "Write the announcement")?.parentIdentifier).toBe(plan.identifier);
     expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", projectKey: "OPS", triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
     expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done", requiresApproval: true }] });
     expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind." }]);
-    expect(bundle.projects[0]).toMatchObject({ key: "OPS", goalSlug: "ship-it", leadSlug: "ada" });
+    expect(bundle.projects[0]).toMatchObject({ key: "OPS", leadSlug: "ada" });
     // Beyond the provenance line, nothing in the bundle is an id of this instance: every reference is a slug or a key.
     expect(bundle.source.companyId).toBe(companyId);
     expect(JSON.stringify({ ...bundle, source: null })).not.toContain(companyId);

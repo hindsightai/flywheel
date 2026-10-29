@@ -6,10 +6,8 @@ describe("claims", () => {
       [
         "api:call", "api:discover", "cases:read", "cases:write", "company:admin",
         "delegation:agents:create", "delegation:tasks:assign", "delegation:tasks:create", "dependencies:write",
-        "discovery:agents:read", "discovery:goals:read", "discovery:projects:read", "discovery:tasks:read",
-        "evidence:write",
+        "discovery:agents:read", "discovery:projects:read", "discovery:tasks:read",
         "governance:approvals:comment", "governance:approvals:decide", "governance:approvals:read", "governance:approvals:request",
-        "objectives:write", "org:propose",
         "portability:export", "routines:read", "routines:write", "secrets:metadata:read", "secrets:values:read",
         "supervision:act", "supervision:read",
         "tools:read", "tools:request", "tools:use",
@@ -25,16 +23,6 @@ describe("claims", () => {
     // P7: a supervisor is a standard agent that may also see the company and act on it.
     expect(PRESET_CLAIMS.supervisor).toEqual([...PRESET_CLAIMS.standard, "supervision:read", "supervision:act"]);
     expect(PRESET_CLAIMS.supervisor).not.toContain("governance:approvals:decide");
-  });
-
-  it("gives the chief of staff the supervisor's claims, the two desk claims, and the right to ask for an account", () => {
-    const chief = new Set(PRESET_CLAIMS.chief_of_staff);
-    for (const claim of PRESET_CLAIMS.supervisor) expect(chief.has(claim)).toBe(true);
-    expect(chief.has("objectives:write")).toBe(true);
-    expect(chief.has("org:propose")).toBe(true);
-    // A platform number is unmeasured until its account is connected, so asking for one is part of the job.
-    expect(chief.has("tools:request")).toBe(true);
-    expect(new Set(PRESET_CLAIMS.standard).has("tools:request")).toBe(false);
   });
 
   it("adds extras and removes revocations, ignoring unknown strings", () => {

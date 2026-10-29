@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { agent, api, blocked, cmo, comment, company, goal, ids, liveRun, me, project, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
+import { agent, api, blocked, cmo, comment, company, ids, liveRun, me, project, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -32,7 +32,6 @@ const shared = (): MockRoute[] => [
   { path: `${base}/tasks/${ids.task1}/thread`, body: thread() },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: `${base}/projects`, body: { items: [project()] } },
-  { path: `${base}/goals`, body: { items: [goal()] } },
   { path: api("/me"), body: me() },
   { method: "PUT", path: `${base}/tasks/${ids.task1}/read`, status: 204 },
   { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [], nextCursor: null } },

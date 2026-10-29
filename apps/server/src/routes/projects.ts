@@ -33,7 +33,7 @@ const createProjectRoute = createRoute({
   responses: {
     201: projectJson("Created"),
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company, lead, or goal not found"),
+    404: errorResponse("Company or lead not found"),
     409: errorResponse("Key in use or equal to the company task key"),
   },
 });
@@ -56,7 +56,7 @@ const patchRoute = createRoute({
   responses: {
     200: projectJson("Updated"),
     400: errorResponse("Validation failed"),
-    404: errorResponse("Project, lead, or goal not found"),
+    404: errorResponse("Project or lead not found"),
   },
 });
 

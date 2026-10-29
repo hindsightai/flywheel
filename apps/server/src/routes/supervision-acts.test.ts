@@ -232,17 +232,17 @@ describe("memory", () => {
 describe("raising one agent's budget", () => {
   it("gives the agent what the company budget has room for, and refuses more", async () => {
     const c = (await createCompany(ctx, { name: "Headroom", slug: "headroom" })) as { id: string };
-    const chief = (await hireAgent(ctx, c.id, { role: "chief_of_staff", name: "Chief", trustPreset: "chief_of_staff" })) as { id: string; apiKey: { token: string } };
-    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: chief.id })) as { id: string };
+    const supervisorAgent = (await hireAgent(ctx, c.id, { role: "supervisor", name: "Nia Brand", trustPreset: "supervisor" })) as { id: string; apiKey: { token: string } };
+    const hire = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: supervisorAgent.id })) as { id: string };
     await ctx.request("PUT", `/api/v1/companies/${c.id}/budgets`, { scopeKind: "company", scopeId: c.id, amountCents: 250_000 });
     await ctx.request("PUT", `/api/v1/companies/${c.id}/budgets`, { scopeKind: "agent", scopeId: hire.id, amountCents: 500 });
 
-    const raised = await ctx.request("POST", `/api/v1/agents/me/supervision/agents/${hire.id}/budget`, { amountCents: 100_000, reason: "It stopped mid-draft and the company has money." }, asAgent(chief.apiKey.token));
+    const raised = await ctx.request("POST", `/api/v1/agents/me/supervision/agents/${hire.id}/budget`, { amountCents: 100_000, reason: "It stopped mid-draft and the company has money." }, asAgent(supervisorAgent.apiKey.token));
     expect(raised.status).toBe(200);
     const policies = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/budgets`)).json()).policies as { scopeKind: string; scopeId: string; amountCents: number }[];
     expect(policies.find((p) => p.scopeKind === "agent" && p.scopeId === hire.id)?.amountCents).toBe(100_000);
 
-    const tooMuch = await ctx.request("POST", `/api/v1/agents/me/supervision/agents/${hire.id}/budget`, { amountCents: 300_000, reason: "More than the company has." }, asAgent(chief.apiKey.token));
+    const tooMuch = await ctx.request("POST", `/api/v1/agents/me/supervision/agents/${hire.id}/budget`, { amountCents: 300_000, reason: "More than the company has." }, asAgent(supervisorAgent.apiKey.token));
     expect(tooMuch.status).toBe(400);
   });
 });

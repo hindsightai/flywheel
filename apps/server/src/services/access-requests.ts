@@ -115,19 +115,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return made;
   }
 
-  /** The decision in the words the Chief reads. A note is appended, never substituted: the decision itself is the first sentence. */
-  function sentenceFor(
-    input: AccessRequestDecide,
-    account: string,
-    connectionName: string | null,
-  ): string {
-    const head =
-      input.status === "connected"
-        ? `Connected ${account} as ${connectionName ?? "a connection"}.`
-        : `Not connecting ${account}.`;
-    return input.note ? `${head} ${input.note}` : head;
-  }
-
   return {
     /**
      * The agent door. One open ask per account: a second pending ask for the same account is the same question

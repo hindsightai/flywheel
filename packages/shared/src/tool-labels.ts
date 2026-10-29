@@ -1,6 +1,6 @@
 /**
- * What a tool call reads as in a thread or a transcript. The model sees `mcp__hindsight_os__hos_list_goals`; the
- * person reading the run should see "Listed the goals". One sentence per tool the company offers, one per browser
+ * What a tool call reads as in a thread or a transcript. The model sees `mcp__hindsight_os__hos_list_tasks`; the
+ * person reading the run should see "Listed the tasks". One sentence per tool the company offers, one per browser
  * action, one per tool a coding harness brings of its own; a connection's tool names the connection; anything
  * else is humanised rather than shown raw.
  */
@@ -18,8 +18,6 @@ const COMPANY: Record<string, string> = {
   list_document_revisions: "Read a document's revisions",
   list_projects: "Listed the projects",
   get_project: "Read a project",
-  list_goals: "Listed the goals",
-  get_goal: "Read a goal",
   create_task: "Created a task",
   update_task: "Updated a task",
   checkout_task: "Checked out a task",
@@ -55,17 +53,7 @@ const COMPANY: Record<string, string> = {
   force_release: "Force-released a task",
   raise_budget: "Raised a budget",
   record_finding: "Recorded a finding",
-  draft_okr_tree: "Put the objective tree on the desk",
-  start_decomposition: "Started the breakdown",
-  set_shape: "Changed the shape of the company",
-  mark_okr_agreed: "Marked the objective agreed",
-  propose_team: "Proposed a team",
-  record_fact: "Recorded a fact",
-  record_assumption: "Recorded an assumption",
-  resolve_assumption: "Resolved an assumption",
-  report_key_result: "Reported a key result",
   create_project: "Created a project",
-  attach_deliverable: "Attached the deliverable",
   api_request: "Called the API",
 };
 
@@ -122,7 +110,7 @@ export interface ToolCallDescription {
 const humanize = (name: string): string => name.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 const titleCase = (words: string): string => words.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 
-/** `mcp__hindsight_os__hos_list_goals` → `list_goals`; `hos_notion__search_pages` → `notion__search_pages`. */
+/** `mcp__hindsight_os__hos_list_tasks` → `list_tasks`; `hos_notion__search_pages` → `notion__search_pages`. */
 export function bareToolName(raw: string): string {
   const withoutServer = raw.replace(/^mcp__[^_]+(?:_[^_]+)*?__(?=hos_)/, "").replace(/^mcp__[A-Za-z0-9-]+__/, "");
   return withoutServer.replace(/^hos_/, "");

@@ -6,15 +6,9 @@ import { renderWithProviders } from "@/test/render";
 import { InstanceSettingsPage } from "./instance-settings-page";
 
 const GENERAL = { censorUsernameInLogs: false, backupRetention: 14, executionMode: "any" as const };
+/** Still the API's answer: the shared schema carries the flags that are not shown. */
 const EXPERIMENTAL = {
   enableAgentChat: false,
-  enableBoardChat: false,
-  enableStatusCards: false,
-  enableDecisions: false,
-  enableRoutines: false,
-  enablePipelines: false,
-  enableSkills: false,
-  enablePlugins: false,
 };
 const LIFECYCLE = {
   drain: { draining: false, since: null, reason: null, inFlight: 0 },
@@ -68,13 +62,13 @@ describe("InstanceSettingsPage", () => {
     expect(screen.queryByRole("button", { name: "Start draining" })).toBeNull();
   });
 
-  it("turns one flag on without touching the others", async () => {
-    const calls = mockFetch(routes([{ method: "PATCH", path: api("/instance/settings/experimental"), body: { ...EXPERIMENTAL, enableDecisions: true } }]));
+  it("names only the flag that was clicked in the patch", async () => {
+    const calls = mockFetch(routes([{ method: "PATCH", path: api("/instance/settings/experimental"), body: { ...EXPERIMENTAL, enableAgentChat: true } }]));
     renderWithProviders(<InstanceSettingsPage />);
-    await userEvent.click(await screen.findByRole("switch", { name: "Decision inbox and queues" }));
+    await userEvent.click(await screen.findByRole("switch", { name: "Chat with an agent directly" }));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
-    // The patch names exactly the flag that was clicked: a body carrying all eight would erase the rest.
-    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ enableDecisions: true });
+    // A body carrying every flag would erase the rest.
+    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ enableAgentChat: true });
   });
 
   /** An absent panel reads as a missing feature; an empty one reads as an answer. */

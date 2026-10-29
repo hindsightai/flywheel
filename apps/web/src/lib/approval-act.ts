@@ -11,8 +11,7 @@ import type { ApprovalSubject } from "@hindsight-os/shared";
  * agent wrote and the subject is what the server will act on.
  *
  * Returns the message key and its values, so the copy stays in `en.json` and this stays testable. `null` means
- * there is nothing honest to say: an unrenderable subject, or a team proposal, whose own sentence and itemised
- * list already name the act and would only be repeated here.
+ * there is nothing honest to say, because the subject is unrenderable.
  */
 export interface ApprovalAct {
   key: string;
@@ -38,13 +37,10 @@ export function approvalAct(subject: ApprovalSubject, formatAt: (iso: string) =>
       return { key: "act.taskAction", values: { action: subject.action, identifier: subject.taskIdentifier } };
     case "hire":
       return { key: "act.hire", values: { name: subject.name, title: subject.title } };
-    case "budget_override":
-      return { key: `act.budget.${subject.windowKind}`, values: { scope: subject.scopeName } };
     case "tool_call":
       // A destructive call gets its own sentence, because "cannot be undone" is the whole of what the operator
       // needs and a badge in a card is not a sentence.
       return { key: subject.riskLevel === "destructive" ? "act.toolCallDestructive" : "act.toolCall", values: { tool: subject.toolName, connection: subject.connectionName } };
-    case "org_proposal":
     case "unrenderable":
       return null;
   }

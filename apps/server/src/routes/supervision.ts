@@ -28,7 +28,7 @@ const r = {
   company: createRoute({ method: "get", path: "/api/v1/agents/me/supervision/company", tags, summary: "The company in one call: agents, open tasks oldest-stall first, live runs, what the rules already did", responses: { 200: json("The view", CompanySupervisionView), ...refused } }),
   history: createRoute({ method: "get", path: "/api/v1/agents/me/supervision/tasks/{id}/history", tags, summary: "Everything that happened on one task, oldest first", request: { params: IdParam }, responses: { 200: json("History", TaskHistory), ...refused } }),
   transcript: createRoute({ method: "get", path: "/api/v1/agents/me/supervision/runs/{id}/transcript", tags, summary: "A run as a model reads it: the conversation and the tool calls, and the tail of its output", request: { params: IdParam, query: z.object({ from: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(500).default(500) }) }, responses: { 200: json("Transcript", RunTranscript), ...refused } }),
-  plan: createRoute({ method: "get", path: "/api/v1/agents/me/supervision/plan", tags, summary: "What each part of a plan was asked and produced, down from a task or a goal", request: { query: z.object({ taskId: z.uuid().optional(), goalId: z.uuid().optional() }) }, responses: { 200: json("Plan", PlanTree), ...refused } }),
+  plan: createRoute({ method: "get", path: "/api/v1/agents/me/supervision/plan", tags, summary: "What each part of a plan was asked and produced, down from a task", request: { query: z.object({ taskId: z.uuid().optional() }) }, responses: { 200: json("Plan", PlanTree), ...refused } }),
   // The acts. Each needs supervision:act and stays within the operator's limits and choices.
   wake: createRoute({ method: "post", path: "/api/v1/agents/me/supervision/wake", tags, summary: "Wake an agent with instructions it reads at the top of its brief", request: { ...body(WakeAgentBody) }, responses: { 200: json("Recorded", SupervisionAct), ...actRefused } }),
   pause: createRoute({ method: "post", path: "/api/v1/agents/me/supervision/agents/{id}/pause", tags, summary: "Pause an agent (as the supervisor; the operator's own pause is untouched)", request: { params: IdParam, ...body(AgentReasonBody) }, responses: { 200: json("Recorded", SupervisionAct), ...actRefused } }),
@@ -73,8 +73,8 @@ export function supervisionRoutes(deps: SupervisionRouteDeps) {
   });
   app.openapi(r.plan, async (c) => {
     const p = await reader(c);
-    const { taskId, goalId } = c.req.valid("query");
-    return c.json(await deps.supervision.planTree(p.companyId, { taskId, goalId }), 200);
+    const { taskId } = c.req.valid("query");
+    return c.json(await deps.supervision.planTree(p.companyId, { taskId }), 200);
   });
   app.openapi(r.log, async (c) => {
     const p = await reader(c);

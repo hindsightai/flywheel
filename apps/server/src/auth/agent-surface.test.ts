@@ -63,15 +63,12 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("POST", "/api/v1/agents/me/tasks")).toBe(true);
     expect(isAgentAllowed("GET", "/api/v1/agents/me")).toBe(true);
     expect(isAgentAllowed("PUT", `/api/v1/agents/me/tasks/${ID}/dependencies`)).toBe(true);
-    // P10b: a project an agent opens for the work that moves one key result rides the same door.
+    // P10b: a project an agent opens rides the same door.
     expect(isAgentAllowed("POST", "/api/v1/agents/me/projects")).toBe(true);
   });
 
   it("matches a slot only where a real id would stand, so a static segment behind one is still the operator's", () => {
-    // `goals/tree` and `tasks/by-identifier/X` sit where an id does; neither is on the list, and neither leaks through it.
-    expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/goals/${ID}`)).toBe(true);
-    expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/goals/tree`)).toBe(false);
-    expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/goals/by-slug/launch`)).toBe(false);
+    // `tasks/by-identifier/X` sits where an id does; it is not on the list, and it does not leak through one.
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tasks/by-identifier`)).toBe(false);
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/documents/${ID}/revisions/2`)).toBe(true);
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/documents/${ID}/revisions/latest`)).toBe(false);

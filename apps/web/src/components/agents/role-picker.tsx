@@ -5,10 +5,10 @@ import { AGENT_ROLES, AgentRole } from "@hindsight-os/shared";
 import { cn, RadioGroup, RadioGroupItem } from "@hindsight-os/ui";
 
 /**
- * P10a: the Chief of Staff is not offered. There is one per company and onboarding hires her; `agents.roles.chief_of_staff`
+ * Every role the product knows is offered.
  * stays in the catalogue so her role still reads as a label everywhere she is shown.
  */
-const OFFERED_ROLES = AGENT_ROLES.filter((role) => role !== "chief_of_staff");
+const OFFERED_ROLES = AGENT_ROLES;
 
 /**
  * One preset tile per role a hand hire can make. Each radio is named by its label alone (aria-labelledby) and described

@@ -38,22 +38,14 @@ export type InstanceGeneralSettings = z.infer<typeof InstanceGeneralSettings>;
  */
 export const InstanceExperimentalSettings = z
   .object({
-    /** W7: a direct chat with one agent, as a task carrying a conversation. */
+    /**
+     * W7: a direct chat with one agent, as a task carrying a conversation.
+     *
+     * The only flag here that anything reads. Seven others sat beside it, each drawn as a switch on the instance
+     * page, and not one had a reader: routines, skills and pipelines were live whatever their switch said. A
+     * control that changes nothing is worse than no control.
+     */
     enableAgentChat: z.boolean(),
-    /** W6: the board-room chat and the artifact gallery. */
-    enableBoardChat: z.boolean(),
-    /** W8: status cards and the written summaries over them. */
-    enableStatusCards: z.boolean(),
-    /** W9: the decision inbox and its queues. */
-    enableDecisions: z.boolean(),
-    /** W10: routines — scheduled and triggered work. */
-    enableRoutines: z.boolean(),
-    /** W11: cases and the pipelines they move through. */
-    enablePipelines: z.boolean(),
-    /** W12: skills, their studio, and git-backed sources. */
-    enableSkills: z.boolean(),
-    /** W13: plugins, their pages and their jobs. */
-    enablePlugins: z.boolean(),
   })
   .meta({ id: "InstanceExperimentalSettings" });
 export type InstanceExperimentalSettings = z.infer<typeof InstanceExperimentalSettings>;
@@ -142,7 +134,7 @@ export type CloudStackList = z.infer<typeof CloudStackList>;
  * The defaults, written out rather than attached to the fields with `.default()`.
  *
  * Two reasons, both found the hard way. A Zod field carrying a default still supplies it through `.partial()`,
- * so `PatchInstanceExperimentalSettings.parse({ enableDecisions: true })` would return *every* flag with its
+ * so `PatchInstanceExperimentalSettings.parse({ enableAgentChat: true })` would return *every* flag with its
  * default — and merging that over the stored object silently turns off everything the operator had turned on.
  * And `.catch()`, which would give the leniency these need, has no OpenAPI representation at all, so the
  * document this package generates refuses to build.
@@ -151,16 +143,7 @@ export type CloudStackList = z.infer<typeof CloudStackList>;
  */
 export const INSTANCE_GENERAL_DEFAULTS: InstanceGeneralSettings = { censorUsernameInLogs: false, backupRetention: 14, executionMode: "any" };
 
-export const INSTANCE_EXPERIMENTAL_DEFAULTS: InstanceExperimentalSettings = {
-  enableAgentChat: false,
-  enableBoardChat: false,
-  enableStatusCards: false,
-  enableDecisions: false,
-  enableRoutines: false,
-  enablePipelines: false,
-  enableSkills: false,
-  enablePlugins: false,
-};
+export const INSTANCE_EXPERIMENTAL_DEFAULTS: InstanceExperimentalSettings = { enableAgentChat: false };
 
 /**
  * One stored object, read leniently: each field on its own, a bad value falling back to its default.

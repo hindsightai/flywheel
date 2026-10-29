@@ -1141,7 +1141,6 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         assignee: { kind: "agent", id: endpoint.agentId },
         projectId: null,
         parentTaskId: null,
-        goalId: null,
         dueDate: null,
       },
       speaker.actor,

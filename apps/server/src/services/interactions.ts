@@ -91,7 +91,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           assignee: suggestion.assignee,
           projectId: suggestion.projectId,
           parentTaskId: row.taskId,
-          goalId: null,
           dueDate: null,
         },
         author,

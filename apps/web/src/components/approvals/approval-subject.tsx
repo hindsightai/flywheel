@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import type { Approval, ApprovalDetail } from "@hindsight-os/shared";
 import { Badge, Card } from "@hindsight-os/ui";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { approvalAct } from "@/lib/approval-act";

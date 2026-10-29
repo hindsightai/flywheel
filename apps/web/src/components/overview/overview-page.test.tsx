@@ -92,7 +92,7 @@ describe("OverviewPage", () => {
 
   it("offers Hire agent and Create task from the empty feed and opens each dialog in place", async () => {
     const user = userEvent.setup();
-    mockFetch([...routes(overview({ recentActivity: [], recentRuns: [], moreRuns: 0 })), { path: `${base}/goals`, body: { items: [] } }]);
+    mockFetch([...routes(overview({ recentActivity: [], recentRuns: [], moreRuns: 0 }))]);
     renderWithProviders(<OverviewPage />, { company: company() });
     expect(await screen.findByText("No activity yet")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Agents" })).toBeNull();

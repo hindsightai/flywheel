@@ -26,8 +26,8 @@ export async function findUserById(db: Executor, id: string): Promise<User | nul
 }
 
 /**
- * The display names of the users named, by id, in one query. P10b: a goal tree may be owned by people as well as
- * agents, and a reader of the whole tree cannot look an owner up a node at a time.
+ * The display names of the users named, by id, in one query. Work may be owned by people as well as agents, and
+ * a reader of a whole list cannot look an owner up a row at a time.
  */
 export async function listUserNames(db: Executor, ids: readonly string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();

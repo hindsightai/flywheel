@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { api, cmo, company, goal, ids, me, project, writer } from "@/test/fixtures";
+import { api, cmo, company, ids, me, project, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ProjectsPage } from "./projects-page";
@@ -9,7 +9,6 @@ import { ProjectsPage } from "./projects-page";
 const base = api(`/companies/${ids.company}`);
 const routes = (items = [project()]): MockRoute[] => [
   { path: `${base}/projects`, body: { items } },
-  { path: `${base}/goals`, body: { items: [goal()] } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: api("/me"), body: me() },
 ];
@@ -28,21 +27,20 @@ describe("ProjectsPage", () => {
     expect(await screen.findByText("No projects yet")).toBeInTheDocument();
   });
 
-  it("lists key, name, status, goal, lead, and target", async () => {
+  it("lists key, name, status, lead, and target", async () => {
     mockFetch(routes());
     renderWithProviders(<ProjectsPage />, { company: company() });
     const row = (await screen.findByRole("link", { name: "OPS" })).closest("tr") as HTMLTableRowElement;
     expect(screen.getByRole("link", { name: "OPS" })).toHaveAttribute("href", `/c/acme/projects/${ids.project}`);
     expect(within(row).getByRole("link", { name: "Operations" })).toBeInTheDocument();
     expect(within(row).getByText("Active")).toBeInTheDocument();
-    expect(await within(row).findByRole("link", { name: "Launch video 1" })).toHaveAttribute("href", "/c/acme/goals/video-1");
     expect(await within(row).findByText("Casey Morgan")).toBeInTheDocument();
     expect(within(row).getByText("—")).toBeInTheDocument();
   });
 
   it("creates a project with a key derived from the name", async () => {
     const user = userEvent.setup();
-    const calls = mockFetch([...routes([]), { method: "POST", path: `${base}/projects`, body: project({ key: "OPERAT", goalId: null, lead: null }) }]);
+    const calls = mockFetch([...routes([]), { method: "POST", path: `${base}/projects`, body: project({ key: "OPERAT", lead: null }) }]);
     renderWithProviders(<ProjectsPage />, { company: company() });
     await user.click(await screen.findByRole("button", { name: "Create project" }));
     const dialog = await screen.findByRole("dialog", { name: "Create project" });
@@ -55,7 +53,7 @@ describe("ProjectsPage", () => {
     await user.type(within(dialog).getByLabelText("Key"), "operat");
     await user.click(within(dialog).getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Operations created"));
-    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ key: "OPERAT", name: "Operations", summary: "", goalId: null, lead: null });
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ key: "OPERAT", name: "Operations", summary: "", lead: null });
   });
 
   it("shows the server's duplicate-key conflict on the key field and clears it when the key changes", async () => {

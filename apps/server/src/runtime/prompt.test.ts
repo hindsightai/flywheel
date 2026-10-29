@@ -4,7 +4,6 @@ const base = {
   agent: { name: "Wren", slug: "wren", title: "Writer", charter: "# Charter\nBe brief." },
   company: { name: "Acme" },
   task: { identifier: "ACME-7", title: "Write the hook", description: "Open with the offer.", status: "in_progress" as const, priority: 2, parent: { identifier: "ACME-1", title: "Launch video" }, children: [{ identifier: "ACME-8", title: "Draft", status: "todo" as const }] },
-  goal: { title: "Launch video 1", slug: "video-1" },
   wakeReason: "commented" as const,
   wakeComments: [{ author: "Operator", body: "Shorter please", createdAt: "2026-10-19T10:00:00.000Z" }],
   thread: [{ author: "Wren", body: "Draft is up", createdAt: "2026-10-19T09:00:00.000Z" }],
@@ -127,16 +126,6 @@ describe("buildRunPrompt", () => {
     expect(prompt).toContain("Your working notes are not this");
   });
 
-  /**
-   * P11d D4: the route and the tool do nothing while no instruction names them. The gallery proved that once, and
-   * the test above it is the record of it.
-   */
-  it("tells an agent to attach what it handed over to the project it leads", () => {
-    const { prompt } = buildRunPrompt(base);
-    expect(prompt).toContain("`attach_deliverable`");
-    expect(prompt).toContain("a project you lead");
-  });
-
   it("tells a process/http agent to use the HTTP API instead of tools", () => {
     expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("POST /api/v1/companies/");
   });
@@ -219,17 +208,6 @@ it("puts the writing rule in the task prompt as well, because a resumed session 
   const { prompt } = buildRunPrompt(base);
   expect(prompt).toContain("Simplified Technical English");
   expect(prompt.trimEnd().endsWith("Do not apologise unless you caused the problem.")).toBe(true);
-});
-/**
- * The board is how the company knows it is getting anywhere, and nothing told anyone to move it. `report_key_result`
- * has been in the toolset and the route on the agent surface the whole time; no run prompt named either. A live
- * company produced twelve real deliverables against eight key results with every number still reading zero.
- */
-describe("reporting a number", () => {
-  it("names the tool in the tool list, and the route in the HTTP one", () => {
-    expect(buildRunPrompt({ ...base, tools: "mcp" }).prompt).toContain("`report_key_result` whenever your work changes a number you own");
-    expect(buildRunPrompt({ ...base, tools: "http" }).prompt).toContain("/key-results/<id>/progress");
-  });
 });
 /**
  * An agent wrote "Handing this to another agent: The Boss accepted the physical print and fold test" and

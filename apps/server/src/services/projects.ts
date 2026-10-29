@@ -2,17 +2,13 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById, lockCompany, type CompanyRow } from "../repos/companies";
-import { findActiveAgentByRole, listAgentsHiredForProject } from "../repos/agents";
-import { artifactExists } from "../repos/artifacts";
-import { findKeyResult } from "../repos/key-results";
+import { listAgentsHiredForProject } from "../repos/agents";
 import * as repo from "../repos/projects";
 import { listOpenTasksForAgent } from "../repos/tasks";
 import { validateActor } from "./actors";
-import { requireGoal } from "./goals";
-import { sentences } from "./sentences";
 
 export interface ProjectServiceDeps {
   db: Database;
@@ -91,8 +87,8 @@ export function deriveProjectKey(name: string, taken: Set<string>, companyTaskKe
  * P10b Task 7: a project as an agent asks for one — the key optional, and everything the agent does not choose left
  * to the defaults.
  *
- * P10c R13: the deliverable and both dates are required here and optional on `ProjectCreate`, which is the whole
- * difference between the agent door and the person's. Named `AgentProjectInput` rather than `AgentProjectCreate`
+ * P10c R13: the start date is required here and optional on `ProjectCreate`, which is the whole difference
+ * between the agent door and the person's. Named `AgentProjectInput` rather than `AgentProjectCreate`
  * because the shared shape of that name is the HTTP body, and this is what the route hands on after resolving the
  * lead from the principal.
  */
@@ -100,15 +96,11 @@ export interface AgentProjectInput {
   name: string;
   /** Absent: derived from the name under the company lock, so two creates at once cannot land on the same letters. */
   key?: string | undefined;
-  /** P10c R11: what the work hands over, named as a thing. One to six hundred characters; the shape enforces it. */
-  deliverable: string;
   startDate: string;
   /** P10c R15 reversed: null when nothing outside fixes the day. An invented month is worse than no date. */
   targetDate: string | null;
   /** D5: `asap` unless the caller said the world fixed the day. The shared shape defaults it and checks it. */
   scheduleKind: ProjectScheduleKind;
-  goalId?: string | null | undefined;
-  keyResultId?: string | null | undefined;
   parentProjectId?: string | null | undefined;
   lead: Actor | null;
 }
@@ -134,18 +126,6 @@ export function createProjectService(deps: ProjectServiceDeps) {
    * that the id exists. R10: two levels is a hierarchy the Boss can read on one page; three is a filing cabinet,
    * which is the thing this phase is undoing. So a project that already has a parent cannot be given children.
    */
-  /**
-   * P10c R12: the artifact that satisfies the deliverable has to be this company's own.
-   *
-   * Checked here rather than left to the foreign key, because the key answers a stranger's id with a Postgres error
-   * and the caller deserves the field name.
-   */
-  async function requireDeliverableArtifact(tx: Executor, companyId: string, artifactId: string): Promise<void> {
-    if (!(await artifactExists(tx, companyId, artifactId))) {
-      throw new NotFoundError("Artifact not found in this company", { field: "deliverableArtifactId", artifactId });
-    }
-  }
-
   async function requireParentProject(tx: Executor, companyId: string, parentProjectId: string): Promise<repo.ProjectRow> {
     const parent = await repo.findProject(tx, companyId, parentProjectId);
     if (!parent) throw new NotFoundError("Parent project not found in this company", { field: "parentProjectId", projectId: parentProjectId });
@@ -170,8 +150,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
     const temps = await listAgentsHiredForProject(tx, companyId, project.id);
     if (temps.length === 0) return;
     const lead = project.leadKind && project.leadId ? ({ kind: project.leadKind, id: project.leadId } as Actor) : null;
-    const chief = lead ? null : await findActiveAgentByRole(tx, companyId, "chief_of_staff");
-    const heir: Actor | null = lead ?? (chief ? { kind: "agent", id: chief.id } : null);
+    const heir: Actor | null = lead;
     if (!heir) {
       log.warn("project closed with temps and nobody to hand their work to; the temps stay", { companyId, projectId: project.id, temps: temps.map((temp) => temp.id) });
       return;
@@ -185,8 +164,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
   }
 
   /**
-   * Everything a project create does inside its transaction: the key checks, the lead and goal checks, the insert.
-   * P1's onboarding calls it inside its own transaction.
+   * Everything a project create does inside its transaction: the key checks, the lead check, the insert.
    */
   async function createWithin(tx: Executor, companyId: string, input: ProjectCreate): Promise<Project> {
     const company = await findCompanyById(tx, companyId);
@@ -198,17 +176,6 @@ export function createProjectService(deps: ProjectServiceDeps) {
     if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
     await validateActor(tx, companyId, input.lead, "lead");
     if (input.parentProjectId) await requireParentProject(tx, companyId, input.parentProjectId);
-    if (input.deliverableArtifactId) await requireDeliverableArtifact(tx, companyId, input.deliverableArtifactId);
-    if (input.goalId) await requireGoal(tx, companyId, input.goalId);
-    // P10b D11: the number this project exists to move. It must be the company's own, and when a goal is named too
-    // the two must agree — a project on one objective moving another objective's number is a mistake, not a shape.
-    if (input.keyResultId) {
-      const keyResult = await findKeyResult(tx, companyId, input.keyResultId);
-      if (!keyResult) throw new NotFoundError("Key result not found in this company", { field: "keyResultId", keyResultId: input.keyResultId });
-      if (input.goalId && keyResult.goalId !== input.goalId) {
-        throw new ValidationError("Request validation failed", { fields: [{ path: "keyResultId", message: "Not a key result of this goal" }] });
-      }
-    }
     const lead = actorPair(input.lead);
     let row: repo.ProjectRow;
     try {
@@ -219,16 +186,12 @@ export function createProjectService(deps: ProjectServiceDeps) {
         name: input.name,
         summary: input.summary,
         status: input.status,
-        goalId: input.goalId,
-        keyResultId: input.keyResultId,
         leadKind: lead.kind,
         leadId: lead.id,
         startDate: input.startDate,
         targetDate: input.targetDate,
         scheduleKind: input.scheduleKind,
         parentProjectId: input.parentProjectId,
-        deliverable: input.deliverable,
-        deliverableArtifactId: input.deliverableArtifactId,
       });
     } catch (err) {
       // Lost a race with a concurrent create of the same key; the pre-check above handles the common case.
@@ -266,16 +229,12 @@ export function createProjectService(deps: ProjectServiceDeps) {
           name: input.name,
           summary: "",
           status: "planned",
-          goalId: input.goalId ?? null,
-          keyResultId: input.keyResultId ?? null,
           lead: input.lead,
-          // P10c R13: the agent door required all three, so none of them is null here.
+          // P10c R13: the agent door required the start date, so it is not null here.
           startDate: input.startDate,
           targetDate: input.targetDate,
           scheduleKind: input.scheduleKind,
           parentProjectId: input.parentProjectId ?? null,
-          deliverable: input.deliverable,
-          deliverableArtifactId: null,
         });
       });
     },
@@ -305,15 +264,6 @@ export function createProjectService(deps: ProjectServiceDeps) {
           changes.leadKind = lead.kind;
           changes.leadId = lead.id;
         }
-        if (patch.goalId !== undefined) {
-          if (patch.goalId !== null) await requireGoal(tx, companyId, patch.goalId);
-          changes.goalId = patch.goalId;
-        }
-        if (patch.deliverable !== undefined) changes.deliverable = patch.deliverable;
-        if (patch.deliverableArtifactId !== undefined) {
-          if (patch.deliverableArtifactId !== null) await requireDeliverableArtifact(tx, companyId, patch.deliverableArtifactId);
-          changes.deliverableArtifactId = patch.deliverableArtifactId;
-        }
         if (patch.parentProjectId !== undefined) {
           if (patch.parentProjectId !== null) {
             // A project inside itself is a cycle of one, and the same page would draw it forever.
@@ -328,43 +278,6 @@ export function createProjectService(deps: ProjectServiceDeps) {
         if (!updated) throw new NotFoundError("Project not found", { companyId, projectId: id });
         // P10c R21, R22: the work is over, so the hands hired for it go — after their open tasks are handed back.
         if (CLOSED_STATUSES.includes(updated.status) && !CLOSED_STATUSES.includes(current.status)) await retireTempsOf(tx, companyId, updated);
-        return updated;
-      });
-      return repo.toProject(row);
-    },
-
-    /**
-     * P11d D4: the agent that leads a project says which artifact satisfies its promise.
-     *
-     * The first attach wins. A second attach of the same id answers the same way, because a run can retry and a
-     * retry must not fail. A second attach of a different id is refused, and the refusal carries the id already
-     * there, so the agent reports the clash on its task. The project page leads with the thing, so a swap on a
-     * later run would show the Boss something he did not choose. Only the operator replaces or clears it.
-     *
-     * Two checks, and both are needed. The lead is who owns the project: `createDerivingKey` makes the opening
-     * agent the lead unless it names another. The company scope is `requireDeliverableArtifact`, which already
-     * answers a stranger's id with the field name. `findProject` is company-scoped, so another company's project
-     * is simply not found.
-     */
-    async attachDeliverable(companyId: string, id: string, artifactId: string, by: { agentId: string }): Promise<Project> {
-      await requireCompany(companyId);
-      const row = await db.transaction(async (tx) => {
-        const current = await repo.findProject(tx, companyId, id);
-        if (!current) throw new NotFoundError("Project not found", { companyId, projectId: id });
-        if (current.leadKind !== "agent" || current.leadId !== by.agentId) {
-          throw new ForbiddenError(sentences.notProjectLead(), { code: "not_project_lead", projectId: id });
-        }
-        if (current.deliverableArtifactId === artifactId) return current;
-        if (current.deliverableArtifactId !== null) {
-          throw new ConflictError("This project already hands over a deliverable. Ask the operator to change it.", {
-            field: "artifactId",
-            projectId: id,
-            deliverableArtifactId: current.deliverableArtifactId,
-          });
-        }
-        await requireDeliverableArtifact(tx, companyId, artifactId);
-        const updated = await repo.updateProject(tx, companyId, id, { deliverableArtifactId: artifactId });
-        if (!updated) throw new NotFoundError("Project not found", { companyId, projectId: id });
         return updated;
       });
       return repo.toProject(row);

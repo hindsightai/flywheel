@@ -1,1 +1,0 @@
-ALTER TABLE "hindsight_os"."approvals" ADD COLUMN "subject" jsonb DEFAULT '{"kind":"unrenderable"}'::jsonb NOT NULL;
