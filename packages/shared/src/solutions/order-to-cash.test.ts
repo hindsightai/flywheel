@@ -15,10 +15,10 @@ describe("order to cash", () => {
     expect(Solution.safeParse(ORDER_TO_CASH).success).toBe(true);
   });
 
-  it("is in the catalog beside the video solution", () => {
+  it("is in the catalog, under finance", () => {
     expect(findSolution("order-to-cash")).toBe(ORDER_TO_CASH);
-    expect(solutionSummaries().map((entry) => entry.key)).toEqual(["run-a-youtube-channel", "order-to-cash"]);
-    expect(solutionSummaries()[1]).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: ORDER_TO_CASH.identity.oneLine, behavesLike: "case", roleCount: 2, routineCount: 4 });
+    expect(solutionSummaries().map((entry) => entry.key)).toContain("order-to-cash");
+    expect(solutionSummaries().find((entry) => entry.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: ORDER_TO_CASH.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
   });
 
   /** The line the plan turns on: a case has no deliverable, so nothing this function makes leaves the company. */

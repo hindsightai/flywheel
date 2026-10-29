@@ -1,18 +1,64 @@
 import type { Solution, SolutionSummary } from "../api/solutions";
+import { ANSWER_SUPPORT_TICKETS } from "./answer-support-tickets";
+import { BOOK_QUALIFIED_MEETINGS } from "./book-qualified-meetings";
+import { GROW_ORGANIC_TRAFFIC } from "./grow-organic-traffic";
+import { KEEP_DOCUMENTATION_UP_TO_DATE } from "./keep-documentation-up-to-date";
+import { LOOK_FOR_INVESTMENT_OPPORTUNITIES } from "./look-for-investment-opportunities";
+import { ONBOARD_NEW_EMPLOYEES } from "./onboard-new-employees";
 import { ORDER_TO_CASH } from "./order-to-cash";
+import { PROCESS_VENDOR_INVOICES } from "./process-vendor-invoices";
 import { RUN_A_YOUTUBE_CHANNEL } from "./run-a-youtube-channel";
+import { RUN_SOCIAL_MEDIA } from "./run-social-media";
+import { SCREEN_AND_SCHEDULE_JOB_APPLICANTS } from "./screen-and-schedule-job-applicants";
+import { TURN_VISITORS_INTO_CUSTOMERS } from "./turn-visitors-into-customers";
+import { WATCH_COMPETITORS } from "./watch-competitors";
+import { WRITE_AND_SEND_THE_NEWSLETTER } from "./write-and-send-the-newsletter";
 
-export { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL };
+export {
+  ANSWER_SUPPORT_TICKETS,
+  BOOK_QUALIFIED_MEETINGS,
+  GROW_ORGANIC_TRAFFIC,
+  KEEP_DOCUMENTATION_UP_TO_DATE,
+  LOOK_FOR_INVESTMENT_OPPORTUNITIES,
+  ONBOARD_NEW_EMPLOYEES,
+  ORDER_TO_CASH,
+  PROCESS_VENDOR_INVOICES,
+  RUN_A_YOUTUBE_CHANNEL,
+  RUN_SOCIAL_MEDIA,
+  SCREEN_AND_SCHEDULE_JOB_APPLICANTS,
+  TURN_VISITORS_INTO_CUSTOMERS,
+  WATCH_COMPETITORS,
+  WRITE_AND_SEND_THE_NEWSLETTER,
+};
 
 /**
  * The catalog: every solution a person can pick, by key.
  *
- * A typed constant and not a table. Authoring and storage are later work, and instantiation reads this.
+ * Typed constants and not a table. Authoring and storage are later work, and instantiation reads this.
  *
- * Two entries, and they behave differently. One makes a video somebody watches before it goes out. The other
- * chases one invoice until the money arrives. One company can run both, side by side in one rail.
+ * Fourteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
+ * twelve P6.1 added, grouped by category. One company can run several of them side by side in one rail.
+ *
+ * They do not behave alike. Six publish something a person watches before it goes out. Seven run one work item
+ * at a time until somebody outside the company is answered. One runs tests with two arms and a window, which
+ * is the first function of that shape the product has.
  */
-export const SOLUTIONS: Record<string, Solution> = { [RUN_A_YOUTUBE_CHANNEL.key]: RUN_A_YOUTUBE_CHANNEL, [ORDER_TO_CASH.key]: ORDER_TO_CASH };
+export const SOLUTIONS: Record<string, Solution> = {
+  [RUN_A_YOUTUBE_CHANNEL.key]: RUN_A_YOUTUBE_CHANNEL,
+  [GROW_ORGANIC_TRAFFIC.key]: GROW_ORGANIC_TRAFFIC,
+  [TURN_VISITORS_INTO_CUSTOMERS.key]: TURN_VISITORS_INTO_CUSTOMERS,
+  [BOOK_QUALIFIED_MEETINGS.key]: BOOK_QUALIFIED_MEETINGS,
+  [RUN_SOCIAL_MEDIA.key]: RUN_SOCIAL_MEDIA,
+  [WRITE_AND_SEND_THE_NEWSLETTER.key]: WRITE_AND_SEND_THE_NEWSLETTER,
+  [ANSWER_SUPPORT_TICKETS.key]: ANSWER_SUPPORT_TICKETS,
+  [KEEP_DOCUMENTATION_UP_TO_DATE.key]: KEEP_DOCUMENTATION_UP_TO_DATE,
+  [PROCESS_VENDOR_INVOICES.key]: PROCESS_VENDOR_INVOICES,
+  [ORDER_TO_CASH.key]: ORDER_TO_CASH,
+  [SCREEN_AND_SCHEDULE_JOB_APPLICANTS.key]: SCREEN_AND_SCHEDULE_JOB_APPLICANTS,
+  [ONBOARD_NEW_EMPLOYEES.key]: ONBOARD_NEW_EMPLOYEES,
+  [WATCH_COMPETITORS.key]: WATCH_COMPETITORS,
+  [LOOK_FOR_INVESTMENT_OPPORTUNITIES.key]: LOOK_FOR_INVESTMENT_OPPORTUNITIES,
+};
 
 /** The solution with that key, or null. The route answers 404 rather than guessing. */
 export function findSolution(key: string): Solution | null {
@@ -25,6 +71,7 @@ export function solutionSummary(solution: Solution): SolutionSummary {
     key: solution.key,
     name: solution.identity.name,
     oneLine: solution.identity.oneLine,
+    category: solution.identity.category,
     behavesLike: solution.behavesLike,
     roleCount: solution.roles.reduce((total, role) => total + role.count, 0),
     routineCount: solution.routines.length,

@@ -50,6 +50,17 @@ export function traitsOfPreset(name: PresetName): FunctionTraits {
 /** A hole a company fills, such as `function_name`. Snake case, because the template writes `{{function_name}}`. */
 export const SolutionVariable = z.string().regex(/^[a-z][a-z0-9_]*$/, "Use lowercase letters, digits and underscores");
 
+/**
+ * The part of the company a solution belongs to.
+ *
+ * The catalog screen filters on it. These six are the chips the catalog mock draws. A seventh is one more
+ * value here and one more chip there, so the set is named rather than free text: a typo in a category would
+ * put a card behind a chip nobody can press.
+ */
+export const SOLUTION_CATEGORIES = ["marketing", "support", "finance", "people", "sales", "research"] as const;
+export const SolutionCategory = z.enum(SOLUTION_CATEGORIES);
+export type SolutionCategory = z.infer<typeof SolutionCategory>;
+
 export const SolutionIdentity = z
   .object({
     name: z.string().min(1).max(120),
@@ -57,6 +68,7 @@ export const SolutionIdentity = z
     oneLine: z.string().min(1).max(300),
     /** Who it is for. */
     forWho: z.string().min(1).max(300),
+    category: SolutionCategory,
     /** The holes every template in this solution may use. */
     variables: z.array(SolutionVariable).max(20).default([]),
   })
@@ -382,7 +394,7 @@ export type SolutionInput = z.input<typeof Solution>;
 
 /** The solutions a person can pick, and the one entry in the catalog. */
 export const SolutionSummary = z
-  .object({ key: Slug, name: z.string(), oneLine: z.string(), behavesLike: PresetName, roleCount: z.number().int().positive(), routineCount: z.number().int().nonnegative() })
+  .object({ key: Slug, name: z.string(), oneLine: z.string(), category: SolutionCategory, behavesLike: PresetName, roleCount: z.number().int().positive(), routineCount: z.number().int().nonnegative() })
   .meta({ id: "SolutionSummary" });
 export type SolutionSummary = z.infer<typeof SolutionSummary>;
 

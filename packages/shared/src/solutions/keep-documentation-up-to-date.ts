@@ -1,0 +1,267 @@
+import { Solution, type SolutionInput } from "../api/solutions";
+
+/**
+ * Keep documentation up to date: notice what the product changed, rewrite the page, publish it.
+ *
+ * The function tracks a page and publishes it, so a person reads the rewrite before it goes out. That is the
+ * artifact preset.
+ *
+ * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * and the override wins. So the product, the documentation site and the repository are not in this file.
+ */
+/** The four skills every role gets. Every one is in the general catalog and teaches a method. */
+const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "review-protocol"] as const;
+
+/** The four more the Lead gets, which makes eight. The Lead decides what gets rewritten and reads the numbers. */
+const LEAD_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "asking-the-operator", "suggesting-improvements"] as const;
+
+/** The Watcher reads the repository and the release notes. */
+const WATCHER_SKILLS = ["accounts-and-vault"] as const;
+
+const EVERY_ROLE = ["lead", "watcher", "writer", "reviewer"] as const;
+
+/** Denied to every role: the tools that hire, branch or message outside the work this function does. */
+const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
+
+/** Denied to the three roles that never delegate. The Lead is the only one that gives work out. */
+const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
+
+const definition: SolutionInput = {
+  key: "keep-documentation-up-to-date",
+  identity: {
+    name: "Keep documentation up to date",
+    oneLine: "Watches what the product changed, rewrites the pages it made wrong, and publishes them.",
+    forWho: "Somebody whose documentation describes a product from six releases ago.",
+    category: "support",
+    variables: ["function_name", "team_name", "product"],
+  },
+  tracks: {
+    key: "page",
+    label: "Page",
+    fields: [
+      { name: "path", kind: "text", required: true },
+      { name: "title", kind: "text", required: true },
+      { name: "product-area", kind: "text", required: false },
+      { name: "what-changed", kind: "text", required: true },
+      { name: "last-checked-on", kind: "date", required: false },
+      { name: "published-on", kind: "date", required: false },
+    ],
+  },
+  /** The same type as TRACKS: the function tracks a page and the page is what leaves the company. */
+  produces: [{ key: "page", label: "Page", completedBy: "publish" }],
+  behavesLike: "artifact",
+  steps: [
+    { key: "flagged", name: "Flagged", ownerRole: "watcher", description: "The change that made this page wrong, with a link to it.", next: ["drafted"] },
+    { key: "drafted", name: "Drafted", ownerRole: "writer", description: "The page rewritten against the change, with the examples run.", next: ["review"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the product as it is now, every example run again.", next: ["published"] },
+    { key: "published", name: "Published", ownerRole: "writer", description: "Live on the documentation site, and in the page record.", next: [] },
+  ],
+  /** Five days from a flag to a published page, and no more than five rewrites waiting. */
+  promises: { kind: "response_window", withinMinutes: 7200, timezone: "America/Chicago", wipCap: 5 },
+  /**
+   * Three numbers, and they come from two places.
+   *
+   * `connector` is honest for the first: GitHub is one of the 44 entries in `connectors/catalogue.json` with a
+   * non-empty `methods` array, counted 28 October 2026, so something can really call it.
+   *
+   * The other two are counted from our own rows. A published page is a resolved work item of this function, and
+   * `COUNTS` in `apps/server/src/services/facts.ts` holds both counts.
+   */
+  reports: [
+    { name: "Open documentation issues", source: "connector", from: "GitHub", unit: "count" },
+    { name: "Pages published", source: "count", from: "page rows", unit: "count" },
+    { name: "Days from flag to published page", source: "count", from: "page rows", unit: "count" },
+  ],
+  /**
+   * Two stops.
+   *
+   * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
+   * reads. `delete-a-page` names an act no code performs, so it is declared and inert.
+   */
+  stopsAt: [
+    { key: "publish", act: "Publish a page on the documentation site", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "delete-a-page", act: "Delete a page people have links to", startsAt: "every_one", canLoosenTo: [] },
+  ],
+  roles: [
+    {
+      key: "lead",
+      name: "{{function_name}} Documentation lead",
+      title: "Documentation lead",
+      role: "pm",
+      count: 1,
+      models: ["opus"],
+      effort: "high",
+      lead: true,
+      job: "Decides which pages get rewritten and in what order, and signs off what goes out.",
+      charter: [
+        "You are the {{function_name}} Documentation lead of {{team_name}}. You own what the documentation for",
+        "{{product}} says.",
+        "",
+        "You read what the Watcher flagged and decide the order. A page on the path a new reader takes comes",
+        "before a page three levels down, because a wrong first page loses the reader entirely.",
+        "",
+        "We publish a rewrite inside five days of the flag. Say which flags are close to that limit.",
+        "",
+        "You keep the page map current: which page covers which part of the product, and who reads it. A change",
+        "with no page is a page to write, and you say so rather than filing the change away.",
+        "",
+        "Never delete a page people have links to. Rewrite it, or point it at the page that replaced it.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      key: "watcher",
+      name: "{{function_name}} Watcher",
+      title: "Watcher",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "low",
+      job: "Reads what the product changed and files one piece of work per page the change made wrong.",
+      charter: [
+        "You are the {{function_name}} Watcher of {{team_name}}. You find the pages the product has outrun.",
+        "",
+        "You read the releases, the merged changes and the open documentation issues. For each change, name the",
+        "pages it makes wrong and file one piece of work per page, with a link to the change.",
+        "",
+        "File a page once per change. Read what this function already holds before you file.",
+        "",
+        "A change that no page covers is worth filing too. Say that no page covers it, so the Lead decides whether",
+        "to write one.",
+        "",
+        "You never write a page and you never publish. You read and you file the work.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "writer",
+      name: "{{function_name}} Writer",
+      title: "Writer",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Rewrites the page against the change, runs every example in it, and publishes it after sign-off.",
+      charter: [
+        "You are a {{function_name}} Writer of {{team_name}}. You rewrite the page.",
+        "",
+        "You read the change the Watcher linked, then the page. Rewrite only what the change made wrong. A rewrite",
+        "that touches the whole page gives the Reviewer no way to see what moved.",
+        "",
+        "Run every example on the page against the product as it is now. An example you cannot run does not go on",
+        "the page, and you say which one and why.",
+        "",
+        "You publish after the Lead signs off, and you write one line per page in the page record.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "reviewer",
+      name: "{{function_name}} Reviewer",
+      title: "Reviewer",
+      role: "qa",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Reads every rewrite against the product as it is now, and runs the examples again.",
+      charter: [
+        "You are the {{function_name}} Reviewer of {{team_name}}. You read every rewrite before it goes out.",
+        "",
+        "You run every example again yourself. An example that works for the Writer and not for you is an example",
+        "that depends on something the page does not say.",
+        "",
+        "You check the page against the product as it is now. The change alone is not enough. Then you do one of two",
+        "things and say which: send it back with the exact lines that have to change, or pass it to the Lead.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+  ],
+  skills: [
+    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
+    ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
+    ...WATCHER_SKILLS.map((slug) => ({ slug, roles: ["watcher"] })),
+  ],
+  routines: [
+    {
+      key: "watch-the-releases",
+      name: "Watch the releases",
+      cron: "0 7 * * 1-5",
+      timezone: "America/Chicago",
+      ownerRole: "watcher",
+      instruction: "Read the changes merged since your last run. File one piece of work per page the change made wrong, with a link to the change. Say which changes no page covers.",
+    },
+    {
+      key: "issue-sweep",
+      name: "Issue sweep",
+      cron: "30 7 * * 1",
+      timezone: "America/Chicago",
+      ownerRole: "lead",
+      instruction: "Read how many documentation issues are open and record the number. Name the ones a reader reported twice.",
+      /** The one number a connector serves. The other two are counts the server takes from our own rows. */
+      reads: ["open-documentation-issues"],
+    },
+    {
+      key: "weekly-order",
+      name: "Weekly order",
+      cron: "0 9 * * 1",
+      timezone: "America/Chicago",
+      ownerRole: "lead",
+      instruction: "Order this week's rewrites, pages a new reader meets first. Post the order and say which flags are close to the five day limit.",
+    },
+    {
+      key: "stale-page-sweep",
+      name: "Stale page sweep",
+      cron: "0 9 1 * *",
+      timezone: "America/Chicago",
+      ownerRole: "lead",
+      instruction: "Read the page map and name every page nobody has checked for 90 days. File the ones that cover a part of the product that changed since.",
+    },
+  ],
+  documents: [
+    {
+      key: "page-map",
+      title: "Page map",
+      writtenByRoles: ["lead"],
+      writtenByThePerson: true,
+      template: ["# Page map", "", "## The path a new reader takes", "", "## Which page covers what", "", "## Pages with no owner", ""].join("\n"),
+    },
+    {
+      key: "page-record",
+      title: "Page record",
+      writtenByRoles: ["writer"],
+      template: ["# Page record", "", "One line per page published: the date, the path, the change it followed and who reviewed it.", ""].join("\n"),
+    },
+    {
+      key: "style-guide",
+      title: "Style guide",
+      writtenByRoles: ["lead"],
+      writtenByThePerson: true,
+      template: ["# Style guide", "", "## Who reads this", "", "## How a page is shaped", "", "## How examples are written", "", "## Words we do not use", ""].join("\n"),
+    },
+  ],
+  startingWork: {
+    asks: [
+      {
+        key: "where-the-documentation-lives",
+        title: "Where does the documentation live, and who reads it?",
+        detail: "The site, the repository the pages are in, and who the reader is. The Watcher cannot flag a page until it knows where the pages are, so nothing starts until this is here.",
+        ask: { verb: "do", instruction: "Say where the documentation lives, which repository holds the pages, and who reads them.", confirmLabel: "Save the answer" },
+        blocks: true,
+      },
+    ],
+    connections: [
+      { key: "code", provider: "github", label: "GitHub", required: true, purpose: "Read the merged changes, the releases and the open documentation issues.", signInUrl: "https://github.com" },
+      { key: "docs-site", provider: "docs-site", label: "Your documentation site", required: true, purpose: "Publish the rewritten page. Pick the tool the site runs on.", signInUrl: "" },
+    ],
+    begins: [
+      {
+        key: "read-the-pages",
+        title: "Read the pages the site already has",
+        ownerRole: "watcher",
+        instruction: "List the pages the documentation site publishes and the part of the product each one covers. Say which pages name a version older than the current one, so the page map starts from the site.",
+      },
+    ],
+  },
+};
+
+export const KEEP_DOCUMENTATION_UP_TO_DATE = Solution.parse(definition);

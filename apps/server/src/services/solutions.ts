@@ -29,6 +29,7 @@ import {
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
+import { findFunctionBySolution } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
@@ -396,6 +397,17 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs, the case
     // identifiers and the pipeline's case counter are all read and bumped under this one lock.
     if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+
+    /*
+     * One pick per solution per company, checked under the company lock so two picks at once cannot both pass.
+     *
+     * A second pick derives the same slug and the same pipeline key from the same name, so it would fail on a
+     * unique index with rows already written. The person reads the function they already have instead.
+     */
+    const already = await findFunctionBySolution(tx, companyId, solution.key);
+    if (already) {
+      throw new ConflictError(`This company already runs ${solution.identity.name}, as ${already.name}`, { solutionKey: solution.key, businessFunctionId: already.id, businessFunctionSlug: already.slug });
+    }
 
     const name = input.name || solution.identity.name;
     const values = { ...input.variables, function_name: input.variables.function_name ?? name };

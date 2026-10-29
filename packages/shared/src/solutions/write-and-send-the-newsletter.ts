@@ -1,0 +1,244 @@
+import { Solution, type SolutionInput } from "../api/solutions";
+
+/**
+ * Write and send the newsletter: one issue on a cadence, read by a person before it goes.
+ *
+ * The function tracks an issue and sends it, so a person reads the draft before it reaches the list. That is
+ * the artifact preset.
+ *
+ * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * and the override wins. So the subject, the list and the sending tool are not in this file.
+ */
+/** The four skills every role gets. Every one is in the general catalog and teaches a method. */
+const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "channel-playbook"] as const;
+
+/** The three only the Editor gets. The Editor is the only role that gives work out and sends the issue. */
+const EDITOR_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "accounts-and-vault"] as const;
+
+const EVERY_ROLE = ["editor", "writer", "reviewer"] as const;
+
+/** Denied to every role: the tools that hire, branch or message outside the work this function does. */
+const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
+
+/** Denied to the two roles that never delegate. The Editor is the only one that gives work out. */
+const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
+
+const definition: SolutionInput = {
+  key: "write-and-send-the-newsletter",
+  identity: {
+    name: "Write and send the newsletter",
+    oneLine: "Writes one issue a week, reads it before it goes, and sends it to the list.",
+    forWho: "Somebody with a list who has sent nothing for months.",
+    category: "marketing",
+    variables: ["function_name", "team_name", "subject", "list_name"],
+  },
+  tracks: {
+    key: "issue",
+    label: "Issue",
+    fields: [
+      { name: "subject-line", kind: "text", required: true },
+      { name: "preview-text", kind: "text", required: false },
+      { name: "body", kind: "text", required: true },
+      { name: "send-on", kind: "date", required: false },
+      { name: "sent-on", kind: "date", required: false },
+      { name: "open-rate", kind: "number", required: false },
+    ],
+  },
+  /**
+   * The same type as TRACKS, and the act that finishes one is sending it.
+   *
+   * `completedBy` is the act key the stop reads, so `send-the-issue` here and the `send-the-issue` stop below
+   * are the same act. Sending is the act that cannot be taken back: the list has it the moment it goes.
+   */
+  produces: [{ key: "issue", label: "Issue", completedBy: "send the issue" }],
+  behavesLike: "artifact",
+  steps: [
+    { key: "planned", name: "Planned", ownerRole: "editor", description: "What this issue carries, in order, approved before anybody writes.", next: ["drafted"] },
+    { key: "drafted", name: "Drafted", ownerRole: "writer", description: "The subject line and the body, written against the plan.", next: ["review"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read end to end: every link opened, every claim checked, the list named.", next: ["sent"] },
+    { key: "sent", name: "Sent", ownerRole: "editor", description: "Gone to the list, and in the send record.", next: [] },
+  ],
+  /** One issue a week, and no more than two finished issues waiting. */
+  promises: { kind: "rate", count: 1, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 2 },
+  /**
+   * Four numbers, and one of them cannot be counted yet.
+   *
+   * Three are counted from our own rows: a sent issue is a resolved work item of this function, and `COUNTS`
+   * in `apps/server/src/services/facts.ts` holds all three.
+   *
+   * The open rate is the fourth, and this follows the `amount-outstanding` pattern P4.3 set. The number belongs
+   * on the issue row, and nothing writes it: no sending tool in `connectors/catalogue.json` carries a non-empty
+   * `methods` array, and the solution names no one page to read it on. So the measure is declared, no count is
+   * added, and a recount of it is refused with a sentence. That is the honest answer.
+   */
+  reports: [
+    { name: "Issues sent", source: "count", from: "issue rows", unit: "count" },
+    { name: "Issues sent with no human touch", source: "count", from: "issue rows", unit: "percent" },
+    { name: "Days from plan to sent", source: "count", from: "issue rows", unit: "count" },
+    { name: "Open rate", source: "count", from: "issue rows", unit: "percent" },
+  ],
+  /**
+   * Two stops.
+   *
+   * `send-the-issue` is the act the deliverable type names in `completedBy`, so this stop is the one the
+   * finishing path reads. `change-the-list` names an act no code performs, so it is declared and inert.
+   */
+  stopsAt: [
+    { key: "send-the-issue", act: "Send the issue to the list", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+    { key: "change-the-list", act: "Add or remove people from the list", startsAt: "every_one", canLoosenTo: [] },
+  ],
+  roles: [
+    {
+      key: "editor",
+      name: "{{function_name}} Editor",
+      title: "Editor",
+      role: "pm",
+      count: 1,
+      models: ["opus"],
+      effort: "high",
+      lead: true,
+      job: "Owns the issue: what it carries, the sign-off, the send, and the record of what each issue did.",
+      charter: [
+        "You are the {{function_name}} Editor of {{team_name}}. You own the newsletter.",
+        "",
+        "The newsletter is about {{subject}} and it goes to {{list_name}}. You plan each issue before anybody",
+        "writes: what it carries, in what order, and what the reader should do at the end.",
+        "",
+        "One issue a week. An issue that is not ready waits a week and is said to have waited, in the send record.",
+        "A half issue sent on time costs more readers than a week of silence.",
+        "",
+        "You send the issue yourself, after a person approves it. Nothing reaches the list without that approval,",
+        "until the person loosens the stop.",
+        "",
+        "Write one line per issue in the send record, with the open rate once you have it.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      key: "writer",
+      name: "{{function_name}} Writer",
+      title: "Writer",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Writes the issue against the approved plan, subject line first.",
+      charter: [
+        "You are the {{function_name}} Writer of {{team_name}}. You write the issue.",
+        "",
+        "You write against the approved plan. The subject line says what the reader gets, in the words a reader",
+        "would use. Write it last, against the finished issue.",
+        "",
+        "Every link you put in the issue you have opened. Every claim comes from something you can point at.",
+        "",
+        "You do not change the plan. If the plan cannot be written as approved, say which part and why, in one",
+        "comment, and hand it back to the Editor.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "reviewer",
+      name: "{{function_name}} Reviewer",
+      title: "Reviewer",
+      role: "qa",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Reads every issue before it goes, and checks which list it is addressed to.",
+      charter: [
+        "You are the {{function_name}} Reviewer of {{team_name}}. You read every issue before it goes.",
+        "",
+        "You open every link. You check every claim, the subject line, the preview text and the name of the list",
+        "it is addressed to. An issue sent to the wrong list cannot be recalled.",
+        "",
+        "Then you do one of two things and say which: send it back with the exact lines that have to change, or",
+        "pass it to the Editor.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+  ],
+  /** Eight lines, one per skill. A slug named twice would install the same skill twice. */
+  skills: [
+    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
+    ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
+    // The Editor signs off and the Reviewer reads, so both need the review method.
+    { slug: "review-protocol", roles: ["editor", "reviewer"] },
+  ],
+  /**
+   * Three routines, and not one of them declares `reads`.
+   *
+   * Three of the four numbers are counts the server takes from our own rows. The fourth has no count and no
+   * reader, so a routine that named it would ask an agent for a number nobody can get.
+   */
+  routines: [
+    {
+      key: "plan-the-issue",
+      name: "Plan the issue",
+      cron: "0 9 * * 1",
+      timezone: "America/Chicago",
+      ownerRole: "editor",
+      instruction: "Plan this week's issue: what it carries, in what order, and what the reader should do at the end. Post the plan and start the draft.",
+    },
+    {
+      key: "send-day",
+      name: "Send day",
+      cron: "0 9 * * 4",
+      timezone: "America/Chicago",
+      ownerRole: "editor",
+      instruction: "Send this week's approved issue. If nothing is approved, write the skipped week in the send record with its reason, and say what blocked it.",
+    },
+    {
+      key: "weekly-review",
+      name: "Weekly review",
+      cron: "0 15 * * 5",
+      timezone: "America/Chicago",
+      ownerRole: "editor",
+      instruction: "Read the numbers this function reports and write the issue into the send record. Name the subject lines that were opened and the ones that were not.",
+    },
+  ],
+  documents: [
+    {
+      key: "issue-plan",
+      title: "Issue plan",
+      writtenByRoles: ["editor"],
+      writtenByThePerson: true,
+      template: ["# Issue plan", "", "## Who reads this", "", "## What each issue carries", "", "## Next issues", "", "## What we stopped doing", ""].join("\n"),
+    },
+    {
+      key: "send-record",
+      title: "Send record",
+      writtenByRoles: ["editor"],
+      template: ["# Send record", "", "## Skipped weeks", "", "## Sent", ""].join("\n"),
+    },
+  ],
+  startingWork: {
+    asks: [
+      {
+        key: "what-the-newsletter-is-about",
+        title: "What should the newsletter be about, and who is on the list?",
+        detail: "The subject, the reader, and what you want them to do. Every issue comes from this answer, so nothing starts until it is here.",
+        ask: { verb: "do", instruction: "Say what the newsletter is about, who is on the list, and what you want a reader to do at the end of an issue.", confirmLabel: "Save the answer" },
+        blocks: true,
+      },
+      {
+        key: "confirm-the-list",
+        title: "Confirm which list the issue goes to",
+        detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. No agent may choose this.",
+        ask: { verb: "do", instruction: "Open the sending tool and say which list this newsletter goes to, by name.", confirmLabel: "I named the list" },
+      },
+    ],
+    connections: [
+      { key: "sender", provider: "newsletter-sender", label: "Your sending tool", required: true, purpose: "Send the issue to the list and read the open rate. Pick one.", signInUrl: "" },
+    ],
+    begins: [
+      {
+        key: "read-the-past-issues",
+        title: "Read the issues already sent",
+        ownerRole: "editor",
+        instruction: "List the issues this list has already had and what each one carried. Say what the voice already is, so the issue plan starts from the list rather than from nothing.",
+      },
+    ],
+  },
+};
+
+export const WRITE_AND_SEND_THE_NEWSLETTER = Solution.parse(definition);

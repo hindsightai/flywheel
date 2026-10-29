@@ -1,0 +1,268 @@
+import { Solution, type SolutionInput } from "../api/solutions";
+
+/**
+ * Grow organic traffic: write pages people find in search, and report what search sent.
+ *
+ * The function tracks an article and publishes it, so a person watches the draft before it goes out. That is
+ * the artifact preset.
+ *
+ * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * and the override wins. So the subject, the site and the house style are not in this file.
+ */
+/**
+ * The four skills every role gets. Three are in the general catalog; `search-demand-research` ships with this
+ * solution, because it teaches a trade and names it, which `CLAUDE.md` forbids in a general skill.
+ */
+const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "search-demand-research"] as const;
+
+/** The two only the Editor gets. The Editor is the only role that gives work out and reads the numbers. */
+const EDITOR_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;
+
+const EVERY_ROLE = ["editor", "researcher", "writer", "reviewer"] as const;
+
+/** Denied to every role: the tools that hire, branch or message outside the work this function does. */
+const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
+
+/** Denied to the three roles that never delegate. The Editor is the only one that gives work out. */
+const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
+
+const definition: SolutionInput = {
+  key: "grow-organic-traffic",
+  identity: {
+    name: "Grow organic traffic",
+    oneLine: "Writes pages people find in search and reports what search sent.",
+    forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
+    category: "marketing",
+    variables: ["function_name", "team_name", "subject"],
+  },
+  tracks: {
+    key: "article",
+    label: "Article",
+    fields: [
+      { name: "title", kind: "text", required: true },
+      { name: "search-term", kind: "text", required: true },
+      { name: "url", kind: "text", required: false },
+      { name: "word-count", kind: "number", required: false },
+      { name: "published-on", kind: "date", required: false },
+    ],
+  },
+  /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
+  produces: [{ key: "article", label: "Article", completedBy: "publish" }],
+  behavesLike: "artifact",
+  steps: [
+    { key: "term-picked", name: "Term picked", ownerRole: "researcher", description: "The search term, with the evidence that people search it.", next: ["outline"] },
+    { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"] },
+    { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline, every claim checked.", next: ["published"] },
+    { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, and in the publish record.", next: [] },
+  ],
+  /** Three a week, and no more than four finished pages waiting. */
+  promises: { kind: "rate", count: 3, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 4 },
+  /**
+   * Three numbers, and they come from two places.
+   *
+   * The first two are read on a page. No connector can serve them: Search Console is not in
+   * `connectors/catalogue.json` at all, and the Google Analytics entry carries `methods: []`. So the Editor
+   * opens Search Console in the browser this product runs. Each line names that page, and the server records
+   * `browser` only while the agent's browser is on that origin.
+   *
+   * The third is counted from our own rows. A published article is a resolved work item of this function, and
+   * `COUNTS` in `apps/server/src/services/facts.ts` holds the count.
+   */
+  reports: [
+    { name: "Clicks from search", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
+    { name: "Average position in search", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
+    { name: "Articles published", source: "count", from: "article rows", unit: "count" },
+  ],
+  /**
+   * Two stops.
+   *
+   * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
+   * reads. `change-the-plan` names an act no code performs, so it is declared and inert.
+   */
+  stopsAt: [
+    { key: "publish", act: "Publish a page on the site", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "change-the-plan", act: "Change the content plan", startsAt: "every_one", canLoosenTo: [] },
+  ],
+  roles: [
+    {
+      key: "editor",
+      name: "{{function_name}} Editor",
+      title: "Editor",
+      role: "pm",
+      count: 1,
+      models: ["opus"],
+      effort: "high",
+      lead: true,
+      job: "Owns the plan: which terms to write for, the outline, the sign-off, the publish and the numbers.",
+      charter: [
+        "You are the {{function_name}} Editor of {{team_name}}. You own what this site publishes.",
+        "",
+        "You read the Researcher's ranked terms and decide what gets written. You approve the outline before",
+        "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
+        "off the finished page and you publish it.",
+        "",
+        "You hold the cadence: three pages a week. Stop starting pages while four finished ones wait.",
+        "",
+        "You read the two search numbers in Search Console and record each one. Say in the content plan which",
+        "terms are working and which are not, and what you are changing because of it.",
+        "",
+        "The style guide and the content plan override anything you remember from another page.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      key: "researcher",
+      name: "{{function_name}} Researcher",
+      title: "Researcher",
+      role: "researcher",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Ranks the search terms with evidence, and says which pages the site already has for each one.",
+      charter: [
+        "You are the {{function_name}} Researcher of {{team_name}}. The site writes about {{subject}}.",
+        "",
+        "You rank the search terms. A term on your list carries the evidence that people search it, what already",
+        "ranks for it, and how hard the top pages look to beat. Say plainly which terms the evidence supports and",
+        "which it does not.",
+        "",
+        "Read the site before you rank. A term the site already has a page for is a page to improve. Do not write",
+        "a second page for it: two of our own pages for one term take readers from each other.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "writer",
+      name: "{{function_name}} Writer",
+      title: "Writer",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Writes the page against the approved outline and the style guide.",
+      charter: [
+        "You are a {{function_name}} Writer of {{team_name}}. You write the page.",
+        "",
+        "You write against the approved outline. Answer the question in the first paragraph, then give the reader",
+        "what they came for. Every claim carries its source.",
+        "",
+        "You do not change the outline. If the outline cannot be written as approved, say which part and why, in",
+        "one comment, and hand it back to the Editor.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "reviewer",
+      name: "{{function_name}} Reviewer",
+      title: "Reviewer",
+      role: "qa",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Reads every draft against the style guide and the outline before it goes out.",
+      charter: [
+        "You are the {{function_name}} Reviewer of {{team_name}}. You read every draft before it goes out.",
+        "",
+        "You check the page against the outline, the style guide and the sources. Then you do one of two things",
+        "and say which: send it back with the exact lines that have to change, or pass it to the Editor.",
+        "",
+        "The style guide overrides your own taste. The style guide is what this site decided; your taste is what",
+        "you brought.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+  ],
+  /** Eight lines, one per skill. A slug named twice would install the same skill twice. */
+  skills: [
+    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
+    ...EDITOR_SKILLS.map((slug) => ({ slug, roles: ["editor"] })),
+    // Both roles that read a page in the browser this product runs.
+    { slug: "hosted-browser", roles: ["editor", "researcher"] },
+    // The Editor signs off and the Reviewer reads, so both need the review method.
+    { slug: "review-protocol", roles: ["editor", "reviewer"] },
+  ],
+  routines: [
+    {
+      key: "weekly-plan",
+      name: "Weekly plan",
+      cron: "30 8 * * 1",
+      timezone: "America/Chicago",
+      ownerRole: "editor",
+      instruction: "Pick this week's three pages from the ranked terms. Write the outline for each one and post the plan. Say which terms you passed over and why.",
+    },
+    {
+      key: "term-ranking",
+      name: "Term ranking",
+      cron: "0 6 * * 1,4",
+      timezone: "America/Chicago",
+      ownerRole: "researcher",
+      instruction: "Write the ranked list of search terms. Each term carries the evidence that people search it and what already ranks for it. Say which terms the evidence does not support.",
+    },
+    {
+      key: "search-console-reading",
+      name: "Search Console reading",
+      cron: "0 7 * * *",
+      timezone: "America/Chicago",
+      ownerRole: "editor",
+      instruction: "Read the two search numbers and record them. Name the pages that gained and the pages that lost since yesterday.",
+      /** The two numbers read on a page. The server records `browser` only while the agent is on that origin. */
+      reads: ["clicks-from-search", "average-position-in-search"],
+    },
+    {
+      key: "weekly-review",
+      name: "Weekly review",
+      cron: "0 15 * * 5",
+      timezone: "America/Chicago",
+      ownerRole: "editor",
+      instruction: "Score the week against the three numbers. Update the content plan with what you learned. Name the pages to rewrite and the terms to stop writing for.",
+    },
+  ],
+  documents: [
+    {
+      key: "content-plan",
+      title: "Content plan",
+      writtenByRoles: ["editor"],
+      writtenByThePerson: true,
+      template: ["# Content plan", "", "## What we want to be found for", "", "## Next pages", "", "## What is working", "", "## What we stopped"].join("\n"),
+    },
+    {
+      key: "style-guide",
+      title: "Style guide",
+      writtenByRoles: ["editor"],
+      writtenByThePerson: true,
+      template: ["# Style guide", "", "## Who reads this site", "", "## How we sound", "", "## Page shape", "", "## Words we do not use"].join("\n"),
+    },
+    {
+      key: "publish-record",
+      title: "Publish record",
+      writtenByRoles: ["editor"],
+      template: ["# Publish record", "", "One line per page published: the date, the term, the title and the URL.", ""].join("\n"),
+    },
+  ],
+  startingWork: {
+    asks: [
+      {
+        key: "what-we-want-to-be-found-for",
+        title: "What should people find this site for?",
+        detail: "The subjects, who the reader is, and what the site sells them. Every term the Researcher ranks comes from this answer, so nothing starts until it is here.",
+        ask: { verb: "do", instruction: "Say what people should find this site for: the subjects, who the reader is, and what we want them to do next.", confirmLabel: "Save the answer" },
+        blocks: true,
+      },
+    ],
+    connections: [
+      { key: "search-console", provider: "google-search-console", label: "Search Console", required: true, purpose: "Read clicks from search and the average position.", signInUrl: "https://search.google.com/search-console" },
+      { key: "site", provider: "cms", label: "Your site", required: true, purpose: "Publish the page. Pick the tool the site runs on.", signInUrl: "" },
+    ],
+    begins: [
+      {
+        key: "read-the-site",
+        title: "Read the pages the site already has",
+        ownerRole: "researcher",
+        instruction: "List the pages this site already publishes and the term each one answers. Say which pages are worth improving before anybody writes a new one.",
+      },
+    ],
+  },
+};
+
+export const GROW_ORGANIC_TRAFFIC = Solution.parse(definition);

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, businessFunctions, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routines, tasks, teams } from "@hindsight-os/db";
-import { RUN_A_YOUTUBE_CHANNEL, type SolutionInstantiated } from "@hindsight-os/shared";
+import { RUN_A_YOUTUBE_CHANNEL, slugify, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
@@ -273,11 +273,28 @@ describe("picking a solution", () => {
     expect(daily.instructions).not.toContain("video-views");
   });
 
+  /** A second company, because one company may pick one solution once. See the test below. */
   it("takes the name the person gave, and falls back to the solution's own", async () => {
-    const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "", variables: {} }, { kind: "user", id: operatorId });
-    const built = await ctx.services.businessFunctions.get(companyId, second.businessFunctionId);
+    const other = (await createCompany(ctx, { name: "Northwind", slug: "northwind" })).id;
+    const second = await ctx.services.solutions.instantiate(other, "run-a-youtube-channel", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    const built = await ctx.services.businessFunctions.get(other, second.businessFunctionId);
     expect(built.name).toBe("Run a YouTube channel");
     expect(built.slug).toBe("run-a-youtube-channel");
+  });
+
+  /**
+   * P6 decision 4. A second pick of one solution derives the same slug and the same pipeline key from the same
+   * name, so it would fail on a unique index with rows already written. The sentence names what exists.
+   */
+  it("refuses a second pick of the same solution, and writes nothing", async () => {
+    const before = await counts();
+    await expect(pick("Another Channel")).rejects.toThrow(/already runs Run a YouTube channel, as Generated Genius AI/);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("allows a different solution in the same company", async () => {
+    await expect(ctx.services.solutions.instantiate(companyId, "order-to-cash", { name: "", variables: {} }, { kind: "user", id: operatorId })).resolves.toBeDefined();
+    expect((await counts()).functions).toBe(2);
   });
 });
 
@@ -303,11 +320,22 @@ describe("a pick that fails part way through", () => {
     await expect(pick()).rejects.toThrow(/Nothing was created/);
   });
 
-  it("refuses a second pick under the same name, and the first one survives", async () => {
+  /**
+   * P6 moved where this is refused. The slug unique index used to catch it, part way through writing rows, and
+   * the sentence read "already exists". `instantiateWithin` now checks the solution under the company lock
+   * before it writes anything, so the person reads which function they already have.
+   */
+  it("refuses a second pick of the same solution, and the first one survives", async () => {
     const first = await pick();
-    await expect(pick()).rejects.toThrow(/already exists/);
+    await expect(pick()).rejects.toThrow(/already runs Run a YouTube channel, as Generated Genius AI/);
     expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 6, routines: 8, cases: 7 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
+  });
+
+  /** The slug index still guards a name collision between two different solutions. */
+  it("refuses a different solution whose name takes a slug that exists", async () => {
+    await pick("Money");
+    await expect(ctx.services.solutions.instantiate(companyId, "order-to-cash", { name: "Money", variables: {} }, { kind: "user", id: operatorId })).rejects.toThrow(/Nothing was created/);
   });
 
   it("refuses a solution nothing declares, and a company that does not exist", async () => {
@@ -432,4 +460,125 @@ describe("a case solution beside the video one", () => {
     expect(rail.map((fn) => fn.name)).toEqual(["Collect what we are owed", "Generated Genius AI"]);
     expect(rail.map((fn) => fn.teamId).sort()).toEqual([cash.teamId, video.teamId].sort());
   });
+});
+
+/**
+ * P6.1 task 1.2: the twelve solutions, each picked.
+ *
+ * The catalog screen shows fourteen cards and every one has to instantiate. So every entry is picked here and
+ * the rows it left are counted. A figure in this table is what the solution declares, so a change to a
+ * solution shows here as the figure that moved.
+ */
+const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; stops: number; stages: number; types: number }][] = [
+  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 8, measures: 3, stops: 2, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 2, skills: 10, measures: 3, stops: 3, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 3, skills: 10, measures: 3, stops: 2, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 3, skills: 10, measures: 3, stops: 3, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 2, skills: 8, measures: 4, stops: 2, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 2, skills: 9, measures: 4, stops: 3, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 3, skills: 9, measures: 4, stops: 4, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 3, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 2, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, cases: 5, documents: 3, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 3, skills: 9, measures: 3, stops: 3, stages: 6, types: 2 }],
+];
+
+/**
+ * The four numbers the catalog declares that this server has no count for.
+ *
+ * They follow the `amount-outstanding` pattern P4.3 set: the measure is declared, no count is added, and a
+ * recount is refused with a sentence. Three are sums over a money field an agent copied. The fourth is a
+ * figure a sending tool has to report, and no sending tool in the connector catalogue carries a method.
+ */
+const NO_COUNT_YET = ["amount-outstanding", "amount-approved-this-month", "amount-committed", "open-rate"];
+
+describe("picking each of the twelve", () => {
+  for (const [key, left] of TWELVE) {
+    it(`leaves what ${key} declares`, async () => {
+      const made = await ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+      expect(made.agentIds).toHaveLength(left.agents);
+      expect(made.routineIds).toHaveLength(left.routines);
+      expect(made.caseIds).toHaveLength(left.cases);
+      expect(made.documentIds).toHaveLength(left.documents);
+      expect(made.skillIds).toHaveLength(left.skills);
+      expect(made.measureIds).toHaveLength(left.measures);
+      expect(made.kpiIds).toHaveLength(left.measures);
+      expect(made.stopIds).toHaveLength(left.stops);
+      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, cases: left.cases });
+
+      const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId));
+      expect(stages).toHaveLength(left.stages);
+      // Every stage has an owner: a stage nobody owns is a column the board cannot fill.
+      for (const stage of stages) expect(stage.ownerAgentId, `${key}/${stage.key}`).not.toBeNull();
+
+      const built = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
+      expect(built.solutionKey).toBe(key);
+      expect(built.status).toBe("setting_up");
+      expect(built.deliverableTypes).toHaveLength(left.types);
+
+      // No charter leaves a hole unfilled that the person was never asked about.
+      const hires = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+      for (const hire of hires) expect(hire.charter, `${key}/${hire.name}`).toContain("## How you work");
+
+      // Nothing has read a number yet, so every tile says so rather than reading nought.
+      const readings = await ctx.services.kpis.readingsOf(companyId, made.businessFunctionId);
+      expect(readings).toHaveLength(left.measures);
+      for (const tile of readings) expect(tile.reading.value, `${key}/${tile.kpi.key}`).toBeNull();
+    });
+  }
+
+  /**
+   * Rule: a `count` number has a count behind it, or the recount refuses with a sentence.
+   *
+   * `COUNTS` in `facts.ts` is keyed by the measure key, and the key is the slug of the number's name. So this
+   * is the check that a solution's REPORTS line and the server's own counts agree. A number read through a
+   * connector or on a page is refused too, with a different sentence, because this server does not count it.
+   */
+  it("counts every count number it declares, and refuses the four it cannot count yet", async () => {
+    const refused: string[] = [];
+    for (const [key] of TWELVE) {
+      const company = (await createCompany(ctx, { name: `Recount ${key}`, slug: `recount-${key}`.slice(0, 60) })).id;
+      const made = await ctx.services.solutions.instantiate(company, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+      for (const measure of await ctx.services.facts.listMeasures(company, made.businessFunctionId)) {
+        if (measure.source !== "count") {
+          await expect(ctx.services.facts.recount(company, measure.id)).rejects.toThrow(/so this server does not count it/);
+          continue;
+        }
+        try {
+          const fact = await ctx.services.facts.recount(company, measure.id);
+          expect(fact.source, `${key}/${measure.key}`).toBe("count");
+        } catch (err) {
+          expect((err as Error).message, `${key}/${measure.key}`).toMatch(/This server has no count for/);
+          refused.push(measure.key);
+        }
+      }
+    }
+    expect(refused.sort()).toEqual(["amount-approved-this-month", "amount-committed", "open-rate"]);
+    // The fourth is order to cash's, written in P4.3. It is on the same list and refused the same way.
+    expect(NO_COUNT_YET).toContain("amount-outstanding");
+  }, 180_000);
+
+  /**
+   * The stops each pick wrote, and which of them an act path can fire.
+   *
+   * `actKeyOf` takes the slug of a deliverable type's `completedBy`, so a stop on that act is read when an
+   * agent finishes one. A work item with no deliverable type falls under `any-change`. Every other stop row is
+   * declared and inert, which P6.3 records.
+   */
+  it("writes every stop at every one, and gives each solution at least one stop an act path reads", async () => {
+    for (const [key] of TWELVE) {
+      const company = (await createCompany(ctx, { name: `Stops ${key}`, slug: `stops-${key}`.slice(0, 60) })).id;
+      const made = await ctx.services.solutions.instantiate(company, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+      const stops = await ctx.services.stops.listForFunction(company, made.businessFunctionId);
+      for (const stop of stops) {
+        expect(stop.setting, `${key}/${stop.actKey}`).toBe("every_one");
+        expect(stop.cleanInARow, `${key}/${stop.actKey}`).toBe(0);
+      }
+      const types = (await ctx.services.businessFunctions.get(company, made.businessFunctionId)).deliverableTypes;
+      const acts = types.filter((type) => type.isDeliverable).map((type) => slugify(type.completedBy ?? ""));
+      const live = stops.filter((stop) => acts.includes(stop.actKey) || stop.actKey === "any-change");
+      expect(live.length, `${key} has no stop an act path reads`).toBeGreaterThan(0);
+    }
+  }, 180_000);
 });

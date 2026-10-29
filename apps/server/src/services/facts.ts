@@ -20,22 +20,82 @@ export interface FactServiceDeps {
 }
 
 /**
+ * Three counts over our own rows, and the measure keys each one serves.
+ *
+ * A solution names a number in its own words, and the measure key is the slug of that name. So one count
+ * serves many keys: "Tickets resolved" and "Articles published" are both the resolved work items of one
+ * function. The key lists are here rather than in the solutions, because the count is what this server can
+ * really do and the name is what a reader of that function calls it.
+ *
+ * Adding a solution that counts one of these three is one line in one list.
+ */
+const RESOLVED_WORK_ITEMS = [
+  "work-items-resolved",
+  // P6.1: what one function finished, in that function's own words.
+  "articles-published",
+  "tests-decided",
+  "posts-published",
+  "issues-sent",
+  "tickets-resolved",
+  "pages-published",
+  "applicants-screened",
+  "new-hires-ready-on-day-one",
+  "battlecards-published",
+  "opportunities-screened",
+];
+
+const SHARE_WITH_NO_PERSON = [
+  // P4.3 named the first. The rest are the same count under the name each solution gives it.
+  "invoices-paid-with-no-human-touch",
+  "leads-worked-with-no-human-touch",
+  "posts-published-with-no-human-touch",
+  "issues-sent-with-no-human-touch",
+  "tickets-resolved-with-no-human-touch",
+  "invoices-approved-with-no-human-touch",
+  "steps-done-with-no-human-touch",
+  "battlecards-published-with-no-human-touch",
+];
+
+const DAYS_TO_FINISH = [
+  // P4.3 named the first. Every one is the median days from filing one work item to finishing it.
+  "days-from-close-to-cash",
+  "days-from-first-contact-to-a-meeting",
+  "days-from-idea-to-published-post",
+  "days-from-plan-to-sent",
+  "days-to-resolve-a-ticket",
+  "days-from-flag-to-published-page",
+  "days-from-receipt-to-approval",
+  "days-from-application-to-a-scheduled-interview",
+  "days-from-accepted-offer-to-ready",
+  "days-from-a-change-to-a-published-card",
+  "days-from-found-to-decided",
+];
+
+type Counter = (db: Database, companyId: string, functionId: string) => Promise<number>;
+
+/** Every key of one list, pointing at the one count that serves it. */
+function countFor(keys: string[], counter: Counter): Record<string, Counter> {
+  return Object.fromEntries(keys.map((key) => [key, counter]));
+}
+
+/**
  * The counts this server can take from its own rows, by measure key.
  *
  * `recount` writes a fact from one of these. A measure whose key is not here is refused with a sentence,
  * because a count nobody wrote is not a zero. The YouTube solution calls none of them: its three numbers are
- * read on a page. P4.3 added two for order to cash, as a row each rather than as a service.
+ * read on a page.
  *
- * Order to cash reports a third number, `amount-outstanding`, and this table has no count for it. That sum
- * reads the `amount` an agent copied from a CRM and the `paid-on` a bank has to set, and nothing connects a
- * bank yet. Question 6 of the storage spec's section 11 asks how a REPORTS line names the facts it depends
- * on, and it is open. So a recount of it is refused with a sentence, which is the honest answer.
+ * Four of the numbers the catalog declares have no count, and that is deliberate. `amount-outstanding`,
+ * `amount-approved-this-month` and `amount-committed` are sums over a money field an agent copied, and nothing
+ * checks that figure against a bank. `open-rate` is a figure a sending tool has to report, and no sending tool
+ * in `connectors/catalogue.json` carries a method. Question 6 of the storage spec's section 11 asks how a
+ * REPORTS line names the facts it depends on, and it is open. So a recount of those four is refused with a
+ * sentence, which is the honest answer.
  */
-const COUNTS: Record<string, (db: Database, companyId: string, functionId: string) => Promise<number>> = {
-  "work-items-resolved": (db, companyId, functionId) => repo.countResolvedCases(db, companyId, functionId),
-  // P4.3: two of the three numbers the order to cash solution reports. Both read our own rows and nothing else.
-  "invoices-paid-with-no-human-touch": (db, companyId, functionId) => repo.percentResolvedWithoutAPerson(db, companyId, functionId),
-  "days-from-close-to-cash": (db, companyId, functionId) => repo.medianDaysToResolve(db, companyId, functionId),
+const COUNTS: Record<string, Counter> = {
+  ...countFor(RESOLVED_WORK_ITEMS, (db, companyId, functionId) => repo.countResolvedCases(db, companyId, functionId)),
+  ...countFor(SHARE_WITH_NO_PERSON, (db, companyId, functionId) => repo.percentResolvedWithoutAPerson(db, companyId, functionId)),
+  ...countFor(DAYS_TO_FINISH, (db, companyId, functionId) => repo.medianDaysToResolve(db, companyId, functionId)),
 };
 
 /**

@@ -83,6 +83,22 @@ export async function listFunctions(db: Executor, companyId: string): Promise<Bu
   return db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId)).orderBy(asc(businessFunctions.name));
 }
 
+/**
+ * The function this company already made from that solution, or null.
+ *
+ * P6 refuses a second pick of one solution. Two functions from one solution would derive the same slug and the
+ * same pipeline key from the same name, so the second pick fails on a unique index part way through writing
+ * rows. A sentence naming the function that exists is the better answer.
+ */
+export async function findFunctionBySolution(db: Executor, companyId: string, solutionKey: string): Promise<BusinessFunctionRow | null> {
+  const [row] = await db
+    .select()
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.solutionKey, solutionKey)))
+    .limit(1);
+  return row ?? null;
+}
+
 /** Always scoped by company: an id from another company is simply not found. */
 export async function findFunction(db: Executor, companyId: string, id: string): Promise<BusinessFunctionRow | null> {
   const [row] = await db.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id))).limit(1);

@@ -14,11 +14,11 @@ describe("run a YouTube channel", () => {
     expect(Solution.safeParse(RUN_A_YOUTUBE_CHANNEL).success).toBe(true);
   });
 
-  it("is in the catalog under its own key", () => {
+  it("is the first entry in the catalog, under its own key", () => {
     expect(findSolution("run-a-youtube-channel")).toBe(RUN_A_YOUTUBE_CHANNEL);
     expect(findSolution("send-invoices")).toBeNull();
-    expect(Object.keys(SOLUTIONS)).toEqual(["run-a-youtube-channel", "order-to-cash"]);
-    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, behavesLike: "artifact", roleCount: 6, routineCount: 8 });
+    expect(Object.keys(SOLUTIONS)[0]).toBe("run-a-youtube-channel");
+    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 6, routineCount: 8 });
   });
 
   it("declares five roles and six agents, with the models and the effort the catalog records", () => {

@@ -1,0 +1,228 @@
+import { describe, expect, it } from "vitest";
+import { PRESETS, SOLUTION_CATEGORIES, Solution, type SolutionCategory, type PresetName } from "../api/solutions";
+import { slugify } from "../domain/slug";
+import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
+
+/**
+ * P6.1 task 1.2: the twelve solutions the catalog screen needs, checked as a set.
+ *
+ * The thirteenth card of the catalog mock is `order-to-cash`, written in P4.3, and the fourteenth is
+ * `run-a-youtube-channel`. Both have their own file of tests. These check the twelve against each other and
+ * against the three rules an earlier phase turned into a hard failure: a declared skill has to exist, a
+ * declared number has to be readable, and a declared stop has to come from the storage spec's section 9.
+ */
+
+/** The twelve, with the category and the preset each one declares. One row per card in the catalog mock. */
+const TWELVE: [key: string, category: SolutionCategory, preset: PresetName][] = [
+  ["grow-organic-traffic", "marketing", "artifact"],
+  ["turn-visitors-into-customers", "marketing", "experiment"],
+  ["book-qualified-meetings", "marketing", "case"],
+  ["run-social-media", "marketing", "artifact"],
+  ["write-and-send-the-newsletter", "marketing", "artifact"],
+  ["answer-support-tickets", "support", "case"],
+  ["keep-documentation-up-to-date", "support", "artifact"],
+  ["process-vendor-invoices", "finance", "case"],
+  ["screen-and-schedule-job-applicants", "people", "case"],
+  ["onboard-new-employees", "people", "case"],
+  ["watch-competitors", "sales", "artifact"],
+  ["look-for-investment-opportunities", "research", "artifact"],
+];
+
+const twelve = () => TWELVE.map(([key]) => findSolution(key)!);
+
+/** The measure keys the catalog declares that this server has no count for. See the comment on `COUNTS`. */
+const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount-committed", "open-rate"];
+
+describe("the twelve solutions", () => {
+  it("are all in the catalog, each parsing against the schema", () => {
+    expect(Object.keys(SOLUTIONS)).toHaveLength(14);
+    for (const [key] of TWELVE) {
+      const solution = findSolution(key);
+      expect(solution, key).not.toBeNull();
+      expect(Solution.safeParse(solution).success, key).toBe(true);
+      expect(solution!.key).toBe(key);
+    }
+  });
+
+  it("declare the category and the preset the catalog mock draws them under", () => {
+    for (const [key, category, preset] of TWELVE) {
+      const solution = findSolution(key)!;
+      expect(solution.identity.category, key).toBe(category);
+      expect(solution.behavesLike, key).toBe(preset);
+    }
+  });
+
+  /** The six chips of the catalog mock, and how many cards sit behind each one. */
+  it("fill all six categories, with the fourteen cards spread across them", () => {
+    const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
+    for (const entry of solutionSummaries()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
+    expect(Object.fromEntries(counts)).toEqual({ marketing: 6, support: 2, finance: 2, people: 2, sales: 1, research: 1 });
+  });
+
+  /**
+   * The first function that behaves like an experiment.
+   *
+   * The program plan kept the preset unbuilt until a solution needed one. This is the one that needs it: the
+   * work has two arms and a window, and nothing it makes is watched before it goes out.
+   */
+  it("include the first experiment, and no incident", () => {
+    const presets = twelve().map((solution) => solution.behavesLike);
+    expect(presets.filter((preset) => preset === "experiment")).toHaveLength(1);
+    expect(presets).not.toContain("incident");
+    const traits = PRESETS[findSolution("turn-visitors-into-customers")!.behavesLike];
+    expect(traits).toMatchObject({ hasArms: true, hasWindow: true, owedToAPerson: true, reviewableOutput: false });
+  });
+
+  it("each hire between two and five agents, with exactly one lead", () => {
+    for (const solution of twelve()) {
+      const agents = solution.roles.reduce((total, role) => total + role.count, 0);
+      expect(agents, solution.key).toBeGreaterThanOrEqual(2);
+      expect(agents, solution.key).toBeLessThanOrEqual(5);
+      expect(solution.roles.filter((role) => role.lead), solution.key).toHaveLength(1);
+      // One model per instance, which the schema also refuses: a role of two names two models.
+      for (const role of solution.roles) expect(role.models.length, `${solution.key}/${role.key}`).toBe(role.count);
+    }
+  });
+
+  it("each run at least one routine, and give every routine to a role that exists", () => {
+    for (const solution of twelve()) {
+      expect(solution.routines.length, solution.key).toBeGreaterThan(0);
+      const roleKeys = new Set(solution.roles.map((role) => role.key));
+      for (const routine of solution.routines) {
+        expect(roleKeys.has(routine.ownerRole), `${solution.key}/${routine.key}`).toBe(true);
+        expect(routine.timezone, `${solution.key}/${routine.key}`).toBe("America/Chicago");
+      }
+    }
+  });
+
+  /**
+   * Rule: a `browser` number names the page it is read on.
+   *
+   * P3 compares that page to the origin the agent's browser is on now, and records `browser` only when the two
+   * match. So a page nothing can check cannot be declared, and the schema refuses one too.
+   */
+  it("name the page for every number read in a browser, and name a source for every number", () => {
+    for (const solution of twelve()) {
+      for (const report of solution.reports) {
+        expect(report.from.length, `${solution.key}/${report.name}`).toBeGreaterThan(0);
+        if (report.source === "browser") expect(report.origin, `${solution.key}/${report.name}`).toMatch(/^https:\/\//);
+        else expect(report.origin, `${solution.key}/${report.name}`).toBeNull();
+        // Nothing declares `agent`: a number the function reports on a tile is read by something better.
+        expect(report.source, `${solution.key}/${report.name}`).not.toBe("agent");
+      }
+    }
+  });
+
+  /**
+   * Rule: only the four numbers named here have no count behind them.
+   *
+   * They follow the `amount-outstanding` pattern P4.3 set. The measure is declared, no count is added, and a
+   * recount is refused with a sentence. Every other `count` number has a key in `COUNTS`, which the server
+   * test checks against this list.
+   */
+  it("leave exactly four count numbers with no count, and they are the four money and open rate figures", () => {
+    const uncounted = twelve()
+      .flatMap((solution) => solution.reports.map((report) => slugify(report.name)))
+      .filter((key) => UNCOUNTABLE.includes(key));
+    expect(uncounted.sort()).toEqual(["amount-approved-this-month", "amount-committed", "open-rate"]);
+  });
+
+  /**
+   * Rule: a routine reads only what something can fetch.
+   *
+   * A `count` number is counted by the server from its own rows, so a routine that named one would tell an
+   * agent to post a number the server already holds. A routine reads a `browser` number or a `connector`
+   * number, and nothing else.
+   */
+  it("let a routine read only a browser number or a connector number", () => {
+    for (const solution of twelve()) {
+      const sourceOf = new Map(solution.reports.map((report) => [slugify(report.name), report.source]));
+      for (const routine of solution.routines) {
+        for (const key of routine.reads) {
+          expect(sourceOf.get(key), `${solution.key}/${routine.key}/${key}`).toMatch(/^(browser|connector)$/);
+        }
+      }
+    }
+  });
+
+  /**
+   * Storage spec section 9, the two starting defaults.
+   *
+   * A function with no deliverable stops before it changes anything, which is the `any-change` act key. A
+   * function that talks to somebody outside the company stops before the first message. A solution that
+   * declares its own stops has to carry the default itself, because `stopsOf` applies a default only to a
+   * solution that declared nothing.
+   */
+  it("stop before any change when they produce nothing, and name a stop on the first message when they write to people", () => {
+    for (const solution of twelve()) {
+      const keys = solution.stopsAt.map((stop) => stop.key);
+      expect(keys.length, solution.key).toBeGreaterThan(0);
+      if (solution.produces.length === 0) expect(keys, solution.key).toContain("any-change");
+      if (PRESETS[solution.behavesLike].waitsOutside) expect(keys, solution.key).toContain("first-message");
+      // Every stop starts at every one. Nothing in the twelve ships an act already let go.
+      for (const stop of solution.stopsAt) expect(stop.startsAt, `${solution.key}/${stop.key}`).toBe("every_one");
+    }
+  });
+
+  /**
+   * A stop fires where the act key matches what code performs.
+   *
+   * `actKeyOf` in the stops service takes the slug of a deliverable type's `completedBy`. So a solution that
+   * produces something declares a stop on that act, and the publish path reads it. Every other stop in the
+   * twelve is declared and inert, which P6.3 records.
+   */
+  it("give every solution that produces something a stop on the act that finishes it", () => {
+    for (const solution of twelve()) {
+      for (const produced of solution.produces) {
+        expect(produced.completedBy, `${solution.key}/${produced.key}`).not.toBeNull();
+        const actKey = slugify(produced.completedBy!);
+        expect(solution.stopsAt.map((stop) => stop.key), `${solution.key}/${produced.key}`).toContain(actKey);
+      }
+    }
+  });
+
+  it("each ask a person at least one question, and one of them blocks everything", () => {
+    for (const solution of twelve()) {
+      const { asks, connections, begins } = solution.startingWork;
+      expect(asks.length, solution.key).toBeGreaterThan(0);
+      expect(asks.filter((ask) => ask.blocks).length, solution.key).toBe(1);
+      expect(connections.length, solution.key).toBeGreaterThan(0);
+      // One piece of work that needs nobody's answer, so the team has something to do on day one.
+      expect(begins.length, solution.key).toBe(1);
+    }
+  });
+
+  it("each keep at least two living documents, every one written by a role that exists", () => {
+    for (const solution of twelve()) {
+      expect(solution.documents.length, solution.key).toBeGreaterThanOrEqual(2);
+      const roleKeys = new Set(solution.roles.map((role) => role.key));
+      for (const document of solution.documents) {
+        for (const role of document.writtenByRoles) expect(roleKeys.has(role), `${solution.key}/${document.key}`).toBe(true);
+        expect(document.template.length, `${solution.key}/${document.key}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  /**
+   * A hole and its declaration agree, both ways.
+   *
+   * A template that writes `{{site}}` and an identity that declares nothing leaves `{{site}}` on the screen a
+   * person reads. An identity that declares `site` and no template that writes it asks the person a question
+   * nothing uses.
+   */
+  it("declare exactly the holes their templates write", () => {
+    for (const solution of twelve()) {
+      const used = new Set<string>();
+      const scan = (text: string) => {
+        for (const match of text.matchAll(/\{\{([a-z][a-z0-9_]*)\}\}/g)) used.add(match[1]!);
+      };
+      for (const role of solution.roles) [role.name, role.title, role.job, role.charter].forEach(scan);
+      for (const routine of solution.routines) [routine.name, routine.instruction].forEach(scan);
+      for (const document of solution.documents) [document.title, document.template].forEach(scan);
+      for (const ask of solution.startingWork.asks) [ask.title, ask.detail].forEach(scan);
+      expect([...used].sort(), solution.key).toEqual([...solution.identity.variables].sort());
+      expect(used.has("function_name"), solution.key).toBe(true);
+      expect(used.has("team_name"), solution.key).toBe(true);
+    }
+  });
+});

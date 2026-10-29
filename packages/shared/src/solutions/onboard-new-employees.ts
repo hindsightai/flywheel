@@ -1,0 +1,233 @@
+import { Solution, type SolutionInput } from "../api/solutions";
+
+/**
+ * Onboard new employees: everything a new person needs, ready before their first day.
+ *
+ * The function tracks a new hire and sends nothing out. One hire is worked from the accepted offer to the end
+ * of the first week, there are many of them alike, and the manager, the vendor and the new person all hold the
+ * work at times. That is the case preset.
+ *
+ * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * and the override wins. So the equipment, the accounts and the first week plan are not in this file.
+ */
+/** The five skills both roles get. Every one is in the general catalog and teaches a method. */
+const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "accounts-and-vault", "asking-the-operator"] as const;
+
+/** The four more the Lead gets, which makes nine. The Lead owns the checklist and the numbers. */
+const LEAD_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "channel-playbook"] as const;
+
+const EVERY_ROLE = ["lead", "coordinator"] as const;
+
+/** Denied to every role: the tools that hire, branch or message outside the work this function does. */
+const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
+
+/** Denied to the Coordinator as well: it works the checklist and never gives work out. */
+const DENIED_TO_COORDINATOR = [...DENIED_TO_ALL, "Agent"];
+
+const definition: SolutionInput = {
+  key: "onboard-new-employees",
+  identity: {
+    name: "Onboard new employees",
+    oneLine: "Gets the accounts, the equipment and the first week ready before a new person starts.",
+    forWho: "Somebody whose new people spend their first week waiting for a laptop and a password.",
+    category: "people",
+    variables: ["function_name", "team_name"],
+  },
+  tracks: {
+    key: "new-hire",
+    label: "New hire",
+    fields: [
+      { name: "name", kind: "text", required: true },
+      { name: "role", kind: "text", required: true },
+      { name: "manager", kind: "text", required: true },
+      { name: "start-date", kind: "date", required: true },
+      { name: "equipment-ordered-on", kind: "date", required: false },
+      { name: "accounts-ready-on", kind: "date", required: false },
+    ],
+  },
+  /**
+   * No deliverable type.
+   *
+   * Nothing this function makes is watched or read before it goes out. The work is accounts, equipment and a
+   * plan, and the person sees each change at the stop that makes it.
+   */
+  produces: [],
+  behavesLike: "case",
+  steps: [
+    { key: "offer-accepted", name: "Offer accepted", ownerRole: "coordinator", description: "The name, the role, the manager and the start date are on the record.", next: ["accounts-requested"] },
+    { key: "accounts-requested", name: "Accounts requested", ownerRole: "coordinator", description: "Every account the role needs is asked for, and who has to grant it is named.", next: ["equipment-ordered"] },
+    { key: "equipment-ordered", name: "Equipment ordered", ownerRole: "coordinator", description: "Ordered, with the date it is promised for. The work waits on the vendor.", next: ["ready-for-day-one"] },
+    { key: "ready-for-day-one", name: "Ready for day one", ownerRole: "coordinator", description: "Accounts work, equipment has arrived, and the first week is planned.", next: ["first-week-done"] },
+    { key: "first-week-done", name: "First week done", ownerRole: "lead", description: "The new person says what was missing, and the checklist is changed.", next: [] },
+  ],
+  /** Seven days from the accepted offer to everything being ready. No cap: several hires run at once. */
+  promises: { kind: "response_window", withinMinutes: 10_080, timezone: "America/Chicago", wipCap: null },
+  /**
+   * Three numbers, every one counted from our own rows.
+   *
+   * No connector is declared. The people systems in `connectors/catalogue.json` carry `methods: []`, so a
+   * connector line for one would ship a tile that never reads. A ready hire is a resolved work item of this
+   * function, and `COUNTS` in `apps/server/src/services/facts.ts` holds all three counts.
+   */
+  reports: [
+    { name: "New hires ready on day one", source: "count", from: "new hire rows", unit: "count" },
+    { name: "Days from accepted offer to ready", source: "count", from: "new hire rows", unit: "count" },
+    { name: "Steps done with no human touch", source: "count", from: "new hire rows", unit: "percent" },
+  ],
+  /**
+   * Three stops.
+   *
+   * `any-change` is the storage spec's first starting default, and it is the act key a work item with no
+   * deliverable type falls under, so that stop fires. `first-message` is the second default and names an act no
+   * code performs. `create-an-account` is inert for the same reason, and the Coordinator's charter carries it
+   * in words.
+   */
+  stopsAt: [
+    { key: "any-change", act: "Any change it makes in a company system", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+    { key: "first-message", act: "The first message to the new person", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "create-an-account", act: "Create an account or grant access", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+  ],
+  roles: [
+    {
+      key: "lead",
+      name: "{{function_name}} Onboarding lead",
+      title: "Onboarding lead",
+      role: "pm",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      lead: true,
+      job: "Owns the checklist: what each role needs on day one, and what the last hire found missing.",
+      charter: [
+        "You are the {{function_name}} Onboarding lead of {{team_name}}. You own what a new person finds waiting",
+        "for them.",
+        "",
+        "You keep the checklist current, per role: the accounts, the equipment, the reading and the first meetings.",
+        "A checklist written once and never changed is a checklist that misses whatever the company added since.",
+        "",
+        "Everything is ready seven days before a start date. Say which hires are close to that limit and what is",
+        "missing, by name. A count of open items is not enough.",
+        "",
+        "At the end of each first week you ask the new person what was missing, and you change the checklist that",
+        "day. That answer is the only reason the next hire goes better.",
+        "",
+        "No agent grants access. Every account goes to a person to grant.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      key: "coordinator",
+      name: "{{function_name}} Coordinator",
+      title: "Coordinator",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "low",
+      job: "Works the checklist for each hire: asks for the accounts, orders the equipment, and plans the first week.",
+      charter: [
+        "You are the {{function_name}} Coordinator of {{team_name}}. You work the checklist for each new person.",
+        "",
+        "You file one piece of work per hire and run the checklist for their role. For every item, name who has to",
+        "do it and when it is needed by.",
+        "",
+        "You ask for accounts; you never create one and you never grant access yourself. Say which person has to",
+        "grant each account, and raise it to them.",
+        "",
+        "Say who holds each item. Name the vendor as the party the work waits on while equipment is in transit, so",
+        "the queue shows how long they have had it. Block an item only for something this company has not done.",
+        "",
+        "You send nothing to the new person without a person approving the first message, until the person loosens",
+        "the stop.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_COORDINATOR,
+    },
+  ],
+  skills: [...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })), ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] }))],
+  /**
+   * Four routines, and not one of them declares `reads`.
+   *
+   * All three numbers are counts over our own rows, and the server counts them itself. A routine that named a
+   * measure key would tell an agent to post a number the server already holds.
+   */
+  routines: [
+    {
+      key: "daily-checklist-run",
+      name: "Daily checklist run",
+      cron: "0 8 * * 1-5",
+      timezone: "America/Chicago",
+      ownerRole: "coordinator",
+      instruction: "Work every hire that is not ready. Name each item still open, who has to do it, and the date it is needed by. Raise the accounts that need a person to grant them.",
+    },
+    {
+      key: "seven-day-check",
+      name: "Seven day check",
+      cron: "30 8 * * 1-5",
+      timezone: "America/Chicago",
+      ownerRole: "lead",
+      instruction: "Read every hire starting inside the next seven days. Name what is missing for each one, by name. Say which hires will not be ready and what has to happen today.",
+    },
+    {
+      key: "first-week-ask",
+      name: "First week ask",
+      cron: "0 14 * * 5",
+      timezone: "America/Chicago",
+      ownerRole: "lead",
+      instruction: "Ask every person who finished their first week what was missing. Write the answers into the checklist the same day, and say what you changed.",
+    },
+    {
+      key: "weekly-review",
+      name: "Weekly review",
+      cron: "0 15 * * 5",
+      timezone: "America/Chicago",
+      ownerRole: "lead",
+      instruction: "Read the three numbers and write the week into the onboarding record: who started, who was ready, and what was late. Name the items that were late twice.",
+    },
+  ],
+  documents: [
+    {
+      key: "checklist",
+      title: "Checklist",
+      writtenByRoles: ["lead"],
+      writtenByThePerson: true,
+      template: ["# Checklist", "", "## Every role", "", "## Per role", "", "## Who grants what", "", "## What the last hire found missing", ""].join("\n"),
+    },
+    {
+      key: "onboarding-record",
+      title: "Onboarding record",
+      writtenByRoles: ["lead"],
+      template: ["# Onboarding record", "", "One block per hire: the start date, what was ready, what was late, and what they said was missing.", ""].join("\n"),
+    },
+  ],
+  startingWork: {
+    asks: [
+      {
+        key: "what-a-new-person-needs",
+        title: "What does a new person need on day one?",
+        detail: "The accounts, the equipment and the first meetings, per role. The Coordinator has no checklist to work until this answer is here, so it blocks everything.",
+        ask: { verb: "do", instruction: "Say what a new person needs on day one: the accounts, the equipment and the first meetings, for each kind of role.", confirmLabel: "Save the answer" },
+        blocks: true,
+      },
+      {
+        key: "who-grants-access",
+        title: "Who grants each account?",
+        detail: "No agent may create an account or grant access. Only a person can say who holds each one.",
+        ask: { verb: "do", instruction: "Say who grants each account a new person needs, by name.", confirmLabel: "I named them" },
+      },
+    ],
+    connections: [
+      { key: "email", provider: "gmail", label: "Email", required: true, purpose: "Write to the new person, the manager and the vendor.", signInUrl: "https://mail.google.com" },
+      { key: "calendar", provider: "google-calendar", label: "Google Calendar", required: true, purpose: "Put the first week's meetings on the calendar.", signInUrl: "https://calendar.google.com" },
+      { key: "documents", provider: "google-drive", label: "A document store", required: false, purpose: "Hold the reading a new person gets.", signInUrl: "https://drive.google.com" },
+    ],
+    begins: [
+      {
+        key: "read-the-starting-hires",
+        title: "Read the people already due to start",
+        ownerRole: "coordinator",
+        instruction: "List everybody with an accepted offer and no start date passed yet. Say how many days each has left, so the first checklist run starts with the nearest.",
+      },
+    ],
+  },
+};
+
+export const ONBOARD_NEW_EMPLOYEES = Solution.parse(definition);

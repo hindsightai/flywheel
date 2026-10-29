@@ -43,6 +43,7 @@ const definition: SolutionInput = {
     name: "Run a YouTube channel",
     oneLine: "Publishes short videos on a schedule and reports how they performed.",
     forWho: "Somebody who wants a channel that publishes every day without them making each video.",
+    category: "marketing",
     variables: ["function_name", "team_name", "handle", "subject", "format", "goal"],
   },
   tracks: {

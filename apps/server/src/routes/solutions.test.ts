@@ -21,15 +21,22 @@ const instantiate = async (body: Record<string, unknown> = {}, company = company
 };
 
 describe("GET /api/v1/solutions", () => {
+  /**
+   * Fourteen cards, and every one carries the six fields a card draws.
+   *
+   * The category is what the chips filter on, so every entry has one. The whole list is not written out here:
+   * each solution has its own tests, and this says what the route answers per entry.
+   */
   it("lists the catalog, enough per entry to choose one", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions");
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      items: [
-        { key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", behavesLike: "artifact", roleCount: 6, routineCount: 8 },
-        { key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", behavesLike: "case", roleCount: 2, routineCount: 4 },
-      ],
-    });
+    const { items } = (await res.json()) as { items: Record<string, unknown>[] };
+    expect(items).toHaveLength(14);
+    for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "name", "oneLine", "roleCount", "routineCount"]);
+    expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", category: "marketing", behavesLike: "artifact", roleCount: 6, routineCount: 8 });
+    expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
+    // The six chips the catalog draws, and every card sits behind one of them.
+    expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research"]));
   });
 
   it("reads one entry with all thirteen parts, and answers 404 for a key nothing declares", async () => {

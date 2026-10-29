@@ -1,0 +1,272 @@
+import { Solution, type SolutionInput } from "../api/solutions";
+
+/**
+ * Run social media: write the posts, get them read before they go out, and publish them at the slot.
+ *
+ * The function tracks a post and publishes it, so a person reads the draft before it leaves. That is the
+ * artifact preset.
+ *
+ * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * and the override wins. So the networks, the handles and the house voice are not in this file.
+ */
+/** The four skills every role gets. Every one is in the general catalog and teaches a method. */
+const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "channel-playbook"] as const;
+
+/** The three only the Planner gets. The Planner is the only role that gives work out and asks the person. */
+const PLANNER_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "asking-the-operator"] as const;
+
+/** The Publisher signs in to each network and posts from it. */
+const PUBLISHER_SKILLS = ["accounts-and-vault", "hosted-browser"] as const;
+
+const EVERY_ROLE = ["planner", "writer", "reviewer", "publisher"] as const;
+
+/** Denied to every role: the tools that hire, branch or message outside the work this function does. */
+const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
+
+/** Denied to the three roles that never delegate. The Planner is the only one that gives work out. */
+const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
+
+const definition: SolutionInput = {
+  key: "run-social-media",
+  identity: {
+    name: "Run social media",
+    oneLine: "Writes the posts, reads each one before it goes out, and publishes at the slot.",
+    forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
+    category: "marketing",
+    variables: ["function_name", "team_name", "networks", "subject"],
+  },
+  tracks: {
+    key: "post",
+    label: "Post",
+    fields: [
+      { name: "network", kind: "text", required: true },
+      { name: "text", kind: "text", required: true },
+      { name: "image", kind: "file", required: false },
+      { name: "link", kind: "text", required: false },
+      { name: "slot", kind: "text", required: false },
+      { name: "published-on", kind: "date", required: false },
+    ],
+  },
+  /** The same type as TRACKS: the function tracks a post and the post is what leaves the company. */
+  produces: [{ key: "post", label: "Post", completedBy: "publish" }],
+  behavesLike: "artifact",
+  steps: [
+    { key: "idea", name: "Idea", ownerRole: "planner", description: "What this post says, which network it is for, and which slot it fills.", next: ["drafted"] },
+    { key: "drafted", name: "Drafted", ownerRole: "writer", description: "The words and the picture, written for that network.", next: ["review"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the voice guide, every claim and every link checked.", next: ["scheduled"] },
+    { key: "scheduled", name: "Scheduled", ownerRole: "publisher", description: "In the account and waiting for its slot.", next: [] },
+  ],
+  /** Three slots a day, and no more than six finished posts waiting. */
+  promises: { kind: "clock_slot", times: ["09:00", "13:00", "17:00"], timezone: "America/Chicago", wipCap: 6 },
+  /**
+   * Three numbers, every one counted from our own rows.
+   *
+   * No audience number is declared, and that is deliberate. None of the social networks in
+   * `connectors/catalogue.json` carries a non-empty `methods` array, so no connector can read a follower count
+   * or an engagement count. A `browser` number has to name one page, and this solution does not know which
+   * networks the company runs. So the function reports what it did, and a company that wants reach adds a
+   * number once it has named its network.
+   */
+  reports: [
+    { name: "Posts published", source: "count", from: "post rows", unit: "count" },
+    { name: "Posts published with no human touch", source: "count", from: "post rows", unit: "percent" },
+    { name: "Days from idea to published post", source: "count", from: "post rows", unit: "count" },
+  ],
+  /**
+   * Three stops.
+   *
+   * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
+   * reads. The other two name acts no code performs, so they are declared and inert.
+   */
+  stopsAt: [
+    { key: "publish", act: "Publish a post", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "reply-to-a-comment", act: "Reply to a comment", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "change-the-voice", act: "Change the voice guide", startsAt: "every_one", canLoosenTo: [] },
+  ],
+  roles: [
+    {
+      key: "planner",
+      name: "{{function_name}} Planner",
+      title: "Planner",
+      role: "pm",
+      count: 1,
+      models: ["opus"],
+      effort: "high",
+      lead: true,
+      job: "Owns the calendar: what gets posted, on which network, in which slot, and the sign-off before it goes.",
+      charter: [
+        "You are the {{function_name}} Planner of {{team_name}}. You own what these accounts say.",
+        "",
+        "You decide each post: the subject, the network and the slot. We post about {{subject}} on {{networks}}.",
+        "A post written for one network and copied to another reads as copied, so say which network each idea is",
+        "for before a Writer starts.",
+        "",
+        "You hold the cadence. Three slots a day, and a slot that passes with nothing approved is written down",
+        "with its reason and never made up. Stop starting posts while six finished ones wait.",
+        "",
+        "You sign off every post before it goes to the Publisher. You read the three numbers each week and say",
+        "what you are changing because of them.",
+        "",
+        "The voice guide overrides anything you remember from another account.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      /** Two instances on the same model. Three slots a day is more posts than one writer finishes well. */
+      key: "writer",
+      name: "{{function_name}} Writer",
+      title: "Writer",
+      role: "general",
+      count: 2,
+      models: ["sonnet", "sonnet"],
+      effort: "medium",
+      job: "Writes the post and picks the picture, for the network the Planner named.",
+      charter: [
+        "You are a {{function_name}} Writer of {{team_name}}. You write the post.",
+        "",
+        "You write for the network the Planner named, in the voice the voice guide sets. Say one thing. A post that",
+        "says two things is two posts.",
+        "",
+        "Every link you put in a post you have opened. Every claim comes from something you can point at.",
+        "",
+        "You do not change the idea. If the idea cannot be written for that network, say why in one comment and",
+        "hand it back to the Planner.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "reviewer",
+      name: "{{function_name}} Reviewer",
+      title: "Reviewer",
+      role: "qa",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      job: "Reads every post before it goes out, against the voice guide and what the company may say.",
+      charter: [
+        "You are the {{function_name}} Reviewer of {{team_name}}. You read every post before it goes out.",
+        "",
+        "You check the voice, the claims, the links, the picture and the handle. Then you do one of two things and",
+        "say which: send it back with the exact words that have to change, or pass it to the Publisher.",
+        "",
+        "Send back anything that names a customer, quotes a price we have not published, or answers a complaint.",
+        "A post is public the moment it goes, and a company cannot take back what people have already read.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+    {
+      key: "publisher",
+      name: "{{function_name}} Publisher",
+      title: "Publisher",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "low",
+      job: "Puts the approved post in the account, publishes it at its slot, and records what went out.",
+      charter: [
+        "You are the {{function_name}} Publisher of {{team_name}}. You get the posts out.",
+        "",
+        "You put the approved post in the right account and publish it at its slot. Write one line per post in the",
+        "post record. A slot that passed with nothing approved goes in the skipped list with its reason.",
+        "",
+        "You publish what was approved, word for word. A post you cannot publish as approved goes back to the",
+        "Planner with the reason, and the slot is skipped.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WORKERS,
+    },
+  ],
+  /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  skills: [
+    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
+    ...PLANNER_SKILLS.map((slug) => ({ slug, roles: ["planner"] })),
+    ...PUBLISHER_SKILLS.map((slug) => ({ slug, roles: ["publisher"] })),
+    // The Planner signs off and the Reviewer reads, so both need the review method.
+    { slug: "review-protocol", roles: ["planner", "reviewer"] },
+  ],
+  /**
+   * Four routines, and not one of them declares `reads`.
+   *
+   * All three numbers are counts over our own rows, and the server counts them itself. A routine that named a
+   * measure key would tell an agent to post a number the server already holds.
+   */
+  routines: [
+    {
+      key: "daily-slots-start",
+      name: "Daily slots start",
+      cron: "0 8 * * *",
+      timezone: "America/Chicago",
+      ownerRole: "planner",
+      instruction: "Plan today's three slots. Post the plan, then start today's posts inside the work in progress cap. Say which slot each post is for.",
+    },
+    {
+      key: "weekly-plan",
+      name: "Weekly plan",
+      cron: "30 8 * * 1",
+      timezone: "America/Chicago",
+      ownerRole: "planner",
+      instruction: "Plan the week: the subjects, the networks and the slots. Say what you are repeating because it worked and what you are testing.",
+    },
+    {
+      key: "weekly-review",
+      name: "Weekly review",
+      cron: "0 15 * * 5",
+      timezone: "America/Chicago",
+      ownerRole: "planner",
+      instruction: "Read the three numbers and write the week into the post record. Name the slots we skipped and why, and what you are changing next week.",
+    },
+    {
+      key: "comment-sweep",
+      name: "Comment sweep",
+      cron: "0 16 * * 1-5",
+      timezone: "America/Chicago",
+      ownerRole: "publisher",
+      instruction: "Read the new comments on our posts. Draft a reply to each one that deserves one and send it for approval. Pass anything that needs a decision to the Planner instead of answering it.",
+    },
+  ],
+  documents: [
+    {
+      key: "voice-guide",
+      title: "Voice guide",
+      writtenByRoles: ["planner"],
+      writtenByThePerson: true,
+      template: ["# Voice guide", "", "## Who we talk to", "", "## How we sound", "", "## What we never say", "", "## Per network", ""].join("\n"),
+    },
+    {
+      key: "post-record",
+      title: "Post record",
+      writtenByRoles: ["publisher"],
+      template: ["# Post record", "", "## Skipped slots", "", "## Published", ""].join("\n"),
+    },
+    {
+      key: "targets",
+      title: "Targets",
+      writtenByTeamLead: true,
+      template: ["# Targets", "", "- Networks:", "- Slots a day:", "- Work in progress cap:", "- Status:", ""].join("\n"),
+    },
+  ],
+  startingWork: {
+    asks: [
+      {
+        key: "which-networks-and-what-about",
+        title: "Which accounts should this team run, and what about?",
+        detail: "The networks, the handles and the subject. Every post comes from this answer, so nothing starts until it is here.",
+        ask: { verb: "do", instruction: "Say which networks and handles this team runs, and what the accounts talk about.", confirmLabel: "Save the answer" },
+        blocks: true,
+      },
+    ],
+    connections: [
+      { key: "social-accounts", provider: "social-network", label: "Your accounts", required: true, purpose: "Post and read the comments. Sign in to each network this team runs.", signInUrl: "" },
+      { key: "file-store", provider: "google-drive", label: "A file store", required: true, purpose: "Hold the pictures a post uses.", signInUrl: "https://drive.google.com" },
+    ],
+    begins: [
+      {
+        key: "read-the-accounts",
+        title: "Read what the accounts already posted",
+        ownerRole: "planner",
+        instruction: "List what these accounts posted in the last 90 days and which posts people read. Say what the voice already is, so the voice guide starts from the accounts rather than from nothing.",
+      },
+    ],
+  },
+};
+
+export const RUN_SOCIAL_MEDIA = Solution.parse(definition);

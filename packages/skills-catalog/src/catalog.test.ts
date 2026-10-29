@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SOLUTIONS } from "@hindsight-os/shared";
 import { describe, expect, it } from "vitest";
 import { readSkillDirectory, readSkillsRoot, shippedSkills, solutionSkills } from "./catalog";
 
@@ -63,6 +64,55 @@ describe("a solution's own skills", () => {
     for (const skill of solutionSkills("run-a-youtube-channel")) expect(general.has(skill.slug), skill.slug).toBe(false);
     expect(solutionSkills("run-a-tv-channel")).toEqual([]);
     expect(solutionSkills("../../skills")).toEqual([]);
+  });
+
+  /** P6.1: the five solutions that ship a skill of their own, and the slugs each root holds. */
+  it("are the eight the five solutions ship, each under its own solution", () => {
+    const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
+    expect(owned("run-a-youtube-channel")).toEqual(["motion-design", "script-craft", "visual-review", "youtube-channel-playbook"]);
+    expect(owned("grow-organic-traffic")).toEqual(["search-demand-research"]);
+    expect(owned("turn-visitors-into-customers")).toEqual(["running-an-experiment"]);
+    expect(owned("watch-competitors")).toEqual(["battlecard-craft"]);
+    expect(owned("look-for-investment-opportunities")).toEqual(["diligence-notes"]);
+    const general = new Set(shippedSkills().map((skill) => skill.slug));
+    for (const key of ["grow-organic-traffic", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities"]) {
+      for (const skill of solutionSkills(key)) {
+        expect(general.has(skill.slug), skill.slug).toBe(false);
+        expect(skill.frontmatter.requires, skill.slug).toEqual([]);
+        expect(skill.frontmatter.description.length, skill.slug).toBeGreaterThan(20);
+      }
+    }
+  });
+});
+
+/**
+ * P4.1 made a declared skill a hard failure: `instantiate()` resolves a slug in the general catalog and then
+ * in the solution's own root, and a slug neither holds stops the pick.
+ *
+ * So every SKILLS line of every solution is checked here, before a person presses the button. A role promised
+ * nine skills and hired with eight is an agent that cannot do its job.
+ */
+describe("every skill a solution declares", () => {
+  it("is in the general catalog or in that solution's own root", () => {
+    const general = new Set(shippedSkills().map((skill) => skill.slug));
+    for (const solution of Object.values(SOLUTIONS)) {
+      const own = new Set(solutionSkills(solution.key).map((skill) => skill.slug));
+      for (const declared of solution.skills) {
+        expect(general.has(declared.slug) || own.has(declared.slug), `${solution.key} declares ${declared.slug}`).toBe(true);
+      }
+    }
+  });
+
+  it("goes to at least one role, and the twelve each declare between four and eleven", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(11);
+      const slugs = solution.skills.map((skill) => skill.slug);
+      expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
+      // Every role holds the operating principles. It is what the rest of the skills assume.
+      const everybody = solution.skills.find((skill) => skill.slug === "operating-principles");
+      expect(everybody?.roles.length, solution.key).toBe(solution.roles.length);
+    }
   });
 });
 

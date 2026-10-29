@@ -38,6 +38,7 @@ const definition: SolutionInput = {
     name: "Send invoices and collect payment",
     oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.",
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
+    category: "finance",
     variables: ["function_name", "team_name", "terms"],
   },
   /**
