@@ -485,3 +485,52 @@ recommendation below is a suggestion.
 Three more sit in the UX spec, section 7, and block plans rather than tables: how a person starts
 with no solution at all, what work a solution starts with, and what a function does when nobody is
 named to approve its work.
+
+---
+
+## 12. Decisions taken before P2
+
+Section 11 listed these as open. P2 cannot write a table without them, so each is settled here, with the
+reason and with what would change the answer.
+
+**1. A business function belongs to exactly one team.**
+
+DevRel publishes on Chris Latimer's LinkedIn profile, so two functions share one channel and fight over its
+slots. That makes the channel a shared thing, not the function. A function has one owner and one place its work
+appears. The channel becomes its own row in a later phase, and both functions point at it. Nothing in P2 needs
+a shared channel, so P2 does not build one.
+
+*What would change this:* a customer whose two teams genuinely own one function between them. We have not met one.
+
+**2. Timing is one table with a `kind` column.**
+
+`clock_slot`, `rate` and `response_window` hold different fields, so three tables would each be small and
+tidy. One table wins because every screen that asks "what does this function promise" has to read all three,
+and because the work-in-progress cap applies to all three and would otherwise be duplicated. The unused columns
+are null.
+
+**3. A deliverable's bytes live in object storage, with a size limit per deliverable type.**
+
+Paperclip caps every attachment at 10 MiB in one constant, which is why each of its finished videos is a file
+path typed into a ticket description. One global number cannot be right for both a 58-second video and a PDF
+invoice. The deliverable type declares its own limit. P2 uses the local file store the `artifacts` table
+already writes to; swapping in S3 later changes the storage driver and no schema.
+
+**4. A business function stores seven trait answers. A solution stores a preset name.**
+
+The database holds the seven booleans, because that is what a screen reads and because a function can later
+differ from the preset it came from. The solution holds the short name, because a person writes solutions by
+hand and seven booleans per entry is a transcription error waiting to happen. Instantiation expands the name
+into the booleans once.
+
+**5. A type declares its fields as a list of name and kind pairs.**
+
+`{ name: "duration_seconds", kind: "number" }`. The kinds are text, number, date, money, file and boolean. The
+server validates a work item's fields against its type on write, so a missing required field is a 400 rather
+than a screen that renders nothing.
+
+A solution that changes its field list after a function is already running is **out of scope for P2**. The
+running function keeps the fields it was instantiated with. Nothing re-reads the solution.
+
+**6. A function with no named approver.** Moot for now. Governance is out of scope, one person owns the
+company, and that person approves everything. The question returns with P5.
