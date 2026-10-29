@@ -1,0 +1,103 @@
+import { z } from "zod";
+import { Id, Slug } from "../domain/slug";
+import { MeasureUnit, ReportSource } from "./solutions";
+
+/**
+ * A KPI: which facts to read, over what period, and how to combine them.
+ *
+ * A KPI is a row. Adding one writes a row, so no screen and no service branches on a KPI name. The name is
+ * text and the measure is a foreign key, which is what lets a company add a number without a code change.
+ */
+
+/** How the facts in the window become one number. */
+export const KPI_COMBINES = ["latest", "sum", "average", "ratio"] as const;
+export const KpiCombine = z.enum(KPI_COMBINES);
+export type KpiCombine = z.infer<typeof KpiCombine>;
+
+export const Kpi = z
+  .object({
+    id: Id,
+    companyId: Id,
+    businessFunctionId: Id,
+    /** Stable, unique inside the function. */
+    key: Slug,
+    name: z.string(),
+    /** The measure it reads. */
+    measureId: Id,
+    /** How far back it looks, in days. */
+    windowDays: z.number().int().positive(),
+    combine: KpiCombine,
+    /** The measure the numerator is divided by. Set only when `combine` is `ratio`. */
+    ratioDenominatorMeasureId: Id.nullable(),
+    /**
+     * The measure keys this number rests on.
+     *
+     * A count over our own rows can be worthless even when the rows are there: percent of invoices paid with
+     * no human touch is counted from our rows, and it means nothing until the bank confirmed the money. So a
+     * KPI names the measures it depends on, and the reading is unverified while any of them is an agent's word.
+     */
+    dependsOn: z.array(Slug),
+    /** What the company is aiming at. Null for a number with no target. */
+    target: z.number().nullable(),
+    /** Where it sits in the row of tiles. */
+    position: z.number().int().nonnegative(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "Kpi" });
+export type Kpi = z.infer<typeof Kpi>;
+
+export const KpiDefine = z
+  .object({
+    key: Slug,
+    name: z.string().trim().min(1).max(120),
+    measureId: Id,
+    windowDays: z.number().int().positive().max(3650).default(7),
+    combine: KpiCombine.default("latest"),
+    ratioDenominatorMeasureId: Id.nullable().default(null),
+    dependsOn: z.array(Slug).max(20).default([]),
+    target: z.number().nullable().default(null),
+    position: z.number().int().nonnegative().max(1000).default(0),
+  })
+  .meta({ id: "KpiDefine" });
+export type KpiDefine = z.infer<typeof KpiDefine>;
+export type KpiDefineInput = z.input<typeof KpiDefine>;
+
+/**
+ * What a KPI reads right now.
+ *
+ * `value` is null when no fact is in the window, and the screen says the number has never been read. Never
+ * zero: zero is a number somebody could act on.
+ */
+export const KpiEvaluation = z
+  .object({
+    value: z.number().nullable(),
+    /** The newest fact's `readAt`. Null when there is no fact. */
+    readAt: z.iso.datetime().nullable(),
+    /** The newest fact's source. Null when there is no fact. */
+    source: ReportSource.nullable(),
+    /** False while any fact behind the number, or behind a measure it depends on, is an agent's word. */
+    verified: z.boolean(),
+    /** How many facts the number is made of. */
+    factCount: z.number().int().nonnegative(),
+  })
+  .meta({ id: "KpiEvaluation" });
+export type KpiEvaluation = z.infer<typeof KpiEvaluation>;
+
+/** One tile: the KPI, the measure behind it, and what it reads. One request fills a dashboard card. */
+export const KpiReading = z
+  .object({
+    kpi: Kpi,
+    /** The measure's name, unit and what supplies it, so a tile needs no second request. */
+    measureKey: Slug,
+    measureName: z.string(),
+    unit: MeasureUnit,
+    /** What supplies the number, named: `YouTube Studio`. */
+    from: z.string(),
+    reading: KpiEvaluation,
+  })
+  .meta({ id: "KpiReading" });
+export type KpiReading = z.infer<typeof KpiReading>;
+
+export const KpiReadingList = z.object({ items: z.array(KpiReading) }).meta({ id: "KpiReadingList" });
+export type KpiReadingList = z.infer<typeof KpiReadingList>;

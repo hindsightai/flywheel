@@ -63,10 +63,17 @@ const definition: SolutionInput = {
     { key: "scheduled", name: "Scheduled", ownerRole: "publisher", description: "Uploaded and waiting for its slot.", next: [] },
   ],
   promises: { kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 },
+  /**
+   * The three numbers, each read from a page rather than from an API.
+   *
+   * `browser` and not `connector`: both YouTube entries in `connectors/catalogue.json` carry `methods: []`, so
+   * nothing can call an API for a view count. The Publisher opens `studio.youtube.com` in the browser this
+   * product runs and reads the three numbers there. The tile then says where the number came from in words.
+   */
   reports: [
-    { name: "Video views", source: "connector", from: "YouTube Studio", readAt: "07:00" },
-    { name: "Average percent watched", source: "connector", from: "YouTube Studio", readAt: "07:00" },
-    { name: "Engaged views", source: "connector", from: "YouTube Studio", readAt: "07:00" },
+    { name: "Video views", source: "browser", from: "YouTube Studio", readAt: "07:00", unit: "count" },
+    { name: "Average percent watched", source: "browser", from: "YouTube Studio", readAt: "07:00", unit: "percent" },
+    { name: "Engaged views", source: "browser", from: "YouTube Studio", readAt: "07:00", unit: "count" },
   ],
   stopsAt: [
     { key: "publish", act: "Publish to YouTube", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },

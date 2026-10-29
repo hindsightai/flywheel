@@ -42,6 +42,15 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
   "PATCH /api/v1/companies/:companyId/tasks/:id", // update_task
   "POST /api/v1/companies/:companyId/tasks/:id/comments", // add_comment, report_progress, suggest_tasks
 
+  /**
+   * P3: the one number an agent writes.
+   *
+   * An agent reads the number and posts it; the route resolves an agent principal and decides the source from
+   * who called, so an agent cannot claim a connector read what it typed. A person is refused here by the route
+   * itself: no web form writes a fact. The catalog tool an agent calls it through is P3.3's work.
+   */
+  "POST /api/v1/companies/:companyId/facts",
+
   // ---- Not a catalog call, but a read P2 documents with a test, kept exactly as it was ----
   "GET /api/v1/companies/:companyId", // the agent's own company (the company guard allows no other)
   "GET /api/v1/companies/:companyId/documents/:id/revisions/#", // one revision of a document list_document_revisions already hands over

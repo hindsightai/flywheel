@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, businessFunctions, cases, documents, pipelineStages, pipelineTransitions, pipelines, routines, teams } from "@hindsight-os/db";
+import { accessRequests, agents, businessFunctions, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routines, teams } from "@hindsight-os/db";
 import { RUN_A_YOUTUBE_CHANNEL, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { hiresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
+import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
 
 let ctx: TestContext;
 let companyId: string;
@@ -49,6 +49,13 @@ describe("reading a solution before anything is written", () => {
     expect(types).toHaveLength(1);
     expect(types[0]).toMatchObject({ key: "short-video", isDeliverable: true, completedBy: "publish" });
     expect(types[0]?.fields.map((field) => field.name)).toContain("sha256");
+  });
+
+  it("turns each REPORTS line into a measure, keyed by the slug of its name", () => {
+    const measures = measuresOf(RUN_A_YOUTUBE_CHANNEL);
+    expect(measures.map((measure) => measure.key)).toEqual(["video-views", "average-percent-watched", "engaged-views"]);
+    // The zone comes from the promise: a number read at 07:00 is read where the function publishes.
+    for (const measure of measures) expect(measure.timezone).toBe("America/Chicago");
   });
 
   it("derives a slug from the name, and leaves room for the team's suffix", () => {
@@ -195,6 +202,22 @@ describe("picking a solution", () => {
     const detail = await ctx.services.documents.get(companyId, made.documentIds[0]!);
     expect(detail.currentRevision.revisionNumber).toBe(1);
     expect(detail.currentRevision.body).toContain("# Direction");
+  });
+
+  /** P3 Task 2.3: the numbers a function reports are rows, written by the same transaction. */
+  it("leaves three measures and three KPIs, each with no fact", async () => {
+    const measures = await ctx.services.facts.listMeasures(companyId, made.businessFunctionId);
+    expect(measures.map((measure) => measure.key)).toEqual(["average-percent-watched", "engaged-views", "video-views"]);
+    // `browser` and not `connector`: no connector can read a view count, so the measure names what reads it.
+    for (const measure of measures) expect(measure).toMatchObject({ source: "browser", from: "YouTube Studio", readAtClock: "07:00", timezone: "America/Chicago" });
+    expect(measures.find((measure) => measure.key === "average-percent-watched")?.unit).toBe("percent");
+    expect(made.measureIds).toHaveLength(3);
+    expect(made.kpiIds).toHaveLength(3);
+    const readings = await ctx.services.kpis.readingsOf(companyId, made.businessFunctionId);
+    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Video views", "Average percent watched", "Engaged views"]);
+    // Nothing has read any of them, so every tile says so. Never a nought.
+    for (const tile of readings) expect(tile.reading).toEqual({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
+    expect(await ctx.db.select().from(facts).where(eq(facts.companyId, companyId))).toHaveLength(0);
   });
 
   it("takes the name the person gave, and falls back to the solution's own", async () => {

@@ -102,10 +102,22 @@ export type SolutionStep = z.infer<typeof SolutionStep>;
 
 // ---- REPORTS ----
 
-/** Where a number comes from. An agent's word shows as unverified until a connector or a count backs it. */
-export const REPORT_SOURCES = ["connector", "count", "agent"] as const;
+/**
+ * Where a number comes from. An agent's word shows as unverified until a connector or a count backs it.
+ *
+ * `browser` means a machine read a rendered page. It is here because the three YouTube numbers have no API:
+ * both YouTube entries in `connectors/catalogue.json` carry `methods: []`, so no connector can read a view
+ * count today. A page read is more trustworthy than an agent's recollection and less trustworthy than an API,
+ * so it is its own value rather than a fourth meaning of one of the other three.
+ */
+export const REPORT_SOURCES = ["connector", "count", "agent", "browser"] as const;
 export const ReportSource = z.enum(REPORT_SOURCES);
 export type ReportSource = z.infer<typeof ReportSource>;
+
+/** What a number is measured in. The tile formats on this, so a percent never renders as a count. */
+export const MEASURE_UNITS = ["count", "percent", "money_cents", "seconds"] as const;
+export const MeasureUnit = z.enum(MEASURE_UNITS);
+export type MeasureUnit = z.infer<typeof MeasureUnit>;
 
 export const SolutionReport = z
   .object({
@@ -115,6 +127,8 @@ export const SolutionReport = z
     from: z.string().min(1).max(120),
     /** The time of day it is read. Null for a number counted from our own rows. */
     readAt: ClockTime.nullable().default(null),
+    /** What it is measured in. The tile formats on this, so a percent never renders as a count. */
+    unit: MeasureUnit.default("count"),
   })
   .meta({ id: "SolutionReport" });
 export type SolutionReport = z.infer<typeof SolutionReport>;
@@ -365,6 +379,9 @@ export const SolutionInstantiated = z
     documentIds: z.array(z.uuid()),
     /** Every work item, including the ones that ask nobody. */
     caseIds: z.array(z.uuid()),
+    /** One per REPORTS line, and the KPI that reads each one. Neither has a fact yet. */
+    measureIds: z.array(z.uuid()),
+    kpiIds: z.array(z.uuid()),
   })
   .meta({ id: "SolutionInstantiated" });
 export type SolutionInstantiated = z.infer<typeof SolutionInstantiated>;

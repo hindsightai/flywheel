@@ -106,9 +106,10 @@ describe("run a YouTube channel", () => {
     expect(begins.map((begin) => begin.ownerRole)).toEqual(["producer"]);
   });
 
-  it("reads three numbers from a connector, and stops at three acts", () => {
+  it("reads three numbers from a page, and stops at three acts", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.reports).toHaveLength(3);
-    for (const report of RUN_A_YOUTUBE_CHANNEL.reports) expect(report).toMatchObject({ source: "connector", from: "YouTube Studio", readAt: "07:00" });
+    // `browser` and not `connector`: no connector can read a view count, so the solution names what reads it.
+    for (const report of RUN_A_YOUTUBE_CHANNEL.reports) expect(report).toMatchObject({ source: "browser", from: "YouTube Studio", readAt: "07:00" });
     expect(RUN_A_YOUTUBE_CHANNEL.stopsAt.map((stop) => [stop.key, stop.startsAt, stop.canLoosenTo])).toEqual([
       ["publish", "every_one", ["a_sample", "never"]],
       ["change-the-strategy", "every_one", []],

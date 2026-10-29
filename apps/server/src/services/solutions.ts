@@ -11,9 +11,12 @@ import {
   type AgentHarness,
   type CaseCreate,
   type DeliverableTypeCreate,
+  type KpiDefine,
+  type MeasureDefine,
   type PipelineStageCreate,
   type PipelineTransition,
   type Solution,
+  type SolutionReport,
   type SolutionConnection,
   type SolutionInstantiate,
   type SolutionInstantiated,
@@ -30,6 +33,8 @@ import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
 import type { TeamService } from "./company-teams";
 import type { DocumentService } from "./documents";
+import type { FactService } from "./facts";
+import type { KpiService } from "./kpis";
 import type { PipelineService } from "./pipelines";
 import type { RoutineService } from "./routines";
 
@@ -44,6 +49,9 @@ export interface SolutionServiceDeps {
   documents: Pick<DocumentService, "createWithin">;
   /** P2.5: the ask beside a connect work item, which is what opens the browser at the sign-in page. */
   accessRequests: Pick<AccessRequestService, "raiseWithin">;
+  /** P3: the measures a REPORTS line becomes, and the KPI that reads each one. */
+  facts: Pick<FactService, "defineWithin">;
+  kpis: Pick<KpiService, "defineWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
 }
@@ -128,6 +136,52 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
   return types;
 }
 
+/** The key a REPORTS line gets: the slug of its name. A name no slug survives falls back to its position. */
+export function measureKeyOf(report: SolutionReport, index: number): string {
+  const derived = slugify(report.name);
+  return Slug.safeParse(derived).success ? derived : `measure-${index + 1}`;
+}
+
+/**
+ * The measures the solution's REPORTS lines become. One per line.
+ *
+ * The timezone is the function's own promise. A number read at 07:00 is read in the zone the function
+ * publishes in, and a solution that promises nothing leaves it at UTC.
+ */
+export function measuresOf(solution: Solution): MeasureDefine[] {
+  const timezone = solution.promises?.timezone ?? "UTC";
+  return solution.reports.map((report, index) => ({
+    key: measureKeyOf(report, index),
+    name: report.name,
+    unit: report.unit,
+    source: report.source,
+    from: report.from,
+    readAtClock: report.readAt,
+    timezone,
+  }));
+}
+
+/**
+ * The KPI that reads one measure.
+ *
+ * `latest` over thirty days. A reading is the newest number somebody read, and the tile shows the time beside
+ * it, so the reader judges for themselves how old it is. The window drops a reading too old to mean anything;
+ * it is not a rule about how fresh a number has to be before it may appear.
+ */
+export function kpiOf(measure: { id: string; key: string; name: string }, position: number): KpiDefine {
+  return {
+    key: measure.key,
+    name: measure.name,
+    measureId: measure.id,
+    windowDays: 30,
+    combine: "latest",
+    ratioDenominatorMeasureId: null,
+    dependsOn: [],
+    target: null,
+    position,
+  };
+}
+
 /** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
 export function slugFor(name: string, fallback: string): string {
   const derived = slugify(name);
@@ -157,9 +211,10 @@ export function teamSlugFor(functionSlug: string): string {
  * 4. The pipeline, its stages owned by the agents just hired, and the transitions between them.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
- * 7. The routines, one per repeating piece of work, each owned by the agent that starts it.
- * 8. The documents, owned by the pipeline, each with the template the solution ships.
- * 9. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
+ * 7. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
+ * 8. The routines, one per repeating piece of work, each owned by the agent that starts it.
+ * 9. The documents, owned by the pipeline, each with the template the solution ships.
+ * 10. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
  */
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
@@ -332,6 +387,17 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     });
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
 
+    // P3: the numbers. One measure per REPORTS line, and one KPI that reads each one. No facts: a number
+    // reaches a tile when something reads it, so a new function reports three numbers nobody has read yet.
+    const measureIds: string[] = [];
+    const kpiIds: string[] = [];
+    for (const [index, input] of measuresOf(solution).entries()) {
+      const measure = await deps.facts.defineWithin(tx, companyId, businessFunctionId, input);
+      measureIds.push(measure.id);
+      const kpi = await deps.kpis.defineWithin(tx, companyId, businessFunctionId, kpiOf(measure, index));
+      kpiIds.push(kpi.id);
+    }
+
     const routineIds: string[] = [];
     for (const routine of solution.routines) {
       const owner = agentOfRole.get(routine.ownerRole) ?? null;
@@ -379,8 +445,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
     }
 
-    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length });
-    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, routineIds, documentIds, caseIds };
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, measures: measureIds.length });
+    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, routineIds, documentIds, caseIds, measureIds, kpiIds };
   }
 
   return {

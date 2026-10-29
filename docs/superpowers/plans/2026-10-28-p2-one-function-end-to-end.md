@@ -215,15 +215,20 @@ composed with, still exists at `packages/shared/src/domain/roles.ts:105`.
 
 #### What 2.3 declares and does not write
 
-`instantiate()` reads the whole solution and writes rows for most of it. Four parts have no table yet,
+`instantiate()` reads the whole solution and writes rows for most of it. Three parts have no table yet,
 so the solution declares them and nothing stores them:
 
 | Part | Why nothing is written | Phase that writes it |
 | --- | --- | --- |
-| REPORTS | A KPI is a query over facts. There is no fact store. | P3 |
 | STOPS AT | A stop needs a row per function and act, with its setting and its clean count. | P5 |
 | TOOLS DENIED | A denial needs a row the tool call path reads before it calls. | P5 |
 | SKILLS per role | Six of the eleven names are not in the catalog, and the catalog ships no installer per role. | P4 |
+
+P3.1 and P3.2 wrote REPORTS. `instantiate()` now writes one `measures` row per REPORTS line and one
+`kpis` row per measure, in the same transaction. No facts: a number reaches a tile when something reads
+it. The three YouTube numbers carry `source: "browser"`, because both YouTube entries in
+`packages/shared/src/connectors/catalogue.json` carry `methods: []` and no connector can read a view
+count.
 
 `run-a-youtube-channel.ts:13` declares eight skills for every role and `:16` three more for the three
 roles that make or judge a video. Eleven names. Five are in

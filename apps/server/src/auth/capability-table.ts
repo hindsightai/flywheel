@@ -76,6 +76,18 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * its types and its promise are the acts of picking a solution, and picking a solution hires a roster. The
    * work inside a function is still `tasks:write`, because a work item is a case.
    */
+  /**
+   * P3: writing one reading is `tasks:write`.
+   *
+   * A fact is the output of work, like an artifact and like a status card, and both of those are `tasks:write`.
+   * It is not `company:configure`: a reading changes nothing about what the company is. It is not
+   * `budgets:configure`, which `cost-events` has because money is the thing that table guards.
+   *
+   * The route itself admits only an agent. No web form writes a fact, so a person with this capability still
+   * gets 401 from the route. The entry is here because the table is an allowlist of every company-scoped
+   * write, and a write with no entry is refused with a sentence about this file rather than about the request.
+   */
+  ["POST", "facts", "tasks:write"],
   ["POST", "business-functions", "agents:hire"],
   ["PATCH", "business-functions/{id}", "agents:hire"],
   ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],

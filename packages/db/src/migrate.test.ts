@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEMBER_ROLES } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, MEMBER_ROLES, REPORT_SOURCES } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -394,6 +394,86 @@ describe("0001 teams, business functions, their types and their promises", () =>
     // A function belongs to one team, and losing the team takes the function with it.
     await t.sql`delete from hindsight_os.teams where id = ${teamId}`;
     expect(await t.sql`select id from hindsight_os.business_functions where id = ${functionId}`).toHaveLength(0);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0003 the fact store and the KPIs", () => {
+  /** One company, one team, one function and one measure, as raw rows. The service layer is tested elsewhere. */
+  async function aMeasure(): Promise<{ companyId: string; functionId: string; measureId: string }> {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Media Network', 'media-network')`;
+    const functionId = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
+      values (${functionId}, ${c.id}, ${teamId}, 'Generated Genius AI', 'generated-genius-ai')`;
+    const measureId = newId();
+    await t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source, from_name, read_at_clock)
+      values (${measureId}, ${c.id}, ${functionId}, 'video-views', 'Video views', 'browser', 'YouTube Studio', '07:00')`;
+    return { companyId: c.id, functionId, measureId };
+  }
+
+  it("accepts every source the code can store, including the page read", async () => {
+    const labels = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'report_source'
+      order by e.enumsortorder`;
+    // Exact equality: a value the shared list names and the database does not is a write that fails at runtime.
+    expect(labels.map((row) => row.enumlabel)).toEqual([...REPORT_SOURCES]);
+    const units = await t.sql<{ enumlabel: string }[]>`
+      select e.enumlabel from pg_enum e
+      join pg_type ty on ty.oid = e.enumtypid
+      join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'measure_unit'
+      order by e.enumsortorder`;
+    expect(units.map((row) => row.enumlabel)).toEqual([...MEASURE_UNITS]);
+  });
+
+  it("names each measure once per function, and keeps the reading time apart from the writing time", async () => {
+    const { companyId, functionId, measureId } = await aMeasure();
+    await expect(t.sql`
+      insert into hindsight_os.measures (id, company_id, business_function_id, key, name, source)
+      values (${newId()}, ${companyId}, ${functionId}, 'video-views', 'Video views again', 'browser')`).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    // Two readings of one measure, at two reading times. Both survive, and neither edits the other.
+    const older = "2026-10-27T12:00:00.000Z";
+    const newer = "2026-10-28T12:00:00.000Z";
+    for (const readAt of [older, newer]) {
+      await t.sql`
+        insert into hindsight_os.facts (id, company_id, measure_id, business_function_id, value, source, read_at)
+        values (${newId()}, ${companyId}, ${measureId}, ${functionId}, 22140, 'browser', ${readAt})`;
+    }
+    const rows = await t.sql<{ read_at: string; created_at: string }[]>`select read_at, created_at from hindsight_os.facts order by read_at`;
+    expect(rows).toHaveLength(2);
+    // `read_at` is when the number was true and `created_at` is when we wrote it. Both readings were written now.
+    expect(new Date(rows[0]!.read_at).toISOString()).toBe(older);
+    expect(new Date(rows[0]!.created_at).getTime()).toBeGreaterThan(new Date(rows[0]!.read_at).getTime());
+    expect(await indexNames()).toEqual(expect.arrayContaining(["facts_measure_read_at_idx", "measures_function_key_uq", "kpis_function_key_uq"]));
+  });
+
+  it("refuses a fact with half an actor, and a ratio KPI with no denominator", async () => {
+    const { companyId, functionId, measureId } = await aMeasure();
+    await expect(t.sql`
+      insert into hindsight_os.facts (id, company_id, measure_id, business_function_id, value, source, read_at, recorded_by_kind)
+      values (${newId()}, ${companyId}, ${measureId}, ${functionId}, 1, 'agent', now(), 'agent')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.sql`
+      insert into hindsight_os.kpis (id, company_id, business_function_id, key, name, measure_id, combine)
+      values (${newId()}, ${companyId}, ${functionId}, 'views', 'Views', ${measureId}, 'ratio')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.sql`
+      insert into hindsight_os.kpis (id, company_id, business_function_id, key, name, measure_id, combine, ratio_denominator_measure_id)
+      values (${newId()}, ${companyId}, ${functionId}, 'views', 'Views', ${measureId}, 'ratio', ${measureId})`).resolves.toBeDefined();
+    // Losing the function takes its measures, its KPIs and every reading with it.
+    await t.sql`delete from hindsight_os.business_functions where id = ${functionId}`;
+    expect(await t.sql`select id from hindsight_os.measures where id = ${measureId}`).toHaveLength(0);
+    expect(await t.sql`select id from hindsight_os.kpis where business_function_id = ${functionId}`).toHaveLength(0);
   });
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {

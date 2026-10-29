@@ -229,6 +229,20 @@ export const commitmentKind = hos.enum("commitment_kind", ["clock_slot", "rate",
 /** How one clock slot ended. A skipped slot keeps its reason and is never made up. */
 export const commitmentSlotStatus = hos.enum("commitment_slot_status", ["filled", "skipped"]);
 
+// ---- P3: the fact store and the KPIs ----
+/**
+ * What read a number.
+ *
+ * Kept in step with REPORT_SOURCES in packages/shared/src/api/solutions.ts; the migrate test checks the type
+ * against it, so a value added on one side and not the other fails the suite. `browser` is a machine reading a
+ * rendered page: more trustworthy than an agent's word, less trustworthy than an API.
+ */
+export const reportSource = hos.enum("report_source", ["connector", "count", "agent", "browser"]);
+/** What a number is measured in. The screen formats on this, so a percent never renders as a count. */
+export const measureUnit = hos.enum("measure_unit", ["count", "percent", "money_cents", "seconds"]);
+/** How the facts in a KPI's window become one number. */
+export const kpiCombine = hos.enum("kpi_combine", ["latest", "sum", "average", "ratio"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -5120,5 +5134,127 @@ export const commitmentSlots = hos.table(
     index("commitment_slots_company_at_idx").on(t.companyId, t.slotAt),
     /** A skipped slot says why. A slot with no reason is the thing this table exists to stop. */
     check("commitment_slots_skip_reason", sql`${t.status} <> 'skipped' or length(btrim(${t.reason})) > 0`),
+  ],
+);
+
+/**
+ * One number the function reports, and what reads it.
+ *
+ * A measure is what a REPORTS line becomes: the name, the unit, what supplies it, and the time of day it is
+ * read. Picking a solution writes one row per line, so the numbers a function reports are data and not code.
+ *
+ * `fromName` is the words a tile shows: `YouTube Studio`, or `deal rows`. `readAtClock` is null for a number
+ * counted from our own rows, because nobody reads one at a time of day.
+ */
+export const measures = hos.table(
+  "measures",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    unit: measureUnit("unit").notNull().default("count"),
+    source: reportSource("source").notNull(),
+    fromName: text("from_name").notNull().default(""),
+    /** The time of day it is read, as `07:00`. Null for a number counted from our own rows. */
+    readAtClock: text("read_at_clock"),
+    /** The zone that time of day is read in. The function's own promise supplies it; `UTC` when it has none. */
+    timezone: text("timezone").notNull().default("UTC"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("measures_function_key_uq").on(t.businessFunctionId, t.key), index("measures_company_idx").on(t.companyId)],
+);
+
+/**
+ * One reading of one measure.
+ *
+ * A fact is immutable. A correction is a later row with a later `readAt`, never an edit. The old model let
+ * four writers move one number and only one of them recorded a reading, so the current value and the newest
+ * reading could disagree, and a redraft destroyed the history. Nothing updates a row here.
+ *
+ * `readAt` is when the number was true. `createdAt` is when we wrote it. They differ whenever a reading is
+ * written down after the fact, which is why both columns exist rather than one.
+ *
+ * `source` says what read it, and the service writes it from who wrote the fact. An agent that posts
+ * `connector` gets `agent`, which is the rule the old model had no way to keep.
+ */
+export const facts = hos.table(
+  "facts",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    measureId: uuid("measure_id")
+      .notNull()
+      .references(() => measures.id, { onDelete: "cascade" }),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    /** The work item this number is about. Null for a number about the whole function. */
+    caseId: uuid("case_id").references(() => cases.id, { onDelete: "set null" }),
+    value: numeric("value", { precision: 30, scale: 6 }).notNull(),
+    /** Labels such as `{"variant":"B"}`. An A/B test needs them and nothing else does yet. */
+    dimensions: jsonb("dimensions").$type<Record<string, string>>().notNull().default({}),
+    /** How many the number is over. Null for a number that is not a sample. */
+    sampleSize: integer("sample_size"),
+    source: reportSource("source").notNull(),
+    readAt: tz("read_at").notNull(),
+    recordedByKind: actorKind("recorded_by_kind"),
+    recordedById: uuid("recorded_by_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    /** Every query is "the newest facts for this measure", so the index is the measure and the reading time. */
+    index("facts_measure_read_at_idx").on(t.measureId, t.readAt.desc()),
+    index("facts_function_read_at_idx").on(t.businessFunctionId, t.readAt.desc()),
+    actorPair("facts_recorded_by_pair", t.recordedByKind, t.recordedById),
+  ],
+);
+
+/**
+ * A KPI: which facts to read, over what period, and how to combine them.
+ *
+ * A row and not code. Adding a number writes a row, so no screen and no service branches on a KPI name.
+ *
+ * `dependsOn` holds measure keys. A count over our own rows can be worthless even when the rows are there:
+ * percent of invoices paid with no human touch means nothing until the bank confirmed the money arrived. So
+ * the KPI names what it rests on, and the reading is unverified while any of them is an agent's word.
+ */
+export const kpis = hos.table(
+  "kpis",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    measureId: uuid("measure_id")
+      .notNull()
+      .references(() => measures.id, { onDelete: "cascade" }),
+    windowDays: integer("window_days").notNull().default(7),
+    combine: kpiCombine("combine").notNull().default("latest"),
+    /**
+     * The measure the numerator is divided by. Required by `ratio` and null for the other three.
+     *
+     * Cascade and not set null: a ratio with no denominator breaks the check below, so losing the denominator
+     * measure takes the KPI with it rather than leaving a row the database refuses to accept.
+     */
+    ratioDenominatorMeasureId: uuid("ratio_denominator_measure_id").references((): AnyPgColumn => measures.id, { onDelete: "cascade" }),
+    dependsOn: jsonb("depends_on").$type<string[]>().notNull().default([]),
+    target: numeric("target", { precision: 30, scale: 6 }),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("kpis_function_key_uq").on(t.businessFunctionId, t.key),
+    index("kpis_company_idx").on(t.companyId),
+    /** A ratio needs the number it divides by. A ratio without one is a tile that can never show a value. */
+    check("kpis_ratio_needs_denominator", sql`${t.combine} <> 'ratio' or ${t.ratioDenominatorMeasureId} is not null`),
   ],
 );

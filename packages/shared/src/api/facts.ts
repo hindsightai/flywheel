@@ -1,0 +1,109 @@
+import { z } from "zod";
+import { Id, Slug } from "../domain/slug";
+import { Actor } from "./actors";
+import { ClockTime } from "./business-functions";
+import { MeasureUnit, ReportSource } from "./solutions";
+
+/**
+ * A measure and a fact: one number the function reports, and one reading of it.
+ *
+ * A measure is what a REPORTS line becomes. It names the number, what reads it, and when. A fact is one
+ * reading: the value, the time it was true, and who wrote it down.
+ *
+ * A fact is never edited. A correction is a later fact with a later `readAt`. The old model let four writers
+ * move one number, so the current value and the newest reading could disagree, and a redraft destroyed the
+ * history. Nothing here updates a fact after it is written.
+ */
+
+export const Measure = z
+  .object({
+    id: Id,
+    companyId: Id,
+    businessFunctionId: Id,
+    /** Stable, unique inside the function. A KPI and a routine both name a measure by this. */
+    key: Slug,
+    name: z.string(),
+    unit: MeasureUnit,
+    /** What reads it: a connector, a count over our own rows, an agent's word, or a page in the browser. */
+    source: ReportSource,
+    /** What supplies it, named: `YouTube Studio`, or `deal rows`. */
+    from: z.string(),
+    /** The time of day it is read. Null for a number counted from our own rows. */
+    readAtClock: ClockTime.nullable(),
+    /** The zone that time of day is read in. */
+    timezone: z.string(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "Measure" });
+export type Measure = z.infer<typeof Measure>;
+
+export const MeasureList = z.object({ items: z.array(Measure) }).meta({ id: "MeasureList" });
+export type MeasureList = z.infer<typeof MeasureList>;
+
+export const MeasureDefine = z
+  .object({
+    key: Slug,
+    name: z.string().trim().min(1).max(120),
+    unit: MeasureUnit.default("count"),
+    source: ReportSource,
+    from: z.string().trim().min(1).max(120),
+    readAtClock: ClockTime.nullable().default(null),
+    timezone: z.string().trim().min(1).max(64).default("UTC"),
+  })
+  .meta({ id: "MeasureDefine" });
+export type MeasureDefine = z.infer<typeof MeasureDefine>;
+export type MeasureDefineInput = z.input<typeof MeasureDefine>;
+
+/** One label on a fact, such as `{"variant":"B"}`. An A/B test needs it and nothing else does yet. */
+export const FactDimensions = z.record(z.string().min(1).max(60), z.string().max(120));
+export type FactDimensions = z.infer<typeof FactDimensions>;
+
+export const Fact = z
+  .object({
+    id: Id,
+    companyId: Id,
+    measureId: Id,
+    businessFunctionId: Id,
+    /** The work item this number is about. Null for a number about the whole function. */
+    caseId: Id.nullable(),
+    value: z.number(),
+    dimensions: FactDimensions,
+    /** How many the number is over. Null for a number that is not a sample. */
+    sampleSize: z.number().int().nonnegative().nullable(),
+    /** What read it. The server writes this from who wrote the fact, never from the request. */
+    source: ReportSource,
+    /** When the number was true. */
+    readAt: z.iso.datetime(),
+    /** Who wrote it down. Null for a fact nobody is behind. */
+    recordedBy: Actor.nullable(),
+    /** When we wrote it. A backfill makes this differ from `readAt`. */
+    createdAt: z.iso.datetime(),
+  })
+  .meta({ id: "Fact" });
+export type Fact = z.infer<typeof Fact>;
+
+export const FactList = z.object({ items: z.array(Fact) }).meta({ id: "FactList" });
+export type FactList = z.infer<typeof FactList>;
+
+/**
+ * One reading, as the writer sends it.
+ *
+ * There is no source here. The server decides the source from who wrote the fact, so a writer cannot claim a
+ * connector read a number it typed. A body that names one is accepted and the value is dropped, because
+ * refusing the whole reading over a field nobody reads would lose the number.
+ */
+export const FactRecord = z
+  .object({
+    measureId: Id,
+    caseId: Id.nullable().default(null),
+    value: z.number(),
+    dimensions: FactDimensions.default({}),
+    sampleSize: z.number().int().nonnegative().max(1_000_000_000).nullable().default(null),
+    readAt: z.iso.datetime(),
+    /** Ignored. The server writes the source from who wrote the fact. */
+    source: ReportSource.optional(),
+  })
+  .meta({ id: "FactRecord" });
+export type FactRecord = z.infer<typeof FactRecord>;
+export type FactRecordInput = z.input<typeof FactRecord>;

@@ -56,6 +56,8 @@ import { companyRoutes } from "./routes/companies";
 import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
+import { factRoutes } from "./routes/facts";
+import { kpiRoutes } from "./routes/kpis";
 import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
@@ -116,6 +118,8 @@ import { createTeamService } from "./services/company-teams";
 import { createPipelineService } from "./services/pipelines";
 import { createWaitingService } from "./services/waiting";
 import { createSolutionService } from "./services/solutions";
+import { createFactService } from "./services/facts";
+import { createKpiService } from "./services/kpis";
 import { createRoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
@@ -538,7 +542,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const waiting = createWaitingService({ db: deps.db, pipelines });
   /**
-   * P2: picking a solution. Built on the five services it writes through, because the whole pick is one
+   * P3: the numbers. `facts` holds the measures and their readings; `kpis` reads them over a window. Picking a
+   * solution writes both, so they are built before the solution service that writes through them.
+   */
+  const facts = createFactService({ db: deps.db, log: deps.log });
+  const kpis = createKpiService({ db: deps.db, log: deps.log });
+  /**
+   * P2: picking a solution. Built on the seven services it writes through, because the whole pick is one
    * transaction. A pick that stops halfway leaves a team with four of its six agents.
    */
   const solutions = createSolutionService({
@@ -551,6 +561,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     routines,
     documents,
     accessRequests,
+    facts,
+    kpis,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
   });
   /**
@@ -666,7 +678,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams: companyTeams, businessFunctions, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams: companyTeams, businessFunctions, facts, kpis, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -692,7 +704,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, facts, kpis, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -748,6 +760,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", projectRoutes({ projects }));
   app.route("/", teamRoutes({ teams }));
   app.route("/", businessFunctionRoutes({ businessFunctions }));
+  app.route("/", factRoutes({ facts, currentActor, principal }));
+  app.route("/", kpiRoutes({ kpis, facts }));
   app.route("/", solutionRoutes({ solutions, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor, principal, db: deps.db, companies }));

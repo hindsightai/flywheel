@@ -82,6 +82,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   documents: "exported",
   environment_leases: "runtime",
   environments: "runtime",
+  /** Every reading taken here. A record of what happened, so it stays with the instance that read it. */
+  facts: "runtime",
   folder_items: "runtime",
   folders: "runtime",
   hindsight_links: "runtime",
@@ -90,7 +92,11 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   instance_user_roles: "instance",
   invites: "secret",
   join_requests: "runtime",
+  /** Which facts a number reads, over what period. Part of the function's definition, so it travels. */
+  kpis: "exported",
   labels: "exported",
+  /** What the function reports and what reads it. A declaration, like a deliverable type. */
+  measures: "exported",
   pipeline_automation_executions: "runtime",
   pipeline_stages: "exported",
   pipeline_transitions: "exported",
