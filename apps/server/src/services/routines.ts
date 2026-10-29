@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
-import { agents, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   Routine,
@@ -243,6 +243,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         taskTitle: input.taskTitle.trim(),
         agentId: input.agentId,
         projectId: input.projectId,
+        businessFunctionId: input.businessFunctionId,
         priority: input.priority,
         enabled: input.enabled,
         skipWhenOpen: input.skipWhenOpen,
@@ -298,6 +299,20 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     }
     if (!row.enabled) {
       return toRun(await record("skipped", "The routine is off.", null), row.name, null);
+    }
+    /*
+     * A function that is still setting up has work nobody has done yet.
+     *
+     * The catalog says nothing happens until the person answers, and the clock did not know that. A routine
+     * fired on its cron while the function waited for the one answer and the one sign-in that start it, so an
+     * agent went to work on a channel that did not exist. The run is recorded as skipped, with the reason, so
+     * the routine page shows why rather than showing nothing.
+     */
+    if (row.businessFunctionId) {
+      const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
+      if (fn && fn.status === "setting_up") {
+        return toRun(await record("skipped", `${fn.name} is still setting up. It runs once the work it waits on is done.`, null), row.name, null);
+      }
     }
     if (row.skipWhenOpen) {
       const open = await db

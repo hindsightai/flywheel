@@ -133,6 +133,13 @@ export const RoutineCreate = z
     taskTitle: z.string().min(1).max(200),
     agentId: Id.nullable().default(null),
     projectId: Id.nullable().default(null),
+    /**
+     * The function this routine runs for, when a solution made it.
+     *
+     * It holds the routine back while that function is still setting up. Null for a routine somebody wrote by
+     * hand, which answers to nobody and runs on its clock.
+     */
+    businessFunctionId: Id.nullable().default(null),
     priority: z.number().int().min(0).max(4).default(0),
     enabled: z.boolean().default(true),
     skipWhenOpen: z.boolean().default(true),

@@ -165,6 +165,29 @@ describe("picking a solution", () => {
     for (const row of rows) expect(row.status).toBe("active");
   });
 
+  /**
+   * The harness the person chose on the discovery screen.
+   *
+   * One model for the whole team is a choice somebody makes. The solution gives the producer opus and the
+   * second editor sonnet, and it means it, so a pick that names no model keeps those. The effort stays per
+   * role either way: it belongs to the job, not to the runtime.
+   */
+  it("hires on the harness the pick names, and takes one model for the whole team only when asked", async () => {
+    await ctx.reset();
+    companyId = (await createCompany(ctx)).id;
+    await ctx.services.solutions.instantiate(
+      companyId,
+      "run-a-youtube-channel",
+      { name: "GG", variables: { team_name: "Media Network", handle: "@gg", subject: "how things work", format: "mostly Shorts", goal: "monetization" }, harness: { kind: "fake", model: "haiku" } },
+      { kind: "user", id: operatorId },
+    );
+    const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    const config = (name: string) => rows.find((row) => row.name === name)?.harness?.config as Record<string, unknown> | undefined;
+    for (const row of rows) expect(row.harness?.kind).toBe("fake");
+    expect(config("GG Producer")).toMatchObject({ model: "haiku", effort: "high" });
+    expect(config("GG Editor 2")).toMatchObject({ model: "haiku", effort: "medium" });
+  });
+
   it("fills the holes in the charter, and keeps the shared working rules", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Generated Genius AI Producer")));
     expect(producer?.charter).toContain("Generated Genius AI Producer of Media Network");
@@ -257,6 +280,8 @@ describe("picking a solution", () => {
    * on, and where to post each one, or the Publisher reads three numbers and writes nothing down.
    */
   it("gives the studio reading routine a task that names all three numbers and the page", async () => {
+    // The function starts setting up and its routines wait for that, so this reads the task a running one makes.
+    await ctx.db.update(businessFunctions).set({ status: "running" }).where(eq(businessFunctions.id, made.businessFunctionId));
     const built = await ctx.services.routines.list(companyId);
     const studio = built.find((routine) => routine.name === "Studio reading")!;
     const run = await ctx.services.routines.runNow(companyId, studio.id, { kind: "user", id: operatorId });

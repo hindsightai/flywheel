@@ -168,6 +168,8 @@ function CreateRoutineDialog({ open, onOpenChange, companyId }: { open: boolean;
                 taskTitle: taskTitle.trim(),
                 agentId: null,
                 projectId: null,
+                // Written by hand, so it answers to no function and runs on its own clock.
+                businessFunctionId: null,
                 priority: 0,
                 enabled: true,
                 skipWhenOpen: true,

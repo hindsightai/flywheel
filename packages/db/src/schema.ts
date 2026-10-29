@@ -4168,6 +4168,14 @@ export const routines = hos.table(
     /** Whose routine it is. Null is a routine nobody owns yet, which is a legitimate half-written state. */
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /**
+     * The function this routine runs for, when a solution made it.
+     *
+     * It is what holds a routine back while the function is still setting up. A function waits on the person
+     * for the two things only they can give, and a routine that fired anyway worked on a channel that did not
+     * exist yet. Null for a routine somebody wrote by hand, which answers to nobody and runs on its clock.
+     */
+    businessFunctionId: uuid("business_function_id").references(() => businessFunctions.id, { onDelete: "set null" }),
     priority: integer("priority").notNull().default(0),
     /**
      * Off is a first-class state, not a deletion.

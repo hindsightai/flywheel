@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { routineTriggers, tasks as tasksTable } from "@hindsight-os/db";
 import type { Routine, RoutineCreate, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
-import { createCompany, createProject, hireAgent } from "../test/fixtures";
+import { createBusinessFunction, createCompany, createProject, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -93,6 +93,32 @@ describe("what a firing produces", () => {
     const routine = await make({ enabled: false });
     const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
     expect(run).toMatchObject({ outcome: "skipped", detail: "The routine is off.", taskId: null });
+  });
+
+  /**
+   * A function that is still setting up has work nobody has done yet.
+   *
+   * The catalog says nothing happens until the person answers, and the clock did not know that. A routine
+   * fired on its cron while its function waited for the one answer and the one sign-in that start it, so an
+   * agent went to work on a channel that did not exist.
+   */
+  it("holds a routine back while its function is still setting up, and runs it once the function runs", async () => {
+    const teamId = (await createTeam(ctx, companyId)).id;
+    const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Generated Genius AI", slug: "generated-genius-ai", status: "setting_up", traits: { hasStages: true } });
+    const routine = await make({ businessFunctionId: fn.id });
+
+    const held = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    expect(held.run).toMatchObject({ outcome: "skipped", taskId: null });
+    expect(held.run.detail).toBe("Generated Genius AI is still setting up. It runs once the work it waits on is done.");
+
+    await ctx.request("PATCH", `${base()}/business-functions/${fn.id}`, { status: "running" });
+    expect((await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`)).run.outcome).toBe("materialised");
+  });
+
+  /** A routine somebody wrote by hand answers to no function, so nothing holds it back. */
+  it("runs a routine that belongs to no function", async () => {
+    const routine = await make();
+    expect((await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`)).run.outcome).toBe("materialised");
   });
 
   /**
@@ -382,6 +408,7 @@ describe("routines.createWithin", () => {
     taskTitle: "Check the cards: {date}",
     agentId: null,
     projectId: null,
+    businessFunctionId: null,
     priority: 0,
     enabled: true,
     skipWhenOpen: true,
