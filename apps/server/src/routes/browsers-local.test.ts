@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
+import { accessRequests, browserIdentities, browserSessions, costEvents, environmentLeases } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import type { BrowserLauncher, BrowserLaunchOptions } from "../services/browser-launcher";
@@ -654,6 +654,56 @@ describe("the Boss signs in to an account the team asked for", () => {
     await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${ask.id}/decide`, { status: "declined" });
     const res = await signIn(companyId, ask.id);
     expect(res.status).toBe(409);
+  });
+
+  /**
+   * P2.5: the ask keeps the saved login it opened.
+   *
+   * It wrote the id nowhere before, so a second visit derived the login again by overlapping origins. A person
+   * who changed the sites of that login got a second login, and the cookies stayed on the first one.
+   */
+  it("remembers which saved login the ask opened, and opens that one again after its sites change", async () => {
+    const ask = await askFor(companyId, "Notion", ["https://www.notion.so/login"]);
+    const first = await (await signIn(companyId, ask.id)).json();
+    const [row] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, ask.id));
+    expect(row!.identityId).toBe(first.identityId);
+
+    // The sites change, so nothing overlaps the ask any more. The id still names the login.
+    const moved = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${first.identityId}`, { origins: ["https://notion.site"] });
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    const second = await signIn(companyId, ask.id);
+    expect(second.status, await second.clone().text()).toBe(200);
+    expect((await second.json()).identityId).toBe(first.identityId);
+    expect(await ctx.services.browsers.listIdentities(companyId, connection.id)).toHaveLength(1);
+  });
+
+  /**
+   * P2.5: saving the login closes the connect work item.
+   *
+   * A solution's connector slot writes a work item and this ask together. The person signs in once; asking
+   * them to then confirm a connection the product has already seen is asking the same question twice.
+   */
+  it("closes the connect work item the ask carries, and leaves one the person declined open", async () => {
+    const openWorkItem = async (title: string) =>
+      ctx.services.pipelines.createCase(companyId, { title, description: "", fields: {}, priority: 3, pipelineId: null, parentCaseId: null, labelIds: [], asks: { verb: "do", instruction: `Sign in to ${title}.`, confirmLabel: "I connected it" } }, null);
+    const askWithItem = async (account: string, origins: string[], caseId: string) =>
+      ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account, purpose: `The team needs ${account}`, origins }, null, caseId));
+
+    const connectIt = await openWorkItem("Figma");
+    const ask = (await askWithItem("Figma", ["https://www.figma.com/login"], connectIt.id))!;
+    expect(ask.caseId).toBe(connectIt.id);
+
+    const where = await (await signIn(companyId, ask.id)).json();
+    chromium.state.cookies = [{ name: "figma.st", value: "figma-secret", domain: ".figma.com", path: "/" }];
+    const saved = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/save-login`, { identityId: where.identityId });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    expect(await ctx.services.pipelines.getCase(companyId, connectIt.id)).toMatchObject({ status: "resolved", resolution: "Connected Figma." });
+
+    // A decline is not a connection: the account is still not connected, so the work item stays open.
+    const declined = await openWorkItem("Linear");
+    const second = (await askWithItem("Linear", ["https://linear.app/login"], declined.id))!;
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${second.id}/decide`, { status: "declined" })).status).toBe(200);
+    expect(await ctx.services.pipelines.getCase(companyId, declined.id)).toMatchObject({ status: "open" });
   });
 });
 

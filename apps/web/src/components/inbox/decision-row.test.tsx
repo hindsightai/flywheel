@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Inbox } from "@hindsight-os/shared";
+import { useRouter } from "@/i18n/navigation";
 import { accessRequest, api, approval, budgetIncident, company, ids, inbox, inboxDecision, interaction, secretProposal, taskSummary, toolActionApproval, toolApprovalDecision } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -20,6 +21,13 @@ function withDecision(decision: Inbox["decisions"][number]): { calls: RecordedCa
     { method: "POST", path: `${base}/secret-proposals/${ids.proposal}/reject`, status: 200, body: () => ((answered = true), { ok: true }) },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/decide`, status: 200, body: () => ((answered = true), { ok: true }) },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/allow-web`, status: 200, body: () => ((answered = true), { ok: true }) },
+    // "Sign in once": the server opens the browser and answers where the live view is.
+    {
+      method: "POST",
+      path: `${base}/access-requests/${ids.accessRequest}/sign-in`,
+      status: 200,
+      body: () => ({ taskId: ids.task1, taskIdentifier: "ACME-7", browserId: ids.run1, connectionId: ids.connection, identityId: ids.profile }),
+    },
   ]);
   return { calls };
 }
@@ -171,6 +179,22 @@ describe("the account ask in the inbox", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Let it read the web" }));
     await waitFor(() => expect(screen.queryByText(`Chief needs access to ${request.account}.`)).not.toBeInTheDocument());
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/access-requests/${ids.accessRequest}/allow-web`))).toBe(true);
+  });
+
+  /**
+   * P2.5: an ask that names its sign-in page is answered in the browser this product runs.
+   *
+   * The Connectors page holds no card for a site, so the row sent the Boss to a search page that could not
+   * answer the ask. The server opens the browser and says where it is; the row goes to that Browser tab.
+   */
+  it("opens the built-in browser at the account's sign-in page and goes to the live view", async () => {
+    const { calls } = withDecision(accessDecision({ actions: ["sign_in", "decline"] }));
+    renderWithProviders(<InboxPage />, { company: co });
+
+    expect(screen.queryByRole("link", { name: "Connect it" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in once" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/${co.slug}/tasks/ACME-7?tab=browser`));
+    expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/access-requests/${ids.accessRequest}/sign-in`))).toBe(true);
   });
 
   it("declines through the decide route and the row goes", async () => {

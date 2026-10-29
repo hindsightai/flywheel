@@ -4924,6 +4924,20 @@ export const accessRequests = hos.table(
     requestedById: uuid("requested_by_id"),
     status: accessRequestStatus("status").notNull().default("pending"),
     connectionId: uuid("connection_id").references(() => toolConnections.id, { onDelete: "set null" }),
+    /**
+     * P2.5: the saved login this ask signs in on. Null until somebody presses "Sign in once".
+     *
+     * `signIn()` finds or makes the saved login by overlapping origins and then wrote the id nowhere, so a
+     * second visit derived it again. A person who renamed the sites of that login got a second one.
+     */
+    identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
+    /**
+     * P2.5: the connect work item this ask answers. Null for an ask an agent raised on its own.
+     *
+     * A solution's connector slot becomes a work item and this ask together. Saving the login decides the ask,
+     * and the ask names the work item to close, so the person does not confirm what already happened.
+     */
+    caseId: uuid("case_id").references(() => cases.id, { onDelete: "set null" }),
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),

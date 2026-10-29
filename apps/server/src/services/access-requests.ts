@@ -25,6 +25,7 @@ import { findCompanyById } from "../repos/companies";
 import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
 import type { ConnectorDirectService } from "./connector-direct";
+import type { PipelineService } from "./pipelines";
 import type { TaskService } from "./tasks";
 
 export interface AccessRequestDeps {
@@ -41,6 +42,8 @@ export interface AccessRequestDeps {
     BrowserService,
     "listIdentities" | "createIdentity" | "signIn"
   >;
+  /** P2.5: the connect work item an ask carries, closed by the answer that connects the account. */
+  pipelines: Pick<PipelineService, "resolveCaseWithin">;
 }
 
 /**
@@ -103,6 +106,29 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     }
   }
 
+  /** One ask, written. The agent door and the solution both use this, so the row is shaped in one place. */
+  async function insertWithin(
+    executor: Executor,
+    companyId: string,
+    input: AccessRequestCreate,
+    by: Actor | null,
+    caseId: string | null,
+  ): Promise<AccessRequest> {
+    const requester = actorPair(by);
+    const row = await repo.insertAccessRequest(executor, {
+      id: newId(),
+      companyId,
+      account: input.account,
+      purpose: input.purpose,
+      origins: input.origins,
+      requestedByKind: requester.kind,
+      requestedById: requester.id,
+      status: "pending",
+      caseId,
+    });
+    return repo.toAccessRequest(row);
+  }
+
   /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
   async function openBrowser(companyId: string): Promise<string> {
     await deps.connectorDirect.connect(companyId, LOCAL_BROWSER_IDENTITY, {
@@ -136,18 +162,26 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           `You have already asked for ${input.account} and nobody has answered yet`,
           { account: input.account, accessRequestId: existing.id },
         );
-      const requester = actorPair(by);
-      const row = await repo.insertAccessRequest(db, {
-        id: newId(),
-        companyId,
-        account: input.account,
-        purpose: input.purpose,
-        origins: input.origins,
-        requestedByKind: requester.kind,
-        requestedById: requester.id,
-        status: "pending",
-      });
-      return repo.toAccessRequest(row);
+      return insertWithin(db, companyId, input, by, null);
+    },
+
+    /**
+     * P2.5: the same ask, on the caller's transaction, named by the connect work item it answers.
+     *
+     * Picking a solution writes the work items and these asks on one transaction, so the slot's work item and
+     * the ask that answers it either both exist or neither does. An account somebody is already waiting on
+     * keeps the ask it has: the partial unique index allows one pending ask per account, and a second row for
+     * the same account is the same question twice.
+     */
+    async raiseWithin(
+      tx: Executor,
+      companyId: string,
+      input: AccessRequestCreate,
+      by: Actor | null,
+      caseId: string | null,
+    ): Promise<AccessRequest | null> {
+      if (await repo.findPendingByAccount(tx, companyId, input.account)) return null;
+      return insertWithin(tx, companyId, input, by, caseId);
     },
 
     /** Everything this company has asked for and where each stands, oldest first. */
@@ -228,11 +262,20 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const connectionId =
         (await browserConnectionId(companyId)) ??
         (await openBrowser(companyId));
-      const existing = (
-        await deps.browsers.listIdentities(companyId, connectionId)
-      ).find((identity) =>
-        identity.origins.some((origin) => sites.includes(origin)),
+      const identities = await deps.browsers.listIdentities(
+        companyId,
+        connectionId,
       );
+      /*
+       * The saved login this ask used last time, by id. The overlap search is the fallback for the first visit
+       * and for an ask raised before P2.5. A person who changed the sites of that login got a second login on
+       * the next visit, because the overlap no longer matched.
+       */
+      const existing =
+        identities.find((identity) => identity.id === row.identityId) ??
+        identities.find((identity) =>
+          identity.origins.some((origin) => sites.includes(origin)),
+        );
       const identity =
         existing ??
         (await deps.browsers.createIdentity(companyId, connectionId, {
@@ -240,6 +283,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           origins: sites,
           checkUrl: `${site}/`,
         }));
+      if (row.identityId !== identity.id)
+        await repo.updateAccessRequest(db, id, { identityId: identity.id });
       const where = await deps.browsers.signIn(
         companyId,
         connectionId,
@@ -373,6 +418,20 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         decidedById: decider.id,
         decidedAt: new Date(),
       });
+      /*
+       * P2.5: the connect work item the ask carries is closed by the connection, on this transaction.
+       *
+       * Only a `connected` answer closes it. A decline leaves the work item open, because the account is
+       * still not connected and the person may change their mind. A work item somebody closed by hand is
+       * left as it is: the ConflictError says it is already resolved, which is the answer we want.
+       */
+      if (input.status === "connected" && row.caseId) {
+        try {
+          await deps.pipelines.resolveCaseWithin(tx, companyId, row.caseId, `Connected ${row.account}.`, by);
+        } catch (err) {
+          if (!(err instanceof ConflictError) && !(err instanceof NotFoundError)) throw err;
+        }
+      }
       // Nothing to say it on: the row is decided, and the asker reads it back through
       // `GET /api/v1/agents/me/access-requests`.
       return repo.toAccessRequest(updated!);

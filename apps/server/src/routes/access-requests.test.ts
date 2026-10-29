@@ -183,15 +183,23 @@ describe("the operator lets the agent read the web", () => {
     expect(after.harness.config).toMatchObject({ webAccess: true });
   });
 
-  it("is the button the inbox offers for a web ask, where an account ask still gets the connector", async () => {
+  /**
+   * P2.5: an account ask that names its sign-in page gets "Sign in once", which opens a browser at that page.
+   *
+   * The connector catalogue holds no card for a site, so `connect` sent the Boss to a search page that could
+   * not answer the ask. `connect` stays for an ask that names no page, where the catalogue is the only door.
+   */
+  it("offers the three answers apart: the web switch, the sign-in page, and the catalogue for an ask that names none", async () => {
     const { company, agent, token } = await anAgentWhoMayAsk();
     await onClaudeLocal(company.id, agent.id);
     await ask(token, WEB);
     await ask(token, STUDIO);
+    await ask(token, { account: "Stripe", purpose: "The finance agent reads last month's revenue.", origins: [] });
     const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { decisions: { kind: string; actions: string[]; request?: { account: string } }[] };
     const rows = inbox.decisions.filter((d) => d.kind === "access_request");
     expect(rows.find((d) => d.request?.account === WEB.account)?.actions).toEqual(["allow_web", "decline"]);
-    expect(rows.find((d) => d.request?.account === "YouTube Studio")?.actions).toEqual(["connect", "decline"]);
+    expect(rows.find((d) => d.request?.account === "YouTube Studio")?.actions).toEqual(["sign_in", "decline"]);
+    expect(rows.find((d) => d.request?.account === "Stripe")?.actions).toEqual(["connect", "decline"]);
   });
 
   it("refuses when the asking agent's harness has no web switch, and leaves the ask pending", async () => {

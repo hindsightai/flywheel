@@ -1,0 +1,4 @@
+ALTER TABLE "hindsight_os"."access_requests" ADD COLUMN "identity_id" uuid;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."access_requests" ADD COLUMN "case_id" uuid;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."access_requests" ADD CONSTRAINT "access_requests_identity_id_browser_identities_id_fk" FOREIGN KEY ("identity_id") REFERENCES "hindsight_os"."browser_identities"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."access_requests" ADD CONSTRAINT "access_requests_case_id_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "hindsight_os"."cases"("id") ON DELETE set null ON UPDATE no action;

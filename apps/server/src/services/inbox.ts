@@ -184,15 +184,20 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
    *
    * An ask for web reading is a different ask and gets a different button. No connector grants `WebSearch` and
    * `WebFetch`; the asking agent's harness switch does. `allow_web` turns that switch on and closes the ask.
+   *
+   * An ask that names its sign-in pages gets `sign_in`, which opens a browser at the first of them. The
+   * connector catalogue holds no card for a site, so `connect` sent that ask to a search page. `connect`
+   * stays for an ask that names no page, where the catalogue is still the only door there is.
    */
   for (const request of await deps.accessRequests.pending(companyId)) {
     const requester = await actorLabel(db, companyId, request.requestedBy);
+    const first = asksToReadTheWeb(request) ? "allow_web" : request.origins.length > 0 ? "sign_in" : "connect";
     decisions.push({
       kind: "access_request",
       sentence: "access_request",
       params: { requester, account: request.account },
       since: request.createdAt,
-      actions: [asksToReadTheWeb(request) ? "allow_web" : "connect", "decline"],
+      actions: [first, "decline"],
       request,
     });
   }

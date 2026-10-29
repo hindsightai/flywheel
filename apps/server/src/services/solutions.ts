@@ -14,6 +14,7 @@ import {
   type PipelineStageCreate,
   type PipelineTransition,
   type Solution,
+  type SolutionConnection,
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
@@ -24,6 +25,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { lockCompany } from "../repos/companies";
+import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
 import type { TeamService } from "./company-teams";
@@ -40,6 +42,8 @@ export interface SolutionServiceDeps {
   agents: Pick<AgentService, "hireWithin">;
   routines: Pick<RoutineService, "createWithin">;
   documents: Pick<DocumentService, "createWithin">;
+  /** P2.5: the ask beside a connect work item, which is what opens the browser at the sign-in page. */
+  accessRequests: Pick<AccessRequestService, "raiseWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
 }
@@ -49,6 +53,34 @@ interface Hire {
   role: SolutionRole;
   name: string;
   model: string;
+}
+
+/** One work item to write, and the connector slot it came from. Null for a question and for work nobody owes. */
+interface StartingItem {
+  item: CaseCreate;
+  connection: SolutionConnection | null;
+}
+
+/**
+ * What a connect work item tells the person to do.
+ *
+ * A slot with a sign-in page is answered in the browser this product runs: the ask beside the work item opens
+ * it at that page, the person signs in as themselves, and the password goes to the site. A slot with no page
+ * is a choice first, so it says to pick a tool.
+ */
+export function instructionFor(connection: SolutionConnection): string {
+  if (!connection.signInUrl) return `${connection.label}: pick one and connect it. ${connection.purpose}`;
+  return `Sign in to ${connection.label} at ${connection.signInUrl}, in the browser this product opens. We never see the password. ${connection.purpose}`;
+}
+
+/** The origin a saved login is matched on. Null for a slot that names no page, and for a page that is not a URL. */
+export function originOfSlot(connection: SolutionConnection): string | null {
+  if (!connection.signInUrl) return null;
+  try {
+    return new URL(connection.signInUrl).origin;
+  } catch {
+    return null;
+  }
 }
 
 /** Every agent the solution declares, in order, with the model each instance runs. The lead comes first. */
@@ -165,53 +197,67 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     return edges;
   }
 
-  /** Every work item the solution starts with, in the order a person reads them. */
-  function startingWork(solution: Solution, functionId: string, values: Record<string, string>): CaseCreate[] {
+  /**
+   * Every work item the solution starts with, in the order a person reads them.
+   *
+   * A connector slot carries its slot back out, because that work item gets an access request as well: the
+   * ask is what opens the browser at the sign-in page, and the work item is what the person reads.
+   */
+  function startingWork(solution: Solution, functionId: string, values: Record<string, string>): StartingItem[] {
     const { asks, connections, begins } = solution.startingWork;
-    const items: CaseCreate[] = [];
+    const items: StartingItem[] = [];
     for (const ask of asks) {
       items.push({
-        title: fillVariables(ask.title, values),
-        description: fillVariables(ask.detail, values),
-        fields: {},
-        // A question that blocks everything is read first.
-        priority: ask.blocks ? 3 : 2,
-        pipelineId: null,
-        parentCaseId: null,
-        labelIds: [],
-        businessFunctionId: functionId,
-        deliverableTypeId: null,
-        asks: ask.ask,
+        item: {
+          title: fillVariables(ask.title, values),
+          description: fillVariables(ask.detail, values),
+          fields: {},
+          // A question that blocks everything is read first.
+          priority: ask.blocks ? 3 : 2,
+          pipelineId: null,
+          parentCaseId: null,
+          labelIds: [],
+          businessFunctionId: functionId,
+          deliverableTypeId: null,
+          asks: ask.ask,
+        },
+        connection: null,
       });
     }
     for (const connection of connections) {
       const where = connection.signInUrl ? ` Sign in at ${connection.signInUrl}.` : "";
       items.push({
-        title: `Connect ${connection.label}`,
-        description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
-        fields: {},
-        priority: connection.required ? 3 : 1,
-        pipelineId: null,
-        parentCaseId: null,
-        labelIds: [],
-        businessFunctionId: functionId,
-        deliverableTypeId: null,
-        asks: { verb: "do", instruction: `Connect ${connection.label}. ${connection.purpose}`, confirmLabel: "I connected it" },
+        item: {
+          title: `Connect ${connection.label}`,
+          description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
+          fields: {},
+          priority: connection.required ? 3 : 1,
+          pipelineId: null,
+          parentCaseId: null,
+          labelIds: [],
+          businessFunctionId: functionId,
+          deliverableTypeId: null,
+          asks: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it" },
+        },
+        connection,
       });
     }
     for (const begin of begins) {
       items.push({
-        title: fillVariables(begin.title, values),
-        description: fillVariables(begin.instruction, values),
-        fields: {},
-        priority: 1,
-        pipelineId: null,
-        parentCaseId: null,
-        labelIds: [],
-        businessFunctionId: functionId,
-        deliverableTypeId: null,
-        // No ask: this work needs nobody's answer, so nobody owes it.
-        asks: null,
+        item: {
+          title: fillVariables(begin.title, values),
+          description: fillVariables(begin.instruction, values),
+          fields: {},
+          priority: 1,
+          pipelineId: null,
+          parentCaseId: null,
+          labelIds: [],
+          businessFunctionId: functionId,
+          deliverableTypeId: null,
+          // No ask: this work needs nobody's answer, so nobody owes it.
+          asks: null,
+        },
+        connection: null,
       });
     }
     return items;
@@ -323,9 +369,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     const caseIds: string[] = [];
-    for (const item of startingWork(solution, businessFunctionId, values)) {
+    for (const { item, connection } of startingWork(solution, businessFunctionId, values)) {
       const created = await deps.pipelines.createCaseWithin(tx, companyId, item, actor);
       caseIds.push(created.id);
+      // P2.5: the ask beside the connect work item. It names the work item, so saving the login closes it.
+      const origin = connection ? originOfSlot(connection) : null;
+      if (connection && origin) {
+        await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, created.id);
+      }
     }
 
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length });

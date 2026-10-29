@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agents, businessFunctions, cases, documents, pipelineStages, pipelineTransitions, pipelines, routines, teams } from "@hindsight-os/db";
+import { accessRequests, agents, businessFunctions, cases, documents, pipelineStages, pipelineTransitions, pipelines, routines, teams } from "@hindsight-os/db";
 import { RUN_A_YOUTUBE_CHANNEL, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -88,6 +88,31 @@ describe("picking a solution", () => {
     const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.title, "Connect YouTube")));
     expect(rows[0]?.asks).toMatchObject({ verb: "do", confirmLabel: "I connected it" });
     expect(rows[0]?.description).toContain("We never see the password");
+  });
+
+  /**
+   * P2.5: a connector slot with a sign-in page gets an access request beside its work item.
+   *
+   * The ask is what opens the browser at that page, and it names the work item, so saving the login closes
+   * the work item. A slot with no page is a choice first, so it gets the work item and no ask.
+   */
+  it("raises one access request per connector slot that names a sign-in page, each naming its work item", async () => {
+    const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
+    const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
+    const titleOf = (caseId: string | null) => rows.find((row) => row.id === caseId)?.title ?? null;
+    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.caseId)]).sort()).toEqual([
+      ["YouTube Studio", ["https://studio.youtube.com"], "Connect YouTube Studio"],
+      ["YouTube", ["https://studio.youtube.com"], "Connect YouTube"],
+    ]);
+    for (const ask of asks) expect(ask.status).toBe("pending");
+  });
+
+  /** The two slots the solution names no page for: a tool to pick, so nothing opens a browser at them. */
+  it("raises no access request for a slot that names no sign-in page, and tells the person to pick one", async () => {
+    const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.title, "Connect A video build tool")));
+    expect((rows[0]?.asks as { instruction: string }).instruction).toContain("A video build tool: pick one and connect it.");
+    const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
+    expect(asks.map((ask) => ask.account)).not.toContain("A video build tool");
   });
 
   it("puts all six agents in the team and makes the Producer its lead", async () => {

@@ -39,7 +39,8 @@ export type InboxItem = z.infer<typeof InboxItem>;
 
 /** The one or two verbs a decision row offers. The web maps each to a button and one request. */
 /** `request_revision` sends an approval back to whoever asked, with the operator's words, instead of killing it. */
-export const InboxAction = z.enum(["approve", "decline", "request_revision", "answer", "keep_paused", "dismiss_warning", "raise_budget", "publish", "keep_hidden", "connect", "allow_web"]);
+/** `sign_in` opens a browser at the account's own sign-in page, which is the only door a named sign-in page has. */
+export const InboxAction = z.enum(["approve", "decline", "request_revision", "answer", "keep_paused", "dismiss_warning", "raise_budget", "publish", "keep_hidden", "connect", "sign_in", "allow_web"]);
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
@@ -64,6 +65,10 @@ export const InboxDecision = z
      * `connect` is the only inbox action that is not a request: the operator connects the account on the
      * Connectors page, where the product already does that, and the row links there rather than growing a
      * second connector flow inside a list item. Declining is a decision, and stays one.
+     *
+     * `sign_in` replaces `connect` on an ask that names its sign-in pages. The server opens a browser at the
+     * first of them and the person signs in there. The Connectors page holds no card for a site, so an ask
+     * that names one was sent to a search page that could not answer it.
      *
      * `allow_web` replaces `connect` on an ask that wants to read the web rather than to hold an account
      * (`asksToReadTheWeb`). No connector grants `WebSearch` and `WebFetch`; the asking agent's own harness switch

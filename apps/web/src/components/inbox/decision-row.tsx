@@ -5,8 +5,9 @@ import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { InboxAction, InboxDecision } from "@hindsight-os/shared";
 import { Button, Checkbox, IconButton, Input, Label, Textarea } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
-import { useAllowWebForAccessRequest, useDeclineAccessRequest } from "@/lib/api/access-requests";
+import { Link, useRouter } from "@/i18n/navigation";
+import { companyHref } from "@/components/nav-items";
+import { useAllowWebForAccessRequest, useDeclineAccessRequest, useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { useApproveApproval, useRejectApproval, useRequestRevision } from "@/lib/api/approvals";
 import { useResolveBudgetIncident } from "@/lib/api/budgets";
 import { useDismissInboxTask } from "@/lib/api/inbox";
@@ -41,6 +42,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
   const declineSecret = useDeclineSecretProposal(companyId);
   const declineAccess = useDeclineAccessRequest(companyId);
   const allowWeb = useAllowWebForAccessRequest(companyId);
+  const signIn = useSignInForAccessRequest(companyId);
+  const router = useRouter();
   const pending =
     approve.isPending ||
     reject.isPending ||
@@ -52,7 +55,8 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
     answerSecret.isPending ||
     declineSecret.isPending ||
     declineAccess.isPending ||
-    allowWeb.isPending;
+    allowWeb.isPending ||
+    signIn.isPending;
 
   // The second step the two P5a rows have, and the only one either of them has: a tick box before a yes, and a
   // field before a credential. Neither is a page, a dialog, or a name to invent.
@@ -98,6 +102,13 @@ export function DecisionRow({ decision, companyId, slug }: { decision: InboxDeci
     // `connect` is a link, not a request (it is rendered as one below). `allow_web` is a request: no connector
     // grants `WebSearch` and `WebFetch`, so the server turns the asking agent's own switch on and closes the ask.
     if (decision.kind === "access_request" && action === "allow_web") return allowWeb.mutate(decision.request.id);
+    /*
+     * "Sign in once": the server opens a browser at the account's own sign-in page and answers where it is,
+     * and the row goes to that task's Browser tab. The marketplace was here before, and it holds no card for
+     * a site, so the Boss arrived at a search page that could not answer the ask he had just read.
+     */
+    if (decision.kind === "access_request" && action === "sign_in")
+      return signIn.mutate({ id: decision.request.id }, { onSuccess: (where) => router.push(`${companyHref(slug, `tasks/${where.taskIdentifier}`)}?tab=browser`) });
     if (decision.kind === "access_request" && action === "decline") return declineAccess.mutate(decision.request.id);
   };
 
