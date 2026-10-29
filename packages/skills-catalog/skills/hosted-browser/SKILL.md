@@ -1,7 +1,7 @@
 ---
 name: hosted-browser
 description: "How to use a browser on a task, hosted or run by this instance: when to open one, how to brief or drive it, how to wait, and what never to ask for."
-version: 1
+version: 2
 tags: [tools]
 ---
 
@@ -26,7 +26,7 @@ Open a browser only for the step that needs it. Reading a public page is a fetch
 
 Pass a fresh `requestId` with every intended start and reuse it if you retry an uncertain answer. The same id never starts a second paid run.
 
-If the company allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site (a YouTube channel, a LinkedIn page), kept so a browser can open the site as it; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. One marked `needs_sign_in` is for a person to renew from the connection page: say so in a comment and carry on without it. A login you were not offered cannot be opened.
+If the company allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site, kept so a browser can open the site as that person; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. One marked `needs_sign_in` is for a person to renew from the connection page: say so in a comment and carry on without it. A login you were not offered cannot be opened.
 
 ## While it works
 

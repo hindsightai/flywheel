@@ -136,6 +136,79 @@ describe("the stdio MCP server against a served app", () => {
     expect(JSON.stringify(childEnv)).not.toContain("notion-secret-value");
   }, 30_000);
 
+  /**
+   * P4.1: the five verbs against a real pipeline.
+   *
+   * Triage leads to Working and Working leads to Done, and nothing else is drawn. So the move to Working is
+   * allowed, the move from Triage straight to Done is refused, and the refusal names both stages. The claim,
+   * the block and the close land as the agent's own writes, which is what the case page then reads.
+   */
+  it("an agent claims a case, reads it, moves it along a drawn edge, is refused an undrawn one, blocks it and resolves it", async () => {
+    const base = `/api/v1/companies/${companyId}`;
+    const made = await (await ctx.request("POST", `${base}/pipelines`, {
+      key: "support",
+      name: "Support",
+      stages: [
+        { key: "triage", name: "Triage", position: 0 },
+        { key: "working", name: "Working", position: 1 },
+        { key: "done", name: "Done", position: 2, isTerminal: true },
+      ],
+    })).json();
+    const stage = (key: string) => made.stages.find((entry: { key: string }) => entry.key === key).id;
+    await ctx.request("PUT", `${base}/pipelines/${made.id}/transitions`, {
+      transitions: [
+        { fromStageId: stage("triage"), toStageId: stage("working"), requiresApproval: false },
+        { fromStageId: stage("working"), toStageId: stage("done"), requiresApproval: false },
+      ],
+    });
+    const filed = await (await ctx.request("POST", `${base}/pipelines/${made.id}/cases`, { title: "The printer is on fire" })).json();
+
+    const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
+    try {
+      const tools = (await client.listTools()).tools.map((t) => t.name);
+      expect(tools).toEqual(expect.arrayContaining(["hos_read_case_context", "hos_claim_case", "hos_move_case", "hos_block_case", "hos_resolve_case"]));
+
+      const claimed = await client.callTool({ name: "hos_claim_case", arguments: { caseId: filed.id } });
+      expect(claimed.isError).toBeFalsy();
+      expect(JSON.parse(text(claimed))).toMatchObject({ id: filed.id, claimedByAgentId: writer.id });
+
+      // A second claim is refused: the case is already held.
+      const again = await client.callTool({ name: "hos_claim_case", arguments: { caseId: filed.id } });
+      expect(again.isError).toBe(true);
+      expect(text(again)).toContain("already on that case");
+
+      const read = await client.callTool({ name: "hos_read_case_context", arguments: { caseId: filed.id } });
+      expect(read.isError).toBeFalsy();
+      const pack = JSON.parse(text(read));
+      expect(pack.pipeline).toMatchObject({ key: "support", stageName: "Triage", nextStages: ["Working"] });
+      expect(pack.events.map((event: { kind: string }) => event.kind)).toContain("claimed");
+
+      const moved = await client.callTool({ name: "hos_move_case", arguments: { caseId: filed.id, toStageId: stage("working"), note: "Triaged and reproduced." } });
+      expect(moved.isError).toBeFalsy();
+      expect(JSON.parse(text(moved))).toMatchObject({ stageName: "Working" });
+
+      // The edge nobody drew. The sentence names both stages, which is what the model needs to pick again.
+      const refused = await client.callTool({ name: "hos_move_case", arguments: { caseId: filed.id, toStageId: stage("triage") } });
+      expect(refused.isError).toBe(true);
+      expect(JSON.parse(text(refused)).error.message).toBe("Working does not lead to Triage");
+
+      const blocked = await client.callTool({ name: "hos_block_case", arguments: { caseId: filed.id, cause: "waiting on the part", detail: "The replacement fuser arrives on 3 November 2026." } });
+      expect(blocked.isError).toBeFalsy();
+      expect(JSON.parse(text(blocked)).blockers).toMatchObject([{ cause: "waiting on the part" }]);
+
+      const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId: filed.id, resolution: "Replaced the fuser and printed a test page." } });
+      expect(resolved.isError).toBeFalsy();
+      expect(JSON.parse(text(resolved))).toMatchObject({ status: "resolved", resolution: "Replaced the fuser and printed a test page." });
+    } finally {
+      await client.close();
+    }
+
+    // Every write is the agent's own, read back through the timeline the case page shows.
+    const events = (await (await ctx.request("GET", `${base}/cases/${filed.id}/events`)).json()).items;
+    expect(events.map((event: { kind: string }) => event.kind)).toEqual(["created", "claimed", "transitioned", "blocked", "resolved"]);
+    for (const event of events.slice(1)) expect(event.actor).toMatchObject({ kind: "agent", id: writer.id });
+  }, 30_000);
+
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {
     const client = await spawnClient({});
     try {

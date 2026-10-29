@@ -51,6 +51,21 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
    */
   "POST /api/v1/companies/:companyId/facts",
 
+  /**
+   * P4.1: the five verbs that work a case.
+   *
+   * One read and four writes, the same five the `working-a-case` skill teaches. Each one is a case route whose
+   * rules live in `services/pipelines.ts`: the claim is refused when somebody holds it, the move is refused
+   * along an edge nobody drew, and the close is refused twice. The company guard has already refused an agent
+   * from another company. The operator's own review queue and the answer route stay off this list: both call
+   * `requireUser`, because a question put to a person is not answered by the team.
+   */
+  "GET /api/v1/companies/:companyId/cases/:id/context-pack", // read_case_context
+  "POST /api/v1/companies/:companyId/cases/:id/claim", // claim_case
+  "POST /api/v1/companies/:companyId/cases/:id/transition", // move_case
+  "POST /api/v1/companies/:companyId/cases/:id/blockers", // block_case
+  "POST /api/v1/companies/:companyId/cases/:id/resolve", // resolve_case
+
   // ---- Not a catalog call, but a read P2 documents with a test, kept exactly as it was ----
   "GET /api/v1/companies/:companyId", // the agent's own company (the company guard allows no other)
   "GET /api/v1/companies/:companyId/documents/:id/revisions/#", // one revision of a document list_document_revisions already hands over

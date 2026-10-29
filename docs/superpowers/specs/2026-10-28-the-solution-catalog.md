@@ -111,29 +111,39 @@ in its own first line.
 
 ## 3. SKILLS
 
-Ten skills, installed per role.
+Eleven skills, installed per role. P4.1 wrote the six that were missing, so every row below exists.
 
-| Skill | Producer | Researcher | Editors | Reviewer | Publisher |
-| --- | --- | --- | --- | --- | --- |
-| operating-principles | yes | yes | yes | yes | yes |
-| review-protocol | yes | yes | yes | yes | yes |
-| delegation-and-handoffs | yes | yes | yes | yes | yes |
-| memory-protocol | yes | yes | yes | yes | yes |
-| accounts-and-vault | yes | yes | yes | yes | yes |
-| metrics-and-ledger | yes | yes | yes | yes | yes |
-| youtube-channel-playbook | yes | yes | yes | yes | yes |
-| motion-design | yes | | yes | yes | |
-| script-craft | yes | | yes | yes | |
-| visual-review | yes | | yes | yes | |
+| Skill | Where it lives | Producer | Researcher | Editors | Reviewer | Publisher |
+| --- | --- | --- | --- | --- | --- | --- |
+| operating-principles | catalog | yes | yes | yes | yes | yes |
+| review-protocol | catalog | yes | yes | yes | yes | yes |
+| delegation-and-handoffs | catalog | yes | yes | yes | yes | yes |
+| memory-protocol | catalog | yes | yes | yes | yes | yes |
+| accounts-and-vault | catalog | yes | yes | yes | yes | yes |
+| metrics-and-ledger | catalog | yes | yes | yes | yes | yes |
+| working-a-case | catalog | yes | yes | yes | yes | yes |
+| youtube-channel-playbook | solution | yes | yes | yes | yes | yes |
+| motion-design | solution | yes | | yes | yes | |
+| script-craft | solution | yes | | yes | yes | |
+| visual-review | solution | yes | | yes | yes | |
 
-The last four are the ones that make this a YouTube solution rather than a generic one.
-`youtube-channel-playbook` carries four files: the channel registry format, the per-channel style
-rules, the packaging rules, and the four stages of one video.
+Seven live in the general catalog, at `packages/skills-catalog/skills/`. Every company gets those, and
+every one of them teaches a method and names no trade.
 
-Hindsight ships 12 skills today and all of them teach method. One is already called
-`channel-playbook`, at `packages/skills-catalog/skills/channel-playbook/SKILL.md`, and it teaches how
-to behave in Slack, Discord, Teams and email. The solution's skill is a different thing, so it takes a
-different name. None of the four domain skills exists yet. P4 writes them.
+Four live with the solution, at
+`packages/skills-catalog/solutions/run-a-youtube-channel/skills/`. These four teach a trade and name
+it, which `CLAUDE.md` forbids in a general skill. They are read only when somebody picks this
+solution. `instantiate()` resolves a declared slug in the general catalog first and then here, and a
+slug neither holds stops the pick.
+
+`youtube-channel-playbook` carries four reference files: what the channel registry records, what a
+channel decides about its own style, how a video is packaged, and the stages one video moves through.
+The solution declares five stages: fact sheet, script, build, review and scheduled. An earlier draft
+of this section said four.
+
+The catalog ships 14 skills today. One is already called `channel-playbook`, at
+`packages/skills-catalog/skills/channel-playbook/SKILL.md`, and it teaches how to behave in Slack,
+Discord, Teams and email. The solution's skill is a different thing, so it takes a different name.
 
 ---
 
@@ -239,7 +249,7 @@ ROLES         Producer    1  opus    high    11 skills
               Reviewer    1  sonnet  medium  11 skills
               Publisher   1  sonnet  low      8 skills
 
-SKILLS        7 shared, plus motion-design, script-craft, visual-review for the four who make
+SKILLS        8 shared, plus motion-design, script-craft, visual-review for the four who make
               or judge a video
 
 ROUTINES      8, seven running. Producer 3, Researcher 2, Publisher 2, one paused
@@ -289,6 +299,6 @@ include getting them.**
    reach the function without discarding what the function learned.
 4. **Does the catalog ship the tools a role needs?** The video engine is a separate repository. The
    Editors cannot work without it.
-5. **Who writes the domain skills?** `youtube-channel-playbook`, `motion-design`, `script-craft` and
-   `visual-review` do not exist in Hindsight. All 12 Hindsight skills teach method. These four teach
-   a trade.
+5. ~~**Who writes the domain skills?**~~ Decided in P4.1. `youtube-channel-playbook`,
+   `motion-design`, `script-craft` and `visual-review` ship with the solution, under
+   `packages/skills-catalog/solutions/run-a-youtube-channel/skills/`. See section 3.

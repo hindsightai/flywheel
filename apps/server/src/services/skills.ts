@@ -39,7 +39,7 @@ import type {
   Task,
   TaskCreate,
 } from "@hindsight-os/shared";
-import { FrontmatterError, parseSkillMarkdown, readSkillsRoot, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { FrontmatterError, parseSkillMarkdown, readSkillsRoot, shippedSkills, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -193,8 +193,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     return rows.sort((a, b) => (a.path === "SKILL.md" ? -1 : b.path === "SKILL.md" ? 1 : a.path.localeCompare(b.path)));
   }
 
-  async function policyOf(companyId: string): Promise<SkillPolicy> {
-    const [row] = await db.select().from(skillPolicies).where(eq(skillPolicies.companyId, companyId)).limit(1);
+  async function policyOf(companyId: string, exec: Executor = db): Promise<SkillPolicy> {
+    const [row] = await exec.select().from(skillPolicies).where(eq(skillPolicies.companyId, companyId)).limit(1);
     if (!row) return { allowedOrigins: ["authored", "catalog", "source"], allowedSlugs: null, updatedAt: null };
     return { allowedOrigins: row.allowedOrigins as SkillOrigin[], allowedSlugs: row.allowedSlugs, updatedAt: row.updatedAt.toISOString() };
   }
@@ -248,6 +248,37 @@ export function createSkillService(deps: SkillServiceDeps) {
       await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? `Updated from ${origin}` : `Installed from ${origin}`, actor);
       return skillId;
     });
+  }
+
+  /**
+   * One catalog entry installed and given to the agents named, on the caller's transaction.
+   *
+   * `installEntry` opens a transaction of its own, so picking a solution could not install a skill without
+   * leaving the row behind when the rest of the pick failed. This writes on the transaction it is handed.
+   *
+   * The company's skill policy still decides. A policy that refuses the slug refuses the pick, with the
+   * policy's own sentence: a function whose agents are missing the skills the solution declared is a team
+   * that cannot do the work, and a silent skip would not say so.
+   *
+   * A skill the company wrote itself under the same slug keeps its files. The agents are still given it:
+   * the person's own version is the one they meant to use.
+   */
+  async function installForAgentsWithin(tx: Executor, companyId: string, entry: CatalogSkill, agentIds: string[], actor: RequestActor | null): Promise<string> {
+    const meta = checkFiles(entry.files);
+    const verdict = evaluate(await policyOf(companyId, tx), { slug: entry.slug, origin: "catalog" });
+    if (!verdict.allowed) throw new ConflictError(verdict.reason ?? "Not allowed", { field: "slug" });
+    const [existing] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, entry.slug))).limit(1);
+    const skillId = existing?.id ?? newId();
+    if (!existing) {
+      await tx.insert(skills).values({ id: skillId, companyId, slug: entry.slug, name: meta.name, description: meta.description, origin: "catalog", originRef: entry.slug, sourceId: null, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
+    }
+    if (!existing || existing.origin !== "authored") {
+      await writeVersion(tx, companyId, skillId, entry.files, meta, existing ? "Updated from catalog" : "Installed from catalog", actor);
+    }
+    const unique = [...new Set(agentIds)];
+    // Additive: `putAgents` replaces the whole set, which would take the skill off every agent that already has it.
+    if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId }))).onConflictDoNothing();
+    return skillId;
   }
 
   const service = {
@@ -535,6 +566,21 @@ export function createSkillService(deps: SkillServiceDeps) {
       const skill = sourceId ? (await sourceSkills(await loadSource(companyId, sourceId))).find((candidate) => candidate.slug === slug) : catalog().find((candidate) => candidate.slug === slug);
       if (!skill) throw new NotFoundError("Not in the catalog", { slug });
       return { entry, files: skill.files };
+    },
+
+    installForAgentsWithin,
+
+    /**
+     * The catalog entry one slug names: the general catalog first, then the skills the solution ships.
+     *
+     * A general skill teaches a method, and every company gets it. A skill that teaches a trade names the
+     * trade, so it ships under its solution and is read only when somebody picks that solution.
+     */
+    entryFor(slug: string, solutionKey: string | null): CatalogSkill | null {
+      const general = catalog().find((entry) => entry.slug === slug);
+      if (general) return general;
+      if (!solutionKey) return null;
+      return solutionSkills(solutionKey).find((entry) => entry.slug === slug) ?? null;
     },
 
     /** Install from the shipped catalog or a source, and give it to the agents named, in one act. */

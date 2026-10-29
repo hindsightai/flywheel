@@ -1,27 +1,41 @@
 ---
 name: working-a-case
-description: "How to pick up a case from a pipeline, move it through its stages, and resolve it so the record says what happened."
-version: 1
+description: "How to pick up a case from a pipeline, move it through its stages, block it when it is stuck, and resolve it so the record says what happened."
+version: 2
 tags: [doctrine, cases]
 requires: [operating-principles]
 ---
 
 # Working a case
 
-A case is one request that moves through stages somebody drew. A task is the work you do on it. Keep them apart: the case says where the request is, the task says what you did.
+A case is one request that moves through stages somebody drew. A task is the work you do on it. The case says where the request is. The task says what you did.
+
+Five tools work a case, and this skill teaches nothing else.
 
 ## Picking it up
 
-Read the case, its timeline and the documents on it before anything else — the context pack has all of it in one read. Claim the case before you work it; an unclaimed case is one two agents can both start.
+Read the case before you touch it. `read_case_context` answers the case, its current stage, the stages it may move to, its timeline, its documents and its children, in one read.
+
+Then take it with `claim_case`. Two agents can both start a case nobody holds. A case somebody else holds is refused, so read the refusal and pick other work.
 
 ## Moving it
 
-A case moves only along the edges in its pipeline. Ask which stages are next before you move it, and move it when the work of the current stage is done — not when you have started the next. Leave a note with the move saying what was done.
+A case moves only along an edge somebody drew. The context pack lists the stages it may move to. Give `move_case` one of those stage ids.
+
+Move it when the work of the current stage is done. Do not move it because you have begun the next stage.
+
+Every move carries a note. Say in one sentence what the stage you are leaving finished. A move with no note makes the next owner read the whole timeline.
+
+`move_case` refuses any other move. The refusal names both stages. Read the context pack again and pick a stage it lists.
 
 ## When it is stuck
 
-Say what is in the way with a blocker on the case, in a sentence a person can act on. A case with a blocker is not moving and everybody can see why; a case that silently sits is a case nobody knows about.
+Say what is in the way with `block_case`. The cause is a few words. The detail is one sentence a person can act on, and it says what would clear the block.
+
+A blocked case stays open and the queue shows the cause. Leave a case without a blocker and it reads as work you are doing now.
 
 ## Resolving
 
-Resolve it with a sentence saying how. "Done" is not a resolution. If it turned out to be several requests, make the others children of it and resolve the parent only when the children are.
+Resolve it with `resolve_case` and a sentence saying how. "Done" tells the reader nothing. Say what you did and what the person who asked for it now has.
+
+A case that turns out to be several requests stays one case. Resolve it for the part you finished. Say in the resolution which requests are left and who files them.

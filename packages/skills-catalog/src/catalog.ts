@@ -11,7 +11,9 @@ export interface CatalogSkill {
   files: { path: string; body: string }[];
 }
 
-const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "skills");
+const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SKILLS_DIR = join(PACKAGE_DIR, "skills");
+const SOLUTIONS_DIR = join(PACKAGE_DIR, "solutions");
 
 /** Every regular file under a directory, as paths relative to it. Hidden files and directories are skipped. */
 function walk(root: string, current = root): string[] {
@@ -63,8 +65,33 @@ export function readSkillsRoot(root: string): CatalogSkill[] {
 
 let cached: CatalogSkill[] | null = null;
 
-/** The skills shipped with the product, read once. */
+/** The skills shipped with the product, read once. Every one teaches a method and names no trade. */
 export function shippedSkills(): CatalogSkill[] {
   cached ??= readSkillsRoot(SKILLS_DIR);
   return cached;
+}
+
+const cachedBySolution = new Map<string, CatalogSkill[]>();
+
+/**
+ * The skills one solution ships, under `solutions/<key>/skills`.
+ *
+ * A skill that teaches a trade names the trade: the video, the invoice, the alert. `CLAUDE.md` forbids that in
+ * a general skill, and `installCatalog` puts every general skill in every company, so a trade skill there
+ * would reach teams that do none of that work. These are read only when somebody picks that solution.
+ *
+ * A key with no directory answers an empty list, so a solution may declare only general skills.
+ */
+export function solutionSkills(key: string): CatalogSkill[] {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)) return [];
+  const have = cachedBySolution.get(key);
+  if (have) return have;
+  let read: CatalogSkill[];
+  try {
+    read = readSkillsRoot(join(SOLUTIONS_DIR, key, "skills"));
+  } catch {
+    read = [];
+  }
+  cachedBySolution.set(key, read);
+  return read;
 }

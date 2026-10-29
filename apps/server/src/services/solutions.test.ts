@@ -80,6 +80,33 @@ describe("picking a solution", () => {
     expect(made.documentIds).toHaveLength(4);
   });
 
+  /**
+   * P4.1: the SKILLS lines.
+   *
+   * Eleven skills. Seven come from the general catalog and teach a method. Four ship with this solution and
+   * teach the trade, so they are not in the catalog every company gets. Every instance of a named role holds
+   * the skill, which is why both Editors have the three that make a video.
+   */
+  it("installs the eleven skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(11);
+    const held = await ctx.services.skills.audit(companyId);
+    const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
+    const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
+    const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
+
+    expect([...bySlug.keys()].sort()).toEqual([
+      "accounts-and-vault", "delegation-and-handoffs", "memory-protocol", "metrics-and-ledger", "motion-design",
+      "operating-principles", "review-protocol", "script-craft", "visual-review", "working-a-case", "youtube-channel-playbook",
+    ]);
+    // The seven every role gets, including the playbook this solution ships.
+    expect(holders("operating-principles")).toEqual(["Generated Genius AI Editor 1", "Generated Genius AI Editor 2", "Generated Genius AI Producer", "Generated Genius AI Publisher", "Generated Genius AI Researcher", "Generated Genius AI Reviewer"]);
+    expect(holders("youtube-channel-playbook")).toHaveLength(6);
+    // The three only the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
+    for (const slug of ["motion-design", "script-craft", "visual-review"]) {
+      expect(holders(slug), slug).toEqual(["Generated Genius AI Editor 1", "Generated Genius AI Editor 2", "Generated Genius AI Producer", "Generated Genius AI Reviewer"]);
+    }
+  });
+
   it("owes six of the seven work items to a person, and the seventh to nobody", async () => {
     const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
     expect(rows.filter((row) => row.asks !== null)).toHaveLength(6);
@@ -267,6 +294,8 @@ describe("a pick that fails part way through", () => {
     await expect(pick()).rejects.toThrow(/pipeline with that key already exists/);
     expect(await counts()).toEqual({ teams: 0, functions: 0, agents: 0, routines: 0, cases: 0 });
     expect(await ctx.db.select().from(pipelines).where(eq(pipelines.companyId, companyId))).toHaveLength(1);
+    // The skills are written before the pipeline, so the rollback is what takes them back out.
+    expect(await ctx.services.skills.list(companyId, null)).toEqual([]);
   });
 
   it("says nothing was created, so the person knows to press it again", async () => {

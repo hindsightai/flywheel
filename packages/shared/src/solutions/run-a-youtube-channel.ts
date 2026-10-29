@@ -11,15 +11,21 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * are not in this file.
  */
 /**
- * The eight skills every role gets. Five do not exist in the catalog yet, so P4 writes them.
+ * The eight skills every role gets. Seven are in the general catalog and teach a method.
  *
- * `youtube-channel-playbook` carries the channel registry, the per-channel style rules, the packaging
- * rules and the four stages of one video. The catalog already has a `channel-playbook`, which teaches
- * Slack, Discord, Teams and email. A Producer installed that one would read the wrong skill.
+ * `youtube-channel-playbook` is the eighth, and it ships with this solution rather than in the general
+ * catalog: it names the trade, and every company gets the general catalog. It carries what the channel
+ * registry records, what a channel decides about its own style, how a video is packaged, and the stages
+ * one video moves through. The catalog already has a `channel-playbook`, which teaches Slack, Discord,
+ * Teams and email. A Producer installed that one would read the wrong skill.
  */
 const SHARED_SKILLS = ["operating-principles", "review-protocol", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "metrics-and-ledger", "youtube-channel-playbook", "working-a-case"] as const;
 
-/** The three skills the four roles that make or judge a video get. Neither the Researcher nor the Publisher does. */
+/**
+ * The three skills the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
+ *
+ * All three ship with this solution, for the same reason the playbook does: they teach a trade and name it.
+ */
 const VIDEO_SKILLS = ["motion-design", "script-craft", "visual-review"] as const;
 
 const EVERY_ROLE = ["producer", "researcher", "editor", "reviewer", "publisher"] as const;

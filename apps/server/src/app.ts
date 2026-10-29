@@ -550,7 +550,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const facts = createFactService({ db: deps.db, log: deps.log, browsers });
   const kpis = createKpiService({ db: deps.db, log: deps.log });
   /**
-   * P2: picking a solution. Built on the seven services it writes through, because the whole pick is one
+   * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
+   * instance directory and hands a source's credential to git through an askpass helper, never an argument.
+   *
+   * Built before the solution service, which installs the skills a solution's SKILLS lines declare.
+   */
+  const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
+  const skillsService = createSkillService({ db: deps.db, log: deps.log, git: skillGit, secrets, tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) }, ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}) });
+  /**
+   * P2: picking a solution. Built on the eight services it writes through, because the whole pick is one
    * transaction. A pick that stops halfway leaves a team with four of its six agents.
    */
   const solutions = createSolutionService({
@@ -565,14 +573,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     accessRequests,
     facts,
     kpis,
+    skills: skillsService,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
   });
-  /**
-   * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
-   * instance directory and hands a source's credential to git through an askpass helper, never an argument.
-   */
-  const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
-  const skillsService = createSkillService({ db: deps.db, log: deps.log, git: skillGit, secrets, tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) }, ...(deps.skillCatalog ? { catalog: deps.skillCatalog } : {}) });
   /**
    * P7: a supervisor hire is given the supervising skill. `install` both installs the catalogue entry (idempotent)
    * and sets its agents; `putAgents` would drop every other holder, so the current holders ride along.

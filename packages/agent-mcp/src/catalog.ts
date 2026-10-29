@@ -1,6 +1,6 @@
 import { AGENT_ROLES, CLAIMS, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
-import type { ApiCall } from "./client";
+import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
 
 export { CLAIMS, type Claim };
@@ -28,6 +28,19 @@ const taskId = (env: AgentMcpEnv, given?: string) => {
 };
 const company = (env: AgentMcpEnv, path: string) => `/api/v1/companies/${env.companyId}${path}`;
 const define = <Shape extends z.ZodRawShape>(d: ToolDescriptor<Shape>) => Object.freeze(d) as ToolDescriptor<z.ZodRawShape>;
+
+/**
+ * The sentence a refusal carries, when the server wrote one.
+ *
+ * `services/pipelines.ts` refuses an undrawn move with "Triage does not lead to Done", which names the two
+ * stages. `move_case` hands that sentence to the model. The envelope around it says `validation_failed`,
+ * which tells the model nothing about which move would have been allowed.
+ */
+export function refusalSentence(err: unknown): string | null {
+  if (!(err instanceof ApiCallError)) return null;
+  const message = (err.body as { error?: { message?: unknown } } | null)?.error?.message;
+  return typeof message === "string" && message.trim().length > 0 ? message.trim() : null;
+}
 
 export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "me", title: "Who am I", description: "Who you are: your name, charter, the run and task you are bound to.", input: {}, claims: ["discovery:agents:read"], sideEffect: "read", call: (_a, api) => api("GET", "/api/v1/agents/me") }),
@@ -135,6 +148,39 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   // on 2026-10-24 opened four projects through this tool, named after metrics, with no dates, and twenty-eight
   // tasks went into them in one evening.
   define({ name: "create_project", title: "Create project", description: "Open a project for a bounded piece of work: when it starts and when it ends. Give a target date only when something outside this company fixes the day; leave it out when nothing does. An invented date is a promise the board then reports as real. Where you give one, it must be on or after the start date. Give parentProjectId to put it under a larger project; that nesting is one level deep. The key that prefixes its task identifiers is derived from the name unless you choose one (two to six letters, never digits). You lead it unless you name another agent.", input: { name: z.string().min(1).max(120), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A calendar date, YYYY-MM-DD"), targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A calendar date, YYYY-MM-DD").optional(), key: z.string().regex(/^[A-Z]{2,6}$/, "Two to six uppercase letters, no digits").optional(), parentProjectId: Id.optional(), leadAgentId: Id.optional() }, claims: ["delegation:tasks:create"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/projects", a) }),
+  /*
+   * P4.1: the five verbs that work a case.
+   *
+   * Every one is a company case route, and every rule is in `services/pipelines.ts`: the claim is one
+   * conditional update, the move checks the edge, the block writes a row, and the close writes the
+   * resolution. Nothing here decides anything. A second copy of the edge check in this layer would be a
+   * second opinion for the server to disagree with.
+   *
+   * The claims say what the tool does. No case route checks a claim today, so these are a declaration and
+   * not a gate.
+   */
+  define({ name: "read_case_context", title: "Read a case", description: "Everything you need to work one case, in one read: the case, its pipeline and current stage, the stages it may move to, its timeline, its documents and its children. Read this before you claim it and before you move it. The stage ids this answers are the ones move_case takes.", input: { caseId: Id }, claims: ["cases:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/cases/${a.caseId}/context-pack`)) }),
+  define({ name: "claim_case", title: "Claim a case", description: "Take a case, so no second agent starts the same work. A case somebody else already holds is refused. Claim it before you do anything to it.", input: { caseId: Id }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/cases/${a.caseId}/claim`), { agentId: env.agentId }) }),
+  /**
+   * The move, and the one refusal this tool shapes.
+   *
+   * A case moves only along an edge somebody drew. The server refuses any other move with a sentence that
+   * names both stages. The tool throws that sentence, so the model reads what was refused rather than a
+   * code it has to guess at.
+   */
+  define({ name: "move_case", title: "Move a case", description: "Move a case to the next stage. Give the note that says what the stage you are leaving finished. A case moves only along an edge somebody drew: read_case_context lists the stages it may move to. Any other move is refused, and the refusal names both stages. Move it when the work of the current stage is done.", input: { caseId: Id, toStageId: Id, note: z.string().max(2000).default("") }, claims: ["cases:write"], sideEffect: "write", call: async (a, api, env) => {
+    try {
+      return await api("POST", company(env, `/cases/${a.caseId}/transition`), { toStageId: a.toStageId, note: a.note });
+    } catch (err) {
+      const sentence = refusalSentence(err);
+      if (sentence) throw new Error(sentence);
+      throw err;
+    }
+  } }),
+  define({ name: "block_case", title: "Block a case", description: "Say what is in the way, so the case stops in the open and everybody can see why. Give the cause in a few words and the detail in a sentence a person can act on. Say in the detail what would clear it.", input: { caseId: Id, cause: z.string().min(1).max(60), detail: z.string().max(2000).default("") }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/cases/${a.caseId}/blockers`), { cause: a.cause, detail: a.detail }) }),
+  // `resolution` is required here and optional on the route. The tool is where the model is told to write the
+  // sentence; the server still accepts a close that carries none, because a person closing one by hand may.
+  define({ name: "resolve_case", title: "Resolve a case", description: "Finish a case with a sentence saying how it was finished. \"Done\" says nothing a reader can use. Name what you did and what the person asking for it now has.", input: { caseId: Id, resolution: z.string().min(1).max(5000) }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/cases/${a.caseId}/resolve`), { resolution: a.resolution }) }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

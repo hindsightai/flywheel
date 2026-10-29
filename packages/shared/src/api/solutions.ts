@@ -396,6 +396,8 @@ export const SolutionInstantiated = z
     businessFunctionId: z.uuid(),
     pipelineId: z.uuid(),
     agentIds: z.array(z.uuid()),
+    /** One per SKILLS line, installed and given to every instance of every role that line names. */
+    skillIds: z.array(z.uuid()),
     routineIds: z.array(z.uuid()),
     documentIds: z.array(z.uuid()),
     /** Every work item, including the ones that ask nobody. */

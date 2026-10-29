@@ -2,13 +2,13 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readSkillDirectory, readSkillsRoot, shippedSkills } from "./catalog";
+import { readSkillDirectory, readSkillsRoot, shippedSkills, solutionSkills } from "./catalog";
 
 describe("the shipped skills", () => {
-  /** D6: written fresh under Hindsight names. Every one parses, and the set is the doctrine the inventory names. */
+  /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "narrowing-the-objective", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "working-a-case"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "working-a-case"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -24,6 +24,45 @@ describe("the shipped skills", () => {
   /** Nothing in the shipped set names the product it was modelled on, and nothing names the memory system. */
   it("carry no borrowed names", () => {
     for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body.toLowerCase(), `${skill.slug}/${file.path}`).not.toMatch(/paperclip|hindsight/);
+  });
+
+  /**
+   * `CLAUDE.md`: a general skill names no domain. Every company gets this set, so a trade skill here would
+   * reach teams that do none of that work. A skill that teaches a trade lives under its solution instead.
+   */
+  it("name no domain", () => {
+    for (const skill of shippedSkills()) {
+      for (const file of skill.files) expect(file.body.toLowerCase(), `${skill.slug}/${file.path}`).not.toMatch(/youtube|subscriber|thumbnail|invoice/);
+    }
+  });
+});
+
+/**
+ * P4.1: the skills one solution ships.
+ *
+ * These four teach a trade and name the trade, which is why they are not in the general catalog. They are read
+ * only when somebody picks that solution.
+ */
+describe("a solution's own skills", () => {
+  it("are the four the YouTube solution declares, each parsing and named by its directory", () => {
+    const skills = solutionSkills("run-a-youtube-channel");
+    expect(skills.map((skill) => skill.slug)).toEqual(["motion-design", "script-craft", "visual-review", "youtube-channel-playbook"]);
+    for (const skill of skills) {
+      expect(skill.files[0]?.path).toBe("SKILL.md");
+      expect(skill.frontmatter.description.length).toBeGreaterThan(20);
+      // Nothing outside the general catalog may be required: these are installed on their own.
+      expect(skill.frontmatter.requires, skill.slug).toEqual([]);
+    }
+    // The playbook carries the four references the solution catalog names.
+    const playbook = skills.find((skill) => skill.slug === "youtube-channel-playbook")!;
+    expect(playbook.files.map((file) => file.path)).toEqual(["SKILL.md", "references/channel-registry.md", "references/packaging.md", "references/stages-of-a-video.md", "references/style-rules.md"]);
+  });
+
+  it("do not collide with a general skill, and answer empty for a solution that ships none", () => {
+    const general = new Set(shippedSkills().map((skill) => skill.slug));
+    for (const skill of solutionSkills("run-a-youtube-channel")) expect(general.has(skill.slug), skill.slug).toBe(false);
+    expect(solutionSkills("run-a-tv-channel")).toEqual([]);
+    expect(solutionSkills("../../skills")).toEqual([]);
   });
 });
 

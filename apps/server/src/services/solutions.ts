@@ -38,6 +38,7 @@ import type { FactService } from "./facts";
 import type { KpiService } from "./kpis";
 import type { PipelineService } from "./pipelines";
 import type { RoutineService } from "./routines";
+import type { SkillService } from "./skills";
 
 export interface SolutionServiceDeps {
   db: Database;
@@ -53,6 +54,8 @@ export interface SolutionServiceDeps {
   /** P3: the measures a REPORTS line becomes, and the KPI that reads each one. */
   facts: Pick<FactService, "defineWithin">;
   kpis: Pick<KpiService, "defineWithin">;
+  /** P4.1: the SKILLS lines. `entryFor` reads the general catalog and then the solution's own skills. */
+  skills: Pick<SkillService, "installForAgentsWithin" | "entryFor">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
 }
@@ -237,7 +240,7 @@ export function teamSlugFor(functionSlug: string): string {
  *
  * 1. The team, with no members yet. A function needs a team and a hire needs no team.
  * 2. The agents, one per role instance, each on the model and effort the solution declares. The lead first.
- * 3. The team's lead and its membership, now that the ids exist.
+ * 3. The team's lead and its membership, now that the ids exist, and the skills each role was promised.
  * 4. The pipeline, its stages owned by the agents just hired, and the transitions between them.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
@@ -370,6 +373,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // The hires. One per role instance, the lead first, everybody else reporting to it.
     const agentIds: string[] = [];
     const agentOfRole = new Map<string, string>();
+    // Every instance of a role, because a skill goes to all of them. Both Editors write a video.
+    const agentsOfRole = new Map<string, string[]>();
     let leadAgentId: string | null = null;
     for (const hire of hiresOf(solution, values)) {
       const agent = await deps.agents.hireWithin(
@@ -393,8 +398,24 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       // The first instance of a role owns that role's step and its routines. The second Editor does the same
       // work and owns neither.
       if (!agentOfRole.has(hire.role.key)) agentOfRole.set(hire.role.key, agent.id);
+      agentsOfRole.set(hire.role.key, [...(agentsOfRole.get(hire.role.key) ?? []), agent.id]);
     }
     await deps.teams.setRosterWithin(tx, companyId, teamId, { leadAgentId, agentIds });
+
+    /**
+     * P4.1: the SKILLS lines. One skill per line, given to every instance of every role the line names.
+     *
+     * A slug is resolved in the general catalog first and then in the skills this solution ships. A slug
+     * neither holds stops the pick, naming the slug: a role that was promised eleven skills and hired with
+     * ten is an agent that cannot do its job, and the person pressed one button.
+     */
+    const skillIds: string[] = [];
+    for (const declared of solution.skills) {
+      const entry = deps.skills.entryFor(declared.slug, solution.key);
+      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
+      const holders = declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
+      skillIds.push(await deps.skills.installForAgentsWithin(tx, companyId, entry, holders, actor));
+    }
 
     const pipeline = await deps.pipelines.createPipelineWithin(
       tx,
@@ -480,8 +501,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
     }
 
-    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, measures: measureIds.length });
-    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, routineIds, documentIds, caseIds, measureIds, kpiIds };
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, measures: measureIds.length, skills: skillIds.length });
+    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds };
   }
 
   return {

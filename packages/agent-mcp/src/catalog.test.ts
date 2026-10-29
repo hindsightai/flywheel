@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CATALOG, CLAIMS, liveTools } from "./catalog";
+import { ApiCallError } from "./client";
 
 describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
@@ -10,6 +11,7 @@ describe("tool catalog", () => {
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",
+      "read_case_context", "claim_case", "move_case", "block_case", "resolve_case",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -280,6 +282,69 @@ describe("the supervisor's act tools (P7)", () => {
       { method: "POST", path: "/api/v1/agents/me/supervision/budget-incidents/i1/raise", body: { percent: 10 } },
       { method: "POST", path: "/api/v1/agents/me/supervision/findings", body: { taskId: "t1", summary: "Writer answered a different question.", severity: "wrong" } },
     ]);
+  });
+});
+
+/**
+ * P4.1: the five verbs `working-a-case` teaches.
+ *
+ * The paths are asserted here and the behaviour against a real pipeline is asserted in
+ * `apps/server/src/routes/agent-mcp-live.test.ts`, which drives the stdio server over HTTP.
+ */
+describe("the case tools (P4.1)", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const record = (fail?: unknown) => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      if (fail) throw fail;
+      return {};
+    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+    return { calls, api };
+  };
+  const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+
+  it("each reaches its own company case route, and the claim carries this agent's id", async () => {
+    const { calls, api } = record();
+    const call = (name: string, args: Record<string, unknown>) => tool(name).call(z.object(tool(name).input).parse(args), api, env);
+    await call("read_case_context", { caseId: "k1" });
+    await call("claim_case", { caseId: "k1" });
+    await call("move_case", { caseId: "k1", toStageId: "s2", note: "Fact sheet is sourced." });
+    await call("block_case", { caseId: "k1", cause: "waiting on the customer" });
+    await call("resolve_case", { caseId: "k1", resolution: "The invoice was paid on 28 October 2026." });
+    expect(calls).toEqual([
+      { method: "GET", path: "/api/v1/companies/c1/cases/k1/context-pack", body: undefined },
+      { method: "POST", path: "/api/v1/companies/c1/cases/k1/claim", body: { agentId: "a1" } },
+      { method: "POST", path: "/api/v1/companies/c1/cases/k1/transition", body: { toStageId: "s2", note: "Fact sheet is sourced." } },
+      { method: "POST", path: "/api/v1/companies/c1/cases/k1/blockers", body: { cause: "waiting on the customer", detail: "" } },
+      { method: "POST", path: "/api/v1/companies/c1/cases/k1/resolve", body: { resolution: "The invoice was paid on 28 October 2026." } },
+    ]);
+    expect(tool("read_case_context").sideEffect).toBe("read");
+    expect(tool("read_case_context").claims).toEqual(["cases:read"]);
+    for (const name of ["claim_case", "move_case", "block_case", "resolve_case"]) {
+      expect(tool(name).sideEffect, name).toBe("write");
+      expect(tool(name).claims, name).toEqual(["cases:write"]);
+    }
+  });
+
+  it("a refused move throws the server's sentence, which names both stages", async () => {
+    const refused = new ApiCallError(400, { error: { code: "validation_failed", message: "Triage does not lead to Done", requestId: "r" } });
+    const { api } = record(refused);
+    const move = tool("move_case");
+    await expect(move.call(z.object(move.input).parse({ caseId: "k1", toStageId: "s3" }), api, env)).rejects.toThrow("Triage does not lead to Done");
+  });
+
+  it("a failure the server wrote no sentence for is passed on as it arrived", async () => {
+    const broken = new ApiCallError(500, null);
+    const { api } = record(broken);
+    const move = tool("move_case");
+    await expect(move.call(z.object(move.input).parse({ caseId: "k1", toStageId: "s3" }), api, env)).rejects.toBe(broken);
+  });
+
+  it("a close with no sentence never leaves the tool", () => {
+    const resolve = z.object(tool("resolve_case").input);
+    expect(resolve.safeParse({ caseId: "k1", resolution: "" }).success).toBe(false);
+    expect(resolve.safeParse({ caseId: "k1" }).success).toBe(false);
   });
 });
 
