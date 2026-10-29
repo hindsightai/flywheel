@@ -310,6 +310,24 @@ Needs P2.1. Parallel. Mostly wiring, per the survey.
       comments" has no source. Render only what the data supports and raise the gap rather than inventing it.
 - [ ] Saving the login closes the work item.
 
+#### Gaps 4 and 5 stay open on purpose
+
+P2.5 closed gaps 1, 2 and 3. The other two are not wiring, and closing them would make the product
+worse or needs a build of its own.
+
+**Gap 4, nothing watches the session.** A watcher would have to guess that a login succeeded from the
+page the browser sits on. A wrong guess closes a connect work item for an account that is not
+connected, and the function then fails later with no sign of why. The person pressing Save login is
+one click and it is certain. Leave it.
+
+**Gap 5, hosted browsers refuse `saveLogin`.** `services/browsers.ts:1555` answers "A hosted
+browser's logins are kept by the provider as profiles". That is correct, and the next line calls
+`requireLocal()` anyway. Connecting through a hosted provider means reading and writing that
+provider's profiles, which is its own build. The product runs on one machine today, so nothing is
+blocked.
+
+Both decisions are reversible. Neither blocks the P2 gate.
+
 ---
 
 ## P2.6 — The web

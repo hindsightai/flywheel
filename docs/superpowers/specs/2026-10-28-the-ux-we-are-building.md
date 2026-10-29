@@ -233,15 +233,28 @@ Below: alternative connectors from our catalog. **Each option states what it can
 choice changes what the function can do. If a connector cannot read comments, picking it leaves the
 comment reply routine off, and the person has to know that before picking.
 
-The data for that sentence does not exist yet. `packages/shared/src/connectors/catalogue.json` gives
-the YouTube entry `sources: ["builtin","composio","arcade"]` and `methods: []`. Both YouTube entries
-carry an empty `methods` array, so no file in the repository says which tools a given source exposes.
-Until something fills it, the screen shows the built-in browser and names the other sources without
-claiming any limit. Filling it is P5 work.
+For YouTube the data does not exist. `packages/shared/src/connectors/catalogue.json` holds 1,622
+entries and 44 of them carry a non-empty `methods` array. Counted 28 October 2026. Both YouTube
+entries are among the 1,578 with `methods: []`, and the first lists
+`sources: ["builtin","composio","arcade"]` with no tool named for any of them.
+
+So the screen can state a limit for the 44 and must not invent one for the rest. For YouTube it shows
+the built-in browser and names the other sources without claiming any limit.
 
 Then what the team will do with the connection, as a permission list, including what is refused.
 
 On the right: what this unblocks, what it cannot reach, and what happens if it is removed.
+
+**Three parts of this screen have no data behind them.** Found while building P2.5.
+
+| Part | What is missing |
+| --- | --- |
+| What a connector cannot do | A per-tool list for 1,578 of the 1,622 catalogue entries |
+| The permission list, including what is refused | Nothing stores a permission set per connection. A solution's TOOLS DENIED is per role and per tool name, with no link to a connector slot |
+| What this unblocks, and what breaks if it is removed | Nothing links a slot to the routines or the numbers that need it. `reports[].from` is free text such as "YouTube Studio", not a slot key |
+
+Each one needs a table or a field that does not exist. Until they exist the screen leaves that part
+out rather than filling it with a guess.
 
 ### 5.8 Settings
 
