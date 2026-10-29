@@ -1,12 +1,12 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { Stop, StopList, StopSettingUpdate } from "@hindsight-os/shared";
+import { Stop, StopList, StopOfferAnswer, StopSettingUpdate } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { StopService } from "../services/stops";
 import { errorResponse } from "./responses";
 
 export interface StopRouteDeps {
-  stops: Pick<StopService, "listForFunction" | "setSetting">;
+  stops: Pick<StopService, "listForFunction" | "setSetting" | "answerOffer">;
 }
 
 const tags = ["Stops"];
@@ -48,6 +48,22 @@ const setRoute = createRoute({
   responses: { 200: json("The stop", Stop), 400: errorResponse("That stop does not loosen to that setting"), 404: notFound },
 });
 
+/**
+ * A person answers the offer to loosen one stop.
+ *
+ * The product offers and never applies. There is no job and no endpoint that moves a setting on the strength of
+ * the record: this request is a person's answer, and the server reads the offer again before it writes. An answer
+ * to an offer the record no longer earns is refused with 409 `no_offer`.
+ */
+const answerRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/business-functions/{id}/stops/{actKey}/offer",
+  tags,
+  summary: "Answer the offer to loosen one stop; yes moves the setting, no leaves it",
+  request: { params: StopParam, body: { required: true, content: { "application/json": { schema: StopOfferAnswer } } } },
+  responses: { 200: json("The stop", Stop), 400: errorResponse("Malformed id or answer"), 404: notFound, 409: errorResponse("There is no offer on that stop") },
+});
+
 export function stopRoutes(deps: StopRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => {
@@ -57,6 +73,10 @@ export function stopRoutes(deps: StopRouteDeps) {
   app.openapi(setRoute, async (c) => {
     const { companyId, id, actKey } = c.req.valid("param");
     return c.json(await deps.stops.setSetting(companyId, id, actKey, c.req.valid("json").setting), 200);
+  });
+  app.openapi(answerRoute, async (c) => {
+    const { companyId, id, actKey } = c.req.valid("param");
+    return c.json(await deps.stops.answerOffer(companyId, id, actKey, c.req.valid("json").answer), 200);
   });
   return app;
 }

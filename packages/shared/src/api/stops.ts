@@ -9,7 +9,8 @@ import { StopSetting } from "./solutions";
  * person moves it. `canLoosenTo` is where it may move, in order; an empty list never loosens.
  */
 
-export const Stop = z
+/** What the row holds. The offer to loosen is not stored: the server works it out from these fields. */
+const StopRecord = z
   .object({
     id: Id,
     companyId: Id,
@@ -31,8 +32,18 @@ export const Stop = z
     lastOfferedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
-  })
-  .meta({ id: "Stop" });
+  });
+export type StopRecord = z.infer<typeof StopRecord>;
+
+export const Stop = StopRecord.extend({
+  /**
+   * The setting the product offers to move this stop to, or null when it offers nothing.
+   *
+   * The server works it out from the record: enough approvals with no change in a row, and a looser setting the
+   * solution declared. A person answers the offer. Nothing here moves a setting on its own.
+   */
+  offer: StopSetting.nullable(),
+}).meta({ id: "Stop" });
 export type Stop = z.infer<typeof Stop>;
 
 export const StopList = z.object({ items: z.array(Stop) }).meta({ id: "StopList" });
@@ -46,6 +57,16 @@ export type StopList = z.infer<typeof StopList>;
  */
 export const StopSettingUpdate = z.object({ setting: StopSetting }).meta({ id: "StopSettingUpdate" });
 export type StopSettingUpdate = z.infer<typeof StopSettingUpdate>;
+
+/**
+ * A person answers the offer to loosen one stop.
+ *
+ * `yes` moves the setting to the one the offer named. `no` leaves the setting and the record as they are, and
+ * the product waits before it asks again. The body carries no setting: the server offers one value, and a
+ * person answering the question cannot name a different one.
+ */
+export const StopOfferAnswer = z.object({ answer: z.enum(["yes", "no"]) }).meta({ id: "StopOfferAnswer" });
+export type StopOfferAnswer = z.infer<typeof StopOfferAnswer>;
 
 /**
  * What the server answers an act path that asks whether it may act.

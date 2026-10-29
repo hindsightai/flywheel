@@ -71,7 +71,7 @@ offer rests on. One request for a change sets it to zero. Without the reset the 
 
 **7. The server refuses the act, not the agent.** An agent that tries to publish past an
 `every_one` stop gets a 409 naming the stop and the approval it must wait for. The refusal is a
-sentence a person can read in the audit trail.
+sentence a person can read on the work item's own timeline.
 
 ---
 
@@ -123,7 +123,7 @@ sentence a person can read in the audit trail.
 - [x] A `wait` opens an approval carrying the effect, and the act returns 409 naming the stop.
 - [x] An agent can never decide that approval. Keep the `approvals:decide` check.
 - [x] Test: an agent publishing past an `every_one` stop gets 409, an approval exists, and the
-      refusal appears in the audit trail.
+      refusal appears on the work item's timeline.
 - [x] Test: the same agent with the stop at `never` publishes and no approval is created.
 - [x] Test: with the stop at `a_sample` and `sample_one_in` 5, four of five go and one waits.
 
@@ -258,11 +258,10 @@ when the work item is gone.
 row per stop: the act, the record, where it may move, and the control. The control offers every
 tightening and only the loosenings `canLoosenTo` declares, and the server refuses anything else.
 
-**What P5.2 did not do.** The business function page's "who approves what" list still reads the
-solution's declared `startsAt`. It never reads the stored setting, so it is wrong for a stop a person
-has moved (`apps/web/src/components/business-functions/business-function-page.tsx:220`). The approval
-screens show neither `effect_state` nor `effect_error`, so a person reads a failed act on the work item
-and never on the approval.
+**What P5.2 did not do.** The business function page's "who approves what" list read the solution's declared
+`startsAt` and never the stored setting, so it was wrong for a stop a person had moved. Task 3.0 below fixed
+it. The approval screens show neither `effect_state` nor `effect_error`, so a person reads a failed act on the
+work item and never on the approval. That one is still open.
 
 ---
 
@@ -279,42 +278,94 @@ settings screen, returns to the function page, and the page still says every one
 This matters more now than it did an hour ago. P5.3 puts the offer on that page, and an offer that
 rests on a setting the page is reading wrong is worse than no offer.
 
-- [ ] The function page reads the stored stop, through the route P5.2 shipped:
+- [x] The function page reads the stored stop, through the route P5.2 shipped:
       `GET .../business-functions/{id}/stops`.
-- [ ] Add the stops route to the shared `teamRoutes` fixture. Every team screen test uses it, which is
+- [x] Add the stops route to the shared `teamRoutes` fixture. Every team screen test uses it, which is
       why P5.2 left this alone.
-- [ ] Test: a stop stored at `a_sample` shows as a sample on the function page, whatever the solution
+- [x] Test: a stop stored at `a_sample` shows as a sample on the function page, whatever the solution
       declared.
 
 ### Task 3.1 — When to offer
 
-- [ ] `services/stops.ts` `offerFor(stop)` returns the next setting to offer, or null. It offers when
+- [x] `services/stops.ts` `offerFor(stop)` returns the next setting to offer, or null. It offers when
       `clean_in_a_row` reaches a threshold and `can_loosen_to` holds a next value.
-- [ ] The threshold is a constant with the number in its name and the reason in a comment. Start at
+- [x] The threshold is a constant with the number in its name and the reason in a comment. Start at
       20, which is near the live channel's record of 23 clean approvals.
-- [ ] `last_offered_at` stops the product asking again the next day after a no.
-- [ ] Test: a stop with an empty `can_loosen_to` never offers, whatever the count.
+- [x] `last_offered_at` stops the product asking again the next day after a no.
+- [x] Test: a stop with an empty `can_loosen_to` never offers, whatever the count.
 
 ### Task 3.2 — Make the offer
 
-- [ ] The offer appears where the person already is: on the review screen, after a clean approval, and
+- [x] The offer appears where the person already is: on the review screen, after a clean approval, and
       on the settings row. It states the record it rests on, in the spec's words: the count of
       approvals with no change, and the setting it proposes.
-- [ ] Accepting calls `setSetting`. Declining writes `last_offered_at` and changes nothing.
-- [ ] No endpoint and no job moves a setting without a person's request.
-- [ ] Test: accepting moves the setting and the next act of that kind does not wait.
-- [ ] Test: declining leaves the setting and the count where they were.
+- [x] Accepting calls `setSetting`. Declining writes `last_offered_at` and changes nothing.
+- [x] No endpoint and no job moves a setting without a person's request.
+- [x] Test: accepting moves the setting and the next act of that kind does not wait.
+- [x] Test: declining leaves the setting and the count where they were.
+
+### What P5.3 did
+
+**The function page reads the row.** It read the solution's declared `startsAt` and said every one for a stop a
+person had moved. It now reads `GET .../business-functions/{id}/stops`, and a stop stored at `a_sample` shows as
+one in 5. The shared `teamRoutes` fixture answers the stops route for every function it builds, so every team
+screen test has the row.
+
+**The offer is a rule over the record.** `offerFor(stop)` answers the setting to offer, or null. It writes
+nothing. Four questions have to answer yes: the solution declares a looser setting, the stop is not already on
+the loosest one it declared, `cleanInARow` reaches `CLEAN_APPROVALS_BEFORE_AN_OFFER_20`, and the product is out
+of the quiet period `QUIET_DAYS_AFTER_AN_OFFER_30` holds it in. `GET .../stops` carries the answer as `offer`,
+so the threshold lives on the server and one screen never disagrees with another about it.
+
+**The offer appears on the review screen and on the settings row.** It states the count of approvals with no
+change and the setting it proposes. Deciding an approval refreshes the company, which refreshes the stops, so
+the approval that earns the offer brings it onto the screen the person is already on.
+
+**A person answers it, through one door.** `POST .../stops/{actKey}/offer` takes `yes` or `no`. The server reads
+the offer again before it writes, so an answer to an offer the record no longer earns is refused with 409
+`no_offer`. `yes` moves the setting through `setSetting`, which still refuses a loosening the solution never
+declared, and sets `cleanInARow` back to zero: the new setting earns its own record. `no` leaves the setting and
+the count. Both write `last_offered_at`. The claim is `approvals:decide`, which no agent holds.
+
+**No offer can appear for a stop no act path fires.** `cleanInARow` moves only when a person decides an approval
+a stop opened. Six of the eight stored stops open no approval, their count stays at zero, and a count of zero
+offers nothing. A test reads all three stops of a fresh pick and finds `offer` null on every one.
 
 ---
 
 ## The gate
 
-- [ ] An agent attempts to publish past a stop set to `every_one`. The server refuses it with a 409.
-- [ ] The refusal appears in the audit trail, naming the stop.
-- [ ] A signed-in person approves. The video publishes through the effect.
-- [ ] The stop's clean count is 1.
-- [ ] A person sets the stop to a sample. The agent publishes four of five without asking.
-- [ ] No agent decided anything at any point.
+- [x] An agent attempts to publish past a stop set to `every_one`. The server refuses it with a 409.
+- [x] The refusal appears on the work item's timeline, naming the stop.
+
+      Corrected wording. The earlier line said "the audit trail", which reads as a row in
+      `agent_action_audit`. There is none: that middleware covers `/api/v1/agents/me/*`, and an agent
+      publishes through `POST /cases/{id}/resolve`. The refusal is a `note` case event carrying the
+      sentence, the act key, the setting and the approval id. The timeline is where a person reading
+      that work item will look, so this is the right place and the wrong word.
+- [x] A signed-in person approves. The video publishes through the effect.
+- [x] The stop's clean count is 1.
+- [x] A person sets the stop to a sample. The agent publishes four of five without asking.
+- [x] No agent decided anything at any point.
+
+### What proves each line
+
+Every line is proved by a test in `apps/server/src/services/stops.test.ts`. No agent drove a live server through
+them by hand.
+
+1. `refuses the act with a 409, opens the approval that carries it, and writes the refusal on the work item`.
+   The body reads `stopped` and names the act.
+2. The same test. The refusal is a `note` on the work item's timeline, carrying the sentence, the act key, the
+   setting and the approval id. It is not a row in `agent_action_audit`: that middleware covers
+   `/api/v1/agents/me/*`, and an agent publishes through `POST /cases/{id}/resolve`.
+3. `publishes the video, says the act is done, and counts one clean approval`. The work item reads resolved and
+   `effect_state` reads `done`.
+4. The same test. `cleanInARow` is 1.
+5. `publishes four of five after a person moves the stop to a sample`. The person moves it through
+   `PUT .../stops/publish`, and the five acts answer 200, 200, 200, 200, 409.
+6. `refuses an agent that tries to approve the act it was refused` answers 403 `operator_only`, and
+   `refuses an agent that answers the offer` answers 403. No agent holds `approvals:decide`
+   (`auth/capability-table.ts:65`).
 
 ---
 

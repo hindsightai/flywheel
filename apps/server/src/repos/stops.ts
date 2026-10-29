@@ -1,11 +1,12 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { stops, type Executor } from "@hindsight-os/db";
-import type { Stop } from "@hindsight-os/shared";
+import type { StopRecord } from "@hindsight-os/shared";
 
 export type StopRow = typeof stops.$inferSelect;
 export type NewStopRow = typeof stops.$inferInsert;
 
-export function toStop(row: StopRow): Stop {
+/** The row as the API shape, without the offer. The offer is a rule over the record, and `services/stops.ts` holds it. */
+export function toStop(row: StopRow): StopRecord {
   return {
     id: row.id,
     companyId: row.companyId,

@@ -3453,6 +3453,8 @@
     "stopsEveryOne": "Every one",
     "stopsSample": "A sample",
     "stopsNever": "Never",
+    "stopsOneIn": "One in {count}",
+    "noStops": "Nothing here waits on you.",
     "connections": "Connections",
     "noConnections": "This function needs no connection.",
     "openConnectors": "Connectors",
@@ -3532,10 +3534,21 @@
     "settingFor": "How often {act} waits",
     "oneIn": "One in {count}",
     "moved": "{act} now waits on {setting}.",
+    "offer": "You approved {clean} in a row with no change. Move {act} to {setting}?",
+    "offerYes": "Move it",
+    "offerNo": "Leave it as it is",
+    "offerAccepted": "{act} now waits on {setting}.",
+    "offerDeclined": "{act} still waits on {setting}.",
+    "lowerOneIn": "one in {count}",
     "word": {
       "every_one": "Every one",
       "a_sample": "A sample",
       "never": "Never"
+    },
+    "lowerWord": {
+      "every_one": "every one",
+      "a_sample": "a sample",
+      "never": "never"
     }
   },
   "workTable": {

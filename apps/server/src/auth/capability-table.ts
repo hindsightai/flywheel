@@ -99,6 +99,13 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * No agent holds the claim, so no agent moves a stop.
    */
   ["PUT", "business-functions/{id}/stops/{actKey}", "approvals:decide"],
+  /**
+   * P5.3: answering the offer to loosen a stop is `approvals:decide`.
+   *
+   * The same claim as moving a stop by hand, because the answer moves the same setting. No agent holds the claim,
+   * so no agent answers an offer the product makes to a person.
+   */
+  ["POST", "business-functions/{id}/stops/{actKey}/offer", "approvals:decide"],
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],

@@ -36,3 +36,20 @@ export function useSetStopSetting(companyId: string, functionId: string) {
     onError: (err) => toastError(err),
   });
 }
+
+/**
+ * A person answers the offer to loosen one stop.
+ *
+ * Yes moves the setting to the one the offer named. No leaves the setting and the record where they are. The
+ * server reads the offer again before it writes, so an answer to an offer the record no longer earns is refused.
+ */
+export function useAnswerStopOffer(companyId: string, functionId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ actKey, answer }: { actKey: string; answer: "yes" | "no" }) =>
+      apiFetch(`/companies/${companyId}/business-functions/${functionId}/stops/${actKey}/offer`, { method: "POST", body: { answer }, schema: Stop }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.stops(companyId, functionId) }),
+    onError: (err) => toastError(err),
+  });
+}

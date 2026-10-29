@@ -2,31 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Stop } from "@hindsight-os/shared";
-import { businessFunction, functionIds } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, stop as storedStop } from "@/components/teams/test-fixtures";
 import { api, company, ids } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { StopsPage } from "./stops-page";
 
-const at = "2026-10-29T12:00:00.000Z";
 const stopsPath = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/stops`);
 
-const stop = (overrides: Partial<Stop> = {}): Stop => ({
-  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01",
-  companyId: ids.company,
-  businessFunctionId: functionIds.shorts,
-  actKey: "publish",
-  act: "Publish to YouTube",
-  setting: "every_one",
-  sampleOneIn: 5,
-  canLoosenTo: ["a_sample", "never"],
-  cleanInARow: 23,
-  changesAsked: 1,
-  lastOfferedAt: null,
-  createdAt: at,
-  updatedAt: at,
-  ...overrides,
-});
+/** The publish stop with a record on it: 23 approvals with no change, and one change asked before them. */
+const stop = (overrides: Partial<Stop> = {}): Stop => storedStop({ cleanInARow: 23, changesAsked: 1, ...overrides });
 
 const routes = (items: Stop[], extra: MockRoute[] = []): MockRoute[] => [
   { path: api(`/companies/${ids.company}/business-functions`), body: { items: [businessFunction()] } },
@@ -97,6 +82,45 @@ describe("StopsPage", () => {
     await userEvent.click(await screen.findByRole("option", { name: "One in 5" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Publish to YouTube loosens to a sample, and nothing else", undefined));
     expect(screen.getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("Every one");
+  });
+
+  /**
+   * The offer, on the row it is about.
+   *
+   * It states the record it rests on and the setting it proposes. The product offers and never applies: the row
+   * still reads every one until the person says yes.
+   */
+  it("offers to loosen the stop and states the record it rests on", async () => {
+    mockFetch(routes([stop({ offer: "a_sample" })]));
+    renderWithProviders(<StopsPage />, { company: company() });
+    const offer = await screen.findByTestId("stop-offer-publish");
+    expect(within(offer).getByText("You approved 23 in a row with no change. Move Publish to YouTube to one in 5?")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("Every one");
+  });
+
+  it("makes no offer while the server offers nothing", async () => {
+    mockFetch(routes([stop()]));
+    renderWithProviders(<StopsPage />, { company: company() });
+    expect(await screen.findByText("Publish to YouTube")).toBeInTheDocument();
+    expect(screen.queryByTestId("stop-offer-publish")).toBeNull();
+  });
+
+  it("moves the setting when the person says yes", async () => {
+    const calls = mockFetch(routes([stop({ offer: "a_sample" })], [{ method: "POST", path: `${stopsPath}/publish/offer`, body: stop({ setting: "a_sample", cleanInARow: 0, offer: null }) }]));
+    renderWithProviders(<StopsPage />, { company: company() });
+
+    await userEvent.click(within(await screen.findByTestId("stop-offer-publish")).getByRole("button", { name: "Move it" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Publish to YouTube now waits on one in 5."));
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({ answer: "yes" });
+  });
+
+  it("leaves the setting when the person says no", async () => {
+    const calls = mockFetch(routes([stop({ offer: "a_sample" })], [{ method: "POST", path: `${stopsPath}/publish/offer`, body: stop({ offer: null }) }]));
+    renderWithProviders(<StopsPage />, { company: company() });
+
+    await userEvent.click(within(await screen.findByTestId("stop-offer-publish")).getByRole("button", { name: "Leave it as it is" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Publish to YouTube still waits on every one."));
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({ answer: "no" });
   });
 
   it("says a function waits on nobody when it stops at nothing", async () => {

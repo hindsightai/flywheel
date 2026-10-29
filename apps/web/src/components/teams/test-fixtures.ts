@@ -1,4 +1,4 @@
-import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Solution, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
 import { api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow } from "@/components/cases/test-fixtures";
@@ -226,6 +226,30 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
 export const otherSolution = (key: string): Solution =>
   solution({ key, identity: { name: key, oneLine: "", forWho: "", variables: [] }, reports: [], stopsAt: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
 
+/**
+ * One stop, as the server answers it: the act, the setting now, the record, and what it offers.
+ *
+ * The setting here is the stored one. A screen that shows the solution's declared setting instead is wrong for
+ * every stop a person has moved, so a test moves this one and reads the screen.
+ */
+export const stop = (overrides: Partial<Stop> = {}): Stop => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01",
+  companyId: ids.company,
+  businessFunctionId: functionIds.shorts,
+  actKey: "publish",
+  act: "Publish to YouTube",
+  setting: "every_one",
+  sampleOneIn: 5,
+  canLoosenTo: ["a_sample", "never"],
+  cleanInARow: 0,
+  changesAsked: 0,
+  lastOfferedAt: null,
+  offer: null,
+  createdAt: at,
+  updatedAt: at,
+  ...overrides,
+});
+
 export const measure = (overrides: Partial<Measure> = {}): Measure => ({
   id: measureIds.views,
   companyId: ids.company,
@@ -308,6 +332,8 @@ export function teamRoutes(
     readings?: Record<string, KpiReading[]>;
     /** The measures of each function, by function id. */
     measures?: Record<string, Measure[]>;
+    /** The stored stops of each function, by function id. A function left out waits on a person for nothing. */
+    stops?: Record<string, Stop[]>;
   } = {},
 ): MockRoute[] {
   const items = options.cases ?? [deliverable(), workProduct()];
@@ -315,6 +341,7 @@ export function teamRoutes(
   const functions = options.functions ?? [businessFunction()];
   const readings = options.readings ?? { [functionIds.shorts]: youtubeReadings() };
   const measures = options.measures ?? { [functionIds.shorts]: youtubeMeasures() };
+  const stops = options.stops ?? { [functionIds.shorts]: [stop()] };
   return [
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
@@ -323,10 +350,12 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution() : otherSolution(key) })),
-    // One pair of routes per function: the tiles of one function never read another function's numbers.
+    // Three routes per function: the numbers of one function, and the acts it waits on a person for. One
+    // function never reads another function's numbers or another function's stops.
     ...functions.flatMap((fn) => [
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/measures`), body: { items: measures[fn.id] ?? [] } },
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/stops`), body: { items: stops[fn.id] ?? [] } },
     ]),
   ];
 }

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
-import { slugify, type ApprovalEffect, type SolutionStop, type Stop, type StopDecision, type StopSetting } from "@hindsight-os/shared";
+import { slugify, type ApprovalEffect, type SolutionStop, type Stop, type StopDecision, type StopRecord, type StopSetting } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -35,6 +35,49 @@ const STRICTNESS: Record<StopSetting, number> = { every_one: 2, a_sample: 1, nev
 
 /** The setting in the words a person reads. The refusal on the timeline uses these. */
 const IN_WORDS: Record<StopSetting, string> = { every_one: "every one", a_sample: "a sample", never: "never" };
+
+/**
+ * How many approvals with no change in a row earn the offer to loosen.
+ *
+ * 20 is near the live channel's record of 23 approvals with no change, which spec section 9 quotes. So the first
+ * offer arrives at about the point the channel had already reached by hand, and a person reads a record they
+ * recognise rather than a number the product chose for them.
+ *
+ * It is a constant. Learning it from the record is a later phase.
+ */
+export const CLEAN_APPROVALS_BEFORE_AN_OFFER_20 = 20;
+
+/**
+ * How long the product waits after it offers, before it offers again.
+ *
+ * A person who says no gets 30 days without the question. The count keeps climbing in those 30 days, so the
+ * record behind the next offer is stronger than the record behind the one they refused.
+ */
+export const QUIET_DAYS_AFTER_AN_OFFER_30 = 30;
+
+const A_DAY_IN_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The setting the product offers to move this stop to, or null when it offers nothing.
+ *
+ * Four questions, and every one of them has to answer yes.
+ *
+ * The solution has to declare a looser setting. A stop with an empty `canLoosenTo` never offers, whatever the
+ * count says: the YouTube `change-the-strategy` stop is that case. A stop already on the loosest setting the
+ * solution declared has nothing left to offer either.
+ *
+ * The count has to reach the threshold. A stop no act path fires keeps a count of zero, so it never offers.
+ *
+ * And the product has to be out of the quiet period it entered the last time it asked.
+ *
+ * This answers what to offer. It never writes anything. A person moves a setting, and nothing else does.
+ */
+export function offerFor(stop: StopRecord, now: Date = new Date()): StopSetting | null {
+  if (stop.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER_20) return null;
+  if (stop.lastOfferedAt !== null && now.getTime() - Date.parse(stop.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return null;
+  // In the order the solution declared them, so `every_one` is offered `a_sample` before it is offered `never`.
+  return stop.canLoosenTo.find((setting) => STRICTNESS[setting] < STRICTNESS[stop.setting]) ?? null;
+}
 
 /**
  * Where a work item sits in its function's sequence, read from its identifier.
@@ -84,6 +127,12 @@ export function createStopService(deps: StopServiceDeps) {
     return row;
   }
 
+  /** The row as the API shape, with the offer worked out. Every stop this service answers goes through here. */
+  function toStop(row: repo.StopRow): Stop {
+    const record = repo.toStop(row);
+    return { ...record, offer: offerFor(record) };
+  }
+
   /** Write one stop, on the caller's transaction. `instantiate()` writes one per STOPS AT line. */
   async function createWithin(tx: Executor, companyId: string, businessFunctionId: string, declared: SolutionStop): Promise<Stop> {
     const row = await repo.insertStop(tx, {
@@ -95,16 +144,16 @@ export function createStopService(deps: StopServiceDeps) {
       setting: declared.startsAt,
       canLoosenTo: [...declared.canLoosenTo],
     });
-    return repo.toStop(row);
+    return toStop(row);
   }
 
   async function listForFunctionWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Stop[]> {
-    return (await repo.listStops(tx, companyId, businessFunctionId)).map(repo.toStop);
+    return (await repo.listStops(tx, companyId, businessFunctionId)).map(toStop);
   }
 
   async function getWithin(tx: Executor, companyId: string, businessFunctionId: string, actKey: string): Promise<Stop | null> {
     const row = await repo.findStop(tx, companyId, businessFunctionId, actKey);
-    return row ? repo.toStop(row) : null;
+    return row ? toStop(row) : null;
   }
 
   /**
@@ -123,14 +172,43 @@ export function createStopService(deps: StopServiceDeps) {
       throw new ValidationError(message, { field: "setting", actKey, canLoosenTo: row.canLoosenTo });
     }
     const updated = await repo.updateStop(tx, row.id, { setting });
-    return repo.toStop(stopOr404(updated, businessFunctionId, actKey));
+    return toStop(stopOr404(updated, businessFunctionId, actKey));
+  }
+
+  /**
+   * A person answers the offer to loosen one stop, on the caller's transaction.
+   *
+   * The product offers and never applies. This is the only door a setting moves through on the strength of the
+   * record, and a person has to walk through it. The server reads the offer again here, so an answer to an offer
+   * the record no longer supports is refused with a 409.
+   *
+   * `yes` moves the setting to the one the offer named, and sets the count back to zero. The new setting earns
+   * its own record: without the reset the product would offer the next loosening in the same minute.
+   *
+   * `no` leaves the setting and the count where they are.
+   *
+   * Both write `last_offered_at`, so the product waits before it asks again.
+   */
+  async function answerOfferWithin(tx: Executor, companyId: string, businessFunctionId: string, actKey: string, answer: "yes" | "no"): Promise<Stop> {
+    const row = stopOr404(await repo.findStop(tx, companyId, businessFunctionId, actKey), businessFunctionId, actKey);
+    const offered = offerFor(repo.toStop(row));
+    if (offered === null) throw new ConflictError(`${row.act} has no offer to answer`, { code: "no_offer", actKey, setting: row.setting, cleanInARow: row.cleanInARow });
+    if (answer === "no") {
+      log.info("a person refused an offer to loosen a stop", { companyId, businessFunctionId, actKey, offered, cleanInARow: row.cleanInARow });
+      return toStop(stopOr404(await repo.updateStop(tx, row.id, { lastOfferedAt: new Date() }), businessFunctionId, actKey));
+    }
+    // The same door the settings screen uses, so one rule refuses a loosening the solution never offered.
+    await setSettingWithin(tx, companyId, businessFunctionId, actKey, offered);
+    const updated = await repo.updateStop(tx, row.id, { cleanInARow: 0, lastOfferedAt: new Date() });
+    log.info("a person accepted an offer to loosen a stop", { companyId, businessFunctionId, actKey, setting: offered, cleanInARow: row.cleanInARow });
+    return toStop(stopOr404(updated, businessFunctionId, actKey));
   }
 
   /** One approval with no change asked. The count the offer rests on goes up by one. */
   async function recordCleanWithin(tx: Executor, companyId: string, businessFunctionId: string, actKey: string): Promise<Stop> {
     const row = stopOr404(await repo.findStop(tx, companyId, businessFunctionId, actKey), businessFunctionId, actKey);
     const updated = await repo.countOneClean(tx, row.id);
-    return repo.toStop(stopOr404(updated, businessFunctionId, actKey));
+    return toStop(stopOr404(updated, businessFunctionId, actKey));
   }
 
   /**
@@ -142,7 +220,7 @@ export function createStopService(deps: StopServiceDeps) {
   async function recordChangeWithin(tx: Executor, companyId: string, businessFunctionId: string, actKey: string): Promise<Stop> {
     const row = stopOr404(await repo.findStop(tx, companyId, businessFunctionId, actKey), businessFunctionId, actKey);
     const updated = await repo.countOneChange(tx, row.id);
-    return repo.toStop(stopOr404(updated, businessFunctionId, actKey));
+    return toStop(stopOr404(updated, businessFunctionId, actKey));
   }
 
   /**
@@ -158,7 +236,7 @@ export function createStopService(deps: StopServiceDeps) {
     const row = await repo.findStopById(tx, companyId, stopId);
     if (!row) return null;
     const updated = decision === "clean" ? await repo.countOneClean(tx, row.id) : await repo.countOneChange(tx, row.id);
-    return updated ? repo.toStop(updated) : null;
+    return updated ? toStop(updated) : null;
   }
 
   /**
@@ -254,6 +332,7 @@ export function createStopService(deps: StopServiceDeps) {
     listForFunctionWithin,
     getWithin,
     setSettingWithin,
+    answerOfferWithin,
     recordCleanWithin,
     recordChangeWithin,
     recordDecisionWithin,
@@ -270,6 +349,11 @@ export function createStopService(deps: StopServiceDeps) {
 
     setSetting(companyId: string, businessFunctionId: string, actKey: string, setting: StopSetting): Promise<Stop> {
       return db.transaction((tx) => setSettingWithin(tx, companyId, businessFunctionId, actKey, setting));
+    },
+
+    /** A person answers the offer to loosen one stop. The one door a setting moves through on the record. */
+    answerOffer(companyId: string, businessFunctionId: string, actKey: string, answer: "yes" | "no"): Promise<Stop> {
+      return db.transaction((tx) => answerOfferWithin(tx, companyId, businessFunctionId, actKey, answer));
     },
 
     recordClean(companyId: string, businessFunctionId: string, actKey: string): Promise<Stop> {

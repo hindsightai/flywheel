@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { approvals as approvalsTable, caseEvents, stops as stopsTable } from "@hindsight-os/db";
-import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, Solution, type Case, type SolutionInput } from "@hindsight-os/shared";
+import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, Solution, type Case, type SolutionInput, type StopRecord } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { stopsOf } from "./solutions";
-import { ANY_CHANGE, FIRST_MESSAGE, actKeyOf, positionOf } from "./stops";
+import { ANY_CHANGE, CLEAN_APPROVALS_BEFORE_AN_OFFER_20, FIRST_MESSAGE, QUIET_DAYS_AFTER_AN_OFFER_30, actKeyOf, offerFor, positionOf } from "./stops";
 
 /**
  * Stops: the acts a function waits on a person for.
@@ -161,6 +161,131 @@ describe("moving a setting", () => {
   });
 });
 
+/**
+ * When the product offers to loosen a stop.
+ *
+ * The rule reads the record and answers what to offer. It writes nothing. A person moves a setting, and nothing
+ * else does.
+ */
+describe("the offer to loosen", () => {
+  const at = "2026-10-29T12:00:00.000Z";
+  const day = 24 * 60 * 60 * 1000;
+
+  const record = (over: Partial<StopRecord> = {}): StopRecord => ({
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01",
+    companyId,
+    businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f02",
+    actKey: "publish",
+    act: "Publish to YouTube",
+    setting: "every_one",
+    sampleOneIn: 5,
+    canLoosenTo: ["a_sample", "never"],
+    cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER_20,
+    changesAsked: 0,
+    lastOfferedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    ...over,
+  });
+
+  it("offers the first looser setting the solution declared, and offers nothing below the threshold", () => {
+    expect(offerFor(record())).toBe("a_sample");
+    expect(offerFor(record({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER_20 - 1 }))).toBeNull();
+    // On a sample already, the next value in the declared order is the one left.
+    expect(offerFor(record({ setting: "a_sample" }))).toBe("never");
+    // On the loosest setting the solution declared, there is nothing left to offer.
+    expect(offerFor(record({ setting: "never" }))).toBeNull();
+  });
+
+  /** Decision 3: a stop with an empty list never loosens. The YouTube `change-the-strategy` stop is that case. */
+  it("never offers a stop the solution says never loosens, whatever the count says", () => {
+    expect(offerFor(record({ canLoosenTo: [], cleanInARow: 1000 }))).toBeNull();
+    expect(offerFor(record({ canLoosenTo: ["every_one"], cleanInARow: 1000 }))).toBeNull();
+  });
+
+  it("waits 30 days after it offers, and asks again after that", () => {
+    const now = new Date(at);
+    const asked = (daysAgo: number) => new Date(now.getTime() - daysAgo * day).toISOString();
+    expect(offerFor(record({ lastOfferedAt: asked(1) }), now)).toBeNull();
+    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 - 1) }), now)).toBeNull();
+    expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 + 1) }), now)).toBe("a_sample");
+  });
+
+  /**
+   * Six of the eight stored stops are read by no act path, so their count never moves.
+   *
+   * The act key comes from the deliverable type's `completedBy`, and only `publish` matches an act path. A stop
+   * nothing fires keeps a count of zero, and a count of zero offers nothing.
+   */
+  it("offers nothing on the stops a pick writes, because no act has reached them yet", async () => {
+    const made = await pickTheChannel();
+    const stops = await ctx.services.stops.listForFunction(companyId, made.businessFunctionId);
+    expect(stops.map((stop) => stop.cleanInARow)).toEqual([0, 0, 0]);
+    expect(stops.map((stop) => stop.offer)).toEqual([null, null, null]);
+  });
+
+  it("offers the sample on the publish stop once the record earns it", async () => {
+    const { functionId } = await theChannel();
+    await writeStop(functionId);
+    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER_20; i += 1) await ctx.services.stops.recordClean(companyId, functionId, "publish");
+    expect(await ctx.services.stops.get(companyId, functionId, "publish")).toMatchObject({ cleanInARow: 20, offer: "a_sample" });
+  });
+});
+
+/**
+ * A person answering the offer.
+ *
+ * The product offers and never applies. This is the only door a setting moves through on the strength of the
+ * record, and a person has to walk through it.
+ */
+describe("answering the offer", () => {
+  /** The publish stop, with the record the offer rests on. */
+  async function earnedTheOffer() {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId);
+    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER_20; i += 1) await ctx.services.stops.recordClean(companyId, functionId, "publish");
+    return { functionId, typeId };
+  }
+
+  it("moves the setting on a yes, and the next act of that kind does not wait", async () => {
+    const { functionId, typeId } = await earnedTheOffer();
+    const moved = await ctx.services.stops.answerOffer(companyId, functionId, "publish", "yes");
+    expect(moved).toMatchObject({ setting: "a_sample", cleanInARow: 0, offer: null });
+    expect(moved.lastOfferedAt).not.toBeNull();
+
+    // The first video of the function is one of the four in five that go. The agent publishes it.
+    const video = await aVideo(functionId, typeId, "The first one after the move");
+    expect(positionOf(video.identifier)).toBe(1);
+    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, await aPublisher());
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()).status).toBe("resolved");
+  });
+
+  it("leaves the setting and the count on a no, and stops asking again", async () => {
+    const { functionId } = await earnedTheOffer();
+    const kept = await ctx.services.stops.answerOffer(companyId, functionId, "publish", "no");
+    expect(kept).toMatchObject({ setting: "every_one", cleanInARow: 20, changesAsked: 0, offer: null });
+    expect(kept.lastOfferedAt).not.toBeNull();
+    // The record still earns an offer, and the product is in its quiet period, so it asks for nothing.
+    expect(await ctx.services.stops.get(companyId, functionId, "publish")).toMatchObject({ setting: "every_one", cleanInARow: 20, offer: null });
+  });
+
+  /** A stop waits for a person, so a person answers the offer. No agent holds `approvals:decide`. */
+  it("refuses an agent that answers the offer", async () => {
+    const { functionId } = await earnedTheOffer();
+    const refused = await ctx.request("POST", `${base()}/business-functions/${functionId}/stops/publish/offer`, { answer: "yes" }, await aPublisher());
+    expect(refused.status).toBe(403);
+    expect(await ctx.services.stops.get(companyId, functionId, "publish")).toMatchObject({ setting: "every_one", cleanInARow: 20 });
+  });
+
+  it("refuses an answer to an offer it is not making", async () => {
+    const { functionId } = await theChannel();
+    await writeStop(functionId);
+    await expect(ctx.services.stops.answerOffer(companyId, functionId, "publish", "yes")).rejects.toThrow(/has no offer to answer/);
+    expect(await ctx.services.stops.get(companyId, functionId, "publish")).toMatchObject({ setting: "every_one", cleanInARow: 0 });
+  });
+});
+
 describe("what the setting answers", () => {
   it("waits on every one, allows on never, and allows an act with no stop at all", async () => {
     const { functionId, typeId } = await theChannel();
@@ -249,6 +374,28 @@ describe("an agent acting past a stop", () => {
     }
     expect(codes).toEqual([200, 200, 200, 200, 409]);
     expect(await approvalsOfCompany()).toHaveLength(1);
+  });
+
+  /**
+   * The P5 gate, in one test: a person moves the stop to a sample, and the agent publishes four of five.
+   *
+   * The stop starts at every one, the person moves it through the route the settings screen posts to, and the
+   * agent then publishes four of the next five without asking. The fifth waits.
+   */
+  it("publishes four of five after a person moves the stop to a sample", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "every_one" });
+    const moved = await ctx.request("PUT", `${base()}/business-functions/${functionId}/stops/publish`, { setting: "a_sample" });
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    expect((await moved.json()).setting).toBe("a_sample");
+
+    const key = await aPublisher();
+    const codes: number[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      const video = await aVideo(functionId, typeId, `Video ${i}`);
+      codes.push((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).status);
+    }
+    expect(codes).toEqual([200, 200, 200, 200, 409]);
   });
 
   /** A stop waits for a person, and the person is already here. The Boss finishing his own work item is not stopped. */

@@ -74,6 +74,13 @@ export const ApiErrorCode = z.enum([
    * sentence and stops; a person decides the approval.
    */
   "stopped",
+  /**
+   * P5.3. 409: a person answered an offer to loosen a stop that the product is not making.
+   *
+   * The record no longer earns it, or the product already asked and is waiting. The product offers and never
+   * applies, so an answer to a question it did not ask moves nothing.
+   */
+  "no_offer",
 ]);
 
 export const ApiError = z

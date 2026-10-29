@@ -100,3 +100,50 @@ describe("PUT .../stops/{actKey}", () => {
     expect(res.status).toBe(404);
   });
 });
+
+/**
+ * A person answers the offer to loosen one stop.
+ *
+ * The product offers and never applies. This is the only endpoint that moves a setting on the strength of the
+ * record, and it moves it because a person asked.
+ */
+describe("POST .../stops/{actKey}/offer", () => {
+  /** The publish stop, with the 20 approvals the offer rests on. */
+  const earnTheOffer = async () => {
+    await writeStop();
+    for (let i = 0; i < 20; i += 1) await ctx.services.stops.recordClean(companyId, functionId, "publish");
+  };
+
+  it("names the offer on the stop it lists", async () => {
+    await earnTheOffer();
+    const { items } = await (await ctx.request("GET", base())).json();
+    expect(items[0]).toMatchObject({ actKey: "publish", setting: "every_one", cleanInARow: 20, offer: "a_sample" });
+  });
+
+  it("moves the setting on a yes and sets the count back to zero", async () => {
+    await earnTheOffer();
+    const res = await ctx.request("POST", `${base()}/publish/offer`, { answer: "yes" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ setting: "a_sample", cleanInARow: 0, offer: null });
+  });
+
+  it("changes nothing on a no", async () => {
+    await earnTheOffer();
+    const res = await ctx.request("POST", `${base()}/publish/offer`, { answer: "no" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ setting: "every_one", cleanInARow: 20, offer: null });
+  });
+
+  it("refuses an answer to an offer the product is not making", async () => {
+    await writeStop();
+    const res = await ctx.request("POST", `${base()}/publish/offer`, { answer: "yes" });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("no_offer");
+    expect(body.error.message).toBe("Publish to YouTube has no offer to answer");
+  });
+
+  it("answers 404 for an act this function does not stop at", async () => {
+    expect((await ctx.request("POST", `${base()}/send-the-invoice/offer`, { answer: "yes" })).status).toBe(404);
+  });
+});

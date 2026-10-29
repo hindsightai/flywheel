@@ -12,6 +12,7 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
+import { StopOffer } from "@/components/stops/stop-offer";
 
 /**
  * How strict each setting is. The same order the server uses.
@@ -86,35 +87,39 @@ function FunctionStops({ fn }: { fn: BusinessFunction }) {
         <Card>
           <CardContent className="flex flex-col divide-y divide-border/40 p-0">
             {stops.data.items.map((stop: Stop) => (
-              <div key={stop.id} className="flex flex-wrap items-center gap-3 px-[21px] py-3">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[13px] font-medium text-foreground">{stop.act}</span>
-                  <span className="text-[12px] text-muted-foreground">{t("record", { clean: stop.cleanInARow, changes: stop.changesAsked })}</span>
-                  <span className="text-[12px] text-muted-foreground">
-                    {stop.canLoosenTo.length === 0 ? t("neverLoosens") : t("loosensTo", { settings: stop.canLoosenTo.map((setting) => t(`word.${setting}`)).join(", ") })}
+              <div key={stop.id} className="flex flex-col gap-2 px-[21px] py-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[13px] font-medium text-foreground">{stop.act}</span>
+                    <span className="text-[12px] text-muted-foreground">{t("record", { clean: stop.cleanInARow, changes: stop.changesAsked })}</span>
+                    <span className="text-[12px] text-muted-foreground">
+                      {stop.canLoosenTo.length === 0 ? t("neverLoosens") : t("loosensTo", { settings: stop.canLoosenTo.map((setting) => t(`word.${setting}`)).join(", ") })}
+                    </span>
                   </span>
-                </span>
-                <Select
-                  value={stop.setting}
-                  disabled={move.isPending}
-                  onValueChange={(next) =>
-                    move.mutate(
-                      { actKey: stop.actKey, setting: next as StopSetting },
-                      { onSuccess: (moved) => toast.success(t("moved", { act: stop.act, setting: t(`word.${moved.setting}`) })) },
-                    )
-                  }
-                >
-                  <SelectTrigger className="w-[150px]" aria-label={t("settingFor", { act: stop.act })}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {offeredSettings(stop).map((setting) => (
-                      <SelectItem key={setting} value={setting}>
-                        {setting === "a_sample" ? t("oneIn", { count: stop.sampleOneIn }) : t(`word.${setting}`)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <Select
+                    value={stop.setting}
+                    disabled={move.isPending}
+                    onValueChange={(next) =>
+                      move.mutate(
+                        { actKey: stop.actKey, setting: next as StopSetting },
+                        { onSuccess: (moved) => toast.success(t("moved", { act: stop.act, setting: t(`word.${moved.setting}`) })) },
+                      )
+                    }
+                  >
+                    <SelectTrigger className="w-[150px]" aria-label={t("settingFor", { act: stop.act })}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {offeredSettings(stop).map((setting) => (
+                        <SelectItem key={setting} value={setting}>
+                          {setting === "a_sample" ? t("oneIn", { count: stop.sampleOneIn }) : t(`word.${setting}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {/* The offer sits under the row it is about, so the record and the question a person answers are together. */}
+                <StopOffer companyId={company.id} stop={stop} />
               </div>
             ))}
           </CardContent>

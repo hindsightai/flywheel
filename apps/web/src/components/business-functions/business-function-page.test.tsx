@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, sreFunction, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, functionIds, sreFunction, stop, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -62,6 +62,26 @@ describe("BusinessFunctionPage", () => {
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  /**
+   * The stored setting, never the one the solution declared.
+   *
+   * The solution declares `publish` at every one. A person moved it to a sample on the settings screen, and this
+   * page read the declared value until P5.3. So the stop is stored at a sample here and the page has to say so.
+   */
+  it("shows the stop at the setting a person moved it to", async () => {
+    render("generated-genius-ai", { stops: { [functionIds.shorts]: [stop({ setting: "a_sample" })] } });
+    const approves = await screen.findByTestId("who-approves");
+    expect(await within(approves).findByText("Publish to YouTube")).toBeInTheDocument();
+    expect(within(approves).getByText("One in 5")).toBeInTheDocument();
+    expect(within(approves).queryByText("Every one")).toBeNull();
+  });
+
+  it("says nothing waits on you for a function that stops at nothing", async () => {
+    render("generated-genius-ai", { stops: {} });
+    expect(within(await screen.findByTestId("who-approves")).getByText("Nothing here waits on you.")).toBeInTheDocument();
+    expect(screen.queryByText("Publish to YouTube")).toBeNull();
   });
 
   /** Decision 4: hundreds, all alike, are one row each. The item's own page is the same page either way. */

@@ -4,7 +4,7 @@ import type { Approval } from "@hindsight-os/shared";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalId, assetId, businessFunction, deliverable, deliverableCaseId, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
+import { approvalId, assetId, businessFunction, deliverable, deliverableCaseId, functionIds, stop, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { ReviewDeliverablePage } from "./review-deliverable-page";
 
 const at = "2026-10-28T09:00:00.000Z";
@@ -107,6 +107,24 @@ describe("ReviewDeliverablePage", () => {
     expect(screen.queryByTestId("deliverable-video")).toBeNull();
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Open the work item" })).toHaveAttribute("href", `/c/acme/cases/${deliverableCaseId}`);
+  });
+
+  /**
+   * The offer to loosen, where the person already is.
+   *
+   * The record earns it after the approval before this one, so the person reads it on the screen they just
+   * approved on. The stop is the one the type's act names: `publish`.
+   */
+  it("offers to loosen the stop the act waits at", async () => {
+    render({ stops: { [functionIds.shorts]: [stop({ cleanInARow: 23, offer: "a_sample" })] } });
+    const offer = await screen.findByTestId("stop-offer-publish");
+    expect(within(offer).getByText("You approved 23 in a row with no change. Move Publish to YouTube to one in 5?")).toBeInTheDocument();
+  });
+
+  it("makes no offer while the server offers nothing", async () => {
+    render();
+    expect(await screen.findByRole("button", { name: "Approve and publish" })).toBeInTheDocument();
+    expect(screen.queryByTestId("stop-offer-publish")).toBeNull();
   });
 
   it("shows the whole chain, so one step reads differently from three", async () => {
