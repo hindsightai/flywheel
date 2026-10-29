@@ -49,13 +49,16 @@ describe("Sidebar", () => {
       "/c/acme/cases",
       "/c/acme/teams/video-production/published",
       "/c/acme/f/generated-genius-ai",
+      // The last row of the teams block, which the UX spec's rail draws as "Add a team". It opens the catalog,
+      // because picking a solution is what makes a team.
+      "/catalog",
       "/c/acme/connectors",
       "/c/acme/audit",
       "/c/acme/settings",
     ]);
     expect(within(nav).getByText("Teams")).toBeInTheDocument();
     expect(within(nav).getByText("Business functions")).toBeInTheDocument();
-    expect(within(nav).getByText("Company")).toBeInTheDocument();
+    expect(within(nav).getByText("Organization")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Connectors" })).toHaveAttribute("aria-current", "page");
     // The rows the rail used to carry are reached from the palette and from inside pages.
     for (const gone of ["Inbox", "Tasks", "Projects", "Agents", "Skills", "Browser"]) expect(within(nav).queryByRole("link", { name: gone })).toBeNull();

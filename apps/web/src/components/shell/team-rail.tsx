@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useTeamWork, type TeamWork } from "@/lib/team-work";
-import { functionHref, teamHref, teamNavHref, TEAM_ITEMS, type TeamNavCount, type TeamNavItem } from "@/components/nav-items";
+import { catalogHref, functionHref, teamHref, teamNavHref, TEAM_ITEMS, type TeamNavCount, type TeamNavItem } from "@/components/nav-items";
 import { navRowClass } from "@/components/shell/nav-row";
 
 /**
@@ -40,6 +40,20 @@ export function TeamRail({ slug, companyId, collapsed }: { slug: string; company
       {work.map((team) => (
         <TeamBlock key={team.team.id} slug={slug} work={team} pathname={pathname} />
       ))}
+      {/*
+       * The last row of the teams block, as the UX spec's rail draws it.
+       *
+       * It opens the catalog, because picking a solution is what makes a team. Nothing else in the product
+       * reached the catalog, so without this row a person who already runs something could never add a second
+       * function.
+       */}
+      <ul className="flex flex-col gap-0.5">
+        <li>
+          <Link href={catalogHref()} aria-current={pathname === catalogHref() ? "page" : undefined} className={navRowClass(pathname === catalogHref(), false)}>
+            <span className="min-w-0 flex-1 truncate">{t("addTeam")}</span>
+          </Link>
+        </li>
+      </ul>
     </div>
   );
 }

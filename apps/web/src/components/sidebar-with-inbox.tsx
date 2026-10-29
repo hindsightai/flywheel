@@ -1,6 +1,7 @@
 "use client";
 
 import { useCompanyBySlug } from "@/lib/api/companies";
+import { CompanyContext } from "@/components/company-context";
 import { useLiveRuns } from "@/lib/api/runs";
 import { Sidebar } from "@/components/shell/sidebar";
 import { LiveToasts } from "@/components/live-toasts";
@@ -19,14 +20,21 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
    * already backs itself off to 15 s while nothing is live, which is what makes a poll on every page acceptable.
    */
   const live = useLiveRuns(companyId, { enabled: companyId !== "" });
+  /*
+   * The rail sits outside `CompanyProvider`, which wraps only the page.
+   *
+   * So `useCompanyMaybe()` in the rail was always null, and the teams block never rendered: no teams, no
+   * business functions, no Add a team. The rail's own tests passed because they hand it a company the real
+   * tree never gave it. This component already resolves the company, so it provides it.
+   */
   return (
-    <>
+    <CompanyContext.Provider value={company.data ?? null}>
       <Sidebar slug={slug} runningCount={live.data?.items.length ?? 0} />
       {/*
         Mounted beside the sidebar because this is the one component that is on every page of a company and
         nowhere else — the same reason the inbox count lives here. It renders nothing; it listens.
       */}
       {companyId ? <LiveToasts companyId={companyId} slug={slug} /> : null}
-    </>
+    </CompanyContext.Provider>
   );
 }

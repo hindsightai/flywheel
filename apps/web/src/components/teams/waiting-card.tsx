@@ -5,6 +5,7 @@ import type { Artifact, WaitingItem } from "@hindsight-os/shared";
 import { Badge, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import type { WaitingOn } from "@/lib/traits";
+import { askKind } from "@/lib/work-item";
 import { reviewHref } from "@/components/nav-items";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
@@ -14,10 +15,12 @@ export function waitingHref(slug: string, item: WaitingItem, reviewable: boolean
   return reviewable ? reviewHref(slug, item.case.id) : `/c/${slug}/cases/${item.case.id}`;
 }
 
-/** What the row asks for, in one word: decide, do it, or review. */
+/** What the row asks for, in one word: decide, connect, do it, or review. */
 export function askLabel(item: WaitingItem, t: (key: string) => string): string {
-  if (item.case.asks?.verb === "decide") return t("verbDecide");
-  if (item.case.asks?.verb === "do") return t("verbDo");
+  const kind = askKind(item.case.asks);
+  if (kind === "decide") return t("verbDecide");
+  if (kind === "connect") return t("verbConnect");
+  if (kind === "do") return t("verbDo");
   return t("verbReview");
 }
 
@@ -60,6 +63,8 @@ export function WaitingCard({
         </h3>
         <Badge variant={reviewable ? "default" : "warning"}>{askLabel(item, t)}</Badge>
       </div>
+      {/* What the item is for. The mock's cards carry it, and at day zero it is the whole reason to press one. */}
+      {item.case.description ? <p className="line-clamp-3 text-[12px] text-muted-foreground">{item.case.description}</p> : null}
       <p className="truncate text-[12px] text-muted-foreground">
         {functionName ?? t("noFunction")} · <RelativeTime at={item.case.updatedAt} />
       </p>

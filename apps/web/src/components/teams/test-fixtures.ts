@@ -218,16 +218,20 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     skills: [],
     routines: [],
     documents: [{ key: "channel-recipe", title: "The channel recipe", writtenByRoles: ["editor"], writtenByTeamLead: false, writtenByThePerson: true, template: "" }],
-    startingWork: { asks: [], connections: [{ key: "youtube", provider: "youtube", label: "YouTube", required: true, purpose: "Upload, schedule, comments", signInUrl: "" }], begins: [] },
+    strategies: [],
+    outputs: [],
+    firstOutputWithin: "",
+    startingWork: { asks: [], connections: [{ key: "youtube", label: "YouTube", required: true, purpose: "Upload, schedule, comments", needs: null, options: [{ provider: "youtube", label: "YouTube", signInUrl: "" }] }], begins: [] },
     ...overrides,
     /*
-     * The cast hides a missing field. Add one to `Solution` and `tsc` stays quiet here, while `Solution.parse`
-     * refuses this object at run time and every screen that reads a solution fails at once.
+     * No cast here, on purpose.
      *
-     * P6 added `identity.category` and proved it: typecheck passed, and four web suites went red. So run
-     * `npx jest` in `apps/web` after any change to the `Solution` schema. Typecheck does not cover this file.
+     * A cast hid every missing field. Add one to `Solution` and `tsc` stayed quiet here, while `Solution.parse`
+     * refused this object at run time and every screen that reads a solution failed at once. P6 added
+     * `identity.category` that way, and the strategies work added four more fields the same way: typecheck
+     * passed, six web suites went red. Without the cast `tsc` names the missing field.
      */
-  }) as Solution;
+  });
 
 /** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
 export const otherSolution = (key: string): Solution =>
