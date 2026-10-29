@@ -1,12 +1,13 @@
 import {
   Activity,
   Bot,
+  CircleAlert,
   Coins,
   FolderKanban,
   Gavel,
+  Home,
   Inbox,
   KeyRound,
-  LayoutDashboard,
   ListChecks,
   Network,
   Plug,
@@ -28,10 +29,13 @@ import {
   Eye,
   Globe,
   Building2,
+  LayoutDashboard,
   type LucideIcon,
 } from "lucide-react";
 
 export type NavId =
+  | "home"
+  | "needsYou"
   | "overview"
   | "inbox"
   | "tasks"
@@ -64,8 +68,8 @@ export type NavId =
   | "instanceSettings"
   | "instancePlugins";
 
-/** `top` and the two labelled groups are the sidebar; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
-export type NavGroup = "top" | "work" | "company" | "folded" | "settings";
+/** `rail` is the two rows above the teams; `company` is the block below them; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
+export type NavGroup = "rail" | "company" | "folded" | "settings";
 
 export type SettingsGroup = "company" | "data" | "extend" | "instance";
 
@@ -81,31 +85,64 @@ export interface NavItem {
 }
 
 /**
- * P9 W1, as P1 leaves it: ten things in the sidebar, in three groups. The first group has no label and holds
- * the two destinations an operator returns to all day; the second is the work; the third is the company that does
- * it. Everything that used to be a top-level entry still has its page — it is reached from the palette, from a tab
- * inside one of these ten, or from the settings area — so nothing became unreachable, it just stopped shouting.
+ * The two rows above the teams: where a person goes first, and what waits on them.
+ *
+ * UX spec section 4. The rail is read top to bottom and the person's own queue is the second thing on it,
+ * because the one question they open the product with is what the team cannot do without them.
  */
-export const NAV_ITEMS: readonly NavItem[] = [
-  { id: "overview", icon: LayoutDashboard, group: "top", segment: "overview" },
-  { id: "inbox", icon: Inbox, group: "top", segment: "inbox" },
-  { id: "tasks", icon: ListChecks, group: "work", segment: "tasks" },
-  { id: "projects", icon: FolderKanban, group: "work", segment: "projects" },
-  { id: "routines", icon: Repeat, group: "work", segment: "routines" },
-  { id: "agents", icon: Bot, group: "company", segment: "agents" },
-  { id: "skills", icon: BookOpen, group: "company", segment: "skills" },
-  { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
-  /**
-   * The browser is how an agent reaches an account that has no API, which is most of them. It is a sidebar entry
-   * and not a row inside Connectors, because a person comes back to a browser that is already open and has no way
-   * to guess which task it is on.
-   */
-  { id: "browser", icon: Globe, group: "company", segment: "browser" },
-  { id: "audit", icon: Activity, group: "company", segment: "audit" },
+export const RAIL_ITEMS: readonly NavItem[] = [
+  { id: "home", icon: Home, group: "rail", segment: "overview" },
+  { id: "needsYou", icon: CircleAlert, group: "rail", segment: "waiting" },
 ];
 
-/** Pages with a route and a palette entry but no sidebar slot. Each names where it is reached from in the sidebar. */
+/** The block under the teams. A deliverable belongs to a function, so there is no company-level deliverables row. */
+export const COMPANY_ITEMS: readonly NavItem[] = [
+  { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
+  { id: "audit", icon: Activity, group: "company", segment: "audit" },
+  { id: "settings", icon: Settings, group: "company", segment: "settings" },
+];
+
+export type TeamNavId = "teamDashboard" | "teamWaiting" | "teamBoard" | "teamPublished";
+
+/** Which number the row carries. Null for a row that carries none. */
+export type TeamNavCount = "waiting" | "board" | "published";
+
+/**
+ * One row under a team.
+ *
+ * Every team gets the same four rows, so the rows are data and the team supplies the path. A row is dropped
+ * when the team has nothing to put behind it: `needsDeliverable` takes Published work away from a team whose
+ * functions declare no deliverable type, which spec section 3 requires.
+ */
+export interface TeamNavItem {
+  /** Also the `nav.<id>` message key. */
+  id: TeamNavId;
+  /** Appended to the team's path, or used as the company path when `teamScoped` is false. */
+  segment: string;
+  /** False for a row that opens a company-wide page. The board is the company's one board. */
+  teamScoped: boolean;
+  count: TeamNavCount | null;
+  /** True for a row the rail drops when no function in the team declares a deliverable type. */
+  needsDeliverable: boolean;
+}
+
+export const TEAM_ITEMS: readonly TeamNavItem[] = [
+  { id: "teamDashboard", segment: "", teamScoped: true, count: null, needsDeliverable: false },
+  { id: "teamWaiting", segment: "waiting", teamScoped: true, count: "waiting", needsDeliverable: false },
+  { id: "teamBoard", segment: "cases", teamScoped: false, count: "board", needsDeliverable: false },
+  { id: "teamPublished", segment: "published", teamScoped: true, count: "published", needsDeliverable: true },
+];
+
+/** Pages with a route and a palette entry but no rail slot. Each is reached from the palette or from inside a page. */
 export const FOLDED_ITEMS: readonly NavItem[] = [
+  { id: "overview", icon: LayoutDashboard, group: "folded", segment: "overview" },
+  { id: "inbox", icon: Inbox, group: "folded", segment: "inbox" },
+  { id: "tasks", icon: ListChecks, group: "folded", segment: "tasks" },
+  { id: "projects", icon: FolderKanban, group: "folded", segment: "projects" },
+  { id: "routines", icon: Repeat, group: "folded", segment: "routines" },
+  { id: "agents", icon: Bot, group: "folded", segment: "agents" },
+  { id: "skills", icon: BookOpen, group: "folded", segment: "skills" },
+  { id: "browser", icon: Globe, group: "folded", segment: "browser" },
   { id: "approvals", icon: Gavel, group: "folded", segment: "approvals" },
   { id: "decisions", icon: Vote, group: "folded", segment: "decisions" },
   { id: "org", icon: Network, group: "folded", segment: "org" },
@@ -134,7 +171,18 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "extend", "instance"];
 
-/** Every page the palette can jump to, sidebar first. */
-export const ALL_NAV_ITEMS: readonly NavItem[] = [...NAV_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS];
+/** Every page the palette can jump to, rail first. */
+export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...COMPANY_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS];
 
 export const companyHref = (slug: string, segment: string): string => (segment.startsWith("/") ? segment : segment === "" ? `/c/${slug}` : `/c/${slug}/${segment}`);
+
+/** A team's own path, and the rows under it. */
+export const teamHref = (slug: string, teamSlug: string, segment = ""): string => (segment === "" ? `/c/${slug}/teams/${teamSlug}` : `/c/${slug}/teams/${teamSlug}/${segment}`);
+
+export const teamNavHref = (slug: string, teamSlug: string, item: TeamNavItem): string => (item.teamScoped ? teamHref(slug, teamSlug, item.segment) : companyHref(slug, item.segment));
+
+/** One business function's page. Functions are listed flat under a plain label, so this is a row like any other. */
+export const functionHref = (slug: string, functionSlug: string): string => `/c/${slug}/f/${functionSlug}`;
+
+/** One deliverable, open for review. */
+export const reviewHref = (slug: string, caseId: string): string => `/c/${slug}/review/${caseId}`;

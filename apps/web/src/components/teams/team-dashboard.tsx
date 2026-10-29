@@ -1,0 +1,230 @@
+"use client";
+
+import { CircleAlert, Clock, Send, Workflow } from "lucide-react";
+import { useTranslations } from "next-intl";
+import type { BusinessFunction, Case, WaitingItem } from "@hindsight-os/shared";
+import { Button, SectionLabel, StatTile } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useMe } from "@/lib/api/me";
+import { useRoutines } from "@/lib/api/routines";
+import { isDeliverable, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { PageContainer, PageHeader } from "@/components/app-shell";
+import { useCompany } from "@/components/company-context";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { functionHref, teamHref } from "@/components/nav-items";
+import { CardSkeleton } from "@/components/page-skeleton";
+import { DeliverableCard } from "@/components/teams/deliverable-card";
+import { useDeliverableMedia } from "@/components/teams/deliverable-media";
+import { FunctionCard } from "@/components/teams/function-card";
+import { WaitingCard } from "@/components/teams/waiting-card";
+
+const WAITING_ON_THE_DASHBOARD = 4;
+const PUBLISHED_ON_THE_DASHBOARD = 5;
+
+/**
+ * One team, top to bottom, as UX spec section 5.2 orders it.
+ *
+ * Three counts, a cause bar when something is wrong, what waits on the person, one card per business
+ * function, the published work, then the routines. The function cards are the heart of the screen: four of
+ * them side by side, each with different numbers and a different approver, is what makes the model legible.
+ */
+export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
+  const company = useCompany();
+  const t = useTranslations("teams");
+  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
+  const me = useMe();
+  const routines = useRoutines(company.id);
+  const media = useDeliverableMedia(company.id);
+  const team = work.find((candidate) => candidate.team.slug === teamSlug);
+
+  if (isPending) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} />
+        <div className="grid gap-4 md:grid-cols-3">
+          <CardSkeleton className="h-[86px]" />
+          <CardSkeleton className="h-[86px]" />
+          <CardSkeleton className="h-[86px]" />
+        </div>
+        <CardSkeleton />
+      </PageContainer>
+    );
+  }
+  if (error) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} />
+        <ErrorState error={error} onRetry={refetch} />
+      </PageContainer>
+    );
+  }
+  if (!team) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} />
+        <EmptyState icon={Workflow} title={t("noTeam")} description={t("noTeamDetail")} />
+      </PageContainer>
+    );
+  }
+
+  const approver = me.data?.user?.displayName ?? t("you");
+  const waitingItems = team.waiting.flatMap((group) => group.items.map((item) => ({ item, functionName: group.businessFunctionName })));
+  const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
+  const teamRoutines = routines.data?.items ?? [];
+
+  return (
+    <PageContainer>
+      <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
+
+      <header>
+        <h2 className="text-[20px] font-semibold text-foreground">{team.team.name}</h2>
+        <p className="mt-1 text-[13px] text-muted-foreground">{t("teamLine", { functions: team.functions.length, agents: team.team.agentIds.length })}</p>
+      </header>
+
+      {/* Three counts of work items. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <StatTile label={t("publishedThisWeek")} value={team.publishedThisWeek.length} sub={t("publishedSub", { total: team.published.length })} icon={<Send />} />
+        <StatTile label={t("waitingOnAPerson")} value={team.waitingCount} sub={t("waitingSub", { approver })} icon={<Clock />} iconBadgeClassName="bg-warning/10 text-warning" />
+        <StatTile label={t("functionsRunning")} value={`${team.runningCount} of ${team.functions.length}`} sub={t("functionsSub", { paused: team.pausedFunctions.length })} icon={<Workflow />} />
+      </div>
+      <p className="-mt-2 text-[11px] text-muted-foreground">{t("countsNote")}</p>
+
+      <CauseBar slug={company.slug} team={team} />
+
+      <section className="flex flex-col gap-3">
+        <SectionLabel
+          count={team.waitingCount}
+          action={
+            team.waitingCount > WAITING_ON_THE_DASHBOARD ? (
+              <Link href={teamHref(company.slug, team.team.slug, "waiting")} className="text-primary hover:underline">
+                {t("seeAll")}
+              </Link>
+            ) : null
+          }
+        >
+          {t("waitingForYou")}
+        </SectionLabel>
+        {waitingItems.length === 0 ? (
+          <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {waitingItems.slice(0, WAITING_ON_THE_DASHBOARD).map(({ item, functionName: name }: { item: WaitingItem; functionName: string | null }) => (
+              <WaitingCard key={item.case.id} slug={company.slug} item={item} functionName={name} artifact={media.of(item.case)} deliverable={isDeliverable(item.case, types)} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <SectionLabel count={team.functions.length}>{t("businessFunctions")}</SectionLabel>
+        {team.functions.length === 0 ? (
+          <EmptyState icon={Workflow} title={t("noFunctions")} description={t("noFunctionsDetail")} />
+        ) : (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {team.functions.map((fn: BusinessFunction) => (
+              <FunctionCard
+                key={fn.id}
+                slug={company.slug}
+                fn={fn}
+                published={team.published.filter((item: Case) => item.businessFunctionId === fn.id).length}
+                waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.items.length, 0)}
+                approver={approver}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {team.hasDeliverableType ? (
+        <section className="flex flex-col gap-3">
+          <SectionLabel
+            count={team.published.length}
+            action={
+              <Link href={teamHref(company.slug, team.team.slug, "published")} className="text-primary hover:underline">
+                {t("seeAll")}
+              </Link>
+            }
+          >
+            {t("publishedWork")}
+          </SectionLabel>
+          {team.published.length === 0 ? (
+            <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                {team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD).map((item: Case) => (
+                  <DeliverableCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.businessFunctionId)} artifact={media.of(item)} />
+                ))}
+              </div>
+              <p className="text-[11px] text-muted-foreground">{t("galleryNote")}</p>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      <section className="flex flex-col gap-3">
+        <SectionLabel count={teamRoutines.length}>{t("routines")}</SectionLabel>
+        {teamRoutines.length === 0 ? (
+          <EmptyState icon={Clock} title={t("noRoutines")} description={t("noRoutinesDetail")} />
+        ) : (
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+            {teamRoutines.map((routine) => (
+              <li key={routine.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] text-foreground">{routine.name}</div>
+                  <div className="truncate text-[12px] text-muted-foreground">{routine.agentName ?? t("nobodyOwns")}</div>
+                </div>
+                <div className="shrink-0 text-[12px] text-muted-foreground">{routine.enabled ? t("routineActive") : t("routinePaused")}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </PageContainer>
+  );
+}
+
+/**
+ * The cause bar: what is wrong, and the link to the fix.
+ *
+ * It names one cause. A bar that lists three things is a bar nobody reads, and the first cause is the one
+ * that stops work: a function nobody can start, then work the team cannot finish without a person.
+ */
+function CauseBar({ slug, team }: { slug: string; team: TeamWork }) {
+  const t = useTranslations("teams");
+  const stuck = team.functions.filter((fn) => fn.status !== "running");
+  if (stuck.length > 0) {
+    const first = stuck[0];
+    if (!first) return null;
+    return (
+      <div data-testid="cause-bar" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/20 bg-danger/10 p-3">
+        <div className="flex min-w-0 items-start gap-2">
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium text-foreground">{t("causeStopped", { count: stuck.length })}</p>
+            <p className="text-[12px] text-muted-foreground">{t("causeStoppedDetail", { name: first.name })}</p>
+          </div>
+        </div>
+        <Button asChild size="sm">
+          <Link href={functionHref(slug, first.slug)}>{t("openFunction")}</Link>
+        </Button>
+      </div>
+    );
+  }
+  if (team.waitingCount === 0) return null;
+  return (
+    <div data-testid="cause-bar" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/20 bg-warning/10 p-3">
+      <div className="flex min-w-0 items-start gap-2">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-foreground">{t("causeWaiting", { count: team.waitingCount })}</p>
+          <p className="text-[12px] text-muted-foreground">{t("causeWaitingDetail")}</p>
+        </div>
+      </div>
+      <Button asChild size="sm">
+        <Link href={teamHref(slug, team.team.slug, "waiting")}>{t("openQueue")}</Link>
+      </Button>
+    </div>
+  );
+}

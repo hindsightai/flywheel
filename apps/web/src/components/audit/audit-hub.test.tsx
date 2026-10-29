@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { activityHub, api, cmo, company, costBreakdown, costSummary, ids, me, run, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { NAV_ITEMS } from "@/components/nav-items";
+import { COMPANY_ITEMS } from "@/components/nav-items";
 import { AuditHub } from "./audit-hub";
 
 const base = api(`/companies/${ids.company}`);
@@ -29,8 +29,8 @@ describe("AuditHub", () => {
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Activity", "Runs", "Costs", "Budgets", "Timeline", "Agent actions", "Learnings", "Watch"]);
     expect(tabs[0]).toHaveAttribute("aria-current", "page");
     expect(tabs[2]).toHaveAttribute("href", "/?tab=costs");
-    expect(NAV_ITEMS.map((item) => item.id)).toEqual(["overview", "inbox", "tasks", "projects", "routines", "agents", "skills", "connectors", "browser", "audit"]);
-    expect(NAV_ITEMS.find((item) => item.id === "audit")?.segment).toBe("audit");
+    expect(COMPANY_ITEMS.map((item) => item.id)).toEqual(["connectors", "audit", "settings"]);
+    expect(COMPANY_ITEMS.find((item) => item.id === "audit")?.segment).toBe("audit");
   });
 
   it("shows today's tiles, the recent runs with who ran them, and the feed", async () => {

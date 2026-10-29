@@ -41,8 +41,13 @@ export function usePipelines(companyId: string) {
   return useQuery({ queryKey: queryKeys.pipelines(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pipelines`, { schema: PipelineList, signal }) });
 }
 
-export function usePipeline(companyId: string, pipelineId: string) {
-  return useQuery({ queryKey: queryKeys.pipeline(companyId, pipelineId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pipelines/${pipelineId}`, { schema: Pipeline, signal }) });
+export function usePipeline(companyId: string, pipelineId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.pipeline(companyId, pipelineId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pipelines/${pipelineId}`, { schema: Pipeline, signal }),
+    // A business function may have no stages yet. No id, no request.
+    enabled: enabled && pipelineId !== "",
+  });
 }
 
 export function usePipelineHealth(companyId: string, pipelineId: string, enabled = true) {

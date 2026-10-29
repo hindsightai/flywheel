@@ -7,8 +7,10 @@ import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useRecentTasks } from "@/lib/recent-tasks";
 import { setPaletteOpen } from "@/lib/palette-store";
+import { useWaiting } from "@/lib/api/teams";
 import { useCompanyMaybe } from "@/components/company-context";
-import { companyHref, NAV_ITEMS, type NavGroup, type NavItem } from "@/components/nav-items";
+import { companyHref, COMPANY_ITEMS, RAIL_ITEMS, type NavItem } from "@/components/nav-items";
+import { TeamRail } from "@/components/shell/team-rail";
 import { PluginNav } from "@/components/plugins/plugin-nav";
 import { RunningSignal } from "@/components/running-signal";
 import { SidebarAccount } from "@/components/shell/sidebar-account";
@@ -18,17 +20,22 @@ import { useShell } from "@/components/shell/shell-context";
 import { QuickTask } from "@/components/shell/quick-task";
 
 /**
- * P9 W1: the sidebar is the company's home. Its mark and switcher at the top; New task and Search, which an operator
- * reaches for all day; Dashboard and Inbox; the work; the company; the viewer's recent tasks; the running signal;
- * the viewer at the bottom. 240px expanded, 56px as the icon rail, the icon rail always below `md`.
+ * The rail, top to bottom, as UX spec section 4 draws it.
+ *
+ * The company and its switcher; New task and Search; Home and Needs you; the teams, each with its own rows
+ * and its business functions flat under a label; the company block; the viewer's recent tasks; the running
+ * signal; the viewer. 240px expanded, 56px as the icon rail, the icon rail always below `md`.
  */
-export function Sidebar({ slug, inboxCount, runningCount = 0 }: { slug: string; inboxCount?: number | undefined; runningCount?: number | undefined }) {
+export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount?: number | undefined }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
   const { collapsed } = useShell();
   const company = useCompanyMaybe();
   const recents = useRecentTasks(company?.id ?? null);
   const [taskOpen, setTaskOpen] = useState(false);
+  // What the person owes, counted from the queue the Needs you row opens. The two can never disagree.
+  const queue = useWaiting(company?.id ?? "");
+  const needsYou = (queue.data?.groups ?? []).reduce((total, group) => total + group.items.length, 0);
 
   // ⌘⇧N / Ctrl+Shift+N from anywhere in the company opens the quick composer.
   useEffect(() => {
@@ -52,18 +59,18 @@ export function Sidebar({ slug, inboxCount, runningCount = 0 }: { slug: string; 
         <Link href={href} aria-current={active ? "page" : undefined} title={label} className={navRowClass(active, collapsed)}>
           <Icon className="size-4 shrink-0" />
           {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{label}</span>}
-          {!collapsed && item.id === "inbox" && inboxCount !== undefined && inboxCount > 0 ? (
-            <span className="hidden rounded-full bg-primary/10 px-1.5 text-[11px] font-medium tabular-nums text-primary md:block">{inboxCount}</span>
+          {!collapsed && item.id === "needsYou" && needsYou > 0 ? (
+            <span className="hidden rounded-full bg-primary/10 px-1.5 text-[11px] font-medium tabular-nums text-primary md:block">{needsYou}</span>
           ) : null}
         </Link>
       </li>
     );
   };
 
-  const group = (name: NavGroup, label?: string) => (
+  const group = (items: readonly NavItem[], label: string) => (
     <div className="flex flex-col gap-0.5">
-      {label && !collapsed ? <div className="hidden px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:block">{label}</div> : null}
-      <ul className="flex flex-col gap-0.5">{NAV_ITEMS.filter((item) => item.group === name).map(renderItem)}</ul>
+      {collapsed ? null : <div className="hidden px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground md:block">{label}</div>}
+      <ul className="flex flex-col gap-0.5">{items.map(renderItem)}</ul>
     </div>
   );
 
@@ -91,10 +98,10 @@ export function Sidebar({ slug, inboxCount, runningCount = 0 }: { slug: string; 
               )}
             </button>
           </li>
-          {NAV_ITEMS.filter((item) => item.group === "top").map(renderItem)}
+          {RAIL_ITEMS.map(renderItem)}
         </ul>
-        {group("work", t("workSection"))}
-        {group("company", t("companySection"))}
+        {company ? <TeamRail slug={slug} companyId={company.id} collapsed={collapsed} /> : null}
+        {group(COMPANY_ITEMS, t("companySection"))}
         {/* P6b W13: the pages plugins add, below the product's own, for this company only. */}
         <PluginNav slug={slug} collapsed={collapsed} />
         {recents.length > 0 && !collapsed ? (

@@ -5,6 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
+import { businessFunction, sreFunction, teamRoutes } from "@/components/teams/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -17,6 +18,7 @@ const routes = () => [
   { path: api("/me"), body: me() },
   { path: api("/auth/session"), body: session() },
   { path: api(`/companies/${company().id}/plugins`), body: { items: [] } },
+  ...teamRoutes(),
 ];
 
 describe("Sidebar", () => {
@@ -25,40 +27,82 @@ describe("Sidebar", () => {
     window.localStorage.clear();
   });
 
-  it("is the company's home: its name at the top, ten entries in three groups, the viewer at the bottom", async () => {
+  it("draws the rail the spec draws: Home, Needs you, the teams with their functions, then the company", async () => {
     mockFetch(routes());
-    globalThis.__hosTestPathname = "/c/acme/agents/019a";
+    globalThis.__hosTestPathname = "/c/acme/connectors";
     renderWithProviders(
       <ShellProvider>
-        <Sidebar slug="acme" inboxCount={3} />
+        <Sidebar slug="acme" />
       </ShellProvider>,
       { company: company() },
     );
     expect(await screen.findByText("Acme Video")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Switch company" })).toHaveTextContent("Acme Video");
     const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(nav).findByRole("link", { name: "Video Production" })).toBeInTheDocument();
     const links = within(nav).getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(links).toEqual([
       "/c/acme/overview",
-      "/c/acme/inbox",
-      "/c/acme/tasks",
-      "/c/acme/projects",
-      "/c/acme/routines",
-      "/c/acme/agents",
-      "/c/acme/skills",
+      "/c/acme/waiting",
+      "/c/acme/teams/video-production",
+      "/c/acme/teams/video-production",
+      "/c/acme/teams/video-production/waiting",
+      "/c/acme/cases",
+      "/c/acme/teams/video-production/published",
+      "/c/acme/f/generated-genius-ai",
       "/c/acme/connectors",
-      "/c/acme/browser",
       "/c/acme/audit",
+      "/c/acme/settings",
     ]);
-    expect(within(nav).getByText("Work")).toBeInTheDocument();
+    expect(within(nav).getByText("Teams")).toBeInTheDocument();
+    expect(within(nav).getByText("Business functions")).toBeInTheDocument();
     expect(within(nav).getByText("Company")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByRole("link", { name: /Inbox/ })).toHaveTextContent("3");
-    // P9 rule 7: the active row is a quiet fill, not the brand gradient.
-    expect(within(nav).getByRole("link", { name: "Agents" }).className).not.toContain("gradient");
-    // The things that used to be entries are gone from the rail; they live in the palette and inside pages.
-    for (const gone of ["Approvals", "Decisions", "Org chart", "Settings", "Costs"]) expect(within(nav).queryByRole("link", { name: gone })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Connectors" })).toHaveAttribute("aria-current", "page");
+    // The rows the rail used to carry are reached from the palette and from inside pages.
+    for (const gone of ["Inbox", "Tasks", "Projects", "Agents", "Skills", "Browser"]) expect(within(nav).queryByRole("link", { name: gone })).toBeNull();
     expect(await screen.findByRole("button", { name: /Account menu/ })).toBeInTheDocument();
+  });
+
+  it("counts what the person owes beside Needs you, and beside the team's queue", async () => {
+    mockFetch(routes());
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    const needsYou = within(nav).getByRole("link", { name: /Needs you/ });
+    expect(await within(needsYou).findByText("1")).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("1");
+  });
+
+  /** Spec section 3: a function that was never going to fill a gallery gets no row for one. */
+  it("drops Published work when no function in the team declares a deliverable type", async () => {
+    mockFetch([...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)), { path: api(`/companies/${company().id}/business-functions`), body: { items: [sreFunction()] } }]);
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(nav).findByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Published work" })).toBeNull();
+  });
+
+  it("marks a paused function in the rail", async () => {
+    mockFetch([
+      ...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)),
+      { path: api(`/companies/${company().id}/business-functions`), body: { items: [businessFunction({ status: "paused" })] } },
+    ]);
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(nav).findByRole("link", { name: /Generated Genius AI/ })).toHaveTextContent("paused");
   });
 
   it("opens the palette from Search and the task dialog from New task", async () => {
@@ -102,7 +146,7 @@ describe("Sidebar", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("title", "Agents");
+    expect(screen.getByRole("link", { name: "Connectors" })).toHaveAttribute("title", "Connectors");
     expect(screen.getByRole("navigation", { name: "Navigation" }).parentElement).toHaveClass("w-14");
   });
 });

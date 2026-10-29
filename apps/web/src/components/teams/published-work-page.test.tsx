@@ -1,0 +1,47 @@
+import { screen, within } from "@testing-library/react";
+import { api, company, me } from "@/test/fixtures";
+import { mockFetch } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { assetId, deliverable, sreFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
+import { PublishedWorkPage } from "./published-work-page";
+
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
+
+const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
+  mockFetch(routes(extra));
+  return renderWithProviders(<PublishedWorkPage teamSlug="video-production" />, { company: company() });
+};
+
+describe("PublishedWorkPage", () => {
+  /** Spec section 3: a work product never appears beside a deliverable in a gallery. */
+  it("shows deliverables only", async () => {
+    render({ cases: [deliverable(), workProduct({ status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z" })] });
+    const cards = await screen.findAllByTestId("deliverable-card");
+    expect(cards).toHaveLength(1);
+    expect(within(cards[0]!).getByText(/Ford/)).toBeInTheDocument();
+  });
+
+  it("puts a platform chip on every card", async () => {
+    render();
+    const card = await screen.findByTestId("deliverable-card");
+    expect(await within(card).findByText("YouTube")).toBeInTheDocument();
+  });
+
+  it("plays the file the work item produced", async () => {
+    render();
+    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
+    expect(screen.getByTestId("deliverable-video")).toHaveAttribute("src", `/api/v1/assets/${assetId}/content`);
+  });
+
+  /** Spec section 3: do not render an empty gallery for a team that was never going to fill one. */
+  it("says the team produces no deliverable rather than drawing an empty grid", async () => {
+    render({ functions: [sreFunction()], cases: [] });
+    expect(await screen.findByText("This team produces no deliverable")).toBeInTheDocument();
+    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  it("counts only what is finished", async () => {
+    render({ cases: [deliverable(), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", status: "open", resolvedAt: null })] });
+    expect(await screen.findByRole("heading", { name: "1 deliverable is published" })).toBeInTheDocument();
+  });
+});

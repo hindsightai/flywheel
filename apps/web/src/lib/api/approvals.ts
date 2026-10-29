@@ -52,7 +52,12 @@ export function useApprovals(companyId: string, status: ApprovalStatusFilter) {
 }
 
 export function useApproval(companyId: string, approvalId: string) {
-  return useQuery({ queryKey: queryKeys.approval(companyId, approvalId), queryFn: ({ signal }) => fetchApproval(companyId, approvalId, signal) });
+  return useQuery({
+    queryKey: queryKeys.approval(companyId, approvalId),
+    queryFn: ({ signal }) => fetchApproval(companyId, approvalId, signal),
+    // A review screen asks before it knows whether the work item has an approval open. No id, no request.
+    enabled: approvalId !== "",
+  });
 }
 
 /** One invalidation of the company covers the inbox, the badge, the overview, the approval, and every task it held. */

@@ -1,0 +1,152 @@
+"use client";
+
+import { useMemo } from "react";
+import type { BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import { useCases } from "@/lib/api/cases";
+import { useBusinessFunctions, useTeams, useWaiting } from "@/lib/api/teams";
+
+/** Every type the company's functions declare, by id. What tells a deliverable from a work product. */
+export type TypeIndex = Map<string, DeliverableType>;
+
+export function indexTypes(functions: readonly BusinessFunction[]): TypeIndex {
+  const index: TypeIndex = new Map();
+  for (const fn of functions) for (const type of fn.deliverableTypes) index.set(type.id, type);
+  return index;
+}
+
+/**
+ * Is this work item a deliverable?
+ *
+ * The solution decided before the function started, and the answer is the type's own flag. A work item with
+ * no type, or with a type the function only tracks, is a work product. No screen judges this for itself.
+ */
+export const isDeliverable = (item: Case, types: TypeIndex): boolean => item.deliverableTypeId !== null && types.get(item.deliverableTypeId)?.isDeliverable === true;
+
+/** A deliverable that is finished. The gallery holds these and nothing else. */
+export const isPublished = (item: Case, types: TypeIndex): boolean => isDeliverable(item, types) && item.status === "resolved";
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Published in the last seven days, read from the work item's own finish time. */
+export function publishedSince(items: readonly Case[], types: TypeIndex, now: number): Case[] {
+  return items.filter((item) => isPublished(item, types) && item.resolvedAt !== null && now - Date.parse(item.resolvedAt) <= SEVEN_DAYS_MS);
+}
+
+/**
+ * The work products a function made, counted by type.
+ *
+ * The function page shows these as a count behind one link to the board, never beside a deliverable. A work
+ * item with no type at all is counted under its own line rather than dropped.
+ */
+export function workProductCounts(items: readonly Case[], types: TypeIndex, otherLabel: string): { label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (isDeliverable(item, types)) continue;
+    const label = (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? otherLabel;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+}
+
+/**
+ * What one team is doing, counted from work items.
+ *
+ * Every number here counts rows. Spec section 6.2 rule 3 forbids adding numbers from different platforms, so
+ * no figure on a team screen comes from a platform at all: three work items published is three work items,
+ * whichever channel each one went out on.
+ */
+export interface TeamWork {
+  team: Team;
+  functions: BusinessFunction[];
+  /** Every work item in this team's functions, in every status. */
+  items: Case[];
+  /** Work items this team owes a person. */
+  waiting: WaitingGroup[];
+  waitingCount: number;
+  /** Open work items in this team's functions. */
+  boardCount: number;
+  /** Finished deliverables, all time and in the last seven days. */
+  published: Case[];
+  publishedThisWeek: Case[];
+  runningCount: number;
+  pausedFunctions: BusinessFunction[];
+  /** False when no function in the team declares a deliverable type. The rail then drops Published work. */
+  hasDeliverableType: boolean;
+}
+
+/** Split the company's work by team. Pure, so the dashboard and the rail read the same numbers. */
+export function splitByTeam(input: { teams: readonly Team[]; functions: readonly BusinessFunction[]; cases: readonly Case[]; queue: WaitingQueue | undefined; now: number }): TeamWork[] {
+  const { teams, functions, cases, queue, now } = input;
+  const teamOfFunction = new Map(functions.map((fn) => [fn.id, fn.teamId]));
+  const types = indexTypes(functions);
+  return teams.map((team) => {
+    const own = functions.filter((fn) => fn.teamId === team.id);
+    const ownIds = new Set(own.map((fn) => fn.id));
+    const items = cases.filter((item) => item.businessFunctionId !== null && ownIds.has(item.businessFunctionId));
+    const groups = (queue?.groups ?? []).filter((group) => {
+      const teamId = group.teamId ?? (group.businessFunctionId ? teamOfFunction.get(group.businessFunctionId) : null);
+      return teamId === team.id;
+    });
+    const published = items.filter((item) => isPublished(item, types));
+    return {
+      team,
+      functions: own,
+      items,
+      waiting: groups,
+      waitingCount: groups.reduce((total, group) => total + group.items.length, 0),
+      boardCount: items.filter((item) => item.status === "open").length,
+      published,
+      publishedThisWeek: publishedSince(items, types, now),
+      runningCount: own.filter((fn) => fn.status === "running").length,
+      pausedFunctions: own.filter((fn) => fn.status === "paused"),
+      hasDeliverableType: own.some((fn) => fn.deliverableTypes.some((type) => type.isDeliverable)),
+    };
+  });
+}
+
+/**
+ * The company's teams and their work, in one hook.
+ *
+ * The rail and the team dashboard read the same four queries. React Query gives them one request each,
+ * because both call sites build the same keys.
+ */
+export function useTeamWork(companyId: string) {
+  const teams = useTeams(companyId);
+  const functions = useBusinessFunctions(companyId);
+  // Every status: the board counts the open ones and the gallery counts the finished ones.
+  const cases = useCases(companyId, { status: "all" });
+  const queue = useWaiting(companyId);
+  const work = useMemo(
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], cases: cases.data?.items ?? [], queue: queue.data, now: Date.now() }),
+    [teams.data, functions.data, cases.data, queue.data],
+  );
+  const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
+  return {
+    teams: teams.data?.items ?? [],
+    functions: functions.data?.items ?? [],
+    cases: cases.data?.items ?? [],
+    queue: queue.data,
+    types,
+    work,
+    isPending: teams.isPending || functions.isPending || cases.isPending,
+    error: teams.error ?? functions.error ?? cases.error,
+    refetch: () => {
+      void teams.refetch();
+      void functions.refetch();
+      void cases.refetch();
+      void queue.refetch();
+    },
+  };
+}
+
+/**
+ * The platform a function publishes through.
+ *
+ * No column holds it. The solution a function came from declares its connector slots, and the first required
+ * one is the account the work goes out on, so the chip names that. A function whose solution declares no
+ * required connection gets no chip rather than a guessed one.
+ */
+export function platformOf(solution: Solution | undefined): string | null {
+  const connection = solution?.startingWork.connections.find((slot) => slot.required) ?? solution?.startingWork.connections[0];
+  return connection?.label ?? null;
+}

@@ -1,0 +1,184 @@
+import type { Artifact, BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import { api, ids } from "@/test/fixtures";
+import type { MockRoute } from "@/test/mock-fetch";
+import { caseRow } from "@/components/cases/test-fixtures";
+
+export const teamIds = {
+  video: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01",
+  marketing: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f02",
+};
+
+export const functionIds = {
+  shorts: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f11",
+  sre: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f12",
+};
+
+export const typeIds = {
+  shortVideo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f21",
+  factSheet: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f22",
+};
+
+export const deliverableCaseId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31";
+export const approvalId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41";
+export const assetId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f51";
+export const outputTaskId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61";
+
+const at = "2026-10-28T09:00:00.000Z";
+
+export const team = (overrides: Partial<Team> = {}): Team => ({
+  id: teamIds.video,
+  companyId: ids.company,
+  name: "Video Production",
+  slug: "video-production",
+  leadAgentId: null,
+  leadAgentName: null,
+  agentIds: [ids.cmo],
+  createdAt: at,
+  updatedAt: at,
+  ...overrides,
+});
+
+export const deliverableType = (overrides: Partial<DeliverableType> = {}): DeliverableType => ({
+  id: typeIds.shortVideo,
+  businessFunctionId: functionIds.shorts,
+  key: "short-video",
+  label: "Short video",
+  fields: [],
+  completedBy: "publish",
+  maxBytes: null,
+  isDeliverable: true,
+  createdAt: at,
+  ...overrides,
+});
+
+/** A type the function tracks but never sends out. Work items of this type are work products. */
+export const workProductType = (): DeliverableType => deliverableType({ id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", completedBy: null, isDeliverable: false });
+
+export const businessFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction => ({
+  id: functionIds.shorts,
+  companyId: ids.company,
+  teamId: teamIds.video,
+  name: "Generated Genius AI",
+  slug: "generated-genius-ai",
+  solutionKey: "run-a-youtube-channel",
+  status: "running",
+  pipelineId: null,
+  traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false },
+  deliverableTypes: [deliverableType(), workProductType()],
+  commitment: {
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f71",
+    businessFunctionId: functionIds.shorts,
+    kind: "clock_slot",
+    times: ["08:00", "18:00"],
+    timezone: "America/Chicago",
+    count: null,
+    periodMinutes: null,
+    withinMinutes: null,
+    wipCap: 8,
+    createdAt: at,
+    updatedAt: at,
+  },
+  createdAt: at,
+  updatedAt: at,
+  ...overrides,
+});
+
+/** A function that produces nothing. Zero is a real answer: it is judged by its numbers alone. */
+export const sreFunction = (): BusinessFunction =>
+  businessFunction({ id: functionIds.sre, name: "Keep the site up", slug: "keep-the-site-up", deliverableTypes: [], commitment: null });
+
+export const deliverable = (overrides: Partial<Case> = {}): Case =>
+  caseRow({
+    id: deliverableCaseId,
+    identifier: "MEDA-387",
+    title: "Ford's $5 day came with home inspectors",
+    businessFunctionId: functionIds.shorts,
+    deliverableTypeId: typeIds.shortVideo,
+    status: "resolved",
+    resolvedAt: at,
+    tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Build the video", taskStatus: "done", role: "output" }],
+    ...overrides,
+  });
+
+export const workProduct = (overrides: Partial<Case> = {}): Case =>
+  caseRow({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", identifier: "MEDA-388", title: "Fact sheet for the Ford video", businessFunctionId: functionIds.shorts, deliverableTypeId: typeIds.factSheet, ...overrides });
+
+export const waitingItem = (overrides: Partial<WaitingItem> = {}): WaitingItem => ({
+  case: deliverable({ status: "open", resolvedAt: null }),
+  chain: [
+    { approvalId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", title: "Reviewer signed off", status: "approved", decidedBy: { kind: "agent", id: ids.cmo }, decidedAt: at, createdAt: at },
+    { approvalId, title: "You approve", status: "pending", decidedBy: null, decidedAt: null, createdAt: at },
+  ],
+  ...overrides,
+});
+
+export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGroup => ({
+  businessFunctionId: functionIds.shorts,
+  businessFunctionName: "Generated Genius AI",
+  businessFunctionSlug: "generated-genius-ai",
+  businessFunctionStatus: "running",
+  teamId: teamIds.video,
+  items: [waitingItem()],
+  ...overrides,
+});
+
+export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f81",
+  kind: "video",
+  title: "Ford's $5 day",
+  asset: { id: assetId, filename: "ford.mp4", contentType: "video/mp4", byteSize: 15_100_000, createdBy: null, createdAt: at, url: `/api/v1/assets/${assetId}/content` },
+  documentId: null,
+  body: null,
+  preview: null,
+  taskId: outputTaskId,
+  taskIdentifier: "ACME-12",
+  taskTitle: "Build the video",
+  producedByRunId: null,
+  producedByAgentId: null,
+  producedByAgentName: null,
+  createdAt: at,
+  ...overrides,
+});
+
+/** Enough of the catalog entry for a screen: the numbers it reports, and the account it publishes through. */
+export const solution = (overrides: Partial<Solution> = {}): Solution =>
+  ({
+    key: "run-a-youtube-channel",
+    identity: { name: "Run a YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", variables: [] },
+    tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null },
+    produces: [],
+    behavesLike: "artifact",
+    steps: [{ key: "build", name: "Build", description: "", ownerRole: "editor", next: [] }],
+    promises: null,
+    reports: [
+      { name: "Video views", source: "connector", from: "YouTube Studio", readAt: "07:00" },
+      { name: "Average percent watched", source: "connector", from: "YouTube Studio", readAt: "07:00" },
+      { name: "Engaged views", source: "count", from: "video rows", readAt: null },
+    ],
+    stopsAt: [{ key: "publish", act: "publish to YouTube", startsAt: "every_one", canLoosenTo: [] }],
+    roles: [{ key: "editor", name: "Editor", title: "Editor", role: "general", count: 1, models: ["opus"], effort: "medium", lead: true, job: "Build the video", charter: "Build it.", toolsDenied: [] }],
+    skills: [],
+    routines: [],
+    documents: [{ key: "channel-recipe", title: "The channel recipe", writtenByRoles: ["editor"], writtenByTeamLead: false, writtenByThePerson: true, template: "" }],
+    startingWork: { asks: [], connections: [{ key: "youtube", provider: "youtube", label: "YouTube", required: true, purpose: "Upload, schedule, comments", signInUrl: "" }], begins: [] },
+    ...overrides,
+  }) as Solution;
+
+/**
+ * Every route the team screens read, with one team, one function, one published deliverable and one ask.
+ *
+ * The screens share four queries, so one route table answers the rail, the dashboard, the queue and the
+ * gallery. A test that wants a different shape passes its own rows over the top.
+ */
+export function teamRoutes(options: { teams?: Team[]; functions?: BusinessFunction[]; cases?: Case[]; groups?: WaitingGroup[]; artifacts?: Artifact[] } = {}): MockRoute[] {
+  const items = options.cases ?? [deliverable(), workProduct()];
+  const artifacts = options.artifacts ?? [videoArtifact()];
+  return [
+    { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
+    { path: api(`/companies/${ids.company}/business-functions`), body: { items: options.functions ?? [businessFunction()] } },
+    { path: api(`/companies/${ids.company}/cases?status=all`), body: { items } },
+    { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()] } },
+    { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
+    { path: api("/solutions/run-a-youtube-channel"), body: solution() },
+  ];
+}

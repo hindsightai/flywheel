@@ -1,0 +1,243 @@
+"use client";
+
+import { Bot, Plug, Send, Workflow } from "lucide-react";
+import { useTranslations } from "next-intl";
+import type { Agent, BusinessFunction, Case } from "@hindsight-os/shared";
+import { Badge, SectionLabel } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useAgents } from "@/lib/api/agents";
+import { usePipeline } from "@/lib/api/cases";
+import { useMe } from "@/lib/api/me";
+import { useSolution } from "@/lib/api/solutions";
+import { isPublished, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
+import { PageContainer, PageHeader } from "@/components/app-shell";
+import { useCompany } from "@/components/company-context";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { teamHref } from "@/components/nav-items";
+import { CardSkeleton } from "@/components/page-skeleton";
+import { DeliverableCard } from "@/components/teams/deliverable-card";
+import { useDeliverableMedia } from "@/components/teams/deliverable-media";
+import { CommitmentLine, deliverableLabels } from "@/components/teams/function-card";
+import { KpiTiles } from "@/components/teams/kpi-tiles";
+
+const DELIVERABLES_ON_THE_PAGE = 4;
+
+/**
+ * One business function, as UX spec section 5.3 orders it.
+ *
+ * The platform chip, the name and who approves its work. Then its own numbers, its agents, the strategy it
+ * follows, its stages, its promise, and two columns: what it published on the left, who approves what and
+ * what it is connected to on the right.
+ *
+ * The deliverables block is absent, not empty, for a function that declares no deliverable type. Zero is a
+ * real answer: a function like that is judged by its numbers alone.
+ */
+export function BusinessFunctionPage({ functionSlug }: { functionSlug: string }) {
+  const company = useCompany();
+  const t = useTranslations("businessFunction");
+  const { work, types, functions, cases, isPending, error, refetch } = useTeamWork(company.id);
+  const me = useMe();
+  const media = useDeliverableMedia(company.id);
+  const fn = functions.find((candidate: BusinessFunction) => candidate.slug === functionSlug) ?? null;
+  const solution = useSolution(fn?.solutionKey ?? null);
+  const pipeline = usePipeline(company.id, fn?.pipelineId ?? "");
+  const agents = useAgents(company.id);
+
+  if (isPending) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} />
+        <CardSkeleton />
+      </PageContainer>
+    );
+  }
+  if (error) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} />
+        <ErrorState error={error} onRetry={refetch} />
+      </PageContainer>
+    );
+  }
+  if (!fn) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} />
+        <EmptyState icon={Workflow} title={t("notFound")} description={t("notFoundDetail")} />
+      </PageContainer>
+    );
+  }
+
+  const team = work.find((candidate) => candidate.team.id === fn.teamId);
+  const items = cases.filter((item: Case) => item.businessFunctionId === fn.id);
+  const published = items.filter((item: Case) => isPublished(item, types));
+  const products = workProductCounts(items, types, t("otherWork"));
+  const approver = me.data?.user?.displayName ?? t("you");
+  const platform = platformOf(solution.data);
+  const deliverables = deliverableLabels(fn);
+  const teamAgents = (agents.data ?? []).filter((agent: Agent) => team?.team.agentIds.includes(agent.id));
+
+  return (
+    <PageContainer>
+      <PageHeader title={t("title")} crumbs={team ? [{ label: team.team.name, href: teamHref(company.slug, team.team.slug) }, { label: fn.name }] : [{ label: fn.name }]} />
+
+      <header>
+        {platform ? <Badge variant="outline">{platform}</Badge> : null}
+        <h2 className="mt-2 text-[20px] font-semibold text-foreground">{fn.name}</h2>
+        <p className="mt-1 text-[13px] text-muted-foreground">{t("headerLine", { team: team?.team.name ?? "", approver })}</p>
+      </header>
+
+      <KpiTiles reports={solution.data?.reports ?? []} />
+
+      <section className="flex flex-col gap-3">
+        <SectionLabel count={teamAgents.length}>{t("agents")}</SectionLabel>
+        {teamAgents.length === 0 ? (
+          <EmptyState icon={Bot} title={t("noAgents")} description={t("noAgentsDetail")} />
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {teamAgents.map((agent: Agent) => (
+              <Link key={agent.id} href={`/c/${company.slug}/agents/${agent.id}`} className="rounded-lg border border-border bg-card px-3 py-2 hover:border-foreground/30">
+                <div className="text-[13px] font-medium text-foreground">{agent.name}</div>
+                <div className="text-[11px] text-muted-foreground">{agent.title}</div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {solution.data ? (
+        <section className="flex flex-col gap-3">
+          <SectionLabel>{t("strategy")}</SectionLabel>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <p className="text-[13px] leading-6 text-foreground">{solution.data.identity.oneLine}</p>
+            <ul className="mt-3 flex flex-col gap-1 border-t border-border pt-3">
+              {solution.data.documents.map((doc) => (
+                <li key={doc.key} className="flex items-center justify-between gap-3 text-[12px]">
+                  <span className="min-w-0 truncate text-foreground">{doc.title}</span>
+                  <span className="shrink-0 text-muted-foreground">{doc.writtenByThePerson ? t("writtenWithYou") : t("writtenByTheTeam")}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
+      <section className="flex flex-col gap-3">
+        <SectionLabel action={<Link href={`/c/${company.slug}/cases`} className="text-primary hover:underline">{t("openTheBoard")}</Link>}>{t("pipeline")}</SectionLabel>
+        {pipeline.data && pipeline.data.stages.length > 0 ? (
+          <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 xl:grid-cols-5" data-testid="pipeline-stages">
+            {pipeline.data.stages.map((stage) => (
+              <div key={stage.id} className="bg-card p-3">
+                <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{stage.name}</div>
+                <div className="mt-1 text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{stage.openCount}</div>
+                <div className="mt-1 truncate text-[11px] text-muted-foreground">{stage.ownerAgentName ?? t("nobodyOwns")}</div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyState icon={Workflow} title={t("noStages")} description={t("noStagesDetail")} />
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <SectionLabel>{t("commitment")}</SectionLabel>
+        <p className="rounded-lg border border-border bg-card p-4 text-[13px] text-foreground">
+          <CommitmentLine fn={fn} />
+        </p>
+      </section>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div className="flex flex-col gap-4">
+          {/* Absent, not empty: a function that declares no deliverable type was never going to fill a gallery. */}
+          {deliverables.length > 0 ? (
+            <section className="flex flex-col gap-3">
+              <SectionLabel
+                count={published.length}
+                action={
+                  team ? (
+                    <Link href={teamHref(company.slug, team.team.slug, "published")} className="text-primary hover:underline">
+                      {t("seeAll")}
+                    </Link>
+                  ) : null
+                }
+              >
+                {t("publishedWork")}
+              </SectionLabel>
+              {published.length === 0 ? (
+                <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-4">
+                  {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Case) => (
+                    <DeliverableCard key={item.id} slug={company.slug} item={item} fn={fn} artifact={media.of(item)} />
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {/* Work products are a count behind one link to the board. They never appear beside a deliverable. */}
+          <section className="flex flex-col gap-3">
+            <SectionLabel>{t("workProducts")}</SectionLabel>
+            <div className="rounded-lg border border-border bg-card p-4" data-testid="work-products">
+              <p className="text-[12px] text-muted-foreground">{t("workProductsNote")}</p>
+              <ul className="mt-3 flex flex-col gap-1">
+                {products.length === 0 ? <li className="text-[13px] text-muted-foreground">{t("noWorkProducts")}</li> : null}
+                {products.slice(0, 5).map((row) => (
+                  <li key={row.label} className="flex items-center justify-between gap-3 text-[13px]">
+                    <span className="min-w-0 truncate text-foreground">{row.label}</span>
+                    <span className="shrink-0 tabular-nums text-foreground">{row.count}</span>
+                  </li>
+                ))}
+              </ul>
+              <Link href={`/c/${company.slug}/cases`} className="mt-3 inline-block text-[12px] text-primary hover:underline">
+                {t("openTheBoard")}
+              </Link>
+            </div>
+          </section>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <section className="flex flex-col gap-3">
+            <SectionLabel>{t("whoApproves")}</SectionLabel>
+            <div className="rounded-lg border border-border bg-card p-4">
+              <p className="text-[13px] text-foreground">{t("approverLine", { approver })}</p>
+              <ul className="mt-3 flex flex-col gap-1 border-t border-border pt-3">
+                {(solution.data?.stopsAt ?? []).map((stop) => (
+                  <li key={stop.key} className="flex items-center justify-between gap-3 text-[12px]">
+                    <span className="min-w-0 truncate text-foreground">{stop.act}</span>
+                    <span className="shrink-0 text-muted-foreground">{stop.startsAt === "every_one" ? t("stopsEveryOne") : stop.startsAt === "a_sample" ? t("stopsSample") : t("stopsNever")}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-3">
+            <SectionLabel>{t("connections")}</SectionLabel>
+            <div className="rounded-lg border border-border bg-card p-4">
+              {(solution.data?.startingWork.connections ?? []).length === 0 ? (
+                <p className="text-[13px] text-muted-foreground">{t("noConnections")}</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {(solution.data?.startingWork.connections ?? []).map((slot) => (
+                    <li key={slot.key} className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] text-foreground">{slot.label}</div>
+                        <div className="truncate text-[12px] text-muted-foreground">{slot.purpose}</div>
+                      </div>
+                      <Link href={`/c/${company.slug}/connectors`} className="shrink-0 text-[12px] text-primary hover:underline">
+                        <Plug className="mr-1 inline size-3" aria-hidden />
+                        {t("openConnectors")}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </PageContainer>
+  );
+}

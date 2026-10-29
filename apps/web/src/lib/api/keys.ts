@@ -205,4 +205,17 @@ export const queryKeys = {
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,
   importJobs: (companyId: string) => ["company", companyId, "portability", "import-jobs"] as const,
   importJob: (companyId: string, jobId: string) => ["company", companyId, "portability", "import-jobs", jobId] as const,
+  /**
+   * P2.6: the teams, the functions under them, and the queue a person owes.
+   *
+   * The queue sits under the cases prefix, because answering a work item or approving a deliverable changes
+   * the case and the queue together, and every case write already invalidates that prefix.
+   */
+  teams: (companyId: string) => ["company", companyId, "teams"] as const,
+  businessFunctions: (companyId: string) => ["company", companyId, "business-functions"] as const,
+  businessFunction: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId] as const,
+  waiting: (companyId: string) => ["company", companyId, "cases", "waiting"] as const,
+  /** The catalog does not belong to a company: a solution is the same for everybody who reads it. */
+  solutions: () => ["solutions"] as const,
+  solution: (key: string) => ["solutions", "one", key] as const,
 };

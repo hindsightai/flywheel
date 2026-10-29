@@ -1,0 +1,38 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import type { Artifact, BusinessFunction, Case } from "@hindsight-os/shared";
+import { Badge, RelativeTime } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
+import { useSolution } from "@/lib/api/solutions";
+import { platformOf } from "@/lib/team-work";
+import { reviewHref } from "@/components/nav-items";
+import { DeliverableMedia } from "@/components/teams/deliverable-media";
+
+/**
+ * One published deliverable in the gallery.
+ *
+ * Every card carries a platform chip, so two cards side by side never read as one number: a view count and
+ * an impression count may sit in the same grid as long as each card says which platform reported it. The
+ * gallery holds deliverables only, so no work product is ever drawn beside one.
+ */
+export function DeliverableCard({ slug, item, fn, artifact }: { slug: string; item: Case; fn: BusinessFunction | null; artifact: Artifact | null }) {
+  const t = useTranslations("publishedWork");
+  const solution = useSolution(fn?.solutionKey ?? null);
+  const platform = platformOf(solution.data);
+
+  return (
+    <article data-testid="deliverable-card" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+      <DeliverableMedia artifact={artifact} autoPlayable={false} className="aspect-[9/16]" />
+      <h3 className="line-clamp-2 text-[13px] font-medium text-foreground">
+        <Link href={reviewHref(slug, item.id)} className="hover:underline">
+          {item.title}
+        </Link>
+      </h3>
+      <div className="flex items-center justify-between gap-2">
+        {platform ? <Badge variant="outline">{platform}</Badge> : <span className="text-[11px] text-muted-foreground">{fn?.name ?? t("noFunction")}</span>}
+        {item.resolvedAt ? <RelativeTime at={item.resolvedAt} className="shrink-0 text-[11px] text-muted-foreground" /> : null}
+      </div>
+    </article>
+  );
+}
