@@ -58,7 +58,7 @@ A skill teaches a method. It never supplies the answer.
 - Never name a domain in a general skill. No video channel, no profile, no subscribers, no followers.
 - The two starter objectives in onboarding are examples for the Boss. They are not the shape of the product.
 - Write the skill in the voice it teaches.
-- Name a skill for what it does: `writing-okrs`, `narrowing-the-objective`. Not a phrase.
+- Name a skill for what it does: `working-a-case`, `delegation-and-handoffs`. Not a phrase.
 
 ## When the Boss gives a rule
 

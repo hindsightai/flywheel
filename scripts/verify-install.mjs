@@ -33,14 +33,14 @@ export function parseArgs(argv) {
 }
 
 /**
- * The whole promise of the install, in three lines: a Chief of Staff at work, her conversation with the Boss, and proof
- * the agent ran (P10a: the Boss speaks first, so the run is the one her message woke).
+ * The whole promise of the install, in three lines: an agent hired and active, a task assigned to it, and proof the
+ * agent ran. The run is the one the assignment woke.
  */
-export function assertOutcome({ agents, tasks, runs, conversationTaskId }) {
-  const chief = agents.find((a) => a.role === "chief_of_staff" && a.status === "active");
-  if (!chief) throw new Error("No active Chief of Staff agent was created");
-  if (!tasks.some((t) => t.id === conversationTaskId)) throw new Error("The Chief's conversation task was not created");
-  if (!runs.some((r) => r.status === "completed")) throw new Error("No completed run for the Chief of Staff within the wait");
+export function assertOutcome({ agents, tasks, runs, taskId }) {
+  const agent = agents.find((a) => a.status === "active");
+  if (!agent) throw new Error("No active agent was created");
+  if (!tasks.some((t) => t.id === taskId)) throw new Error("The agent's task was not created");
+  if (!runs.some((r) => r.status === "completed")) throw new Error("No completed run for the agent within the wait");
 }
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -140,26 +140,29 @@ async function main() {
     // spawned, so this waits rather than asking once. A redirect is an answer: the page settles the visitor's
     // language before it renders, so what matters is that it is served and does not fail.
     await waitUntil(async () => {
-      await fetch(`${webUrl}/onboarding`, { redirect: "manual" });
+      await fetch(webUrl, { redirect: "manual" });
       return true;
     }, 5 * 60 * 1000, "the web app", child);
-    const page = await fetch(`${webUrl}/onboarding`, { redirect: "manual" });
-    if (page.status >= 400) throw new Error(`the setup wizard answered ${page.status} at ${webUrl}/onboarding`);
-    say(`the setup wizard answers at ${webUrl}/onboarding (${page.status})`);
+    const page = await fetch(webUrl, { redirect: "manual" });
+    if (page.status >= 400) throw new Error(`the web app answered ${page.status} at ${webUrl}`);
+    say(`the web app answers at ${webUrl} (${page.status})`);
 
-    say("the wizard's calls");
+    say("a company, an agent, and one task");
     const company = await api(port, "POST", "/api/v1/companies", { name: "Verify Co", slug: "verify-co" });
     const harnesses = await api(port, "GET", `/api/v1/instance/harnesses?companyId=${company.id}`);
     const kind = fake ? (harnesses.recommended ?? "fake") : args.harness;
     const chosen = harnesses.items.find((h) => h.kind === kind);
     if (!chosen?.adapter) throw new Error(`this instance cannot run an agent on ${kind}`);
-    const result = await api(port, "POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind } });
-    const conversation = result.conversationTaskId;
-    // P10a: the Chief waits for the Boss to speak first, so the verification speaks, as the home page's composer does.
-    await api(port, "POST", `/api/v1/companies/${company.id}/chief/messages`, { body: "Get Verify Co running." });
-    say(`Chief of Staff ${result.chief.id} on ${kind}, conversation ${conversation}; waiting for a run`);
+    const agent = await api(port, "POST", `/api/v1/companies/${company.id}/agents`, { role: "general", name: "Verifier", harness: { kind } });
+    // Assigning a task wakes the agent, which is the one path every install has to prove.
+    const task = await api(port, "POST", `/api/v1/companies/${company.id}/tasks`, {
+      title: "Say hello",
+      description: "Reply on this task with one sentence, then mark it done.",
+      assignee: { kind: "agent", id: agent.id },
+    });
+    say(`agent ${agent.id} on ${kind}, task ${task.identifier}; waiting for a run`);
     await waitUntil(
-      async () => (await api(port, "GET", `/api/v1/companies/${company.id}/tasks/${conversation}/runs`)).items.some((r) => r.status === "completed"),
+      async () => (await api(port, "GET", `/api/v1/companies/${company.id}/tasks/${task.id}/runs`)).items.some((r) => r.status === "completed"),
       5 * 60 * 1000,
       "a completed run",
       child,
@@ -167,10 +170,10 @@ async function main() {
     const [agents, tasks, runs] = await Promise.all([
       api(port, "GET", `/api/v1/companies/${company.id}/agents`).then((r) => r.items),
       api(port, "GET", `/api/v1/companies/${company.id}/tasks`).then((r) => r.items),
-      api(port, "GET", `/api/v1/companies/${company.id}/tasks/${conversation}/runs`).then((r) => r.items),
+      api(port, "GET", `/api/v1/companies/${company.id}/tasks/${task.id}/runs`).then((r) => r.items),
     ]);
-    assertOutcome({ agents, tasks, runs, conversationTaskId: conversation });
-    say("ok: Chief of Staff hired, her conversation open, one run completed");
+    assertOutcome({ agents, tasks, runs, taskId: task.id });
+    say("ok: an agent hired, a task assigned, one run completed");
   } finally {
     child.kill("SIGTERM");
     await new Promise((resolve) => {

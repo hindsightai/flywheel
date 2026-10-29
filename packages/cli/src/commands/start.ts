@@ -173,8 +173,8 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
           name: "server",
           command: process.execPath,
           args: [join(dist, "server.js")],
-          // What the bundle ships next to itself: the SQL migrations (Task 2), the onboarding assets (Task 5), the agents' MCP server (Task 1; P2's `agentMcpSpec` honours the variable).
-          env: { ...production, HOS_MIGRATIONS_DIR: join(dist, "migrations"), HOS_ONBOARDING_ASSETS_DIR: join(dist, "onboarding-assets"), HOS_AGENT_MCP_BIN: join(dist, "agent-mcp.js") },
+          // What the bundle ships next to itself: the SQL migrations (Task 2) and the agents' MCP server (Task 1; P2's `agentMcpSpec` honours the variable).
+          env: { ...production, HOS_MIGRATIONS_DIR: join(dist, "migrations"), HOS_AGENT_MCP_BIN: join(dist, "agent-mcp.js") },
           ready: () => httpOk(`http://127.0.0.1:${config.server.port}/api/v1/health`),
           onOutput: (l) => logs.write("server", l),
         },

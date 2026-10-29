@@ -108,7 +108,7 @@ test("runOnboard --yes writes config and the secrets key, keeps an existing conf
   assert.deepEqual(started, []);
 });
 
-test("runOnboard --yes starts the instance and opens the wizard when it is allowed to", async () => {
+test("runOnboard --yes starts the instance and opens the app when it is allowed to", async () => {
   const paths = instancePaths(home, "starts");
   const started: string[] = [];
   const opened: string[] = [];
@@ -136,7 +136,7 @@ test("runOnboard --yes starts the instance and opens the wizard when it is allow
   // The host, not just the port: `next dev` serves its own development resources only to the origin it was started
   // with, so an address that differs from WEB_HOSTNAME loads the page and none of its scripts. Tied to the constant
   // rather than spelled out, so the two cannot drift apart again.
-  assert.deepEqual(opened, [`http://${WEB_HOSTNAME}:${readConfig(paths)!.web.port}/onboarding`]);
+  assert.deepEqual(opened, [`http://${WEB_HOSTNAME}:${readConfig(paths)!.web.port}`]);
   assert.ok(!opened[0]!.includes("127.0.0.1"), "the spelling next dev refuses its own chunks to");
 });
 

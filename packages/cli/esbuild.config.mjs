@@ -33,9 +33,6 @@ if (existsSync(agentMcp)) await build({ ...common, entryPoints: [agentMcp], outf
 else console.warn("packages/agent-mcp is missing: dist/agent-mcp.js is not built and agents cannot load their tools.");
 
 cpSync(join(root, "packages/db/migrations"), join(dist, "migrations"), { recursive: true });
-// The Chief of Staff's charter and her greeting: markdown the server reads at boot, so the bundle must carry it. `start.ts` points the bundled server at this directory with HOS_ONBOARDING_ASSETS_DIR.
-cpSync(join(root, "apps/server/src/onboarding/assets"), join(dist, "onboarding-assets"), { recursive: true });
-
 // The same override apps/web/next.config.ts reads, so a build into an alternate dist directory is still bundled;
 // the standalone server looks for its static assets under that same directory name.
 const nextDistName = process.env.HOS_NEXT_DIST_DIR ?? ".next";

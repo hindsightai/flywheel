@@ -31,7 +31,7 @@ const freshDataDir = () => mkdtempSync(join(tmpdir(), "hindsight-os-test-drive-"
 /** Everything a test drive would otherwise ask for, answered: a throwaway directory, a name, and the signed-in agent. */
 export function resolveTestDrive(o: TestDriveOptions, detected: { recommended: string | null }): { companyName: string; harness: string; dataDir: string } {
   const harness = o.harness ?? detected.recommended;
-  if (!harness) throw new Error("No coding agent on this computer is signed in, so there is nothing to run your Chief of Staff on. Run `hindsight-os doctor` to see what each one needs, or name one with --harness.");
+  if (!harness) throw new Error("No coding agent on this computer is signed in, so there is nothing to run an agent on. Run `hindsight-os doctor` to see what each one needs, or name one with --harness.");
   return { companyName: o.companyName?.trim() || "Test Company", harness, dataDir: o.dataDir ?? freshDataDir() };
 }
 
@@ -44,7 +44,7 @@ const slugify = (name: string) =>
 /**
  * The whole install, in one command and with no questions: a data directory of its own, `onboard` with every default,
  * a start, and then exactly the three calls the wizard's Finish makes — create the company, read what this computer
- * can run an agent on, finish onboarding — and the browser on the company's home, the Chief of Staff's conversation.
+ * can run an agent on, hire one — and the browser on the company's dashboard.
  * Nothing outside the data directory is touched, and the directory is printed so it can be removed afterwards.
  */
 export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Promise<void> {
@@ -56,7 +56,7 @@ export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Pr
   const companies = (await deps.api("GET", "/api/v1/companies")) as { items: { slug: string }[] };
   const existing = companies.items[0];
   if (existing) {
-    // A second run of the same data directory: onboarding already happened, so it is opened rather than repeated.
+    // A second run of the same data directory: the company already exists, so it is opened rather than remade.
     deps.say(`Using the company ${pc.cyan(existing.slug)} this directory already has.`);
     const url = `${webUrl}/c/${existing.slug}`;
     if (o.browser !== false) await deps.openBrowser(url);
@@ -74,9 +74,8 @@ export async function runTestDrive(o: TestDriveOptions, deps: TestDriveDeps): Pr
   if (chosen.status !== "ready") {
     throw new Error(`${chosen.label ?? picked.harness} is ${chosen.status === "needs_login" ? "not signed in" : "installed, but did not answer the sign-in check"}. Run \`hindsight-os doctor\` for the one thing it needs.`);
   }
-  // P10a: Finish hires the Chief of Staff and opens her conversation; the server no longer takes a name.
-  const result = (await deps.api("POST", `/api/v1/companies/${company.id}/onboarding`, { harness: { kind: picked.harness } })) as { chief: { name: string } };
-  deps.say(`Created ${pc.cyan(name)} with ${pc.cyan(result.chief.name)} on ${pc.cyan(picked.harness)}.`);
+  const agent = (await deps.api("POST", `/api/v1/companies/${company.id}/agents`, { role: "general", name: "Juno Hale", harness: { kind: picked.harness } })) as { name: string };
+  deps.say(`Created ${pc.cyan(name)} with ${pc.cyan(agent.name)} on ${pc.cyan(picked.harness)}.`);
   const url = `${webUrl}/c/${company.slug}`;
   if (o.browser === false) deps.say(`Ready at ${pc.cyan(url)}`);
   else if (await deps.openBrowser(url)) deps.say(`Opened ${pc.cyan(url)}`);
@@ -97,7 +96,7 @@ function apiFor(dataDir: () => string): TestDriveDeps["api"] {
 export function registerTestDriveCommand(program: Command): void {
   program
     .command("test-drive")
-    .description("Set up a throwaway instance in its own directory with a company and its Chief of Staff, and open it")
+    .description("Set up a throwaway instance in its own directory with a company and one agent, and open it")
     .option("-d, --data-dir <path>", "data directory to create or reuse")
     .option("--company-name <name>", "company name", "Test Company")
     .option("--harness <kind>", "claude_local | codex_local (default: the one that is signed in)")

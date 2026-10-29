@@ -180,7 +180,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     const answer = await p.confirm({ message: "Start Hindsight OS at login and keep it running in the background?", initialValue: true });
     installService = !p.isCancel(answer) && answer;
   }
-  const url = `${webUrl(config.web.port)}/onboarding`;
+  const url = webUrl(config.web.port);
   if (manager && installService) {
     if (isEphemeralNpx() || readManifest(paths)?.version !== VERSION) {
       const manifest = installManagedCli(paths, { version: VERSION, packageRoot: packageRoot() });
