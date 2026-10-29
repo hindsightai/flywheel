@@ -143,6 +143,23 @@ and read the context pack. The skill was written first. P4 makes it true rather 
 
 ## P4.3 — A case solution, end to end
 
+### Task 3.0 — Store who the work waits on
+
+P4.2 could not finish decision 3, and said so rather than pretending. Nothing stores the outside
+party. The web reads the work item's oldest open blocker for `cause`, `detail` and `since`, and falls
+back to `enteredStageAt` and then `updatedAt`. A blocker is our word for something we did; it is not
+the same as a customer holding an invoice.
+
+- [ ] `cases.waiting_on` text, nullable, and `cases.waiting_since` timestamptz, nullable. One names
+      the party outside the company; the other is when the wait began.
+- [ ] Both on the `Case` response, `CaseCreate` and `CasePatch`. A move that starts a wait sets them;
+      an answer or a resolution clears them.
+- [ ] `GET .../waiting` and the queue sort by `waiting_since`, not by a derived date.
+- [ ] Then change `apps/web/src/lib/traits.ts` `waitingOn` and `waitingSince` to read the fields
+      rather than the blocker. P4.2 wrote them in one file so this is one edit.
+- [ ] Test: a work item waiting on a customer since a date shows that party and that date, with no
+      blocker row anywhere.
+
 ### Task 3.1 — Write it
 
 - [ ] A second solution in `packages/shared/src/solutions/`, with the `case` preset. Order to cash is
@@ -164,6 +181,16 @@ and read the context pack. The skill was written first. P4 makes it true rather 
 - [ ] The two show different screens, driven by traits.
 - [ ] `grep -rn "artifact\|incident\|experiment" apps/web/src` finds no branch on a preset name. A
       label is allowed. A conditional is not.
+
+      **This grep is necessary and not sufficient.** P4.2 ran it before changing anything and found
+      no branch on a work type: 78 hits, every one a budget incident, the `Artifact` entity, an
+      instance setting, or a fixture field. The screens branched on `deliverableTypes` instead, which
+      is why a case fell through them. So the grep passed on a tree where the trait model was not
+      honoured.
+
+      What proves it is behaviour. Each of the three traits needs a test with a function that has it
+      and one that does not, equal in every other way. P4.2 wrote those with a `withTrait` helper.
+      Keep that, and add one for any trait a later phase reads.
 - [ ] An agent claims a case, moves it along a drawn edge, is refused an undrawn one, blocks it,
       and resolves it, all through the MCP tools.
 - [ ] `working-a-case` teaches nothing an agent cannot do.
