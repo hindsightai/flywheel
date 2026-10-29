@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { Send } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, Case } from "@hindsight-os/shared";
+import type { Case } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useTeamWork } from "@/lib/team-work";
+import { listsAsRows, showsGallery } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -13,6 +14,7 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
+import { WorkTable } from "@/components/teams/work-table";
 
 /**
  * Published work: the gallery.
@@ -21,13 +23,16 @@ import { useDeliverableMedia } from "@/components/teams/deliverable-media";
  * work items whose type the solution declared, and nothing else. Every card carries a platform chip, which
  * is what lets a view count and an impression count sit in one grid without reading as one number.
  *
- * The page is reachable only when a function in the team declares a deliverable type. The rail drops the row
- * in the same case, so a function that was never going to fill a gallery renders no empty one.
+ * The page is reachable only when a function in the team reviews its output and declares a type that leaves
+ * the company. The rail drops the row in the same case, so a function that was never going to fill a gallery
+ * renders no empty one.
+ *
+ * A function with hundreds of alike work items renders the same list as a table with one row each.
  */
 export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("publishedWork");
-  const { work, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const media = useDeliverableMedia(company.id);
   const [functionId, setFunctionId] = useState<string | null>(null);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
@@ -48,16 +53,17 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
       </PageContainer>
     );
   }
-  if (!team || !team.hasDeliverableType) {
+  // The traits say whether this page has anything on it. A function that reviews no output fills no gallery.
+  if (!team || !team.showsGallery) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} />
-        <EmptyState icon={Send} title={t("noDeliverableType")} description={t("noDeliverableTypeDetail")} />
+        <EmptyState icon={Send} title={t("nothingToLookAt")} description={t("nothingToLookAtDetail")} />
       </PageContainer>
     );
   }
 
-  const producing = team.functions.filter((fn: BusinessFunction) => fn.deliverableTypes.some((type) => type.isDeliverable));
+  const producing = team.functions.filter(showsGallery);
   const shown = functionId === null ? team.published : team.published.filter((item: Case) => item.businessFunctionId === functionId);
   const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
 
@@ -87,6 +93,19 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
 
       {shown.length === 0 ? (
         <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
+      ) : /* Hundreds, all alike, are one row each. A gallery of cards is for work a person looks at one at a time. */
+      shown.some((item: Case) => listsAsRows(functionOf(item.businessFunctionId))) ? (
+        <WorkTable
+          atLabel={t("publishedColumn")}
+          rows={shown.map((item: Case) => ({
+            item,
+            href: `/c/${company.slug}/cases/${item.id}`,
+            functionName: functionOf(item.businessFunctionId)?.name ?? null,
+            state: (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped"),
+            waitingOn: null,
+            at: item.resolvedAt ?? item.updatedAt,
+          }))}
+        />
       ) : (
         <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
           {shown.map((item: Case) => (

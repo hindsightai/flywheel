@@ -4,7 +4,7 @@ import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { caseRow } from "@/components/cases/test-fixtures";
-import { functionIds, teamIds, teamRoutes, waitingGroup, waitingItem } from "@/components/teams/test-fixtures";
+import { businessFunction, caseFunction, functionIds, invoice, invoiceType, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
@@ -20,6 +20,18 @@ const decision = waitingItem({
   }),
   chain: [],
 });
+
+/** A second invoice, which its customer has held since 26 October 2026. The older one is read first. */
+const young = invoice({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f38",
+  identifier: "CASH-115",
+  title: "Invoice 2042 to Harbourline Safety",
+  enteredStageAt: "2026-10-26T09:00:00.000Z",
+  blockers: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f39", cause: "Harbourline Safety accounts payable", detail: "", since: "2026-10-26T09:00:00.000Z", resolvedAt: null, createdBy: null }],
+});
+
+/** An invoice type that leaves the company, so a work item of it is a deliverable and only the trait decides the screen. */
+const reviewedInvoiceType = { ...invoiceType(), isDeliverable: true };
 
 describe("WaitingPage", () => {
   it("holds deliverables and decisions in one queue, each with its approval chain", async () => {
@@ -56,6 +68,85 @@ describe("WaitingPage", () => {
     await user.click(screen.getByRole("button", { name: /Keep the site up/ }));
     expect(screen.getAllByTestId("waiting-card")).toHaveLength(1);
     expect(screen.getByText(/2 November/)).toBeInTheDocument();
+  });
+
+  /** The group of a function that waits on somebody outside. Two invoices, the younger one first. */
+  const invoices = (fn = caseFunction()) =>
+    routes({
+      functions: [fn],
+      cases: [invoice(), young],
+      groups: [
+        waitingGroup({
+          businessFunctionId: functionIds.invoices,
+          businessFunctionName: fn.name,
+          businessFunctionSlug: fn.slug,
+          teamId: teamIds.video,
+          items: [waitingItem({ case: young, chain: [] }), waitingItem({ case: invoice(), chain: [] })],
+        }),
+      ],
+    });
+
+  /** Decision 3: an invoice waiting on a customer is not a work item this team is late on. The row says who has it. */
+  it("names who the work waits on, and since when", async () => {
+    mockFetch(invoices(withTrait(caseFunction(), "manyInstances", false)));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const cards = await screen.findAllByTestId("waiting-card");
+    expect(within(cards[0]!).getByTestId("waits-on")).toHaveTextContent("Waits on Trellis Foods accounts payable");
+  });
+
+  it("names nobody for a function that waits on nobody outside", async () => {
+    mockFetch(invoices(withTrait(withTrait(caseFunction(), "manyInstances", false), "waitsOutside", false)));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    expect(await screen.findAllByTestId("waiting-card")).toHaveLength(2);
+    expect(screen.queryByTestId("waits-on")).toBeNull();
+  });
+
+  it("puts the longest wait first for a function that waits outside", async () => {
+    mockFetch(invoices());
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const rows = await screen.findAllByTestId("work-row");
+    expect(within(rows[0]!).getByText("CASH-114")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("CASH-115")).toBeInTheDocument();
+  });
+
+  /** Decision 4: hundreds, all alike, are one row each. */
+  it("renders the queue as a table for a function with hundreds of alike work items, and as cards without it", async () => {
+    mockFetch(invoices());
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByTestId("work-table")).toBeInTheDocument();
+    expect(screen.queryByTestId("waiting-card")).toBeNull();
+    expect(screen.getByText("Trellis Foods accounts payable")).toBeInTheDocument();
+    expect(screen.getByText("Harbourline Safety accounts payable")).toBeInTheDocument();
+  });
+
+  it("keeps the cards for a function with one work item at a time", async () => {
+    mockFetch(invoices(withTrait(caseFunction(), "manyInstances", false)));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    expect(await screen.findAllByTestId("waiting-card")).toHaveLength(2);
+    expect(screen.queryByTestId("work-table")).toBeNull();
+  });
+
+  /** Decision 2: a function that reviews no output has no review screen, so its rows open the work item. */
+  it("opens a work item of a function that reviews no output on its own page", async () => {
+    mockFetch(invoices(withTrait(caseFunction(), "manyInstances", false)));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const cards = await screen.findAllByTestId("waiting-card");
+    expect(within(cards[0]!).getByRole("link", { name: /Invoice 2041/ })).toHaveAttribute("href", `/c/acme/cases/${invoice().id}`);
+  });
+
+  /** The same work item under a function that reviews its output, which is the only difference. */
+  it("opens a work item of a function that reviews its output in the review screen", async () => {
+    const reviewed = businessFunction({ id: functionIds.invoices, name: "Collect what we are owed", slug: "collect-what-we-are-owed", deliverableTypes: [reviewedInvoiceType] });
+    mockFetch(
+      routes({
+        functions: [reviewed],
+        cases: [invoice()],
+        groups: [waitingGroup({ businessFunctionId: functionIds.invoices, businessFunctionName: reviewed.name, businessFunctionSlug: reviewed.slug, teamId: teamIds.video, items: [waitingItem({ case: invoice(), chain: [] })] })],
+      }),
+    );
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("waiting-card");
+    expect(within(card).getByRole("link", { name: /Invoice 2041/ })).toHaveAttribute("href", `/c/acme/review/${invoice().id}`);
   });
 
   it("reads the whole company when no team is named", async () => {

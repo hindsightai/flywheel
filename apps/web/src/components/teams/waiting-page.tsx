@@ -3,16 +3,18 @@
 import { useState } from "react";
 import { Clock } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { WaitingGroup } from "@hindsight-os/shared";
+import type { BusinessFunction, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
 import { cn, SectionLabel } from "@hindsight-os/ui";
-import { isDeliverable, useTeamWork } from "@/lib/team-work";
+import { isReviewable, useTeamWork } from "@/lib/team-work";
+import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
-import { WaitingCard } from "@/components/teams/waiting-card";
+import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
+import { WorkTable } from "@/components/teams/work-table";
 
 /**
  * Waiting on a person.
@@ -27,7 +29,7 @@ import { WaitingCard } from "@/components/teams/waiting-card";
 export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const company = useCompany();
   const t = useTranslations("waiting");
-  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, types, functions, isPending, error, refetch } = useTeamWork(company.id);
   const media = useDeliverableMedia(company.id);
   const [functionId, setFunctionId] = useState<string | null>(null);
 
@@ -83,16 +85,45 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
       {shown.length === 0 ? (
         <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
       ) : (
-        shown.map((group) => (
-          <section key={group.businessFunctionId ?? "none"} className="flex flex-col gap-3">
-            <SectionLabel count={group.items.length}>{group.businessFunctionName ?? t("noFunction")}</SectionLabel>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {group.items.map((item) => (
-                <WaitingCard key={item.case.id} slug={company.slug} item={item} functionName={group.businessFunctionName} artifact={media.of(item.case)} deliverable={isDeliverable(item.case, types)} />
-              ))}
-            </div>
-          </section>
-        ))
+        shown.map((group) => {
+          const fn = functions.find((candidate: BusinessFunction) => candidate.id === group.businessFunctionId) ?? null;
+          // A function that waits on somebody outside is read longest wait first. Every other queue keeps the order the server sent.
+          const items = waitsOutside(fn) ? byWaitingTime(group.items, (row: WaitingItem) => row.case) : group.items;
+          const on = (item: WaitingItem) => (waitsOutside(fn) ? waitingOn(item.case) : null);
+
+          return (
+            <section key={group.businessFunctionId ?? "none"} className="flex flex-col gap-3">
+              <SectionLabel count={group.items.length}>{group.businessFunctionName ?? t("noFunction")}</SectionLabel>
+              {listsAsRows(fn) ? (
+                <WorkTable
+                  atLabel={t("waitingSince")}
+                  rows={items.map((item) => ({
+                    item: item.case,
+                    href: waitingHref(company.slug, item, isReviewable(item.case, types, fn)),
+                    functionName: group.businessFunctionName,
+                    state: askLabel(item, t),
+                    waitingOn: on(item),
+                    at: waitingSince(item.case),
+                  }))}
+                />
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {items.map((item) => (
+                    <WaitingCard
+                      key={item.case.id}
+                      slug={company.slug}
+                      item={item}
+                      functionName={group.businessFunctionName}
+                      artifact={media.of(item.case)}
+                      reviewable={isReviewable(item.case, types, fn)}
+                      waitingOn={on(item)}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })
       )}
     </PageContainer>
   );

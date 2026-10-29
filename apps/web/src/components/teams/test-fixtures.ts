@@ -1,4 +1,4 @@
-import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Solution, Team, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Solution, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
 import { api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow } from "@/components/cases/test-fixtures";
@@ -11,11 +11,13 @@ export const teamIds = {
 export const functionIds = {
   shorts: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f11",
   sre: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f12",
+  invoices: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f13",
 };
 
 export const typeIds = {
   shortVideo: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f21",
   factSheet: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f22",
+  invoice: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f23",
 };
 
 export const measureIds = {
@@ -99,6 +101,44 @@ export const businessFunction = (overrides: Partial<BusinessFunction> = {}): Bus
 export const sreFunction = (): BusinessFunction =>
   businessFunction({ id: functionIds.sre, name: "Keep the site up", slug: "keep-the-site-up", deliverableTypes: [], commitment: null });
 
+/**
+ * The same function, with one trait answered the other way.
+ *
+ * A test flips one answer and holds the rest of the function equal, which proves the screen reads that
+ * trait and nothing else about the function.
+ */
+export const withTrait = (fn: BusinessFunction, trait: TraitName, yes: boolean): BusinessFunction => ({ ...fn, traits: { ...fn.traits, [trait]: yes } });
+
+/** A type a function tracks and never sends out: one invoice is chased until it is paid, and nobody looks at it. */
+export const invoiceType = (): DeliverableType =>
+  deliverableType({ id: typeIds.invoice, businessFunctionId: functionIds.invoices, key: "invoice", label: "Invoice", completedBy: null, isDeliverable: false });
+
+/** A function with the four case answers: hundreds of alike work items, each waiting on somebody outside, and nothing reviewed. */
+export const caseFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction =>
+  businessFunction({
+    id: functionIds.invoices,
+    name: "Collect what we are owed",
+    slug: "collect-what-we-are-owed",
+    solutionKey: "order-to-cash",
+    traits: { reviewableOutput: false, owedToAPerson: true, hasStages: true, waitsOutside: true, hasWindow: false, hasArms: false, manyInstances: true },
+    deliverableTypes: [invoiceType()],
+    commitment: null,
+    ...overrides,
+  });
+
+/** One invoice, which the customer's accounts payable team has held since 20 October 2026. */
+export const invoice = (overrides: Partial<Case> = {}): Case =>
+  caseRow({
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35",
+    identifier: "CASH-114",
+    title: "Invoice 2041 to Trellis Foods",
+    businessFunctionId: functionIds.invoices,
+    deliverableTypeId: typeIds.invoice,
+    enteredStageAt: "2026-10-21T09:00:00.000Z",
+    blockers: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", cause: "Trellis Foods accounts payable", detail: "They have the invoice.", since: "2026-10-20T09:00:00.000Z", resolvedAt: null, createdBy: null }],
+    ...overrides,
+  });
+
 export const deliverable = (overrides: Partial<Case> = {}): Case =>
   caseRow({
     id: deliverableCaseId,
@@ -175,6 +215,10 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     startingWork: { asks: [], connections: [{ key: "youtube", provider: "youtube", label: "YouTube", required: true, purpose: "Upload, schedule, comments", signInUrl: "" }], begins: [] },
     ...overrides,
   }) as Solution;
+
+/** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
+export const otherSolution = (key: string): Solution =>
+  solution({ key, identity: { name: key, oneLine: "", forWho: "", variables: [] }, reports: [], stopsAt: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
 
 export const measure = (overrides: Partial<Measure> = {}): Measure => ({
   id: measureIds.views,
@@ -271,7 +315,8 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/cases?status=all`), body: { items } },
     { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()] } },
     { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
-    { path: api("/solutions/run-a-youtube-channel"), body: solution() },
+    // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
+    ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution() : otherSolution(key) })),
     // One pair of routes per function: the tiles of one function never read another function's numbers.
     ...functions.flatMap((fn) => [
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },

@@ -10,6 +10,7 @@ import { useApproval, useApproveApproval, useRequestRevision } from "@/lib/api/a
 import { useCase, useCaseEvents } from "@/lib/api/cases";
 import { useSolution } from "@/lib/api/solutions";
 import { useTeamWork } from "@/lib/team-work";
+import { reviewsItsOutput } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -38,13 +39,17 @@ function signedOff(chain: readonly WaitingApprovalStep[]): WaitingApprovalStep[]
  * The deliverable is the object on the screen. The video plays. Beside it: what it is, who signed it off,
  * what changed, which slot it takes, and the numbers it moves. The link to the work behind it sits at the
  * bottom, small. Two buttons: approve, and ask for a change.
+ *
+ * The screen exists only for a function that reviews its output. For every other function it names the work
+ * item instead, because there is nothing on it to look at.
  */
 export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
   const company = useCompany();
   const t = useTranslations("review");
   const item = useCase(company.id, caseId);
   const events = useCaseEvents(company.id, caseId);
-  const { functions, queue, types } = useTeamWork(company.id);
+  // The function's traits decide whether this screen exists, so the page waits for the function list too.
+  const { functions, queue, types, isPending: workPending } = useTeamWork(company.id);
   const media = useDeliverableMedia(company.id);
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
@@ -57,7 +62,7 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
   const approve = useApproveApproval(company.id);
   const revise = useRequestRevision(company.id);
 
-  if (item.isPending) {
+  if (item.isPending || workPending) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} />
@@ -75,6 +80,20 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
   }
 
   const work: Case = item.data;
+
+  // The function says whether a person looks at its output. A person chases one invoice and never looks at it.
+  if (!reviewsItsOutput(fn)) {
+    return (
+      <PageContainer>
+        <PageHeader title={t("title")} crumbs={[{ label: work.title }]} />
+        <EmptyState icon={FileVideo} title={t("nothingReviewed")} description={t("nothingReviewedDetail", { title: work.title })} />
+        <Link href={`/c/${company.slug}/cases/${work.id}`} className="text-[12px] text-primary hover:underline">
+          {t("openTheWorkItem")}
+        </Link>
+      </PageContainer>
+    );
+  }
+
   const type = work.deliverableTypeId ? types.get(work.deliverableTypeId) : undefined;
   const artifact = media.of(work);
   const changed = (events.data?.items ?? []).filter((event) => event.kind === "note" || event.kind === "transitioned").slice(0, EVENTS_SHOWN);

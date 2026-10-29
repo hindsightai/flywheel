@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { api, company, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { assetId, deliverable, sreFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
+import { assetId, businessFunction, deliverable, sreFunction, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { PublishedWorkPage } from "./published-work-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
@@ -34,9 +34,32 @@ describe("PublishedWorkPage", () => {
   });
 
   /** Spec section 3: do not render an empty gallery for a team that was never going to fill one. */
-  it("says the team produces no deliverable rather than drawing an empty grid", async () => {
+  it("says the team has no gallery rather than drawing an empty grid", async () => {
     render({ functions: [sreFunction()], cases: [] });
-    expect(await screen.findByText("This team produces no deliverable")).toBeInTheDocument();
+    expect(await screen.findByText("This team has no gallery")).toBeInTheDocument();
+    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  /** The function still declares a short video type, so only `reviewableOutput` can take the gallery away. */
+  it("has no gallery for a function that reviews no output", async () => {
+    render({ functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
+    expect(await screen.findByText("This team has no gallery")).toBeInTheDocument();
+    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  it("draws the gallery for the same function once it reviews its output", async () => {
+    render({ functions: [withTrait(businessFunction(), "reviewableOutput", true)] });
+    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("work-table")).toBeNull();
+  });
+
+  /** Decision 4: hundreds, all alike, are one row each. The item's own page is the same page either way. */
+  it("renders a table of rows for a function with hundreds of alike work items", async () => {
+    render({ functions: [withTrait(businessFunction(), "manyInstances", true)] });
+    const table = await screen.findByTestId("work-table");
+    expect(within(table).getAllByTestId("work-row")).toHaveLength(1);
+    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/cases/${deliverable().id}`);
+    expect(within(table).getByText("Short video")).toBeInTheDocument();
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
   });
 

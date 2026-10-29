@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import type { BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
 import { useCases } from "@/lib/api/cases";
 import { useBusinessFunctions, useTeams, useWaiting } from "@/lib/api/teams";
+import { reviewsItsOutput, showsGallery } from "@/lib/traits";
 
 /** Every type the company's functions declare, by id. What tells a deliverable from a work product. */
 export type TypeIndex = Map<string, DeliverableType>;
@@ -21,6 +22,14 @@ export function indexTypes(functions: readonly BusinessFunction[]): TypeIndex {
  * no type, or with a type the function only tracks, is a work product. No screen judges this for itself.
  */
 export const isDeliverable = (item: Case, types: TypeIndex): boolean => item.deliverableTypeId !== null && types.get(item.deliverableTypeId)?.isDeliverable === true;
+
+/**
+ * Is there something to look at on this work item?
+ *
+ * Two answers, and both must be yes. The function says whether a person looks at its output; the type says
+ * whether the item leaves the company. One invoice has a type and no picture, so the trait decides.
+ */
+export const isReviewable = (item: Case, types: TypeIndex, fn: BusinessFunction | null): boolean => isDeliverable(item, types) && reviewsItsOutput(fn);
 
 /** A deliverable that is finished. The gallery holds these and nothing else. */
 export const isPublished = (item: Case, types: TypeIndex): boolean => isDeliverable(item, types) && item.status === "resolved";
@@ -70,8 +79,8 @@ export interface TeamWork {
   publishedThisWeek: Case[];
   runningCount: number;
   pausedFunctions: BusinessFunction[];
-  /** False when no function in the team declares a deliverable type. The rail then drops Published work. */
-  hasDeliverableType: boolean;
+  /** False when no function in the team reviews its output and declares a type that leaves the company. The rail then drops Published work. */
+  showsGallery: boolean;
 }
 
 /** Split the company's work by team. Pure, so the dashboard and the rail read the same numbers. */
@@ -99,7 +108,7 @@ export function splitByTeam(input: { teams: readonly Team[]; functions: readonly
       publishedThisWeek: publishedSince(items, types, now),
       runningCount: own.filter((fn) => fn.status === "running").length,
       pausedFunctions: own.filter((fn) => fn.status === "paused"),
-      hasDeliverableType: own.some((fn) => fn.deliverableTypes.some((type) => type.isDeliverable)),
+      showsGallery: own.some(showsGallery),
     };
   });
 }

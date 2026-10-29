@@ -2,12 +2,13 @@
 
 import { CircleAlert, Clock, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, Case, WaitingItem } from "@hindsight-os/shared";
+import type { BusinessFunction, Case } from "@hindsight-os/shared";
 import { Button, SectionLabel, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useMe } from "@/lib/api/me";
 import { useRoutines } from "@/lib/api/routines";
-import { isDeliverable, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { isReviewable, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -17,7 +18,8 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
-import { WaitingCard } from "@/components/teams/waiting-card";
+import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
+import { WorkTable } from "@/components/teams/work-table";
 
 const WAITING_ON_THE_DASHBOARD = 4;
 const PUBLISHED_ON_THE_DASHBOARD = 5;
@@ -32,6 +34,8 @@ const PUBLISHED_ON_THE_DASHBOARD = 5;
 export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("teams");
+  // The queue's own words, so one row asks for the same thing here as it does on the queue screen.
+  const tw = useTranslations("waiting");
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const routines = useRoutines(company.id);
@@ -69,9 +73,14 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   }
 
   const approver = me.data?.user?.displayName ?? t("you");
-  const waitingItems = team.waiting.flatMap((group) => group.items.map((item) => ({ item, functionName: group.businessFunctionName })));
   const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
+  const waitingItems = team.waiting.flatMap((group) => group.items.map((item) => ({ item, functionName: group.businessFunctionName, fn: functionOf(group.businessFunctionId) })));
+  // A function that waits on somebody outside is read longest wait first.
+  const ordered = waitingItems.some((row) => waitsOutside(row.fn)) ? byWaitingTime(waitingItems, (row) => row.item.case) : waitingItems;
+  const waitingShown = ordered.slice(0, WAITING_ON_THE_DASHBOARD);
+  const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const teamRoutines = routines.data?.items ?? [];
+  const typeLabel = (item: Case) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
 
   return (
     <PageContainer>
@@ -107,10 +116,30 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         </SectionLabel>
         {waitingItems.length === 0 ? (
           <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
+        ) : waitingShown.some((row) => listsAsRows(row.fn)) ? (
+          <WorkTable
+            atLabel={t("waitingSince")}
+            rows={waitingShown.map((row) => ({
+              item: row.item.case,
+              href: waitingHref(company.slug, row.item, isReviewable(row.item.case, types, row.fn)),
+              functionName: row.functionName,
+              state: askLabel(row.item, tw),
+              waitingOn: waitsOutside(row.fn) ? waitingOn(row.item.case) : null,
+              at: waitingSince(row.item.case),
+            }))}
+          />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {waitingItems.slice(0, WAITING_ON_THE_DASHBOARD).map(({ item, functionName: name }: { item: WaitingItem; functionName: string | null }) => (
-              <WaitingCard key={item.case.id} slug={company.slug} item={item} functionName={name} artifact={media.of(item.case)} deliverable={isDeliverable(item.case, types)} />
+            {waitingShown.map((row) => (
+              <WaitingCard
+                key={row.item.case.id}
+                slug={company.slug}
+                item={row.item}
+                functionName={row.functionName}
+                artifact={media.of(row.item.case)}
+                reviewable={isReviewable(row.item.case, types, row.fn)}
+                waitingOn={waitsOutside(row.fn) ? waitingOn(row.item.case) : null}
+              />
             ))}
           </div>
         )}
@@ -136,7 +165,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         )}
       </section>
 
-      {team.hasDeliverableType ? (
+      {/* Absent, not empty: a team whose functions review no output was never going to fill a gallery. */}
+      {team.showsGallery ? (
         <section className="flex flex-col gap-3">
           <SectionLabel
             count={team.published.length}
@@ -150,10 +180,22 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </SectionLabel>
           {team.published.length === 0 ? (
             <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
+          ) : publishedShown.some((item: Case) => listsAsRows(functionOf(item.businessFunctionId))) ? (
+            <WorkTable
+              atLabel={t("publishedColumn")}
+              rows={publishedShown.map((item: Case) => ({
+                item,
+                href: `/c/${company.slug}/cases/${item.id}`,
+                functionName: functionOf(item.businessFunctionId)?.name ?? null,
+                state: typeLabel(item),
+                waitingOn: null,
+                at: item.resolvedAt ?? item.updatedAt,
+              }))}
+            />
           ) : (
             <>
               <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
-                {team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD).map((item: Case) => (
+                {publishedShown.map((item: Case) => (
                   <DeliverableCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.businessFunctionId)} artifact={media.of(item)} />
                 ))}
               </div>

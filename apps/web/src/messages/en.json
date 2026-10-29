@@ -3387,7 +3387,10 @@
     "openFunction": "Open the function",
     "causeWaiting": "{count, plural, one {1 work item waits for a person} other {# work items wait for a person}}",
     "causeWaitingDetail": "Nothing goes out until you answer. A slot that passes is never made up.",
-    "openQueue": "Open the queue"
+    "openQueue": "Open the queue",
+    "waitingSince": "Waiting since",
+    "publishedColumn": "Published",
+    "untyped": "No type"
   },
   "businessFunction": {
     "title": "Business function",
@@ -3452,7 +3455,8 @@
     "connections": "Connections",
     "noConnections": "This function needs no connection.",
     "openConnectors": "Connectors",
-    "you": "You"
+    "you": "You",
+    "publishedColumn": "Published"
   },
   "waiting": {
     "title": "Waiting on a person",
@@ -3466,7 +3470,10 @@
     "noChain": "Nobody has sent this for approval.",
     "verbDecide": "Decide",
     "verbDo": "Do it",
-    "verbReview": "Review"
+    "verbReview": "Review",
+    "waitsOn": "Waits on {who}",
+    "since": "since",
+    "waitingSince": "Waiting since"
   },
   "publishedWork": {
     "title": "Published work",
@@ -3478,7 +3485,11 @@
     "nothingPublished": "Nothing is published yet",
     "nothingPublishedDetail": "A deliverable appears here after you approve it.",
     "noDeliverableType": "This team produces no deliverable",
-    "noDeliverableTypeDetail": "Its functions declare no deliverable type, so there is no gallery to fill."
+    "noDeliverableTypeDetail": "Its functions declare no deliverable type, so there is no gallery to fill.",
+    "nothingToLookAt": "This team has no gallery",
+    "nothingToLookAtDetail": "No function here reviews its output and sends it out. Open the board to see the team's work.",
+    "publishedColumn": "Published",
+    "untyped": "No type"
   },
   "review": {
     "title": "Review",
@@ -3500,9 +3511,21 @@
     "sendTheChange": "Send it back",
     "nothingToDecide": "Nothing waits on you for this one.",
     "nothingToPlay": "Nothing is attached yet",
-    "nothingToPlayDetail": "{title} has no file to play. The team attaches one when it finishes the work."
+    "nothingToPlayDetail": "{title} has no file to play. The team attaches one when it finishes the work.",
+    "nothingReviewed": "Nothing here is reviewed",
+    "nothingReviewedDetail": "The function that owns {title} reviews no output. Open the work item to see where it is.",
+    "openTheWorkItem": "Open the work item"
   },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."
+  },
+  "workTable": {
+    "work": "Work",
+    "function": "Business function",
+    "state": "State",
+    "waitsOn": "Waits on",
+    "since": "since",
+    "noFunction": "No business function",
+    "nobodyNamed": "Nobody named"
   }
 }

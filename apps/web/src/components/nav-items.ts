@@ -111,8 +111,9 @@ export type TeamNavCount = "waiting" | "board" | "published";
  * One row under a team.
  *
  * Every team gets the same four rows, so the rows are data and the team supplies the path. A row is dropped
- * when the team has nothing to put behind it: `needsDeliverable` takes Published work away from a team whose
- * functions declare no deliverable type, which spec section 3 requires.
+ * when the traits say its page is absent: `needsGallery` takes Published work away from a team whose
+ * functions review no output, or declare no type that leaves the company. The rail hides such a page rather
+ * than linking to an empty one.
  */
 export interface TeamNavItem {
   /** Also the `nav.<id>` message key. */
@@ -122,15 +123,15 @@ export interface TeamNavItem {
   /** False for a row that opens a company-wide page. The board is the company's one board. */
   teamScoped: boolean;
   count: TeamNavCount | null;
-  /** True for a row the rail drops when no function in the team declares a deliverable type. */
-  needsDeliverable: boolean;
+  /** True for a row the rail drops when no function in the team draws a gallery. */
+  needsGallery: boolean;
 }
 
 export const TEAM_ITEMS: readonly TeamNavItem[] = [
-  { id: "teamDashboard", segment: "", teamScoped: true, count: null, needsDeliverable: false },
-  { id: "teamWaiting", segment: "waiting", teamScoped: true, count: "waiting", needsDeliverable: false },
-  { id: "teamBoard", segment: "cases", teamScoped: false, count: "board", needsDeliverable: false },
-  { id: "teamPublished", segment: "published", teamScoped: true, count: "published", needsDeliverable: true },
+  { id: "teamDashboard", segment: "", teamScoped: true, count: null, needsGallery: false },
+  { id: "teamWaiting", segment: "waiting", teamScoped: true, count: "waiting", needsGallery: false },
+  { id: "teamBoard", segment: "cases", teamScoped: false, count: "board", needsGallery: false },
+  { id: "teamPublished", segment: "published", teamScoped: true, count: "published", needsGallery: true },
 ];
 
 /** Pages with a route and a palette entry but no rail slot. Each is reached from the palette or from inside a page. */

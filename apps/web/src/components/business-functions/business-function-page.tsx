@@ -10,6 +10,7 @@ import { usePipeline } from "@/lib/api/cases";
 import { useMe } from "@/lib/api/me";
 import { useSolution } from "@/lib/api/solutions";
 import { isPublished, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
+import { listsAsRows, showsGallery } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -18,8 +19,9 @@ import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
-import { CommitmentLine, deliverableLabels } from "@/components/teams/function-card";
+import { CommitmentLine } from "@/components/teams/function-card";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
+import { WorkTable } from "@/components/teams/work-table";
 
 const DELIVERABLES_ON_THE_PAGE = 4;
 
@@ -30,8 +32,8 @@ const DELIVERABLES_ON_THE_PAGE = 4;
  * follows, its stages, its promise, and two columns: what it published on the left, who approves what and
  * what it is connected to on the right.
  *
- * The deliverables block is absent, not empty, for a function that declares no deliverable type. Zero is a
- * real answer: a function like that is judged by its numbers alone.
+ * The deliverables block is absent, not empty, for a function whose traits say there is nothing to look at.
+ * Zero is a real answer: a function like that is judged by its numbers alone.
  */
 export function BusinessFunctionPage({ functionSlug }: { functionSlug: string }) {
   const company = useCompany();
@@ -75,7 +77,6 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const products = workProductCounts(items, types, t("otherWork"));
   const approver = me.data?.user?.displayName ?? t("you");
   const platform = platformOf(solution.data);
-  const deliverables = deliverableLabels(fn);
   const teamAgents = (agents.data ?? []).filter((agent: Agent) => team?.team.agentIds.includes(agent.id));
 
   return (
@@ -149,8 +150,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
 
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="flex flex-col gap-4">
-          {/* Absent, not empty: a function that declares no deliverable type was never going to fill a gallery. */}
-          {deliverables.length > 0 ? (
+          {/* Absent, not empty: a function that reviews no output was never going to fill a gallery. */}
+          {showsGallery(fn) ? (
             <section className="flex flex-col gap-3">
               <SectionLabel
                 count={published.length}
@@ -166,6 +167,19 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               </SectionLabel>
               {published.length === 0 ? (
                 <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
+              ) : /* Hundreds, all alike, are one row each. */
+              listsAsRows(fn) ? (
+                <WorkTable
+                  atLabel={t("publishedColumn")}
+                  rows={published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Case) => ({
+                    item,
+                    href: `/c/${company.slug}/cases/${item.id}`,
+                    functionName: fn.name,
+                    state: (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("otherWork"),
+                    waitingOn: null,
+                    at: item.resolvedAt ?? item.updatedAt,
+                  }))}
+                />
               ) : (
                 <div className="grid gap-3 sm:grid-cols-4">
                   {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Case) => (

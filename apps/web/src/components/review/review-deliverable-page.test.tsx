@@ -4,7 +4,7 @@ import type { Approval } from "@hindsight-os/shared";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalId, assetId, deliverable, deliverableCaseId, teamRoutes, waitingGroup, waitingItem } from "@/components/teams/test-fixtures";
+import { approvalId, assetId, businessFunction, deliverable, deliverableCaseId, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { ReviewDeliverablePage } from "./review-deliverable-page";
 
 const at = "2026-10-28T09:00:00.000Z";
@@ -31,7 +31,7 @@ const approval = (): Approval & { tasks: unknown[]; comments: unknown[] } => ({
   comments: [],
 });
 
-const routes = () => [
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api("/me"), body: me() },
   { path: api(`/companies/${ids.company}/cases/${deliverableCaseId}`), body: deliverable({ status: "open", resolvedAt: null }) },
   { path: api(`/companies/${ids.company}/cases/${deliverableCaseId}/events`), body: { items: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa1", kind: "note", data: { body: "The closing line names 1913 on screen." }, actor: null, createdAt: at }] } },
@@ -39,11 +39,11 @@ const routes = () => [
   { path: api(`/companies/${ids.company}/approvals/${approvalId}`), body: approval() },
   { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/approve`), body: approval() },
   { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/request-revision`), body: approval() },
-  ...teamRoutes({ groups: [waitingGroup({ items: [waitingItem({ case: deliverable({ status: "open", resolvedAt: null }) })] })] }),
+  ...teamRoutes({ groups: [waitingGroup({ items: [waitingItem({ case: deliverable({ status: "open", resolvedAt: null }) })] })], ...extra }),
 ];
 
-const render = () => {
-  const calls = mockFetch(routes());
+const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
+  const calls = mockFetch(routes(extra));
   renderWithProviders(<ReviewDeliverablePage caseId={deliverableCaseId} />, { company: company() });
   return calls;
 };
@@ -93,6 +93,20 @@ describe("ReviewDeliverablePage", () => {
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/request-revision"))).toBe(true));
     const sent = calls.find((call) => call.url.endsWith("/request-revision"));
     expect(sent?.body).toEqual({ decisionNote: "Cut beat 6." });
+  });
+
+  /**
+   * Decision 2: a function that reviews no output has no review screen.
+   *
+   * The work item and its file are the same as in every test above. Only the trait changes, and the screen
+   * sends the person to the work item rather than drawing a player and two buttons.
+   */
+  it("has no review screen for a function that reviews no output", async () => {
+    render({ functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
+    expect(await screen.findByText("Nothing here is reviewed")).toBeInTheDocument();
+    expect(screen.queryByTestId("deliverable-video")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the work item" })).toHaveAttribute("href", `/c/acme/cases/${deliverableCaseId}`);
   });
 
   it("shows the whole chain, so one step reads differently from three", async () => {

@@ -2,7 +2,24 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, functionIds, kpi, kpiIds, kpiReading, measureIds, sreFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
+import {
+  businessFunction,
+  caseFunction,
+  deliverable,
+  functionIds,
+  invoice,
+  kpi,
+  kpiIds,
+  kpiReading,
+  measureIds,
+  sreFunction,
+  teamIds,
+  teamRoutes,
+  waitingGroup,
+  waitingItem,
+  withTrait,
+  workProduct,
+} from "@/components/teams/test-fixtures";
 import { TeamDashboard } from "./team-dashboard";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -102,5 +119,33 @@ describe("TeamDashboard", () => {
     render({ functions: [sreFunction()], cases: [] });
     expect(await screen.findByText("Keep the site up")).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
+  });
+
+  /** The same function and the same short video type. Only `reviewableOutput` takes the gallery away. */
+  it("leaves the gallery out for a function that reviews no output, and keeps it for one that does", async () => {
+    render({ functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
+    expect(await screen.findByTestId("function-card")).toBeInTheDocument();
+    expect(screen.queryByText("Published work")).toBeNull();
+    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  /** Decision 4: hundreds, all alike, are one row each. */
+  it("lists what waits on the person as rows for a function with hundreds of alike work items", async () => {
+    render({
+      functions: [caseFunction()],
+      cases: [invoice()],
+      groups: [
+        waitingGroup({
+          businessFunctionId: functionIds.invoices,
+          businessFunctionName: "Collect what we are owed",
+          businessFunctionSlug: "collect-what-we-are-owed",
+          teamId: teamIds.video,
+          items: [waitingItem({ case: invoice(), chain: [] })],
+        }),
+      ],
+    });
+    const table = await screen.findByTestId("work-table");
+    expect(within(table).getByText("Trellis Foods accounts payable")).toBeInTheDocument();
+    expect(screen.queryByTestId("waiting-card")).toBeNull();
   });
 });

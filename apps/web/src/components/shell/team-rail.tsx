@@ -58,7 +58,8 @@ function statusDotClass(work: TeamWork): string {
 function TeamBlock({ slug, work, pathname }: { slug: string; work: TeamWork; pathname: string }) {
   const t = useTranslations("nav");
   const counts: Record<TeamNavCount, number> = { waiting: work.waitingCount, board: work.boardCount, published: work.published.length };
-  const rows = TEAM_ITEMS.filter((item) => !item.needsDeliverable || work.hasDeliverableType);
+  // The rail hides a page the traits say is absent. A function that reviews no output fills no gallery.
+  const rows = TEAM_ITEMS.filter((item) => !item.needsGallery || work.showsGallery);
   const teamPath = teamHref(slug, work.team.slug);
 
   return (

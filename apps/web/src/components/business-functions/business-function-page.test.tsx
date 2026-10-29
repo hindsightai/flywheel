@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { deliverable, sreFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, sreFunction, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -54,5 +54,21 @@ describe("BusinessFunctionPage", () => {
     expect(await screen.findByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
     expect(screen.getByText("Work products")).toBeInTheDocument();
+  });
+
+  /** The same function and the same short video type. Only `reviewableOutput` takes the block away. */
+  it("leaves the deliverables block out for a function that reviews no output", async () => {
+    render("generated-genius-ai", { functions: [withTrait(businessFunction(), "reviewableOutput", false)] });
+    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    expect(screen.queryByText("Published work")).toBeNull();
+    expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  /** Decision 4: hundreds, all alike, are one row each. The item's own page is the same page either way. */
+  it("lists the published work as rows for a function with hundreds of alike work items", async () => {
+    render("generated-genius-ai", { functions: [withTrait(businessFunction(), "manyInstances", true)] });
+    const table = await screen.findByTestId("work-table");
+    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/cases/${deliverable().id}`);
+    expect(screen.queryByTestId("deliverable-card")).toBeNull();
   });
 });

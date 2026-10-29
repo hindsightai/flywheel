@@ -5,7 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { businessFunction, sreFunction, teamRoutes } from "@/components/teams/test-fixtures";
+import { businessFunction, sreFunction, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -88,6 +88,43 @@ describe("Sidebar", () => {
     const nav = screen.getByRole("navigation", { name: "Navigation" });
     expect(await within(nav).findByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Published work" })).toBeNull();
+  });
+
+  /**
+   * Task 2.3: the rail hides a page the traits say is absent.
+   *
+   * The function still declares a short video type, so only `reviewableOutput` can take the row away. The
+   * function beside it answers the same question yes and keeps its row.
+   */
+  it("drops Published work when the function reviews no output", async () => {
+    const reviewsNothing = withTrait(businessFunction(), "reviewableOutput", false);
+    mockFetch([
+      ...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)),
+      { path: api(`/companies/${company().id}/business-functions`), body: { items: [reviewsNothing] } },
+    ]);
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(nav).findByRole("link", { name: /Generated Genius AI/ })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: /Published work/ })).toBeNull();
+    // The type still leaves the company, so the trait is the only reason the row is gone.
+    expect(reviewsNothing.deliverableTypes.some((type) => type.isDeliverable)).toBe(true);
+  });
+
+  it("keeps Published work for a function that reviews its output", async () => {
+    mockFetch(routes());
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(nav).findByRole("link", { name: /Published work/ })).toHaveAttribute("href", "/c/acme/teams/video-production/published");
   });
 
   it("marks a paused function in the rail", async () => {
