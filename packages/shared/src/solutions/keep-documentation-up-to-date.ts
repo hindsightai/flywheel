@@ -250,8 +250,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "code", provider: "github", label: "GitHub", required: true, purpose: "Read the merged changes, the releases and the open documentation issues.", signInUrl: "https://github.com" },
-      { key: "docs-site", provider: "docs-site", label: "Your documentation site", required: true, purpose: "Publish the rewritten page. Pick the tool the site runs on.", signInUrl: "" },
+      { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", options: [{ provider: "github", label: "GitHub", signInUrl: "https://github.com" }] },
+      { key: "docs-site", label: "Your documentation site", purpose: "Publish the rewritten page. Pick the tool the site runs on.", options: [{ provider: "docs-site", label: "Your documentation site", signInUrl: "" }] },
     ],
     begins: [
       {

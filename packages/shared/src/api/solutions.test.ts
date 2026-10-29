@@ -43,7 +43,10 @@ describe("the solution schema", () => {
       (s: Record<string, unknown>) => ((s.routines as { ownerRole: string }[])[0]!.ownerRole = "nobody"),
       (s: Record<string, unknown>) => ((s.skills as { roles: string[] }[])[0]!.roles = ["nobody"]),
       (s: Record<string, unknown>) => ((s.documents as { writtenByRoles: string[] }[])[0]!.writtenByRoles = ["nobody"]),
-      (s: Record<string, unknown>) => (((s.startingWork as { begins: { ownerRole: string }[] }).begins[0]!.ownerRole = "nobody")),
+      // The YouTube channel declares no work that begins alone, so this one supplies the entry it breaks.
+      (s: Record<string, unknown>) => {
+        (s.startingWork as { begins: unknown[] }).begins = [{ key: "read-the-room", title: "Read the room", ownerRole: "nobody", instruction: "Look around." }];
+      },
     ]) {
       const solution = base();
       break_(solution);

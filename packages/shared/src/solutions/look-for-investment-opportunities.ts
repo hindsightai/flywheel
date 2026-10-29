@@ -273,9 +273,9 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "memo-store", provider: "notion", label: "A document store", required: true, purpose: "Hold the memos and the rules.", signInUrl: "https://notion.so" },
-      { key: "email", provider: "gmail", label: "Email", required: false, purpose: "Send the memo to the people who read it.", signInUrl: "https://mail.google.com" },
-      { key: "data-source", provider: "market-data", label: "A company data source", required: false, purpose: "Read company and funding records. Pick one.", signInUrl: "" },
+      { key: "memo-store", label: "A document store", purpose: "Hold the memos and the rules.", options: [{ provider: "notion", label: "A document store", signInUrl: "https://notion.so" }] },
+      { key: "email", label: "Email", purpose: "Send the memo to the people who read it.", required: false, options: [{ provider: "gmail", label: "Email", signInUrl: "https://mail.google.com" }] },
+      { key: "data-source", label: "A company data source", purpose: "Read company and funding records. Pick one.", required: false, options: [{ provider: "market-data", label: "A company data source", signInUrl: "" }] },
     ],
     begins: [
       {

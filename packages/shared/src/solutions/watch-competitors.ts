@@ -238,8 +238,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "where-sellers-read", provider: "slack", label: "Where sellers read", required: true, purpose: "Publish the card where the people who sell will see it.", signInUrl: "https://slack.com/signin" },
-      { key: "card-store", provider: "notion", label: "A document store", required: true, purpose: "Hold the cards, one per competitor.", signInUrl: "https://notion.so" },
+      { key: "where-sellers-read", label: "Where sellers read", purpose: "Publish the card where the people who sell will see it.", options: [{ provider: "slack", label: "Where sellers read", signInUrl: "https://slack.com/signin" }] },
+      { key: "card-store", label: "A document store", purpose: "Hold the cards, one per competitor.", options: [{ provider: "notion", label: "A document store", signInUrl: "https://notion.so" }] },
     ],
     begins: [
       {

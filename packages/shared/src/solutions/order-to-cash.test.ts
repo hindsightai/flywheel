@@ -118,7 +118,7 @@ describe("order to cash", () => {
     expect(asks.map((ask) => ask.key)).toEqual(["vendor-portal-sign-in"]);
     expect(asks[0]?.ask.verb).toBe("do");
     expect(asks.filter((ask) => ask.blocks)).toEqual([]);
-    expect(connections.map((connection) => [connection.provider, connection.required])).toEqual([
+    expect(connections.map((connection) => [connection.key, connection.required])).toEqual([
       ["crm", true],
       ["email", true],
       ["bank", true],

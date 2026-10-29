@@ -62,12 +62,18 @@ const definition: SolutionInput = {
   /** The same type as TRACKS: the function tracks a video and the video is what leaves the company. */
   produces: [{ key: "short-video", label: "Short video", completedBy: "publish", maxBytes: 262_144_000 }],
   behavesLike: "artifact",
+  /*
+   * One video, start to finish, as the live channel runs it.
+   *
+   * Four stages and not five: the review is a review step on the build, not a stage of its own. The editor
+   * whose turn it is writes the script and then builds it, and the producer reviews the script before anybody
+   * builds, because a problem found after the build costs a full re-render.
+   */
   steps: [
-    { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims, with a source for each one.", next: ["script"] },
-    { key: "script", name: "Script", ownerRole: "producer", description: "The hook and the narration, approved before anybody builds.", next: ["build"] },
-    { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render.", next: ["review"] },
-    { key: "review", name: "Review", ownerRole: "reviewer", description: "Watched end to end against the style rules.", next: ["scheduled"] },
-    { key: "scheduled", name: "Scheduled", ownerRole: "publisher", description: "Uploaded and waiting for its slot.", next: [] },
+    { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims about the real world, with a source for each one.", next: ["script"] },
+    { key: "script", name: "Script", ownerRole: "editor", description: "The hook and the narration. The Producer reviews it before anybody builds.", next: ["build"] },
+    { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render. The Reviewer watches it, then the Producer.", next: ["upload"] },
+    { key: "upload", name: "Upload", ownerRole: "publisher", description: "Uploaded and scheduled for its slot.", next: [] },
   ],
   promises: { kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 },
   /**
@@ -80,6 +86,53 @@ const definition: SolutionInput = {
    * Each line names that page. The server records `browser` only while the agent's browser is on that origin,
    * and records `agent` otherwise.
    */
+  /*
+   * The four ways this channel works, as the discovery screen shows them.
+   *
+   * A person switches one off and the team is smaller. Making the video is required: a channel that makes no
+   * video is not this process. The Producer leads and is hired whatever is switched off.
+   */
+  /*
+   * The two things this channel makes.
+   *
+   * A strategy is a line of output, not a step inside one. The live channel publishes shorts every day and has
+   * the weekly explainer paused, which is why long form ships switched off: that is the channel as it runs.
+   *
+   * Both use the same five people, so switching long form on hires nobody. What it changes is the work: the
+   * weekly explainer routine runs, and the channel publishes an explainer as well as the shorts.
+   *
+   * Either one can be switched off and neither is required, but a channel that makes neither is not a channel,
+   * so the pick refuses a choice that leaves nothing on.
+   */
+  strategies: [
+    {
+      key: "shorts",
+      name: "YouTube Shorts production",
+      description: "A short video every slot, from topic to published, on the cadence the channel promises.",
+      roles: ["researcher", "editor", "reviewer", "publisher"],
+      routines: ["daily-shorts-start"],
+      output: "4 shorts a day",
+      // Four slots a day: about 120 a month.
+      producesPerMonth: 120,
+    },
+    {
+      key: "long-form",
+      name: "Long form video production",
+      description: "One explainer a week: a longer script, a longer build, and a review against the same style rules.",
+      roles: ["researcher", "editor", "reviewer", "publisher"],
+      routines: ["weekly-explainer"],
+      output: "1 explainer a week",
+      producesPerMonth: 4,
+      // Paused on the live channel, so it ships off and the person turns it on when they want it.
+      on: false,
+    },
+  ],
+  outputs: [
+    { label: "published videos", detail: "On the cadence the channel promises, each one approved before it goes out", countsAssets: true },
+    { label: "Daily report", detail: "What published, what the numbers did, and what is in the way" },
+    { label: "Weekly direction", detail: "What worked, what did not, and the plan for next week" },
+  ],
+  firstOutputWithin: "within 26 hours",
   reports: [
     { name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
     { name: "Average percent watched", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "percent" },
@@ -317,36 +370,49 @@ const definition: SolutionInput = {
       template: ["# Targets", "", "- Cadence:", "- Slot times:", "- Work in progress cap:", "- Status:", "- Budget:", ""].join("\n"),
     },
   ],
+  /*
+   * Two things, and only two, because only two need a person.
+   *
+   * `new-channel/SKILL.md` in the live company is explicit: "Creating the channel, its handle and its
+   * verification are not board steps." An agent with the seller browser and the vault makes the channel as a
+   * Brand Account under the business Google login. The video engine and `imagegen` are already on the media
+   * runner, so there is nothing to connect for them either.
+   *
+   * What is left is the one credential nobody but a person can supply, and the one answer nobody but a person
+   * has.
+   */
   startingWork: {
     asks: [
       {
         key: "what-the-channel-is-about",
         title: "What should this channel be about?",
-        detail: "The subject, who it is for, and the format. Everything the team makes comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say what this channel should be about: the subject, who it is for, and whether it is Shorts, long form, or both.", confirmLabel: "Save the answer" },
+        detail: "The subject, who it is for, and whether it is Shorts, long form or both. Everything the team makes comes from this answer, so nothing starts until it is here.",
+        /*
+         * A decide, not a do. The person says what they want in their own words, and the options are the help
+         * on offer when they are not sure. Nothing is researched before they answer.
+         */
+        ask: {
+          verb: "decide",
+          options: [
+            { key: "research-it", label: "Research it for me", detail: "The Researcher finds what is being searched for, what is winning on comparable channels, and what nobody covers well. It comes back with a ranked list and the evidence for each one." },
+            { key: "ask-me-questions", label: "Ask me questions", detail: "The Producer asks a few questions about what you know and what you want, and writes the answer from what you say." },
+            { key: "copy-a-channel", label: "Copy a channel I like", detail: "Name a channel. The Researcher reads what it does, says what makes it work, and proposes a version of it that is yours." },
+          ],
+        },
         blocks: true,
-      },
-      {
-        key: "verify-a-phone-number",
-        title: "Verify your phone number on YouTube",
-        detail: "YouTube will not let the channel upload a long video or a custom thumbnail until a phone number is verified. No agent can do this.",
-        ask: { verb: "do", instruction: "Open youtube.com/verify_phone_number and verify a phone number on the channel's account.", confirmLabel: "I verified it" },
       },
     ],
     connections: [
-      { key: "youtube", provider: "youtube", label: "YouTube", purpose: "Upload the video, schedule it for its slot, and read the comments.", signInUrl: "https://studio.youtube.com" },
-      { key: "youtube-studio", provider: "youtube-studio", label: "YouTube Studio", purpose: "Read video views, average percent watched and engaged views.", signInUrl: "https://studio.youtube.com" },
-      { key: "video-builder", provider: "video-builder", label: "A video build tool", purpose: "Make the narration, the images, the motion and the render. Pick one.", signInUrl: "" },
-      { key: "file-store", provider: "file-store", label: "A file store", purpose: "Hold the finished video until it is published.", signInUrl: "" },
-    ],
-    begins: [
       {
-        key: "read-existing-connections",
-        title: "Read what this company already pays for",
-        ownerRole: "producer",
-        instruction: "List the connectors this company has already connected. Say which of them could build or hold a video, so the tool question offers what the company already pays for first.",
+        key: "google",
+        // The capability, in two words. The work item's title is "Connect " and this, so a sentence here reads
+        // as "Connect The Google account the channel lives under". The sentence belongs in `purpose`.
+        label: "Google",
+        purpose: "The channel lives under this login. The team creates it as a Brand Account, uploads to it, and reads its numbers.",
+        options: [{ provider: "youtube", label: "Google", signInUrl: "https://accounts.google.com" }],
       },
     ],
+    begins: [],
   },
 };
 

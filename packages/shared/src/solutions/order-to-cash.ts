@@ -238,10 +238,10 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "crm", provider: "crm", label: "Your CRM", required: true, purpose: "Watch for deals that closed.", signInUrl: "" },
-      { key: "email", provider: "email", label: "Email", required: true, purpose: "Send the invoice and chase it.", signInUrl: "" },
-      { key: "bank", provider: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived. Nothing else may set a payment date.", signInUrl: "" },
-      { key: "accounting", provider: "accounting", label: "Your accounting system", required: false, purpose: "File the invoice.", signInUrl: "" },
+      { key: "crm", label: "Your CRM", purpose: "Watch for deals that closed.", options: [{ provider: "crm", label: "Your CRM", signInUrl: "" }] },
+      { key: "email", label: "Email", purpose: "Send the invoice and chase it.", options: [{ provider: "email", label: "Email", signInUrl: "" }] },
+      { key: "bank", label: "Your bank", purpose: "Confirm the money arrived. Nothing else may set a payment date.", options: [{ provider: "bank", label: "Your bank", signInUrl: "" }] },
+      { key: "accounting", label: "Your accounting system", purpose: "File the invoice.", required: false, options: [{ provider: "accounting", label: "Your accounting system", signInUrl: "" }] },
     ],
     begins: [
       {

@@ -80,13 +80,18 @@ describe("run a YouTube channel", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.promises).toMatchObject({ kind: "clock_slot", times: ["08:00", "11:00", "14:00", "18:00"], timezone: "America/Chicago", wipCap: 8 });
   });
 
-  it("runs five steps, each owned by one role, ending at scheduled", () => {
+  /**
+   * The live channel's pipeline, from `channel-playbook/channels.md`: "One video, start to finish".
+   *
+   * Four stages, not five. The review is a review step on the build rather than a stage, and the editor whose
+   * turn it is writes the script as well as building it.
+   */
+  it("runs the four stages of one video, each owned by one role, ending at upload", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.steps.map((step) => [step.key, step.ownerRole])).toEqual([
       ["fact-sheet", "researcher"],
-      ["script", "producer"],
+      ["script", "editor"],
       ["build", "editor"],
-      ["review", "reviewer"],
-      ["scheduled", "publisher"],
+      ["upload", "publisher"],
     ]);
     expect(RUN_A_YOUTUBE_CHANNEL.steps.at(-1)?.next).toEqual([]);
   });
@@ -100,13 +105,21 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("targets")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
   });
 
-  it("asks a person two questions, needs four connections, and can begin one piece of work alone", () => {
+  /**
+   * Two pieces of setup, because only two need a person.
+   *
+   * `new-channel/SKILL.md` on the live company: "Creating the channel, its handle and its verification are not
+   * board steps." An agent with the seller browser and the vault makes the channel under the business Google
+   * login, and the video engine is already on the media runner. So the person signs in once and says what the
+   * channel is about.
+   */
+  it("asks a person one question and needs one account signed in", () => {
     const { asks, connections, begins } = RUN_A_YOUTUBE_CHANNEL.startingWork;
-    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about", "verify-a-phone-number"]);
-    expect(asks.filter((ask) => ask.blocks)).toHaveLength(1);
-    expect(connections.map((connection) => connection.provider)).toEqual(["youtube", "youtube-studio", "video-builder", "file-store"]);
-    expect(connections.every((connection) => connection.required)).toBe(true);
-    expect(begins.map((begin) => begin.ownerRole)).toEqual(["producer"]);
+    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about"]);
+    expect(asks[0]?.blocks).toBe(true);
+    expect(connections.map((connection) => connection.key)).toEqual(["google"]);
+    expect(connections[0]?.options.map((option) => option.signInUrl)).toEqual(["https://accounts.google.com"]);
+    expect(begins).toEqual([]);
   });
 
   it("reads three numbers from a page, and stops at three acts", () => {

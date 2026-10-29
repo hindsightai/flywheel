@@ -228,7 +228,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "sender", provider: "newsletter-sender", label: "Your sending tool", required: true, purpose: "Send the issue to the list and read the open rate. Pick one.", signInUrl: "" },
+      { key: "sender", label: "Your sending tool", purpose: "Send the issue to the list and read the open rate. Pick one.", options: [{ provider: "newsletter-sender", label: "Your sending tool", signInUrl: "" }] },
     ],
     begins: [
       {

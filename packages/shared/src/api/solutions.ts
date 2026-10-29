@@ -56,8 +56,10 @@ export const SolutionVariable = z.string().regex(/^[a-z][a-z0-9_]*$/, "Use lower
  * The catalog screen filters on it. These six are the chips the catalog mock draws. A seventh is one more
  * value here and one more chip there, so the set is named rather than free text: a typo in a category would
  * put a card behind a chip nobody can press.
+ *
+ * The order is the order the pills are drawn, which is the order `specs/mocks/catalog.html` draws them.
  */
-export const SOLUTION_CATEGORIES = ["marketing", "support", "finance", "people", "sales", "research"] as const;
+export const SOLUTION_CATEGORIES = ["marketing", "sales", "support", "finance", "people", "research"] as const;
 export const SolutionCategory = z.enum(SOLUTION_CATEGORIES);
 export type SolutionCategory = z.infer<typeof SolutionCategory>;
 
@@ -111,6 +113,81 @@ export const SolutionStep = z
   })
   .meta({ id: "SolutionStep" });
 export type SolutionStep = z.infer<typeof SolutionStep>;
+
+/**
+ * What a person gets in a month, as the discovery screen lists it.
+ *
+ * A line with `countsAssets` carries the number the strategies add up to, so switching one off changes the
+ * figure rather than leaving a promise the team will not keep.
+ */
+export const SolutionOutput = z
+  .object({
+    label: z.string().min(1).max(120),
+    detail: z.string().max(240).default(""),
+    /** This line's number is the monthly production of whatever is switched on. */
+    countsAssets: z.boolean().default(false),
+  })
+  .meta({ id: "SolutionOutput" });
+export type SolutionOutput = z.infer<typeof SolutionOutput>;
+
+/**
+ * What one agent costs a month, in cents.
+ *
+ * One number for the product rather than a figure per solution: the discovery screen multiplies it by the
+ * team the person just shaped, so a bigger team reads as a bigger bill before they commit.
+ */
+export const COST_PER_AGENT_CENTS = 2000;
+
+// ---- STRATEGIES ----
+
+/**
+ * One way this process works, which a person can switch off before they pick it.
+ *
+ * The discovery screen is where somebody decides what they are buying, so it shows the strategies with a toggle
+ * on each and a live count: four of four strategies, six agents. Switching one off hires fewer agents and
+ * produces less, and the screen says so before the pick rather than after.
+ *
+ * A strategy names the roles it needs. The roles themselves stay in ROLES, so one role serving two strategies is
+ * hired once.
+ */
+export const SolutionStrategyItem = z
+  .object({
+    label: z.string().min(1).max(120),
+    output: z.string().min(1).max(120),
+    /** How many things it publishes in a month, when they can be counted. Null for work nobody counts that way. */
+    producesPerMonth: z.number().int().nonnegative().nullable().default(null),
+  })
+  .meta({ id: "SolutionStrategyItem" });
+export type SolutionStrategyItem = z.infer<typeof SolutionStrategyItem>;
+
+export const SolutionStrategy = z
+  .object({
+    key: Slug,
+    name: z.string().min(1).max(120),
+    description: z.string().min(1).max(400),
+    /** The roles this strategy needs, by their key in ROLES. Several strategies may need the same role. */
+    roles: z.array(Slug).min(1).max(10),
+    /**
+     * The routines that belong to it, by their key in ROUTINES.
+     *
+     * A strategy that is switched off leaves its routines disabled. This is what makes a toggle mean something
+     * when two strategies share a team: the same people make shorts and long form, and turning long form off
+     * stops the weekly explainer rather than firing anybody.
+     */
+    routines: z.array(Slug).max(20).default([]),
+    /** What it produces, in the words a person would use: `4 articles a month`. */
+    output: z.string().min(1).max(120),
+    /** The parts of it, when it has more than one. Each carries its own output. */
+    items: z.array(SolutionStrategyItem).max(6).default([]),
+    /** Whether it starts switched on. A strategy nobody asked for starts off. */
+    on: z.boolean().default(true),
+    /** Switched off, this one cannot be switched on: the process does not work without it. */
+    required: z.boolean().default(false),
+    /** How many things it publishes in a month. Null when it has items that carry their own counts, or counts nothing. */
+    producesPerMonth: z.number().int().nonnegative().nullable().default(null),
+  })
+  .meta({ id: "SolutionStrategy" });
+export type SolutionStrategy = z.infer<typeof SolutionStrategy>;
 
 // ---- REPORTS ----
 
@@ -296,17 +373,47 @@ export const SolutionAsk = z
 export type SolutionAsk = z.infer<typeof SolutionAsk>;
 
 /** A tool the function needs. It becomes a work item owed to a person: somebody signs in once. */
-export const SolutionConnection = z
+/**
+ * One tool that can fill a slot.
+ *
+ * The catalogue holds 1,622 connectors and a capability is served by several of them, so a slot offers the
+ * real alternatives and the person picks the one they already pay for.
+ */
+export const SolutionConnectionOption = z
   .object({
-    key: Slug,
     /** The provider, as the connector catalogue names it. */
     provider: z.string().min(1).max(120),
     label: z.string().min(1).max(120),
-    required: z.boolean().default(true),
+    /** Where the person signs in to this one. Empty when the tool names no page. */
+    signInUrl: z.string().max(500).default(""),
+  })
+  .meta({ id: "SolutionConnectionOption" });
+export type SolutionConnectionOption = z.infer<typeof SolutionConnectionOption>;
+
+/**
+ * A capability the process needs, and the tools that can fill it.
+ *
+ * A slot is a job to be done, not a product: `Video publishing`, used for `Upload the video and read the
+ * comments`. The setup screen lists the tools that do that job and the person chooses. Until they choose,
+ * nothing is connected and the work the slot feeds says so.
+ */
+export const SolutionConnection = z
+  .object({
+    key: Slug,
+    /** The capability, in the words of the job: `Web analytics`. */
+    label: z.string().min(1).max(120),
     /** What the function needs it for. */
     purpose: z.string().min(1).max(500),
-    /** Where the person signs in. Empty when the solution names no page. */
-    signInUrl: z.string().max(500).default(""),
+    required: z.boolean().default(true),
+    /** The tools that can fill it. The person picks one on the setup screen. */
+    options: z.array(SolutionConnectionOption).min(1).max(12),
+    /**
+     * The strategy that needs it, by key. Null for a capability every pick needs.
+     *
+     * Switch that strategy off and this slot is not asked for, so the discovery screen's count of connections
+     * is the count the setup screen will actually show.
+     */
+    needs: Slug.nullable().default(null),
   })
   .meta({ id: "SolutionConnection" });
 export type SolutionConnection = z.infer<typeof SolutionConnection>;
@@ -352,6 +459,12 @@ export const Solution = z
     steps: z.array(SolutionStep).min(1).max(40),
     /** The timing promise and the work in progress cap. Null for a solution that promises nothing. */
     promises: CommitmentUpsert.nullable().default(null),
+    /** The ways this process works, each one a person can switch off before they pick it. */
+    strategies: z.array(SolutionStrategy).max(10).default([]),
+    /** What it hands over in a month. The discovery screen lists these. */
+    outputs: z.array(SolutionOutput).max(10).default([]),
+    /** When the first thing lands, in the words a person reads: `within 24 hours`. Empty promises nothing. */
+    firstOutputWithin: z.string().max(80).default(""),
     reports: z.array(SolutionReport).max(20).default([]),
     stopsAt: z.array(SolutionStop).max(20).default([]),
     roles: z.array(SolutionRole).min(1).max(20),
@@ -361,6 +474,12 @@ export const Solution = z
     startingWork: SolutionStartingWork,
   })
   .superRefine((solution, ctx) => {
+    const strategyKeys = new Set<string>();
+    solution.strategies.forEach((strategy, index) => {
+      if (strategyKeys.has(strategy.key)) ctx.addIssue({ code: "custom", message: "Name each strategy once", path: ["strategies", index, "key"] });
+      strategyKeys.add(strategy.key);
+    });
+
     const at = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", message, path });
     const roleKeys = new Set(solution.roles.map((role) => role.key));
     if (roleKeys.size !== solution.roles.length) at(["roles"], "Name each role once");
@@ -373,6 +492,19 @@ export const Solution = z
     });
     solution.skills.forEach((skill, index) => {
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
+    });
+    if (solution.strategies.length > 0 && !solution.strategies.some((strategy) => strategy.required || strategy.on)) {
+      at(["strategies"], "At least one strategy starts switched on, or the function does nothing");
+    }
+    // A strategy that names a role nothing declares would hire nobody and promise work anyway.
+    solution.strategies.forEach((strategy, index) => {
+      for (const role of strategy.roles) if (!roleKeys.has(role)) at(["strategies", index, "roles"], `No role called ${role}`);
+      for (const key of strategy.routines) if (!solution.routines.some((routine) => routine.key === key)) at(["strategies", index, "routines"], `No routine called ${key}`);
+    });
+    // A slot that names a strategy nothing declares would vanish from the setup screen without a word.
+    const strategyNames = new Set(solution.strategies.map((strategy) => strategy.key));
+    solution.startingWork.connections.forEach((slot, index) => {
+      if (slot.needs !== null && !strategyNames.has(slot.needs)) at(["startingWork", "connections", index, "needs"], `No strategy called ${slot.needs}`);
     });
     // A REPORTS line's key is the slug of its name, which is what a routine's `reads` names.
     const reportKeys = new Set(solution.reports.map((report) => slugify(report.name)));
@@ -406,6 +538,16 @@ export const SolutionInstantiated = z
   .object({
     teamId: z.uuid(),
     businessFunctionId: z.uuid(),
+    /**
+     * The slugs, beside the ids.
+     *
+     * Every screen that routes to what a pick just made needs a slug, and the response carried only ids. The
+     * organization's is here too, because `POST /solutions/{key}/start` makes one when the install has none, so
+     * the screen cannot know it in advance. The ids stay for anything that works on rows.
+     */
+    organizationSlug: Slug,
+    teamSlug: Slug,
+    businessFunctionSlug: Slug,
     pipelineId: z.uuid(),
     agentIds: z.array(z.uuid()),
     /** One per SKILLS line, installed and given to every instance of every role that line names. */
@@ -430,6 +572,14 @@ export const SolutionInstantiate = z
     name: z.string().trim().max(120).default(""),
     /** A value per variable the solution declares. A hole nothing fills stays as it was written. */
     variables: z.record(SolutionVariable, z.string().max(500)).default({}),
+    /**
+     * The strategies that are on, as the discovery screen left them.
+     *
+     * The whole set rather than a list of exclusions: a strategy can ship switched off, and a diff of what was
+     * switched off could never say that somebody turned it on. Null takes each strategy's own default. A role
+     * no surviving strategy needs is not hired, and a routine no surviving strategy owns ships disabled.
+     */
+    strategies: z.array(Slug).max(10).nullable().default(null),
   })
   .meta({ id: "SolutionInstantiate" });
 export type SolutionInstantiate = z.infer<typeof SolutionInstantiate>;
@@ -453,4 +603,101 @@ export function instanceName(role: Pick<SolutionRole, "count">, name: string, in
  */
 export function composeRoleCharter(input: { roleTitle: string; roleCharter: string; job: string }): string {
   return `# ${input.roleTitle}\n\n${input.roleCharter}\n\n## What you own\n${input.job}\n\n${HOW_YOU_WORK}`;
+}
+
+/**
+ * What a pick comes to, once the person has switched strategies off.
+ *
+ * The discovery screen reads this and so does anything that wants the same numbers, so the figure on the
+ * button is the figure the pick delivers. A strategy with items counts the items that are on; one without
+ * counts the roles it names. The lead is counted once, outside the strategies, because somebody owns the
+ * function whatever is switched off.
+ */
+export interface SolutionTally {
+  strategiesOn: number;
+  strategiesTotal: number;
+  agents: number;
+  costCents: number;
+  assetsPerMonth: number;
+  /** The connections this scope actually needs. A slot whose strategy is off is not one of them. */
+  connections: SolutionConnection[];
+}
+
+/**
+ * Whether a strategy is on, given what the person chose.
+ *
+ * `chosen` is the whole set that is on, not a list of exclusions: long form ships off, so a diff of what was
+ * switched off could never express turning it on. Null means nobody has chosen yet, so each strategy's own
+ * default stands. A required strategy is on whatever anybody sends.
+ */
+export function strategyIsOn(strategy: SolutionStrategy, chosen: readonly string[] | null): boolean {
+  if (strategy.required) return true;
+  return chosen === null ? strategy.on : chosen.includes(strategy.key);
+}
+
+/**
+ * The roles a pick keeps.
+ *
+ * The union, not the sum: two strategies made by the same team hire that team once. Null means the solution
+ * declares no strategies, so every role is wanted.
+ */
+export function rolesWanted(solution: Solution, chosen: readonly string[] | null): Set<string> | null {
+  if (solution.strategies.length === 0) return null;
+  const wanted = new Set<string>();
+  for (const strategy of solution.strategies) {
+    if (!strategyIsOn(strategy, chosen)) continue;
+    for (const role of strategy.roles) wanted.add(role);
+  }
+  return wanted;
+}
+
+/** The routines a pick leaves enabled. A routine belonging to a strategy that is off ships disabled. */
+export function routinesWanted(solution: Solution, chosen: readonly string[] | null): Set<string> | null {
+  if (solution.strategies.length === 0) return null;
+  const owned = new Set<string>();
+  const wanted = new Set<string>();
+  for (const strategy of solution.strategies) {
+    for (const key of strategy.routines) {
+      owned.add(key);
+      if (strategyIsOn(strategy, chosen)) wanted.add(key);
+    }
+  }
+  // A routine no strategy claims belongs to the whole function, so it is left alone.
+  for (const routine of solution.routines) if (!owned.has(routine.key)) wanted.add(routine.key);
+  return wanted;
+}
+
+/**
+ * Does this choice leave the function with something to do?
+ *
+ * A person may switch off any line of output, and a function with none of them does nothing at all. So the
+ * screen keeps the last switch on and the pick refuses an empty choice, rather than making a team that waits
+ * forever for work nobody asked it to make.
+ */
+export function anyStrategyOn(solution: Solution, chosen: readonly string[] | null): boolean {
+  if (solution.strategies.length === 0) return true;
+  return solution.strategies.some((strategy) => strategyIsOn(strategy, chosen));
+}
+
+export function tallySolution(solution: Solution, chosen: readonly string[] | null = null, withoutItems: readonly string[] = []): SolutionTally {
+  const droppedItems = new Set(withoutItems);
+  const on = solution.strategies.filter((strategy) => strategyIsOn(strategy, chosen));
+
+  // The union of what the surviving strategies need, each role hired as many times as ROLES says.
+  const wanted = new Set<string>();
+  for (const strategy of on) for (const role of strategy.roles) wanted.add(role);
+  let agents = 0;
+  for (const role of solution.roles) if (role.lead || wanted.size === 0 || wanted.has(role.key)) agents += role.count;
+
+  let assetsPerMonth = 0;
+  for (const strategy of on) {
+    if (strategy.items.length > 0) {
+      for (const item of strategy.items) if (!droppedItems.has(`${strategy.key}:${item.label}`)) assetsPerMonth += item.producesPerMonth ?? 0;
+    } else {
+      assetsPerMonth += strategy.producesPerMonth ?? 0;
+    }
+  }
+
+  const connections = solution.startingWork.connections.filter((slot) => slot.needs === null || on.some((strategy) => strategy.key === slot.needs));
+  return { strategiesOn: on.length, strategiesTotal: solution.strategies.length, agents, costCents: agents * COST_PER_AGENT_CENTS, assetsPerMonth, connections };
 }

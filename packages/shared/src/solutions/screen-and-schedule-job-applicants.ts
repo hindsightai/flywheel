@@ -259,9 +259,9 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "calendar", provider: "google-calendar", label: "Google Calendar", required: true, purpose: "Read the panel's free times and book the interview.", signInUrl: "https://calendar.google.com" },
-      { key: "email", provider: "gmail", label: "Email", required: true, purpose: "Offer the times and answer the applicant.", signInUrl: "https://mail.google.com" },
-      { key: "applicant-tracking", provider: "applicant-tracking", label: "Your hiring system", required: false, purpose: "Read the applications where they arrive. Pick one.", signInUrl: "" },
+      { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", options: [{ provider: "google-calendar", label: "Google Calendar", signInUrl: "https://calendar.google.com" }] },
+      { key: "email", label: "Email", purpose: "Offer the times and answer the applicant.", options: [{ provider: "gmail", label: "Email", signInUrl: "https://mail.google.com" }] },
+      { key: "applicant-tracking", label: "Your hiring system", purpose: "Read the applications where they arrive. Pick one.", required: false, options: [{ provider: "applicant-tracking", label: "Your hiring system", signInUrl: "" }] },
     ],
     begins: [
       {
