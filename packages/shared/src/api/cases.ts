@@ -58,6 +58,26 @@ export const CaseAsk = z
   .meta({ id: "CaseAsk" });
 export type CaseAsk = z.infer<typeof CaseAsk>;
 
+/**
+ * What a person sends back to a work item that asks them something.
+ *
+ * One shape for both verbs. One route answers both, and the server knows which verb the work item carries.
+ * A `decide` ask needs `optionKey`, and takes one of the keys it offered. A `do` ask needs `confirmed`, which
+ * is the person saying they did the thing. The note goes on the timeline either way.
+ */
+export const CaseAnswer = z
+  .object({
+    /** The option the person picked. Needed by a `decide` ask and ignored by a `do` ask. */
+    optionKey: Slug.optional(),
+    /** The person did it. Needed by a `do` ask and ignored by a `decide` ask. */
+    confirmed: z.boolean().optional(),
+    /** What the person wants on the record with the answer. */
+    note: z.string().max(5000).default(""),
+  })
+  .meta({ id: "CaseAnswer" });
+export type CaseAnswer = z.infer<typeof CaseAnswer>;
+export type CaseAnswerInput = z.input<typeof CaseAnswer>;
+
 /** One field of a pipeline's intake form. */
 export const IntakeField = z
   .object({
@@ -232,6 +252,12 @@ export const Case = z
     claimedByAgentName: z.string().nullable(),
     claimedAt: z.iso.datetime().nullable(),
     parentCaseId: Id.nullable(),
+    /** The function that owns this work item. Null for a work item made before P2, or made outside a function. */
+    businessFunctionId: Id.nullable(),
+    /** Set when the work item is a deliverable. Null when it is a work product. The solution decided which. */
+    deliverableTypeId: Id.nullable(),
+    /** What it asks a person for. Null when it asks nothing. */
+    asks: CaseAsk.nullable(),
     enteredStageAt: z.iso.datetime().nullable(),
     resolvedAt: z.iso.datetime().nullable(),
     resolution: z.string().nullable(),

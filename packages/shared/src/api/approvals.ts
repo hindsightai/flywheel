@@ -81,6 +81,12 @@ const approvalShape = {
   rationale: Rationale,
   payload: z.record(z.string(), z.unknown()),
   subject: ApprovalSubject,
+  /** What saying yes does. Null when saying yes only records the decision. */
+  effect: ApprovalEffect.nullable(),
+  /** Where the effect got to. Null when there is no effect. */
+  effectState: ApprovalEffectState.nullable(),
+  /** Why the effect failed, for the person who has to act on it. Null unless `effectState` is `failed`. */
+  effectError: z.string().nullable(),
   requestedBy: Actor.nullable(),
   decisionNote: z.string().nullable(),
   decidedBy: Actor.nullable(),

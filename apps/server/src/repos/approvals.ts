@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { approvalComments, approvals, taskApprovals, type Executor } from "@hindsight-os/db";
-import type { Approval, ApprovalComment, ApprovalKind, ApprovalStatus } from "@hindsight-os/shared";
+import type { Approval, ApprovalComment, ApprovalEffectState, ApprovalKind, ApprovalStatus } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
 export type ApprovalRow = typeof approvals.$inferSelect;
@@ -19,6 +19,9 @@ export function toApproval(row: ApprovalRow): Approval {
     rationale: row.rationale,
     payload: row.payload,
     subject: row.subject,
+    effect: row.effect,
+    effectState: row.effectState as ApprovalEffectState | null,
+    effectError: row.effectError,
     requestedBy: toActor(row.requestedByKind, row.requestedById),
     decisionNote: row.decisionNote,
     decidedBy: toActor(row.decidedByKind, row.decidedById),

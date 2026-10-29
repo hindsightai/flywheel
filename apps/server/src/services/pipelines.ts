@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import {
   agents,
   caseBlockers,
@@ -22,6 +22,8 @@ import type {
   Actor,
   AutomationExecution,
   Case,
+  CaseAnswer,
+  CaseAsk,
   CaseAttention,
   CaseBlocker,
   CaseBlockerCreate,
@@ -51,7 +53,7 @@ import type {
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
-import { findDeliverableType, findFunction } from "../repos/business-functions";
+import { findDeliverableType, findFunction, updateFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 
@@ -105,6 +107,29 @@ export function validateDeliverableValues(fields: DeliverableField[], values: Re
     if (field.kind === "date" && (typeof value !== "string" || Number.isNaN(Date.parse(value)))) throw new ValidationError(`${field.name} is a date`, at);
     if ((field.kind === "text" || field.kind === "file") && typeof value !== "string") throw new ValidationError(`${field.name} is text`, at);
   }
+}
+
+/**
+ * One answer, checked against the ask it answers.
+ *
+ * A `decide` takes one of the keys it offered. A key it never offered is a 400 rather than a row nothing reads.
+ * A `do` takes the confirmation, which is the person saying they did the thing no agent can do.
+ *
+ * It returns two readings of one answer. The sentence is what the work item closes with, for the person who
+ * reads the queue later. The structured answer is what the timeline carries, for the agent that acts on it.
+ * That agent must not read prose to find the option key.
+ */
+export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<string, unknown>; resolution: string } {
+  const note = input.note.trim();
+  const say = (lead: string) => (note ? `${lead}. ${note}` : lead);
+  if (ask.verb === "decide") {
+    if (input.optionKey === undefined) throw new ValidationError("Pick one of the options", { field: "optionKey" });
+    const chosen = ask.options.find((option) => option.key === input.optionKey);
+    if (!chosen) throw new ValidationError("That is not one of the options this work item offers", { field: "optionKey", optionKey: input.optionKey });
+    return { answer: { verb: "decide", optionKey: chosen.key, label: chosen.label, note }, resolution: say(chosen.label) };
+  }
+  if (input.confirmed !== true) throw new ValidationError("Confirm that it is done", { field: "confirmed" });
+  return { answer: { verb: "do", confirmed: true, note }, resolution: say(ask.confirmLabel) };
 }
 
 export function createPipelineService(deps: PipelineServiceDeps) {
@@ -279,6 +304,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         claimedByAgentName: row.claimedByAgentId ? (agentName.get(row.claimedByAgentId) ?? null) : null,
         claimedAt: row.claimedAt?.toISOString() ?? null,
         parentCaseId: row.parentCaseId,
+        businessFunctionId: row.businessFunctionId,
+        deliverableTypeId: row.deliverableTypeId,
+        asks: row.asks,
         enteredStageAt: row.enteredStageAt?.toISOString() ?? null,
         resolvedAt: row.resolvedAt?.toISOString() ?? null,
         resolution: row.resolution,
@@ -332,6 +360,46 @@ export function createPipelineService(deps: PipelineServiceDeps) {
 
   async function record(tx: Executor, companyId: string, caseId: string, kind: CaseEventKind, data: Record<string, unknown>, actor: RequestActor | null): Promise<void> {
     await tx.insert(caseEvents).values({ id: newId(), companyId, caseId, kind, data, actorKind: actor?.kind ?? null, actorId: actor?.id ?? null });
+  }
+
+  /**
+   * Closing one work item, on the caller's transaction.
+   *
+   * P2.5: a connect work item is closed by the thing that answers it, inside the transaction that answers it.
+   * Saving a login decides the access request and closes the work item together, so the person is never asked
+   * to confirm a connection the product has already seen.
+   */
+  async function resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void> {
+    const row = await loadCaseRow(companyId, caseId, tx);
+    if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
+    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, updatedAt: now() }).where(eq(cases.id, caseId));
+    await record(tx, companyId, caseId, "resolved", { resolution }, actor);
+  }
+
+  /**
+   * The function starts when nothing is owed to a person.
+   *
+   * A function instantiated from a solution is `setting_up`. It stays that way while any of its work items
+   * still asks somebody something. The last answer moves it to `running`.
+   *
+   * This is what an answer unblocks. The work the solution declared can run, because the questions it needed
+   * are answered.
+   *
+   * It runs on the answering transaction, after the ask is cleared. So the work item just answered is already
+   * out of the count.
+   */
+  async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
+    if (!businessFunctionId) return false;
+    const row = await findFunction(tx, companyId, businessFunctionId);
+    if (!row || row.status !== "setting_up") return false;
+    const [owed] = await tx
+      .select({ id: cases.id })
+      .from(cases)
+      .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, businessFunctionId), eq(cases.status, "open"), isNotNull(cases.asks)))
+      .limit(1);
+    if (owed) return false;
+    await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
+    return true;
   }
 
   /** Allocated under a row lock, exactly as a task's identifier is: a count would reuse a deleted case's number. */
@@ -717,7 +785,10 @@ export function createPipelineService(deps: PipelineServiceDeps) {
 
     // ---- cases ----
 
-    async listCases(companyId: string, query: { pipelineId?: string; stageId?: string; status?: Case["status"] | "all"; claimed?: boolean; parentCaseId?: string | null } = {}): Promise<Case[]> {
+    async listCases(
+      companyId: string,
+      query: { pipelineId?: string; stageId?: string; status?: Case["status"] | "all"; claimed?: boolean; parentCaseId?: string | null; businessFunctionId?: string; owed?: boolean } = {},
+    ): Promise<Case[]> {
       await requireCompany(companyId);
       const conditions = [eq(cases.companyId, companyId)];
       if (query.pipelineId) conditions.push(eq(cases.pipelineId, query.pipelineId));
@@ -727,6 +798,10 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (query.claimed === false) conditions.push(isNull(cases.claimedByAgentId));
       if (query.parentCaseId === null) conditions.push(isNull(cases.parentCaseId));
       else if (query.parentCaseId) conditions.push(eq(cases.parentCaseId, query.parentCaseId));
+      if (query.businessFunctionId) conditions.push(eq(cases.businessFunctionId, query.businessFunctionId));
+      // P2: a work item owes a person when it carries an ask. The Waiting on a person queue reads exactly this.
+      if (query.owed === true) conditions.push(isNotNull(cases.asks));
+      if (query.owed === false) conditions.push(isNull(cases.asks));
       const rows = await db.select().from(cases).where(and(...conditions)).orderBy(desc(cases.createdAt)).limit(200);
       return assembleCases(companyId, rows);
     },
@@ -847,12 +922,38 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     },
 
     async resolve(companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<Case> {
+      await db.transaction((tx) => resolveCaseWithin(tx, companyId, caseId, resolution, actor));
+      return oneCase(companyId, caseId);
+    },
+
+    /** The same close, on the caller's transaction. See `resolveCaseWithin`. */
+    resolveCaseWithin,
+
+    /**
+     * Answering a work item: the person gives it the one thing it asked for.
+     *
+     * Three things follow. The ask goes, because nobody owes it any more. The work item closes with the answer
+     * as its resolution, because it existed to carry the question. Then the function starts, if this was the
+     * last thing anybody owed it.
+     *
+     * It writes its own close rather than calling `resolveCaseWithin`. It clears the ask in the same statement
+     * as the close. Its event carries the structured answer, which the other close has nothing to put there.
+     *
+     * An answer to a work item that asks nothing is refused. There is no question for it to answer. Recording
+     * it would put an answer on the timeline that nobody asked for.
+     */
+    async answer(companyId: string, caseId: string, input: CaseAnswer, actor: RequestActor | null): Promise<Case> {
       const row = await loadCaseRow(companyId, caseId);
-      if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
+      const ask = row.asks;
+      if (!ask) throw new ConflictError("That work item asks nothing", { caseId });
+      if (row.status !== "open") throw new ConflictError("That work item is already finished", { status: row.status });
+      const { answer, resolution } = answerOf(ask, input);
       await db.transaction(async (tx) => {
-        await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, updatedAt: now() }).where(eq(cases.id, caseId));
-        await record(tx, companyId, caseId, "resolved", { resolution }, actor);
+        await tx.update(cases).set({ asks: null, status: "resolved", resolvedAt: now(), resolution, updatedAt: now() }).where(eq(cases.id, caseId));
+        const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
+        await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(started ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
       });
+      log.info("work item answered", { companyId, caseId, businessFunctionId: row.businessFunctionId, verb: ask.verb });
       return oneCase(companyId, caseId);
     },
 

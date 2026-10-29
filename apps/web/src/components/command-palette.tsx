@@ -12,6 +12,7 @@ import { rememberLastCompany } from "@/lib/last-company";
 import { setPaletteOpen, usePaletteOpen } from "@/lib/palette-store";
 import { useRecentTasks } from "@/lib/recent-tasks";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { CreateCompanyDialog } from "@/components/create-company-dialog";
 import { ALL_NAV_ITEMS, companyHref } from "@/components/nav-items";
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{1,15}-\d{1,8}$/;
@@ -38,6 +39,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
   const tasks = flattenTasks(search.data);
   const recents = useRecentTasks(companyId || null);
   const identifier = IDENTIFIER.test(q) ? q.toUpperCase() : null;
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -149,13 +151,22 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
                 {c.name}
               </CommandItem>
             ))}
-            <CommandItem value="create company" onSelect={() => go("/auth")}>
+            {/* P2 decision 4: this opens the dialog. It used to open `/auth`, which signs the person in again. */}
+            <CommandItem
+              value="create company"
+              onSelect={() => {
+                setOpen(false);
+                setQuery("");
+                setCreating(true);
+              }}
+            >
               <Plus />
               {t("createCompany")}
             </CommandItem>
           </CommandGroup>
         </CommandList>
       </CommandDialog>
+      <CreateCompanyDialog open={creating} onOpenChange={setCreating} />
     </>
   );
 }

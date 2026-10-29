@@ -66,6 +66,7 @@ import { conversationRoutes } from "./routes/conversations";
 import { decisionRoutes } from "./routes/decisions";
 import { annotationRoutes } from "./routes/annotations";
 import { pipelineRoutes } from "./routes/pipelines";
+import { waitingRoutes } from "./routes/waiting";
 import { routineRoutes } from "./routes/routines";
 import { skillRoutes } from "./routes/skills";
 import { solutionRoutes } from "./routes/solutions";
@@ -113,6 +114,7 @@ import { createFireLimiter } from "./services/fire-limit";
 import { createBusinessFunctionService } from "./services/business-functions";
 import { createTeamService } from "./services/company-teams";
 import { createPipelineService } from "./services/pipelines";
+import { createWaitingService } from "./services/waiting";
 import { createSolutionService } from "./services/solutions";
 import { createRoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
@@ -503,7 +505,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
-  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry });
+  // Cases, and the pipelines they move through. A case's work is an ordinary task, so this is built on the
+  // task service the same way routines are. Built before the account asks: an ask can carry a connect work
+  // item, and the answer that connects the account closes that work item on the same transaction.
+  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks });
+  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
@@ -522,13 +528,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const routineFireLimit = createFireLimiter({ limit: 60, windowMs: 60_000 });
   /** Comment threads on passages of a document — a property of documents, which routines are the first owner to need. */
   const annotations = createAnnotationService({ db: deps.db });
-  // Cases, and the pipelines they move through. A case's work is an ordinary task, so this is built on the
-  // task service the same way routines are.
-  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks });
   // P2: the team an agent works in, and the business functions that team owns. A work item is a case, so these
   // sit beside the pipeline service rather than owning a table of work of their own.
   const companyTeams = createTeamService({ db: deps.db, log: deps.log });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log });
+  /**
+   * P2: Waiting on a person. Built on the case service, because a work item is a case. It sits beside
+   * `inbox` rather than inside it. The two coexist until P5.
+   */
+  const waiting = createWaitingService({ db: deps.db, pipelines });
   /**
    * P2: picking a solution. Built on the five services it writes through, because the whole pick is one
    * transaction. A pick that stops halfway leaves a team with four of its six agents.
@@ -542,6 +550,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     agents,
     routines,
     documents,
+    accessRequests,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
   });
   /**
@@ -657,7 +666,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, teams: companyTeams, businessFunctions, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams: companyTeams, businessFunctions, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -683,7 +692,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, teams, businessFunctions, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -754,6 +763,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
   app.route("/", annotationRoutes({ annotations, currentActor, principal }));
   app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
+  app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
   app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));
   app.route("/", portabilityRoutes({ portability, principal }));

@@ -9,7 +9,7 @@ import { AgentTrustPatch } from "./trust";
 const ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 const at = "2026-10-19T00:00:00.000Z";
 /** Module scope, beside ID and at: Task 10 adds a second top-level describe that parses `{ ...base, subject }`. */
-const base = { id: ID, companyId: ID, kind: "hire_agent", status: "pending", title: "Hire an Engineer", rationale: "We need one.", payload: { agentId: ID }, subject: { kind: "unrenderable" }, requestedBy: { kind: "agent", id: ID }, decisionNote: null, decidedBy: null, decidedAt: null, createdAt: at, updatedAt: at };
+const base = { id: ID, companyId: ID, kind: "hire_agent", status: "pending", title: "Hire an Engineer", rationale: "We need one.", payload: { agentId: ID }, subject: { kind: "unrenderable" }, effect: null, effectState: null, effectError: null, requestedBy: { kind: "agent", id: ID }, decisionNote: null, decidedBy: null, decidedAt: null, createdAt: at, updatedAt: at };
 /** P5a, module scope beside `base`: both are parsed by their own schema, so a missing field fails here, not in the web. */
 const approvalFixture = Approval.parse({ ...base, kind: "generic", title: "Create a page in Notion", rationale: "", payload: {} });
 const proposalFixture = CompanySecretProposal.parse({

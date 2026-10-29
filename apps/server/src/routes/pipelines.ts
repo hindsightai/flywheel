@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
   AutomationExecutionList,
   Case,
+  CaseAnswer,
   CaseAttention,
   CaseBatchCreate,
   CaseBlockerCreate,
@@ -86,6 +87,20 @@ const r = {
   transition: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/transition", tags, summary: "Move it to the next stage; only along an edge somebody drew", request: { params: CompanyScopedIdParam, ...body(CaseTransition) }, responses: { 200: json("Case", Case), 400: illegal, 404: notFound, 409: conflict } }),
   suggest: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/suggest-transition", tags, summary: "Where it may go from here", request: { params: CompanyScopedIdParam }, responses: { 200: json("Stages", z.object({ items: Case.shape.nextStages })), 404: notFound } }),
   resolve: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/resolve", tags, summary: "Finish it, with a sentence saying how", request: { params: CompanyScopedIdParam, ...body(CaseResolve) }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
+  /**
+   * P2: the person answers what the work item asked.
+   *
+   * One route for both verbs. The work item carries the ask, so the server knows which answer it waits for.
+   * A caller that sends the other one gets a 400 naming the field it should have sent.
+   */
+  answer: createRoute({
+    method: "post",
+    path: "/api/v1/companies/{companyId}/cases/{id}/answer",
+    tags,
+    summary: "Answer it: the option a decide asks for, or the confirmation a do asks for",
+    request: { params: CompanyScopedIdParam, ...body(CaseAnswer) },
+    responses: { 200: json("Case", Case), 400: errorResponse("The answer does not fit the ask"), 404: notFound, 409: errorResponse("It asks nothing, or it is already finished") },
+  }),
   reopen: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/reopen", tags, summary: "Open it again", request: { params: CompanyScopedIdParam }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
   events: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/events", tags, summary: "What happened to it, in order", request: { params: CompanyScopedIdParam }, responses: { 200: json("Events", CaseEventList), 404: notFound } }),
   note: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/notes", tags, summary: "Leave a note on the timeline", request: { params: CompanyScopedIdParam, ...body(CaseNote) }, responses: { 201: json("Events", CaseEventList), 404: notFound } }),
@@ -217,6 +232,17 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
   app.openapi(r.resolve, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await pipelines.resolve(companyId, id, c.req.valid("json").resolution, await deps.currentActor(c)), 200);
+  });
+  /**
+   * Spec section 6.3: a question put to a person is not answered by the team.
+   *
+   * So the answer needs a signed-in person, the way the review queue does. An agent key reaching this would
+   * be the team answering its own question. That is the one thing this work item exists to stop.
+   */
+  app.openapi(r.answer, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
+    return c.json(await pipelines.answer(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(r.reopen, async (c) => {
     const { companyId, id } = c.req.valid("param");

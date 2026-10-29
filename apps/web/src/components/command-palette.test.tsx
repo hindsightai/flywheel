@@ -30,6 +30,17 @@ describe("CommandPalette", () => {
     expect(button.querySelector("kbd")).toHaveClass("hidden");
   });
 
+  /** P2 decision 4: Create company opens the dialog. It used to send the person to the sign-in page. */
+  it("opens the create company dialog instead of the sign-in page", async () => {
+    const user = userEvent.setup();
+    mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
+    renderWithProviders(<CommandPalette slug="acme" />);
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await user.click(await screen.findByText("Create company"));
+    expect(await screen.findByLabelText("Slug")).toBeInTheDocument();
+    expect(useRouter().push).not.toHaveBeenCalledWith("/auth");
+  });
+
   it("searches tasks by title or identifier through the tasks route", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([

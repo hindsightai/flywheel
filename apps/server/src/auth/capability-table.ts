@@ -231,6 +231,15 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "cases/{id}/release", "tasks:write"],
   ["POST", "cases/{id}/transition", "tasks:write"],
   ["POST", "cases/{id}/resolve", "tasks:write"],
+  /**
+   * P2: answering a work item needs `decisions:answer`.
+   *
+   * Every other write on a case is `tasks:write`, because a case is a piece of work. This write is the answer
+   * to a question the team put to a person. The table already gives that act `decisions:answer`, for an
+   * interaction's answer and for a decision's. The answer also decides what the function does next, which is
+   * the authority `decisions:answer` names: "I run this queue."
+   */
+  ["POST", "cases/{id}/answer", "decisions:answer"],
   ["POST", "cases/{id}/reopen", "tasks:write"],
   ["POST", "cases/{id}/notes", "tasks:write"],
   ["POST", "cases/{id}/blockers", "tasks:write"],
