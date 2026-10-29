@@ -1,5 +1,9 @@
 # P1: delete the old model. Implementation plan.
 
+> **Done, 28 October 2026.** Five commits on `p1-delete-the-old-model`, `2b89461` to `5366910`.
+> 449 files, 27,946 insertions, 1,142,908 deletions. Server 1,703 tests, web 722, shared 201, db 34, CLI 81,
+> agent-mcp 28, skills-catalog 20. Six eslint warnings remain and all six predate this plan.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -70,12 +74,15 @@ Four things the specs left ambiguous. Each is settled here so nobody stops to as
 - Dev ports: web 3200, API 4800, database 5440.
 - Never run the whole `apps/server` suite. Run it in three shards.
 - Each step is one branch of commits, one commit per entity, so a single revert restores one entity.
-- Postgres cannot drop an enum value in place. Six enums need the type rebuilt. Write new migration files. Do not
-  edit the 65 existing ones, and do not edit `packages/db/migrations/meta/*.json` by hand:
-  `scripts/relink-migration-snapshots.mjs` exists because each snapshot carries a `prevId`, and a broken chain stops
-  `drizzle-kit generate` running at all.
-- `packages/db/src/migrate.test.ts:217` asserts `agent_role` equals `AGENT_ROLES` in exact order. A schema change
-  with no migration fails it.
+- **The 66 migrations are squashed to one baseline.** The Boss said the database can be dropped, and appending a
+  removal migration meant every one of the 65 existing files created something a later file tore down. Six enums
+  would have needed a rename, a create, a column retype and a drop each. `packages/db/migrations/0000_baseline.sql`
+  is generated from `schema.ts` with `npx drizzle-kit generate --name baseline`, run from `packages/db`. Later steps
+  edit `schema.ts` and regenerate rather than writing a migration.
+- Two tests died with the squash. Both read a numbered migration file off disk to assert a backfill statement and
+  an empty file. Neither can exist with one baseline.
+- `packages/db/src/migrate.test.ts` asserts `agent_role` equals `AGENT_ROLES` in exact order. That still holds, and
+  the baseline satisfies it.
 
 ---
 
@@ -85,107 +92,107 @@ Four things the specs left ambiguous. Each is settled here so nobody stops to as
 
 ### Task 1.1 — Rescue the budget constant
 
-- [ ] Create `packages/shared/src/domain/budgets.ts` with `MANAGER_MONTHLY_BUDGET_CENTS = 2500`, moved from
+- [x] Create `packages/shared/src/domain/budgets.ts` with `MANAGER_MONTHLY_BUDGET_CENTS = 2500`, moved from
       `packages/shared/src/domain/teams.ts:17`.
-- [ ] Export it from `packages/shared/src/index.ts`.
-- [ ] In `apps/server/src/services/companies.ts`, create the company budget policy directly, taking the call from
+- [x] Export it from `packages/shared/src/index.ts`.
+- [x] In `apps/server/src/services/companies.ts`, create the company budget policy directly, taking the call from
       `services/onboarding.ts:208`.
-- [ ] Test: a new company has a month budget policy with `hardStopEnabled: true`.
+- [x] Test: a new company has a month budget policy with `hardStopEnabled: true`.
 
 ### Task 1.2 — Delete the web Chief and onboarding
 
-- [ ] Delete `apps/web/src/components/chief/` (30 files), `components/onboarding/` (12 files),
+- [x] Delete `apps/web/src/components/chief/` (30 files), `components/onboarding/` (12 files),
       `components/approvals/use-hire-selection.ts`.
-- [ ] Delete `app/[locale]/onboarding/page.tsx` and `app/[locale]/companies/new/page.tsx`.
-- [ ] Delete `lib/api/chief.ts` + test, `lib/api/onboarding.ts`, `lib/onboarding-draft.ts`.
-- [ ] **Rewrite** `app/[locale]/c/[slug]/page.tsx` to redirect to `overview`.
-- [ ] Edit `app/[locale]/page.tsx:28,30`, which return `"/onboarding"`.
-- [ ] Edit `components/command-palette.tsx:152`, `components/company-context.tsx:55`,
+- [x] Delete `app/[locale]/onboarding/page.tsx` and `app/[locale]/companies/new/page.tsx`.
+- [x] Delete `lib/api/chief.ts` + test, `lib/api/onboarding.ts`, `lib/onboarding-draft.ts`.
+- [x] **Rewrite** `app/[locale]/c/[slug]/page.tsx` to redirect to `overview`.
+- [x] Edit `app/[locale]/page.tsx:28,30`, which return `"/onboarding"`.
+- [x] Edit `components/command-palette.tsx:152`, `components/company-context.tsx:55`,
       `components/shell/sidebar-company.tsx:59`, all of which link to `/onboarding`.
-- [ ] Edit `components/approvals/approval-subject.tsx`: drop the `org_proposal` variant (173-309), `HireSelection`
+- [x] Edit `components/approvals/approval-subject.tsx`: drop the `org_proposal` variant (173-309), `HireSelection`
       (11), the `selection` prop (34-39), `owned` (53). `Checkbox` and `cn` at line 6 then go unused.
-- [ ] Edit `components/approvals/approval-card.tsx:12,38` and `components/inbox/decision-row.tsx:19,70,133`.
-- [ ] Edit `components/nav-items.ts`: delete the `chief` entry (97) and the `NavId` member (38). Make `overview` the
+- [x] Edit `components/approvals/approval-card.tsx:12,38` and `components/inbox/decision-row.tsx:19,70,133`.
+- [x] Edit `components/nav-items.ts`: delete the `chief` entry (97) and the `NavId` member (38). Make `overview` the
       first item.
-- [ ] Delete the 15 web test files that die with these components.
+- [x] Delete the 15 web test files that die with these components.
 
 ### Task 1.3 — Delete the server Chief
 
-- [ ] Delete `routes/agent-chief.ts` + test, `routes/chief.ts` + test, `routes/onboarding.ts`, `routes/structure.ts`.
-- [ ] Delete `services/orientation.ts` + test, `services/onboarding.ts` + test, `services/org-proposals.ts` + test,
+- [x] Delete `routes/agent-chief.ts` + test, `routes/chief.ts` + test, `routes/onboarding.ts`, `routes/structure.ts`.
+- [x] Delete `services/orientation.ts` + test, `services/onboarding.ts` + test, `services/org-proposals.ts` + test,
       `services/structure.ts` + test.
-- [ ] Delete the whole `apps/server/src/onboarding/` directory: `orientation-brief.ts` + test, `assets.ts` + test,
+- [x] Delete the whole `apps/server/src/onboarding/` directory: `orientation-brief.ts` + test, `assets.ts` + test,
       `assets/chief-charter.md`, `assets/chief-greeting.md`.
-- [ ] Edit `services/companies.ts`: drop the `onboarding` dep (31) and the block at 89-100, which becomes
+- [x] Edit `services/companies.ts`: drop the `onboarding` dep (31) and the block at 89-100, which becomes
       `return repo.toCompany(row)`.
-- [ ] Edit the orientation dependents: `services/key-results.ts`, `services/tasks.ts` (51, 74-77, 352-358, 365),
+- [x] Edit the orientation dependents: `services/key-results.ts`, `services/tasks.ts` (51, 74-77, 352-358, 365),
       `services/inbox.ts` (27, 48, 105-109, 134-135, 150), `services/access-requests.ts` (28, 34, 284, 309-310, 371,
       397-401), `services/approvals.ts` (21, 39-51, 131, 149-154).
-- [ ] Edit `runtime/index.ts` (13, 31, 50), `runtime/executor.ts` (28, 77-78, 316-323, 342-343, 356),
+- [x] Edit `runtime/index.ts` (13, 31, 50), `runtime/executor.ts` (28, 77-78, 316-323, 342-343, 356),
       `runtime/prompt.ts` (2, 3, 48-51, 194-196).
-- [ ] Edit `app.ts`: the imports, the builders at 356-373 and 388-389, `onboarding` at 625-626, the routes at 769,
+- [x] Edit `app.ts`: the imports, the builders at 356-373 and 388-389, `onboarding` at 625-626, the routes at 769,
       773-775, 779, 799, 833, and the service bags at 691 and 717.
-- [ ] Edit `app.ts:580-591`: `afterHireRef` keeps only `supervisor`, and its skill list collapses to
+- [x] Edit `app.ts:580-591`: `afterHireRef` keeps only `supervisor`, and its skill list collapses to
       `["supervising-the-company"]`.
 
 ### Task 1.4 — Delete the `chief_of_staff` role
 
-- [ ] `packages/db/src/schema.ts:38`: drop `"chief_of_staff"` from `agentRole`. Write the migration that rebuilds
+- [x] `packages/db/src/schema.ts:38`: drop `"chief_of_staff"` from `agentRole`. Write the migration that rebuilds
       the enum type.
-- [ ] `packages/shared/src/domain/roles.ts`: 16, 35, 53, 61-71, 84, 104, 257-258, 308, 334.
-- [ ] `packages/shared/src/domain/claims.ts`: 16, 20, 25-27, 53, 60, 79, 86, the preset at 97-118, and
+- [x] `packages/shared/src/domain/roles.ts`: 16, 35, 53, 61-71, 84, 104, 257-258, 308, 334.
+- [x] `packages/shared/src/domain/claims.ts`: 16, 20, 25-27, 53, 60, 79, 86, the preset at 97-118, and
       `TRUST_PRESETS` at 46.
-- [ ] `apps/server/src`: `services/agents.ts` (275, 313), `services/trust.ts` (85), `services/projects.ts` (173-174),
+- [x] `apps/server/src`: `services/agents.ts` (275, 313), `services/trust.ts` (85), `services/projects.ts` (173-174),
       `services/conversations.ts` (142-144), `routes/agents.ts` (178, 271-276).
-- [ ] `apps/web/src`: `components/agents/role-picker.tsx` (8, 11), `components/agents/agent-controls.tsx` (28),
+- [x] `apps/web/src`: `components/agents/role-picker.tsx` (8, 11), `components/agents/agent-controls.tsx` (28),
       `components/supervisor/supervisor-page.tsx` (36), `components/chats/chats-page.tsx` (53).
-- [ ] Update `packages/db/src/migrate.test.ts:217`, which asserts the exact role list.
+- [x] Update `packages/db/src/migrate.test.ts:217`, which asserts the exact role list.
 
 ### Task 1.5 — Delete org proposals, workstreams and the shapes
 
-- [ ] Delete `packages/shared/src/api/chief.ts`, `api/onboarding.ts`, `api/shapes.ts`, `api/workstreams.ts`,
+- [x] Delete `packages/shared/src/api/chief.ts`, `api/onboarding.ts`, `api/shapes.ts`, `api/workstreams.ts`,
       `api/structure.ts`, `domain/teams.ts`, and their five test files.
-- [ ] Edit `packages/shared/src/api/approvals.ts`: drop `OrgProposalHire` (26-36), `OrgProposalKeyResult` (39-48),
+- [x] Edit `packages/shared/src/api/approvals.ts`: drop `OrgProposalHire` (26-36), `OrgProposalKeyResult` (39-48),
       the `org_proposal` variant (85-113), and `approvedHires` (174). `ApprovalKind` at 11 becomes
       `["hire_agent", "generic", "tool_action"]`.
-- [ ] Edit `packages/shared/src/index.ts`: the exports at 9-18, 46, 54.
-- [ ] `schema.ts:111-114`: drop `"org_proposal"` from `approvalKind`. Migration rebuilds the type.
-- [ ] Delete tables `companyOnboarding` (1232-1244) and `chiefOrientations` (1256-1290), and the enums
+- [x] Edit `packages/shared/src/index.ts`: the exports at 9-18, 46, 54.
+- [x] `schema.ts:111-114`: drop `"org_proposal"` from `approvalKind`. Migration rebuilds the type.
+- [x] Delete tables `companyOnboarding` (1232-1244) and `chiefOrientations` (1256-1290), and the enums
       `orientationStage` and `orientationShape`.
-- [ ] `packages/db/src/tables.ts`: remove `chief_orientations` and `company_onboarding` from `EXPECTED_TABLES`.
-- [ ] `services/portability-map.ts` and `services/portability.ts`: the matching rows. Keep
+- [x] `packages/db/src/tables.ts`: remove `chief_orientations` and `company_onboarding` from `EXPECTED_TABLES`.
+- [x] `services/portability-map.ts` and `services/portability.ts`: the matching rows. Keep
       `portability-map.test.ts`, which asserts two-way equality and will catch a miss.
 
 ### Task 1.6 — Delete the Chief's MCP tools and the OKR skill
 
-- [ ] `packages/agent-mcp/src/catalog.ts`: delete `start_decomposition`, `set_shape`, `draft_okr_tree`,
+- [x] `packages/agent-mcp/src/catalog.ts`: delete `start_decomposition`, `set_shape`, `draft_okr_tree`,
       `mark_okr_agreed`, `propose_team`, and the helpers `ObjectiveTitle` (26), `TreeKeyResult` (27-48),
       `TreeLeaf` (51), `TreeBranch` (52).
-- [ ] Update `catalog.test.ts:6-16`, which asserts the full ordered name list.
-- [ ] Delete `packages/skills-catalog/skills/writing-okrs/`.
-- [ ] Update `packages/skills-catalog/src/catalog.test.ts:11`.
-- [ ] Update `CLAUDE.md:61`, which uses `writing-okrs` as its example of a good skill name.
+- [x] Update `catalog.test.ts:6-16`, which asserts the full ordered name list.
+- [x] Delete `packages/skills-catalog/skills/writing-okrs/`.
+- [x] Update `packages/skills-catalog/src/catalog.test.ts:11`.
+- [x] Update `CLAUDE.md:61`, which uses `writing-okrs` as its example of a good skill name.
 
 ### Task 1.7 — The CLI and the scripts
 
-- [ ] Delete `scripts/seed-demo-company.mjs` (369 lines, walks the orientation).
-- [ ] `scripts/verify-install.mjs`: replace `assertOutcome` (36-43) and the flow (143-173), which assert the Chief
+- [x] Delete `scripts/seed-demo-company.mjs` (369 lines, walks the orientation).
+- [x] `scripts/verify-install.mjs`: replace `assertOutcome` (36-43) and the flow (143-173), which assert the Chief
       was hired. Decide what success now means and write it.
-- [ ] `scripts/verify-install.test.mjs`: 2 of 3 tests die (17-27). `parseArgs` survives.
-- [ ] `packages/cli/esbuild.config.mjs:36-37`: stop copying the Chief's assets.
-- [ ] `packages/cli/src/commands/start.ts:176-177`: drop `HOS_ONBOARDING_ASSETS_DIR`.
-- [ ] `packages/cli/src/commands/test-drive.ts`: 34, 47, 77-79, 100, 117.
-- [ ] `packages/cli/src/commands/onboard.ts:183`.
+- [x] `scripts/verify-install.test.mjs`: 2 of 3 tests die (17-27). `parseArgs` survives.
+- [x] `packages/cli/esbuild.config.mjs:36-37`: stop copying the Chief's assets.
+- [x] `packages/cli/src/commands/start.ts:176-177`: drop `HOS_ONBOARDING_ASSETS_DIR`.
+- [x] `packages/cli/src/commands/test-drive.ts`: 34, 47, 77-79, 100, 117.
+- [x] `packages/cli/src/commands/onboard.ts:183`.
 
 ### Task 1.8 — Fix the fixtures
 
-- [ ] `apps/server/src/test/fixtures.ts`: rewrite `createCompany` (50) as
+- [x] `apps/server/src/test/fixtures.ts`: rewrite `createCompany` (50) as
       `created(ctx, "/api/v1/companies", body)`. The name and signature do not change, so 100-plus suites keep
       working. Delete `createCompanyWithChief` (40), `createCompanyWithoutChief` (60), `AChiefCompany` (547),
       `aChiefCompany` (655), `aChiefAtResearch` (677), `startDecomposition` (692),
       `aChiefCompanyWithAgreedOkr` (709), `defaultTeamHires` (729), `defaultTeamWorkstreams` (756),
       `proposeProjectPlan` (779), `proposeDefaultTeam` (799).
-- [ ] `apps/web/src/test/fixtures.ts`: delete `onboardingResult` (687), `DRAFT_DECISION` (762),
+- [x] `apps/web/src/test/fixtures.ts`: delete `onboardingResult` (687), `DRAFT_DECISION` (762),
       `draftTreeNumbers` (768), `draftTree` (792), `draftTreeRoutes` (832), `planStream` (841),
       `orgProposalApproval` (846), `planSubject` (878), `projectPlanApproval` (886), `chiefState` (912),
       `structureProject` (1520), `structureNode` (1570), `objectiveStructure` (1583),
@@ -193,11 +200,11 @@ Four things the specs left ambiguous. Each is settled here so nobody stops to as
 
 ### Step 1 gate
 
-- [ ] `pnpm -w typecheck` passes.
-- [ ] `pnpm --filter @hindsight-os/web test` passes.
-- [ ] The three `apps/server` shards pass.
-- [ ] `pnpm db:reset` produces a schema with no `company_onboarding` and no `chief_orientations`.
-- [ ] A new company can be created and has a budget. Nobody is hired into it.
+- [x] `pnpm -w typecheck` passes.
+- [x] `pnpm --filter @hindsight-os/web test` passes.
+- [x] The three `apps/server` shards pass.
+- [x] `pnpm db:reset` produces a schema with no `company_onboarding` and no `chief_orientations`.
+- [x] A new company can be created and has a budget. Nobody is hired into it.
 
 ---
 
@@ -205,97 +212,97 @@ Four things the specs left ambiguous. Each is settled here so nobody stops to as
 
 ### Task 2.1 — Delete the server objective stack
 
-- [ ] Delete `routes/goals.ts` + test, `routes/key-results.ts` + test, `routes/evidence.ts`,
+- [x] Delete `routes/goals.ts` + test, `routes/key-results.ts` + test, `routes/evidence.ts`,
       `routes/agent-evidence.ts` + test.
-- [ ] Delete `services/goals.ts`, `services/key-results.ts`, `services/okr-tree.ts`, `services/evidence.ts`.
-- [ ] Delete `repos/goals.ts`, `repos/key-results.ts`, `repos/assumptions.ts`, `repos/findings.ts`.
-- [ ] Note: the operator key-result progress endpoint, which has no UI caller, is `routes/key-results.ts:62-74` and
+- [x] Delete `services/goals.ts`, `services/key-results.ts`, `services/okr-tree.ts`, `services/evidence.ts`.
+- [x] Delete `repos/goals.ts`, `repos/key-results.ts`, `repos/assumptions.ts`, `repos/findings.ts`.
+- [x] Note: the operator key-result progress endpoint, which has no UI caller, is `routes/key-results.ts:62-74` and
       dies with the file.
 
 ### Task 2.2 — Delete the shared schemas
 
-- [ ] Delete `api/goals.ts`, `api/key-results.ts`, `api/findings.ts`, `api/assumptions.ts`, `api/okr-tree.ts`, and
+- [x] Delete `api/goals.ts`, `api/key-results.ts`, `api/findings.ts`, `api/assumptions.ts`, `api/okr-tree.ts`, and
       their five test files.
-- [ ] Edit `api/supervisor.ts`: drop `staleKeyResults` (83) and `unmeasuredKeyResults` (84). **Keep
+- [x] Edit `api/supervisor.ts`: drop `staleKeyResults` (83) and `unmeasuredKeyResults` (84). **Keep
       `SupervisorFinding` (166-198).**
-- [ ] Edit `api/projects.ts` (40, 42, 67-68, 92-93, 135-136), `api/tasks.ts` (36, 84, 101, 131),
+- [x] Edit `api/projects.ts` (40, 42, 67-68, 92-93, 135-136), `api/tasks.ts` (36, 84, 101, 131),
       `api/routines.ts` (108, 137, 155), `api/status-cards.ts` (18), `api/documents.ts` (11),
       `api/attention.ts` (96, 102), `api/portability.ts` (20, 50, 51, 62, 77, 97, 112, 123, 179, 200),
       `api/inbox.ts` (46, 56, 60), `tool-labels.ts` (21, 22, 58-66, 68).
-- [ ] Edit `domain/capabilities.ts` (33, 82, 89, 92) and drop the claims `goals:write`, `objectives:write`,
+- [x] Edit `domain/capabilities.ts` (33, 82, 89, 92) and drop the claims `goals:write`, `objectives:write`,
       `org:propose`, `evidence:write`, `discovery:goals:read`.
-- [ ] Edit `services/sentences.ts` (49, 52, 57, 58) and `auth/capability-table.ts` (84, 85, 134, 135, 136, 144, 145,
+- [x] Edit `services/sentences.ts` (49, 52, 57, 58) and `auth/capability-table.ts` (84, 85, 134, 135, 136, 144, 145,
       147, 151). **Keep line 65.**
 
 ### Task 2.3 — Drop the tables and the four foreign keys
 
-- [ ] `schema.ts`: drop `goals` (383-404), `keyResults` (411-459), `keyResultProgress` (5031-5060),
+- [x] `schema.ts`: drop `goals` (383-404), `keyResults` (411-459), `keyResultProgress` (5031-5060),
       `findings` (5065-5097), `assumptions` (5099-5123).
-- [ ] Drop the enums `goalStatus` (44), `keyResultKind`, `keyResultDirection`, `basisKind`, `measurementKind`.
-- [ ] Drop the `"goal"` value from `documentOwnerKind` (45), `hindsightEntityKind` (87), `resourceKind` (156),
+- [x] Drop the enums `goalStatus` (44), `keyResultKind`, `keyResultDirection`, `basisKind`, `measurementKind`.
+- [x] Drop the `"goal"` value from `documentOwnerKind` (45), `hindsightEntityKind` (87), `resourceKind` (156),
       `summaryScopeKind` (169). Each needs the enum type rebuilt in a migration.
-- [ ] Drop `projects.goalId` (516), `projects.keyResultId` (518), `projects.deliverable` (533),
+- [x] Drop `projects.goalId` (516), `projects.keyResultId` (518), `projects.deliverable` (533),
       `projects.deliverableArtifactId` (535), `tasks.goalId` (563) and its index (602), `routines.goalId` (4251).
-- [ ] `packages/db/src/tables.ts`: remove `assumptions`, `findings`, `goals`, `key_result_progress`, `key_results`.
+- [x] `packages/db/src/tables.ts`: remove `assumptions`, `findings`, `goals`, `key_result_progress`, `key_results`.
       **Keep `artifacts` and `supervisor_findings`.**
 
 ### Task 2.4 — Edit every surviving server file
 
-- [ ] `services/supervision.ts`. **This is the only surviving file that imports a removed table.** Drop the `goals`
+- [x] `services/supervision.ts`. **This is the only surviving file that imports a removed table.** Drop the `goals`
       import (2), `staleKeyResultIds` (10), `countUnmeasuredKeyResults` (11), 186-187, 217-218, and the `goalId`
       branch of `planTree` (283, 313-325).
-- [ ] `services/projects.ts` (10, 14, 110-111, 202-223, 269-270, 308-310), `services/tasks.ts` (36, 48, 246, 425,
+- [x] `services/projects.ts` (10, 14, 110-111, 202-223, 269-270, 308-310), `services/tasks.ts` (36, 48, 246, 425,
       442, 469, 546-548), `services/documents.ts` (23), `services/memory.ts` (8, 9, 33-37, 44-46, 82-106),
       `services/routines.ts` (47, 139, 248, 341, 391, 445), `services/status-cards.ts` (50),
       `services/conversations.ts` (112), `services/attention.ts` (197), `services/agent-api.ts` (78, 261),
       `services/public-mcp-catalog.ts` (112-120, 131, 168).
-- [ ] The six files that send `goalId: null` in a task create: `services/chat-channels.ts:1144`,
+- [x] The six files that send `goalId: null` in a task create: `services/chat-channels.ts:1144`,
       `services/chat-email.ts:311`, `services/interactions.ts:94`, `services/pipelines.ts:331`,
       `services/browsers.ts:712`, `services/skills.ts:682`.
-- [ ] `repos/tasks.ts` (23, 47-48, 59-62, 81, 91, 176), `repos/projects.ts` (14, 37, 38).
-- [ ] `routes/supervision.ts` (31, 76-77), `routes/agent-projects.ts` (93-94), `routes/agent-me.ts` (55, 109),
+- [x] `repos/tasks.ts` (23, 47-48, 59-62, 81, 91, 176), `repos/projects.ts` (14, 37, 38).
+- [x] `routes/supervision.ts` (31, 76-77), `routes/agent-projects.ts` (93-94), `routes/agent-me.ts` (55, 109),
       `auth/agent-surface.ts` (40-41).
-- [ ] `runtime/executor.ts` (13, 296, 300), `runtime/prompt.ts` (250).
-- [ ] `services/portability.ts`: 35 hits. `services/portability-map.ts`: the matching rows.
-- [ ] `routes/openapi.test.ts`: about 25 paths. **Keep 25, 51, 122-123, 372.**
+- [x] `runtime/executor.ts` (13, 296, 300), `runtime/prompt.ts` (250).
+- [x] `services/portability.ts`: 35 hits. `services/portability-map.ts`: the matching rows.
+- [x] `routes/openapi.test.ts`: about 25 paths. **Keep 25, 51, 122-123, 372.**
 
 ### Task 2.5 — Delete the web objective screens
 
-- [ ] Delete `app/[locale]/c/[slug]/goals/page.tsx` and `goals/[goalSlug]/page.tsx`.
-- [ ] Delete `components/goals/` (17 files), `components/goal-status-badge.tsx`,
+- [x] Delete `app/[locale]/c/[slug]/goals/page.tsx` and `goals/[goalSlug]/page.tsx`.
+- [x] Delete `components/goals/` (17 files), `components/goal-status-badge.tsx`,
       `components/overview/objective-scoreboard.tsx` + test, `components/projects/deliverable-card.tsx`.
-- [ ] Delete `lib/api/goals.ts`, `lib/api/key-results.ts` + test, `lib/api/structure.ts`, `lib/api/findings.ts`
+- [x] Delete `lib/api/goals.ts`, `lib/api/key-results.ts` + test, `lib/api/structure.ts`, `lib/api/findings.ts`
       (already dead, zero importers), `lib/goal-tree-marks.ts` + test.
-- [ ] Edit `lib/format.ts`: drop `count` (38), `formatKeyResultValue` (41-53), `hasDigit` (56), `PERCENT_STEP` (58),
+- [x] Edit `lib/format.ts`: drop `count` (38), `formatKeyResultValue` (41-53), `hasDigit` (56), `PERCENT_STEP` (58),
       `PERCENT_CAP` (60), `stepFor` (66-69), `steppedTarget` (72-78), `DIRECTION_SUFFIX` (86). **Keep `formatDate`,
       `formatDateTime` and `formatMoney`, which have more than 20 importers.**
-- [ ] Edit the goal selectors in eight components: `tasks/task-rail.tsx`, `tasks/new-task-dialog.tsx`,
+- [x] Edit the goal selectors in eight components: `tasks/task-rail.tsx`, `tasks/new-task-dialog.tsx`,
       `tasks/tasks-page.tsx`, `tasks/task-toolbar.tsx`, `projects/new-project-dialog.tsx`, `projects/projects-page.tsx`,
       `projects/projects-table.tsx`, `projects/project-page.tsx`.
-- [ ] Edit `components/overview/overview-page.tsx` (18, 68-69), `components/shell/quick-task.tsx` (69),
+- [x] Edit `components/overview/overview-page.tsx` (18, 68-69), `components/shell/quick-task.tsx` (69),
       `components/routines/routines-page.tsx` (171), `components/status/status-page.tsx` (17),
       `lib/api/keys.ts`, `lib/api/tasks.ts` (29, 50), `lib/approval-act.ts` (41-42, 47).
-- [ ] Edit `components/nav-items.ts`: delete the `goals` entry (114) and the `NavId` member (56).
-- [ ] Edit `messages/en.json`: the `goals` namespace, `nav.goals`, `overview.scoreboard.*`,
+- [x] Edit `components/nav-items.ts`: delete the `goals` entry (114) and the `NavId` member (56).
+- [x] Edit `messages/en.json`: the `goals` namespace, `nav.goals`, `overview.scoreboard.*`,
       `approvals.orgProposal.*`, `tasks.filterGoal`, `tasks.anyGoal`, `tasks.noGoal`, `task.goal`,
       `projects.noGoal`, `projects.columns.goal`, `tasks.deliverables.*`.
 
 ### Task 2.6 — Delete the remaining MCP tools
 
-- [ ] `packages/agent-mcp/src/catalog.ts`: delete `record_fact`, `record_assumption`, `resolve_assumption` (178),
+- [x] `packages/agent-mcp/src/catalog.ts`: delete `record_fact`, `record_assumption`, `resolve_assumption` (178),
       `amend_key_result`, `report_key_result`, `list_goals` (86), `get_goal` (87), `attach_deliverable`.
-- [ ] Edit, do not delete: `plan_tree` (150) drops its `goalId` input; `create_project` (187) drops `goalId` and
+- [x] Edit, do not delete: `plan_tree` (150) drops its `goalId` input; `create_project` (187) drops `goalId` and
       `keyResultId`.
-- [ ] **Keep `record_finding` (167).** That is the supervisor's tool.
-- [ ] Update `catalog.test.ts`.
+- [x] **Keep `record_finding` (167).** That is the supervisor's tool.
+- [x] Update `catalog.test.ts`.
 
 ### Step 2 gate
 
-- [ ] `pnpm -w typecheck` passes.
-- [ ] All suites pass.
-- [ ] `pnpm db:reset` produces a schema with no `goals`, `key_results`, `key_result_progress`, `findings` or
+- [x] `pnpm -w typecheck` passes.
+- [x] All suites pass.
+- [x] `pnpm db:reset` produces a schema with no `goals`, `key_results`, `key_result_progress`, `findings` or
       `assumptions`, and with `artifacts` and `supervisor_findings` present.
-- [ ] `grep -rn "report_key_result" apps packages` returns nothing.
+- [x] `grep -rn "report_key_result" apps packages` returns nothing.
 
 ---
 
@@ -303,38 +310,38 @@ Four things the specs left ambiguous. Each is settled here so nobody stops to as
 
 ### Task 3.1 — The company deliverables gallery
 
-- [ ] Delete `app/[locale]/c/[slug]/artifacts/page.tsx` and `components/artifacts/` (2 files).
-- [ ] Edit `components/nav-items.ts`: the `artifacts` entry (108) and the `NavId` member (44).
-- [ ] Edit `lib/api/artifacts.ts`: drop `useRemoveArtifact` (40-48). Keep the rest; the server side is untouched.
-- [ ] Edit `messages/en.json`: `nav.artifacts`.
+- [x] Delete `app/[locale]/c/[slug]/artifacts/page.tsx` and `components/artifacts/` (2 files).
+- [x] Edit `components/nav-items.ts`: the `artifacts` entry (108) and the `NavId` member (44).
+- [x] Edit `lib/api/artifacts.ts`: drop `useRemoveArtifact` (40-48). Keep the rest; the server side is untouched.
+- [x] Edit `messages/en.json`: `nav.artifacts`.
 
 ### Task 3.2 — `budget_override`
 
-- [ ] `schema.ts:111-114`: drop `"budget_override"` from `approvalKind`. Migration rebuilds the type.
-- [ ] `packages/shared/src/api/approvals.ts`: the variant (74) and the `.exclude()` list (154), which becomes
+- [x] `schema.ts:111-114`: drop `"budget_override"` from `approvalKind`. Migration rebuilds the type.
+- [x] `packages/shared/src/api/approvals.ts`: the variant (74) and the `.exclude()` list (154), which becomes
       `["hire_agent", "tool_action"]`.
-- [ ] `apps/web/src/components/approvals/approval-subject.tsx` (166-171), `lib/approval-act.ts` (41).
+- [x] `apps/web/src/components/approvals/approval-subject.tsx` (166-171), `lib/approval-act.ts` (41).
 
 ### Task 3.3 — The seven unenforced flags
 
-- [ ] `packages/shared/src/api/instance-settings.ts`: drop `enableDecisions`, `enableRoutines`, `enablePipelines`,
+- [x] `packages/shared/src/api/instance-settings.ts`: drop `enableDecisions`, `enableRoutines`, `enablePipelines`,
       `enableSkills`, `enablePlugins`, `enableStatusCards`, `enableBoardChat` (44-56) and their defaults (156-162).
       **Keep `enableAgentChat` (42, 155) and its reader at `services/conversations.ts:41`.**
-- [ ] `apps/web/src/components/instance/instance-settings-page.tsx`: `FLAGS` (20-26). **Keep line 19.**
-- [ ] `components/instance/instance-settings-page.test.tsx`: 10-17, 72, 77.
+- [x] `apps/web/src/components/instance/instance-settings-page.tsx`: `FLAGS` (20-26). **Keep line 19.**
+- [x] `components/instance/instance-settings-page.test.tsx`: 10-17, 72, 77.
 
 ### Task 3.4 — Small things
 
-- [ ] Delete `apps/web/src/app[locale]-tmp`, a tracked 0-byte stray.
-- [ ] `packages/plugin-sdk/src/manifest.ts:100`: drop `"goal"` from `entityTypes`.
-- [ ] `packages/hindsight-client` test fixtures: the `goal:video-1` tags.
+- [x] Delete `apps/web/src/app[locale]-tmp`, a tracked 0-byte stray.
+- [x] `packages/plugin-sdk/src/manifest.ts:100`: drop `"goal"` from `entityTypes`.
+- [x] `packages/hindsight-client` test fixtures: the `goal:video-1` tags.
 
 ### Step 3 gate
 
-- [ ] `pnpm -w typecheck` passes.
-- [ ] All suites pass.
-- [ ] `pnpm build` succeeds.
-- [ ] The app runs. The rail holds: overview, inbox, tasks, projects, routines, agents, skills, connectors, browser,
+- [x] `pnpm -w typecheck` passes.
+- [x] All suites pass.
+- [x] `pnpm build` succeeds.
+- [x] The app runs. The rail holds: overview, inbox, tasks, projects, routines, agents, skills, connectors, browser,
       audit. Ten items where there were thirteen.
 
 ---
