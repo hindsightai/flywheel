@@ -209,9 +209,9 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     steps: [{ key: "build", name: "Build", description: "", ownerRole: "editor", next: [] }],
     promises: null,
     reports: [
-      { name: "Video views", source: "connector", from: "YouTube Studio", readAt: "07:00" },
-      { name: "Average percent watched", source: "connector", from: "YouTube Studio", readAt: "07:00" },
-      { name: "Engaged views", source: "count", from: "video rows", readAt: null },
+      { name: "Video views", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "count" },
+      { name: "Average percent watched", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "percent" },
+      { name: "Engaged views", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
     ],
     stopsAt: [{ key: "publish", act: "publish to YouTube", startsAt: "every_one", canLoosenTo: [] }],
     roles: [{ key: "editor", name: "Editor", title: "Editor", role: "general", count: 1, models: ["opus"], effort: "medium", lead: true, job: "Build the video", charter: "Build it.", toolsDenied: [] }],

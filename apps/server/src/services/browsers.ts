@@ -1198,7 +1198,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       return { url: snapshot.url, title: snapshot.title, signedIn: verdict.status === "signed_in", signedInDetail: verdict.detail };
     },
 
-    async navigate(companyId: string, taskId: string, browserId: string, url: string): Promise<{ url: string; title: string }> {
+    async navigate(companyId: string, taskId: string, browserId: string, url: string): Promise<{ url: string; title: string; signedIn: boolean; signedInDetail: string }> {
       // The person's address bar is held to the rule the agent's own tool is held to: the public web only, so a
       // browser the company runs cannot be pointed at this machine's own services.
       try {
@@ -1208,7 +1208,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       }
       const handle = await personHandle(companyId, taskId, browserId);
       const snapshot = await handle.navigate(url);
-      return { url: snapshot.url, title: snapshot.title };
+      // The same reading `page` gives. Typing an address is how a person reaches the site they sign in on.
+      const verdict = snapshot.url && snapshot.url !== "about:blank" ? judge(snapshot.url, snapshot.tree) : null;
+      return { url: snapshot.url, title: snapshot.title, signedIn: verdict?.status === "signed_in", signedInDetail: verdict?.detail ?? "" };
     },
 
     async input(companyId: string, taskId: string, browserId: string, events: BrowserInputEvent[]): Promise<void> {
