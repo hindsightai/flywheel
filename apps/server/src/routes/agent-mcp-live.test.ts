@@ -157,8 +157,8 @@ describe("the stdio MCP server against a served app", () => {
     const stage = (key: string) => made.stages.find((entry: { key: string }) => entry.key === key).id;
     await ctx.request("PUT", `${base}/pipelines/${made.id}/transitions`, {
       transitions: [
-        { fromStageId: stage("triage"), toStageId: stage("working"), requiresApproval: false },
-        { fromStageId: stage("working"), toStageId: stage("done"), requiresApproval: false },
+        { fromStageId: stage("triage"), toStageId: stage("working") },
+        { fromStageId: stage("working"), toStageId: stage("done") },
       ],
     });
     const filed = await (await ctx.request("POST", `${base}/pipelines/${made.id}/cases`, { title: "The printer is on fire" })).json();

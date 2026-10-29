@@ -67,6 +67,13 @@ export const ApiErrorCode = z.enum([
    * handed the wrong bytes.
    */
   "range_not_satisfiable",
+  /**
+   * P5.1. 409: the act waits for a person.
+   *
+   * The server refuses the act and names the stop and the approval the act now waits for. An agent reads the
+   * sentence and stops; a person decides the approval.
+   */
+  "stopped",
 ]);
 
 export const ApiError = z

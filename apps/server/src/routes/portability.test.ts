@@ -41,7 +41,7 @@ async function richCompany() {
   await ctx.request("POST", `/api/v1/companies/${companyId}/pipelines`, { key: "intake", name: "Intake", stages: [{ key: "new", name: "New", position: 0 }, { key: "done", name: "Done", position: 1, isTerminal: true }] });
   const pipelines = await (await ctx.request("GET", `/api/v1/companies/${companyId}/pipelines`)).json();
   const pipeline = pipelines.items[0];
-  await ctx.request("PUT", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/transitions`, { transitions: [{ fromStageId: pipeline.stages[0].id, toStageId: pipeline.stages[1].id, requiresApproval: true }] });
+  await ctx.request("PUT", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/transitions`, { transitions: [{ fromStageId: pipeline.stages[0].id, toStageId: pipeline.stages[1].id }] });
   await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "company", ownerId: companyId, title: "Handbook", body: "Be kind." });
   // What must not travel: a secret value, and (after the claim below) a password hash and a session token.
   const secretRes = await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/API_KEY`, { value: SECRET_VALUE });
@@ -87,7 +87,7 @@ describe("export", () => {
     expect(plan.comments).toEqual([expect.objectContaining({ body: "Start with the audience.", authorSlug: null })]);
     expect(bundle.tasks.find((t) => t.title === "Write the announcement")?.parentIdentifier).toBe(plan.identifier);
     expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", projectKey: "OPS", triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
-    expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done", requiresApproval: true }] });
+    expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done" }] });
     expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind." }]);
     expect(bundle.projects[0]).toMatchObject({ key: "OPS", leadSlug: "ada" });
     // Beyond the provenance line, nothing in the bundle is an id of this instance: every reference is a slug or a key.
@@ -192,7 +192,7 @@ describe("import", () => {
     expect(digest.triggers[0]).toMatchObject({ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } });
     const pipelines = (await (await ctx.request("GET", `/api/v1/companies/${target}/pipelines`)).json()).items;
     expect(pipelines[0].transitions).toHaveLength(1);
-    expect(pipelines[0].transitions[0].requiresApproval).toBe(true);
+    expect(pipelines[0].transitions[0]).toMatchObject({ fromStageId: expect.any(String), toStageId: expect.any(String) });
     const docs = await (await ctx.request("GET", `/api/v1/companies/${target}/documents?ownerKind=company&ownerId=${target}`)).json();
     expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook"]);
     const recorded: ImportJob = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs/${result.jobId}`)).json();

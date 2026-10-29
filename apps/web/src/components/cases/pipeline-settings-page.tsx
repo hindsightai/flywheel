@@ -239,7 +239,7 @@ function Transitions({ pipeline }: { pipeline: Pipeline }) {
   const edges = draft ?? pipeline.transitions;
   const allowed = (from: string, to: string) => edges.some((edge) => edge.fromStageId === from && edge.toStageId === to);
   const toggle = (from: string, to: string, on: boolean) =>
-    setDraft(on ? [...edges, { fromStageId: from, toStageId: to, requiresApproval: false }] : edges.filter((edge) => !(edge.fromStageId === from && edge.toStageId === to)));
+    setDraft(on ? [...edges, { fromStageId: from, toStageId: to }] : edges.filter((edge) => !(edge.fromStageId === from && edge.toStageId === to)));
 
   return (
     <Card>

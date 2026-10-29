@@ -1,0 +1,277 @@
+import { eq } from "drizzle-orm";
+import { approvals as approvalsTable, caseEvents, stops as stopsTable } from "@hindsight-os/db";
+import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, Solution, type Case, type SolutionInput } from "@hindsight-os/shared";
+import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+import { stopsOf } from "./solutions";
+import { ANY_CHANGE, FIRST_MESSAGE, actKeyOf, positionOf } from "./stops";
+
+/**
+ * Stops: the acts a function waits on a person for.
+ *
+ * Three questions. What a pick writes. What the setting answers an act path. And what the server does to an
+ * agent that acts past a stop.
+ */
+let ctx: TestContext;
+let companyId: string;
+let teamId: string;
+let operatorId: string;
+
+beforeAll(async () => {
+  // Its own database: a pick is one transaction of some forty statements and holds the company row lock across
+  // every one of them. A suite sharing the database would stall on its own truncate while that lock is held.
+  ctx = await createTestContext({}, { databaseSuffix: "stops" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  teamId = (await createTeam(ctx, companyId)).id;
+  operatorId = ctx.operator.id;
+});
+afterAll(() => ctx.close());
+
+const base = () => `/api/v1/companies/${companyId}`;
+
+/** The channel, with the one type a short video is. `publish` is the act that finishes one. */
+async function theChannel() {
+  const made = await createBusinessFunction(ctx, companyId, {
+    teamId,
+    name: "Generated Genius AI",
+    slug: "generated-genius-ai",
+    traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
+    deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
+  });
+  return { functionId: made.id, typeId: made.deliverableTypes[0]!.id };
+}
+
+/** One video, filed under the function and its type. No pipeline, so the identifier is `CASE-n`. */
+async function aVideo(functionId: string, typeId: string, title = "Why bridges stand up"): Promise<Case> {
+  const res = await ctx.request("POST", `${base()}/cases`, { title, businessFunctionId: functionId, deliverableTypeId: typeId });
+  if (res.status !== 201) throw new Error(`filing a video failed with ${res.status}: ${await res.text()}`);
+  return (await res.json()) as Case;
+}
+
+/** An agent with a key, which is the only caller a stop refuses. */
+async function aPublisher(): Promise<Record<string, string>> {
+  const agent = (await hireAgent(ctx, companyId, { role: "designer", name: "Publisher" })) as { apiKey: { token: string } };
+  return asAgent(agent.apiKey.token);
+}
+
+const writeStop = (functionId: string, over: Partial<{ key: string; act: string; startsAt: "every_one" | "a_sample" | "never"; canLoosenTo: ("every_one" | "a_sample" | "never")[] }> = {}) =>
+  ctx.services.stops.createWithin(ctx.db, companyId, functionId, {
+    key: over.key ?? "publish",
+    act: over.act ?? "Publish to YouTube",
+    startsAt: over.startsAt ?? "every_one",
+    canLoosenTo: over.canLoosenTo ?? ["a_sample", "never"],
+  });
+
+const pickTheChannel = () =>
+  ctx.services.solutions.instantiate(
+    companyId,
+    "run-a-youtube-channel",
+    { name: "Generated Genius AI", variables: { team_name: "Media Network", handle: "@generatedgeniusai", subject: "how things work", format: "mostly Shorts", goal: "monetization" } },
+    { kind: "user", id: operatorId },
+  );
+
+describe("what the solution declares", () => {
+  it("reads the act key of a work item from the act its type names", () => {
+    expect(actKeyOf("publish")).toBe("publish");
+    // A work item with no type, and a type nothing completes, both fall under the any-change default.
+    expect(actKeyOf(null)).toBe(ANY_CHANGE);
+    expect(actKeyOf("Send the invoice")).toBe("send-the-invoice");
+  });
+
+  it("reads a work item's position in the sequence from its identifier", () => {
+    expect(positionOf("GGA-14")).toBe(14);
+    expect(positionOf("CASE-1")).toBe(1);
+    expect(positionOf("GGA")).toBeNull();
+  });
+
+  it("writes every STOPS AT line and adds no default, because both solutions declare their stops", () => {
+    expect(stopsOf(RUN_A_YOUTUBE_CHANNEL).map((stop) => stop.key)).toEqual(["publish", "change-the-strategy", "reply-to-a-comment"]);
+    expect(stopsOf(ORDER_TO_CASH).map((stop) => stop.key)).toEqual(["send-the-invoice", "send-any-email", "write-off-a-debt"]);
+  });
+
+  /** Spec section 9, the first starting default: a function with no deliverable asks before it changes anything. */
+  it("gives a solution that declares no stop and no deliverable an every-one stop on any change", () => {
+    const declared: SolutionInput = {
+      ...(RUN_A_YOUTUBE_CHANNEL as unknown as SolutionInput),
+      key: "keep-the-systems-up",
+      produces: [],
+      behavesLike: "incident",
+      stopsAt: [],
+    };
+    const stops = stopsOf(Solution.parse(declared));
+    expect(stops).toEqual([{ key: ANY_CHANGE, act: "Any change it makes", startsAt: "every_one", canLoosenTo: ["a_sample"] }]);
+  });
+
+  /**
+   * Spec section 9, the second starting default: a function that talks to a customer asks before the first
+   * message. Order to cash is both defaults at once: it declares no deliverable and it works with a customer.
+   */
+  it("gives a solution that declares no stop and works outside the company both starting defaults", () => {
+    const declared: SolutionInput = { ...(ORDER_TO_CASH as unknown as SolutionInput), key: "chase-the-money", stopsAt: [] };
+    const stops = stopsOf(Solution.parse(declared));
+    expect(stops.map((stop) => stop.key)).toEqual([ANY_CHANGE, FIRST_MESSAGE]);
+    for (const stop of stops) expect(stop).toMatchObject({ startsAt: "every_one", canLoosenTo: ["a_sample"] });
+  });
+});
+
+describe("picking a solution", () => {
+  it("leaves three stops, with publish at every one and a reply to a comment at never", async () => {
+    const made = await pickTheChannel();
+    expect(made.stopIds).toHaveLength(3);
+    const stops = await ctx.services.stops.listForFunction(companyId, made.businessFunctionId);
+    expect(stops.map((stop) => stop.actKey).sort()).toEqual(["change-the-strategy", "publish", "reply-to-a-comment"]);
+    const by = (actKey: string) => stops.find((stop) => stop.actKey === actKey)!;
+    expect(by("publish")).toMatchObject({ act: "Publish to YouTube", setting: "every_one", canLoosenTo: ["a_sample", "never"], sampleOneIn: 5, cleanInARow: 0, changesAsked: 0, lastOfferedAt: null });
+    expect(by("reply-to-a-comment")).toMatchObject({ setting: "never", canLoosenTo: [] });
+    // The strategy stop never loosens, which is the case decision 3 exists for.
+    expect(by("change-the-strategy")).toMatchObject({ setting: "every_one", canLoosenTo: [] });
+  });
+
+  it("names each act once per function", async () => {
+    const { functionId } = await theChannel();
+    await writeStop(functionId);
+    await expect(writeStop(functionId)).rejects.toThrow();
+  });
+});
+
+describe("moving a setting", () => {
+  it("loosens only to a setting the solution offered, and tightens whatever it offered", async () => {
+    const { functionId } = await theChannel();
+    await writeStop(functionId, { key: "reply-to-a-comment", act: "Reply to a comment", startsAt: "never", canLoosenTo: [] });
+    await writeStop(functionId, { key: "publish", startsAt: "every_one", canLoosenTo: ["a_sample"] });
+    // `never` is not on the publish stop's list, so it is refused even from the Boss.
+    await expect(ctx.services.stops.setSetting(companyId, functionId, "publish", "never")).rejects.toThrow(/loosens to a sample/);
+    expect((await ctx.services.stops.setSetting(companyId, functionId, "publish", "a_sample")).setting).toBe("a_sample");
+    // Tightening is always allowed: a stop with an empty list still goes back to every one.
+    expect((await ctx.services.stops.setSetting(companyId, functionId, "reply-to-a-comment", "every_one")).setting).toBe("every_one");
+    await expect(ctx.services.stops.setSetting(companyId, functionId, "reply-to-a-comment", "never")).rejects.toThrow(/never loosens/);
+  });
+
+  it("counts clean approvals in a row, and a change asked sets the count back to zero", async () => {
+    const { functionId } = await theChannel();
+    await writeStop(functionId);
+    for (let i = 0; i < 3; i += 1) await ctx.services.stops.recordClean(companyId, functionId, "publish");
+    await ctx.services.stops.recordChange(companyId, functionId, "publish");
+    await ctx.services.stops.recordClean(companyId, functionId, "publish");
+    const stop = await ctx.services.stops.recordClean(companyId, functionId, "publish");
+    expect(stop).toMatchObject({ cleanInARow: 2, changesAsked: 1 });
+  });
+});
+
+describe("what the setting answers", () => {
+  it("waits on every one, allows on never, and allows an act with no stop at all", async () => {
+    const { functionId, typeId } = await theChannel();
+    const video = await aVideo(functionId, typeId);
+    expect(await ctx.services.stops.check(companyId, functionId, "publish", video.id)).toBe("allow");
+    await writeStop(functionId, { startsAt: "every_one" });
+    expect(await ctx.services.stops.check(companyId, functionId, "publish", video.id)).toBe("wait");
+    await ctx.services.stops.setSetting(companyId, functionId, "publish", "never");
+    expect(await ctx.services.stops.check(companyId, functionId, "publish", video.id)).toBe("allow");
+  });
+
+  it("lets four of five through on a sample of one in five, and waits on the fifth", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "a_sample", canLoosenTo: [] });
+    const answers: string[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      const video = await aVideo(functionId, typeId, `Video ${i}`);
+      expect(positionOf(video.identifier)).toBe(i);
+      answers.push(await ctx.services.stops.check(companyId, functionId, "publish", video.id));
+    }
+    expect(answers).toEqual(["sample_allow", "sample_allow", "sample_allow", "sample_allow", "wait"]);
+  });
+
+  /** A sample that cannot place the work item has to ask. The alternative lets every act through. */
+  it("waits on a sample with no work item to place", async () => {
+    const { functionId } = await theChannel();
+    await writeStop(functionId, { startsAt: "a_sample", canLoosenTo: [] });
+    expect(await ctx.services.stops.check(companyId, functionId, "publish", null)).toBe("wait");
+  });
+});
+
+describe("an agent acting past a stop", () => {
+  const stopsOfCompany = () => ctx.db.select().from(stopsTable).where(eq(stopsTable.companyId, companyId));
+  const approvalsOfCompany = () => ctx.db.select().from(approvalsTable).where(eq(approvalsTable.companyId, companyId));
+  const eventsOf = (caseId: string) => ctx.db.select().from(caseEvents).where(eq(caseEvents.caseId, caseId));
+
+  it("refuses the act with a 409, opens the approval that carries it, and writes the refusal on the work item", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "every_one" });
+    const video = await aVideo(functionId, typeId);
+    const key = await aPublisher();
+
+    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key);
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("stopped");
+    expect(body.error.message).toContain("Publish to YouTube waits for a person");
+
+    const [approval] = await approvalsOfCompany();
+    expect(approval).toMatchObject({ status: "pending", effect: { kind: "publish_deliverable", caseId: video.id }, effectState: "pending" });
+    expect(approval?.title).toBe(`Publish to YouTube: ${video.identifier}`);
+    expect(body.error.details.approvalId).toBe(approval?.id);
+
+    // The refusal is a sentence on the work item, naming the stop and the approval it waits for.
+    const refusal = (await eventsOf(video.id)).find((event) => event.data.refused === true);
+    expect(refusal).toBeDefined();
+    expect(refusal?.data).toMatchObject({ actKey: "publish", setting: "every_one", approvalId: approval?.id });
+    expect(String(refusal?.data.body)).toContain("Publish to YouTube waits for a person");
+
+    // The work item is still open: the act did not happen.
+    const after = (await (await ctx.request("GET", `${base()}/cases/${video.id}`)).json()) as Case;
+    expect(after.status).toBe("open");
+  });
+
+  it("publishes with the stop at never, and opens no approval", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "never", canLoosenTo: [] });
+    const video = await aVideo(functionId, typeId);
+    const key = await aPublisher();
+
+    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()).status).toBe("resolved");
+    expect(await approvalsOfCompany()).toHaveLength(0);
+  });
+
+  it("publishes four of five on a sample of one in five, and waits on the fifth", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "a_sample", canLoosenTo: [] });
+    const key = await aPublisher();
+    const codes: number[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      const video = await aVideo(functionId, typeId, `Video ${i}`);
+      const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key);
+      codes.push(res.status);
+    }
+    expect(codes).toEqual([200, 200, 200, 200, 409]);
+    expect(await approvalsOfCompany()).toHaveLength(1);
+  });
+
+  /** A stop waits for a person, and the person is already here. The Boss finishing his own work item is not stopped. */
+  it("lets the operator finish the work item the agent was refused", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "every_one" });
+    const video = await aVideo(functionId, typeId);
+    const key = await aPublisher();
+    expect((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).status).toBe(409);
+    expect((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "I published it." })).status).toBe(200);
+    expect(await stopsOfCompany()).toHaveLength(1);
+  });
+
+  /** An agent can never decide the approval a stop opened. The claim is granted to nobody. */
+  it("refuses an agent that tries to approve the act it was refused", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "every_one" });
+    const video = await aVideo(functionId, typeId);
+    const key = await aPublisher();
+    expect((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).status).toBe(409);
+    const [approval] = await approvalsOfCompany();
+    const refused = await ctx.request("POST", `${base()}/approvals/${approval!.id}/approve`, { decisionNote: "" }, key);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.code).toBe("operator_only");
+  });
+});

@@ -120,6 +120,7 @@ import { createWaitingService } from "./services/waiting";
 import { createSolutionService } from "./services/solutions";
 import { createFactService } from "./services/facts";
 import { createKpiService } from "./services/kpis";
+import { createStopService } from "./services/stops";
 import { createRoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
@@ -550,6 +551,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const facts = createFactService({ db: deps.db, log: deps.log, browsers });
   const kpis = createKpiService({ db: deps.db, log: deps.log });
   /**
+   * P5.1: the acts a function waits on a person for. Built on the approval service, because a stop that waits
+   * opens the approval that carries the act. Picking a solution writes its stops, so it is built before the
+   * solution service, and the case act paths read it before they act.
+   */
+  const stops = createStopService({ db: deps.db, log: deps.log, approvals });
+  /**
    * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
    * instance directory and hands a source's credential to git through an askpass helper, never an argument.
    *
@@ -574,6 +581,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     facts,
     kpis,
     skills: skillsService,
+    stops,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
   });
   /**
@@ -683,7 +691,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams: companyTeams, businessFunctions, facts, kpis, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams: companyTeams, businessFunctions, facts, kpis, stops, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -709,7 +717,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, facts, kpis, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, facts, kpis, stops, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -781,7 +789,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", decisionRoutes({ decisions, currentActor, principal }));
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
   app.route("/", annotationRoutes({ annotations, currentActor, principal }));
-  app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
+  app.route("/", pipelineRoutes({ pipelines, stops, currentActor, principal }));
   app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
   app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));

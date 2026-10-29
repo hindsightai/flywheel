@@ -43,6 +43,13 @@
       "when": 1793266109017,
       "tag": "0005_waiting_on_whom",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793270460404,
+      "tag": "0006_stops",
+      "breakpoints": true
     }
   ]
 }

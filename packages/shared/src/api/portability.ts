@@ -86,7 +86,7 @@ export const BundlePipeline = z
     enabled: z.boolean(),
     intakeForm: z.array(z.record(z.string(), z.unknown())),
     stages: z.array(z.object({ key: Slug, name: Name, description: Text, position: z.number().int(), ownerAgentSlug: Slug.nullable(), automation: z.record(z.string(), z.unknown()), isTerminal: z.boolean(), slaMinutes: z.number().int().nullable() })),
-    transitions: z.array(z.object({ fromKey: Slug, toKey: Slug, requiresApproval: z.boolean() })),
+    transitions: z.array(z.object({ fromKey: Slug, toKey: Slug })),
   })
   .meta({ id: "BundlePipeline" });
 export const BundleDocument = z

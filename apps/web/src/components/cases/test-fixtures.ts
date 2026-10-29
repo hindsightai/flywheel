@@ -25,8 +25,8 @@ export const stage = (key: "triage" | "working" | "done", overrides: Partial<Pip
 });
 
 const inOrder: PipelineTransition[] = [
-  { fromStageId: stageIds.triage, toStageId: stageIds.working, requiresApproval: false },
-  { fromStageId: stageIds.working, toStageId: stageIds.done, requiresApproval: false },
+  { fromStageId: stageIds.triage, toStageId: stageIds.working },
+  { fromStageId: stageIds.working, toStageId: stageIds.done },
 ];
 
 export const pipeline = (overrides: Partial<Pipeline> = {}): Pipeline => ({
@@ -72,7 +72,7 @@ export const caseRow = (overrides: Partial<Case> = {}): Case => ({
   labels: [],
   blockers: [],
   tasks: [],
-  nextStages: [{ stageId: stageIds.working, stageName: "Working", requiresApproval: false }],
+  nextStages: [{ stageId: stageIds.working, stageName: "Working" }],
   childCount: 0,
   createdBy: { kind: "user", id: ids.operator },
   createdAt: "2026-10-22T00:00:00.000Z",

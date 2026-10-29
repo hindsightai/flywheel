@@ -5,6 +5,7 @@ import type {
   ApprovalComment,
   ApprovalCreate,
   ApprovalDetail,
+  ApprovalEffect,
   ApprovalKind,
   ApprovalList,
   ApprovalResubmit,
@@ -41,8 +42,12 @@ export interface ApprovalServiceDeps {
 /**
  * What the service takes. `ApprovalCreate`'s own `kind` excludes `hire_agent` and `budget_override` — those two come
  * from the hire and the budget services, never from a posted body — so the field is widened here and only here.
+ *
+ * `effect` is what saying yes does. P5.1: a stop that waits opens an approval carrying the act the agent was
+ * refused, so approving does the act rather than only recording a decision. A posted body never sends one; only a
+ * server-side caller does, which is why it is here and not on `ApprovalCreate`.
  */
-export type CreateApprovalInput = Omit<ApprovalCreate, "kind"> & { kind?: ApprovalKind | undefined };
+export type CreateApprovalInput = Omit<ApprovalCreate, "kind"> & { kind?: ApprovalKind | undefined; effect?: ApprovalEffect | undefined };
 
 const DECIDABLE: readonly ApprovalStatus[] = ["pending", "revision_requested"];
 
@@ -78,6 +83,9 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       rationale: input.rationale,
       payload: input.payload,
       subject: input.subject,
+      // An effect waits until somebody says yes, so a new row carries `pending`. A row with no effect carries null.
+      effect: input.effect ?? null,
+      effectState: input.effect ? "pending" : null,
       requestedByKind: requestedBy?.kind ?? null,
       requestedById: requestedBy?.id ?? null,
     });

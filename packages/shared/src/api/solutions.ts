@@ -405,6 +405,8 @@ export const SolutionInstantiated = z
     /** One per REPORTS line, and the KPI that reads each one. Neither has a fact yet. */
     measureIds: z.array(z.uuid()),
     kpiIds: z.array(z.uuid()),
+    /** One per STOPS AT line: the acts this function waits on a person for. */
+    stopIds: z.array(z.uuid()),
   })
   .meta({ id: "SolutionInstantiated" });
 export type SolutionInstantiated = z.infer<typeof SolutionInstantiated>;

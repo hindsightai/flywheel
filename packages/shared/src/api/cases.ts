@@ -143,8 +143,13 @@ export const PipelineStagePatch = z
   .meta({ id: "PipelineStagePatch" });
 export type PipelineStagePatch = z.infer<typeof PipelineStagePatch>;
 
-/** An edge somebody drew. A move along one that is not here is refused. */
-export const PipelineTransition = z.object({ fromStageId: Id, toStageId: Id, requiresApproval: z.boolean() }).meta({ id: "PipelineTransition" });
+/**
+ * An edge somebody drew. A move along one that is not here is refused.
+ *
+ * An edge says where work may go and nothing about who may send it. P5 moved that question to the `stops`
+ * table, which holds one setting per act rather than a flag per edge.
+ */
+export const PipelineTransition = z.object({ fromStageId: Id, toStageId: Id }).meta({ id: "PipelineTransition" });
 export type PipelineTransition = z.infer<typeof PipelineTransition>;
 
 /**
@@ -283,7 +288,7 @@ export const Case = z
     blockers: z.array(CaseBlocker),
     tasks: z.array(CaseTaskLink),
     /** Where it may go next, from the transitions somebody drew. Empty in a terminal stage. */
-    nextStages: z.array(z.object({ stageId: Id, stageName: z.string(), requiresApproval: z.boolean() })),
+    nextStages: z.array(z.object({ stageId: Id, stageName: z.string() })),
     childCount: z.number().int().nonnegative(),
     createdBy: Actor.nullable(),
     createdAt: z.iso.datetime(),

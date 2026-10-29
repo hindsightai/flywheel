@@ -33,7 +33,7 @@ const STAGES = [
 async function pipeline(overrides: Record<string, unknown> = {}) {
   const made = await json<Pipeline>("POST", "/pipelines", { key: "support", name: "Support", stages: STAGES, ...overrides });
   const ordered = [...made.stages].sort((a, b) => a.position - b.position);
-  const transitions = ordered.slice(0, -1).map((from, index) => ({ fromStageId: from.id, toStageId: ordered[index + 1]!.id, requiresApproval: false }));
+  const transitions = ordered.slice(0, -1).map((from, index) => ({ fromStageId: from.id, toStageId: ordered[index + 1]!.id }));
   const linked = transitions.length > 0 ? await json<Pipeline>("PUT", `/pipelines/${made.id}/transitions`, { transitions }) : made;
   return { pipeline: linked, stage: (key: string) => linked.stages.find((entry) => entry.key === key)! };
 }
@@ -56,8 +56,8 @@ describe("a pipeline", () => {
   it("replaces the whole transition graph at once", async () => {
     const { pipeline: made, stage } = await pipeline();
     expect(made.transitions).toHaveLength(2);
-    const rewired = await json<Pipeline>("PUT", `/pipelines/${made.id}/transitions`, { transitions: [{ fromStageId: stage("triage").id, toStageId: stage("done").id, requiresApproval: true }] });
-    expect(rewired.transitions).toEqual([{ fromStageId: stage("triage").id, toStageId: stage("done").id, requiresApproval: true }]);
+    const rewired = await json<Pipeline>("PUT", `/pipelines/${made.id}/transitions`, { transitions: [{ fromStageId: stage("triage").id, toStageId: stage("done").id }] });
+    expect(rewired.transitions).toEqual([{ fromStageId: stage("triage").id, toStageId: stage("done").id }]);
   });
 
   /** A graph half-written is a pipeline that routes work into a dead end, so nothing is written at all. */
@@ -66,8 +66,8 @@ describe("a pipeline", () => {
     const other = await json<Pipeline>("POST", "/pipelines", { key: "other", name: "Other", stages: [{ key: "alpha", name: "Alpha" }] });
     const res = await ctx.request("PUT", `${base()}/pipelines/${made.id}/transitions`, {
       transitions: [
-        { fromStageId: stage("triage").id, toStageId: stage("working").id, requiresApproval: false },
-        { fromStageId: stage("working").id, toStageId: other.stages[0]?.id, requiresApproval: false },
+        { fromStageId: stage("triage").id, toStageId: stage("working").id },
+        { fromStageId: stage("working").id, toStageId: other.stages[0]?.id },
       ],
     });
     expect(res.status).toBe(400);
@@ -77,7 +77,7 @@ describe("a pipeline", () => {
 
   it("refuses a stage that follows itself", async () => {
     const { pipeline: made, stage } = await pipeline();
-    const res = await ctx.request("PUT", `${base()}/pipelines/${made.id}/transitions`, { transitions: [{ fromStageId: stage("triage").id, toStageId: stage("triage").id, requiresApproval: false }] });
+    const res = await ctx.request("PUT", `${base()}/pipelines/${made.id}/transitions`, { transitions: [{ fromStageId: stage("triage").id, toStageId: stage("triage").id }] });
     expect(res.status).toBe(400);
   });
 

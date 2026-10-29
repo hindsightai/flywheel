@@ -92,55 +92,128 @@ sentence a person can read in the audit trail.
 
 ### Task 1.1 — The table
 
-- [ ] `stops` table: `id`, `company_id`, `business_function_id`, `act_key` (slug), `act` (the words),
+- [x] `stops` table: `id`, `company_id`, `business_function_id`, `act_key` (slug), `act` (the words),
       `setting` (the named set), `sample_one_in` integer default 5, `can_loosen_to` jsonb array
       default `[]`, `clean_in_a_row` integer default 0, `changes_asked` integer default 0,
       `last_offered_at` timestamptz nullable, `created_at`, `updated_at`.
-- [ ] Unique on `(business_function_id, act_key)`.
-- [ ] `services/stops.ts` with `listForFunction`, `get`, `setSetting`, `recordClean`, `recordChange`,
+- [x] Unique on `(business_function_id, act_key)`.
+- [x] `services/stops.ts` with `listForFunction`, `get`, `setSetting`, `recordClean`, `recordChange`,
       and the `*Within` variants `instantiate()` needs.
 
 ### Task 1.2 — The solution writes them
 
-- [ ] `instantiate()` writes one stop per STOPS AT line, in its existing transaction.
-- [ ] Apply the two starting defaults from the spec, and write them as code with the reason in a
+- [x] `instantiate()` writes one stop per STOPS AT line, in its existing transaction.
+- [x] Apply the two starting defaults from the spec, and write them as code with the reason in a
       comment:
       - A function that declares no deliverable type gets an `every_one` stop on any change it makes.
       - A function that messages a person outside the company gets an `every_one` stop on the first
         message.
-- [ ] Test: picking Run a YouTube channel leaves three stops, with `publish` at `every_one` and
+- [x] Test: picking Run a YouTube channel leaves three stops, with `publish` at `every_one` and
       `reply-to-a-comment` at `never`.
-- [ ] Update the P2.2 note in `2026-10-28-p2-one-function-end-to-end.md`: STOPS AT is no longer
+- [x] Update the P2.2 note in `2026-10-28-p2-one-function-end-to-end.md`: STOPS AT is no longer
       declared-and-unwritten.
 
 ### Task 1.3 — The refusal
 
-- [ ] `services/stops.ts` `check(companyId, businessFunctionId, actKey, caseId)` answers `allow`,
+- [x] `services/stops.ts` `check(companyId, businessFunctionId, actKey, caseId)` answers `allow`,
       `wait` or `sample_allow`. `a_sample` allows when the work item's position in the sequence is not
       the one in N.
-- [ ] The act paths call `check` before they act. Find every one of them and list them in the report.
+- [x] The act paths call `check` before they act. Find every one of them and list them in the report.
       Start with the publish path that `ApprovalEffect.publish_deliverable` already serves.
-- [ ] A `wait` opens an approval carrying the effect, and the act returns 409 naming the stop.
-- [ ] An agent can never decide that approval. Keep the `approvals:decide` check.
-- [ ] Test: an agent publishing past an `every_one` stop gets 409, an approval exists, and the
+- [x] A `wait` opens an approval carrying the effect, and the act returns 409 naming the stop.
+- [x] An agent can never decide that approval. Keep the `approvals:decide` check.
+- [x] Test: an agent publishing past an `every_one` stop gets 409, an approval exists, and the
       refusal appears in the audit trail.
-- [ ] Test: the same agent with the stop at `never` publishes and no approval is created.
-- [ ] Test: with the stop at `a_sample` and `sample_one_in` 5, four of five go and one waits.
+- [x] Test: the same agent with the stop at `never` publishes and no approval is created.
+- [x] Test: with the stop at `a_sample` and `sample_one_in` 5, four of five go and one waits.
 
 ### Task 1.4 — Retire the other two mechanisms
 
-- [ ] `pipeline_transitions.requiresApproval`: the survey says nothing consults it and the settings
+- [x] `pipeline_transitions.requiresApproval`: the survey says nothing consults it and the settings
       page hardcodes it false. Implement it through `stops` or delete the column. Decide, say which,
       and say why.
-- [ ] The `decisions` table: fold it into stops or state plainly what still needs it. Do not leave
+- [x] The `decisions` table: fold it into stops or state plainly what still needs it. Do not leave
       three mechanisms.
-- [ ] `services/inbox.ts` `buildDecisions` computes the waiting set from seven sources. P2.3 shipped
+- [x] `services/inbox.ts` `buildDecisions` computes the waiting set from seven sources. P2.3 shipped
       `GET .../waiting` beside it. P5 is the phase that removes the duplication. Delete the computed
       union only when the stop table answers everything it answered.
+
+### What P5.1 did with the three mechanisms
+
+**`approvals` stays.** It is the one mechanism on an act. A stop that waits opens an approval carrying
+`{ kind: "publish_deliverable", caseId }`, so saying yes does the act. `approvals.effect` is written for the
+first time.
+
+**`pipeline_transitions.requires_approval` is deleted**, column and field. Nothing consulted it, the settings
+page hardcoded it false, and an edge cannot say which act waits: the question is per act, and `stops` answers
+it per act. Migration `0006_stops.sql` drops the column.
+
+**`decisions` stays, and it is not a gate.** `raise_decision` writes a question a person answers, and its own
+description says it does not stop the run. It gates no act and carries no effect. Six tables hang off it that
+a stop has no answer for: the queues, per-person snoozing, the retention window, the summary harness and its
+examples. The comment at the head of `services/decisions.ts` records this.
+
+**`buildDecisions` stays.** A stopped act reaches the inbox through the approvals loop it already has, so
+stops added no source. Its other five sources are not acts on a business function and have no act key to read
+a stop by: a question an agent asked, a spent budget, a comment held under review, a credential, and an
+account to connect.
+
+### What P5.1 guards, and what it does not
+
+`POST /cases/{id}/resolve` is the publish path. Finishing a deliverable sends it out of the company, the type
+names that act in `completedBy`, and the act key is that word. The other three case writes an agent can reach
+(claim, transition, block) are steps inside the company, and the spec says a function runs every step it can
+without asking.
+
+Two outward acts are not guarded by a stop, and both are named in the P5.1 report: a task comment that a chat
+channel publishes outside the company, and a tool call through the gateway. Neither is an act on a business
+function, so neither has an act key. The tool call has its own `tool_action` approval, which is part of the
+`approvals` mechanism P5 keeps.
+
+**Six of the eight stored stops are read by nothing.** The act key comes from the deliverable type's
+`completedBy`, and only `publish` on the YouTube function matches an act path. `change-the-strategy`,
+`reply-to-a-comment` and all three order-to-cash stops are rows nothing consults. The spec's
+first-message default is stored and never read for the same reason.
+
+This is the honest limit of P5 as planned, and it is worth stating plainly rather than burying: the
+stop mechanism works for one act, on one function, and the table is ready for the rest. Two things
+would close it, and neither is in this plan.
+
+1. **A task comment is the one agent write that reaches outside the company today.**
+   `chat-channels.ts publishComment` sends it to Slack, Discord, Telegram, email or GitHub. A task
+   carries no business function, so there is no act key to read a stop by. The spec's own default
+   says a function that talks to a customer stops before the first message, and today nothing does.
+   Closing it means giving a task a business function, or reading the stop through the task's case.
+2. **An act key only exists where a solution's STOPS AT line matches something the code does.**
+   `send-the-invoice` and `write-off-a-debt` name acts no code performs yet. Those stops cannot fire
+   until order-to-cash has the code to fire them.
 
 ---
 
 ## P5.2 — The counter
+
+### Task 2.0 — Make saying yes do the act
+
+**No task in this plan asked for this, and the gate needs it.** My gap, found by the P5.1 report.
+
+P5.1 opens an approval carrying `{ kind: "publish_deliverable", caseId }` with
+`effect_state: "pending"`, and nothing runs it. So a person approves, the row says approved, and the
+work item stays open. That is the state `approvals.effect_state` and `effect_error` were added for:
+`the-code-we-have.md` section 7 recorded that a `generic` approval had no way to say the act failed,
+so the row read as approved while nothing went out.
+
+- [ ] Deciding an approval `approved` runs its effect. `publish_deliverable` resolves the work item
+      through the act the deliverable type names in `completedBy`, the same path
+      `POST /cases/{id}/resolve` takes, with the stop check skipped because the person just approved.
+- [ ] The effect runs in the decision's transaction. `effect_state` moves to `done`, or to `failed`
+      with the sentence in `effect_error`. A failed effect never leaves the row reading approved with
+      nothing done.
+- [ ] Model it on `taskInteractions.resolve`'s `onAccept` hook at `services/interactions.ts:108`,
+      which P2's plan named as the only decision-materialises-a-thing callback in the repo.
+- [ ] Test: a person approves and the work item resolves, with `effect_state` `done`.
+- [ ] Test: an effect that throws leaves `effect_state` `failed`, `effect_error` set, and the work
+      item open.
+- [ ] Test: an agent still cannot decide it. Keep the `approvals:decide` check.
 
 ### Task 2.1 — Count clean approvals
 

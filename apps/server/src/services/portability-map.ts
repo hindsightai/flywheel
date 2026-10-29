@@ -148,6 +148,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   skills: "exported",
   status_card_updates: "runtime",
   status_cards: "runtime",
+  /** Which acts the function stops at, and where each setting stands. Part of its definition, like a commitment. */
+  stops: "exported",
   summary_slot_revisions: "runtime",
   summary_slots: "runtime",
   supervisor_actions: "instance",

@@ -22,6 +22,7 @@ import {
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
+  type SolutionStop,
   type SolutionSummary,
   type SolutionType,
 } from "@hindsight-os/shared";
@@ -39,6 +40,7 @@ import type { KpiService } from "./kpis";
 import type { PipelineService } from "./pipelines";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
+import { ANY_CHANGE, FIRST_MESSAGE, type StopService } from "./stops";
 
 export interface SolutionServiceDeps {
   db: Database;
@@ -56,6 +58,8 @@ export interface SolutionServiceDeps {
   kpis: Pick<KpiService, "defineWithin">;
   /** P4.1: the SKILLS lines. `entryFor` reads the general catalog and then the solution's own skills. */
   skills: Pick<SkillService, "installForAgentsWithin" | "entryFor">;
+  /** P5.1: the STOPS AT lines. One row per line, so the act paths can read what waits for a person. */
+  stops: Pick<StopService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
 }
@@ -215,6 +219,34 @@ export function kpiOf(measure: { id: string; key: string; name: string }, positi
   };
 }
 
+/**
+ * The stops a pick writes: every STOPS AT line, and a starting default for a solution that declares none.
+ *
+ * Spec section 9 gives two starting defaults. A function with no deliverable stops before it changes
+ * anything: an SRE team reads everything and diagnoses freely, and asks before it touches a system. A
+ * function that talks to somebody outside the company stops before the first message: order to cash reviews
+ * even a chase email at the start.
+ *
+ * A default applies only to a solution that declares no stop of its own. A solution that named its stops has
+ * already said where it stops, and a default beside those would ask a person twice for one act. Both entries
+ * in the catalog today declare three stops each, so neither default fires.
+ *
+ * A default loosens to a sample and no further. The SRE row of the spec's table reads "a sample, much later",
+ * and an act nobody declared is not an act to let go entirely.
+ */
+export function stopsOf(solution: Solution): SolutionStop[] {
+  if (solution.stopsAt.length > 0) return [...solution.stopsAt];
+  const defaults: SolutionStop[] = [];
+  if (!typesOf(solution).some((type) => type.isDeliverable)) {
+    defaults.push({ key: ANY_CHANGE, act: "Any change it makes", startsAt: "every_one", canLoosenTo: ["a_sample"] });
+  }
+  // The trait is the declared fact nearest the spec's words: the work waits on somebody outside the company.
+  if (traitsOfPreset(solution.behavesLike).waitsOutside) {
+    defaults.push({ key: FIRST_MESSAGE, act: "The first message to a person outside the company", startsAt: "every_one", canLoosenTo: ["a_sample"] });
+  }
+  return defaults;
+}
+
 /** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
 export function slugFor(name: string, fallback: string): string {
   const derived = slugify(name);
@@ -244,11 +276,12 @@ export function teamSlugFor(functionSlug: string): string {
  * 4. The pipeline, its stages owned by the agents just hired, and the transitions between them.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
- * 7. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
- * 8. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
+ * 7. One stop per STOPS AT line: each act this function waits on a person for, at its starting setting.
+ * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
+ * 9. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
- * 9. The documents, owned by the pipeline, each with the template the solution ships.
- * 10. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
+ * 10. The documents, owned by the pipeline, each with the template the solution ships.
+ * 11. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
  */
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
@@ -280,7 +313,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const from = stageIds.get(step.key);
       for (const next of step.next) {
         const to = stageIds.get(next);
-        if (from && to) edges.push({ fromStageId: from, toStageId: to, requiresApproval: false });
+        if (from && to) edges.push({ fromStageId: from, toStageId: to });
       }
     }
     return edges;
@@ -439,6 +472,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     });
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
 
+    // P5.1: the STOPS AT lines. One row per act that waits for a person, at the setting the solution declares.
+    // A solution that declares none gets a starting default; see `stopsOf`.
+    const stopIds: string[] = [];
+    for (const declared of stopsOf(solution)) {
+      const stop = await deps.stops.createWithin(tx, companyId, businessFunctionId, declared);
+      stopIds.push(stop.id);
+    }
+
     // P3: the numbers. One measure per REPORTS line, and one KPI that reads each one. No facts: a number
     // reaches a tile when something reads it, so a new function reports three numbers nobody has read yet.
     const measureIds: string[] = [];
@@ -501,8 +542,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
     }
 
-    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, measures: measureIds.length, skills: skillIds.length });
-    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds };
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, measures: measureIds.length, skills: skillIds.length, stops: stopIds.length });
+    return { teamId, businessFunctionId, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, stopIds };
   }
 
   return {

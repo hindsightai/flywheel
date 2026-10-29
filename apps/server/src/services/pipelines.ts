@@ -219,7 +219,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       enabled: row.enabled,
       intakeForm: (row.intakeForm as IntakeField[] | null) ?? [],
       stages: stages.get(row.id) ?? [],
-      transitions: edges.filter((edge) => edge.pipelineId === row.id).map((edge) => ({ fromStageId: edge.fromStageId, toStageId: edge.toStageId, requiresApproval: edge.requiresApproval })),
+      transitions: edges.filter((edge) => edge.pipelineId === row.id).map((edge) => ({ fromStageId: edge.fromStageId, toStageId: edge.toStageId })),
       openCaseCount: open.get(row.id) ?? 0,
       createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,
       createdAt: row.createdAt.toISOString(),
@@ -308,7 +308,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       const next = row.stageId
         ? edges
             .filter((edge) => edge.fromStageId === row.stageId)
-            .map((edge) => ({ stageId: edge.toStageId, stageName: stageById.get(edge.toStageId)?.name ?? "", requiresApproval: edge.requiresApproval }))
+            .map((edge) => ({ stageId: edge.toStageId, stageName: stageById.get(edge.toStageId)?.name ?? "" }))
         : [];
       return {
         id: row.id,
@@ -506,7 +506,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     await tx.delete(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, pipelineId));
     if (transitions.length > 0) {
       await tx.insert(pipelineTransitions).values(
-        transitions.map((edge) => ({ companyId, pipelineId, fromStageId: edge.fromStageId, toStageId: edge.toStageId, requiresApproval: edge.requiresApproval })),
+        transitions.map((edge) => ({ companyId, pipelineId, fromStageId: edge.fromStageId, toStageId: edge.toStageId })),
       );
     }
   }
@@ -971,7 +971,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     },
 
     /** Where it may go from here. The same edges the transition checks, so the two cannot disagree. */
-    async suggestTransitions(companyId: string, caseId: string): Promise<{ stageId: string; stageName: string; requiresApproval: boolean }[]> {
+    async suggestTransitions(companyId: string, caseId: string): Promise<{ stageId: string; stageName: string }[]> {
       return (await oneCase(companyId, caseId)).nextStages;
     },
 

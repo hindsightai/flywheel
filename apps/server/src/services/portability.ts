@@ -286,7 +286,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
         enabled: p.enabled,
         intakeForm: p.intakeForm as unknown as Record<string, unknown>[],
         stages: p.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentSlug: slugOf(s.ownerAgentId), automation: s.automation as unknown as Record<string, unknown>, isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })),
-        transitions: p.transitions.flatMap((t) => (stageKey.has(t.fromStageId) && stageKey.has(t.toStageId) ? [{ fromKey: stageKey.get(t.fromStageId)!, toKey: stageKey.get(t.toStageId)!, requiresApproval: t.requiresApproval }] : [])),
+        transitions: p.transitions.flatMap((t) => (stageKey.has(t.fromStageId) && stageKey.has(t.toStageId) ? [{ fromKey: stageKey.get(t.fromStageId)!, toKey: stageKey.get(t.toStageId)! }] : [])),
       };
     });
 
@@ -646,7 +646,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
             }
             const made = await deps.pipelines.createPipeline(tid, { key: p.plannedRef, name: pipeline.name, description: pipeline.description, intakeForm: pipeline.intakeForm as never, stages: pipeline.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentId: agentRef(s.ownerAgentSlug), automation: s.automation as never, isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })) }, actor);
             const stageId = new Map(made.stages.map((s) => [s.key, s.id]));
-            const transitions = pipeline.transitions.flatMap((t) => (stageId.has(t.fromKey) && stageId.has(t.toKey) ? [{ fromStageId: stageId.get(t.fromKey)!, toStageId: stageId.get(t.toKey)!, requiresApproval: t.requiresApproval }] : []));
+            const transitions = pipeline.transitions.flatMap((t) => (stageId.has(t.fromKey) && stageId.has(t.toKey) ? [{ fromStageId: stageId.get(t.fromKey)!, toStageId: stageId.get(t.toKey)! }] : []));
             if (transitions.length > 0) await deps.pipelines.putTransitions(tid, made.id, transitions);
             pipelineIdByKey.set(pipeline.key, made.id);
             result.pipelines.push({ ref: pipeline.key, id: made.id, action: "created", plannedRef: made.key, reason: p.reason });

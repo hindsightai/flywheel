@@ -19,9 +19,10 @@ export interface WaitingServiceDeps {
  * One read of one question: what does a person owe. A work item owes a person when it carries an ask. So the
  * queue is the open work items whose `asks` is set, grouped by the function that owns them.
  *
- * This does not replace `services/inbox.ts`, which computes a similar list from seven sources. The two coexist
- * until P5. The inbox answers what needs the operator across the whole company, including things that are not
- * work items. This answers which work items a person owes, under which function.
+ * This does not replace `services/inbox.ts`, which computes a similar list from six sources. P5 looked at the
+ * two and kept both. The inbox answers what needs the operator across the whole company, including five
+ * sources no stop can answer: a question an agent asked, a spent budget, a comment held under review, a
+ * credential, and an account to connect. This answers which work items a person owes, under which function.
  */
 export function createWaitingService(deps: WaitingServiceDeps) {
   const { db } = deps;

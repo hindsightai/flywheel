@@ -40,6 +40,17 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 
+/**
+ * Decisions, and why P5 left them here.
+ *
+ * P5 found three approval mechanisms and keeps one on an act: a stop opens an approval, and the approval
+ * carries the act. A decision is not that. It is a question a person answers, raised by `raise_decision`,
+ * which the tool itself says does not stop the run. It gates no act, carries no effect, and refuses nothing.
+ *
+ * Six tables hang off it that a stop has no answer for: the queues a question is filed into, per-person
+ * snoozing, the retention window, the harness that writes the summary, and the examples it learns from. So
+ * the decisions table stays, and the thing it is not is a gate.
+ */
 export interface DecisionServiceDeps {
   db: Database;
   /** For the summary model: which harnesses this instance has, and whether they are ready. */

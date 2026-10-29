@@ -32,11 +32,14 @@ import {
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PipelineService } from "../services/pipelines";
+import type { StopService } from "../services/stops";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface PipelineRouteDeps {
   pipelines: PipelineService;
+  /** P5.1: the acts that wait for a person. `guard` answers before the act, and refuses it with a 409. */
+  stops: Pick<StopService, "guard">;
   currentActor: CurrentActorResolver;
   principal: PrincipalResolver;
 }
@@ -229,9 +232,19 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await pipelines.suggestTransitions(companyId, id) }, 200);
   });
+  /**
+   * Finishing a work item: the act path a stop guards.
+   *
+   * Finishing a deliverable is the act that sends it out of the company. The type names that act in
+   * `completedBy`, as `publish`, so the stop on `publish` is the stop this act reads. An agent that runs into
+   * an `every_one` stop gets a 409 and an approval a person decides; a person finishing their own work item is
+   * never stopped.
+   */
   app.openapi(r.resolve, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await pipelines.resolve(companyId, id, c.req.valid("json").resolution, await deps.currentActor(c)), 200);
+    const actor = await deps.currentActor(c);
+    await deps.stops.guard(companyId, id, actor);
+    return c.json(await pipelines.resolve(companyId, id, c.req.valid("json").resolution, actor), 200);
   });
   /**
    * Spec section 6.3: a question put to a person is not answered by the team.

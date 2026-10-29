@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, ApprovalEffect, ApprovalSubject, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, ApprovalEffect, ApprovalSubject, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust, StopSetting } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -242,6 +242,15 @@ export const reportSource = hos.enum("report_source", ["connector", "count", "ag
 export const measureUnit = hos.enum("measure_unit", ["count", "percent", "money_cents", "seconds"]);
 /** How the facts in a KPI's window become one number. */
 export const kpiCombine = hos.enum("kpi_combine", ["latest", "sum", "average", "ratio"]);
+
+// ---- P5: stops ----
+/**
+ * How often an act waits for a person.
+ *
+ * Kept in step with STOP_SETTINGS in packages/shared/src/api/solutions.ts; the migrate test checks the type
+ * against it, so a value added on one side and not the other fails the suite.
+ */
+export const stopSetting = hos.enum("stop_setting", ["every_one", "a_sample", "never"]);
 
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -3909,8 +3918,6 @@ export const pipelineTransitions = hos.table(
     toStageId: uuid("to_stage_id")
       .notNull()
       .references(() => pipelineStages.id, { onDelete: "cascade" }),
-    /** The move needs an approval first. The case stays where it is until somebody answers. */
-    requiresApproval: boolean("requires_approval").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -5284,5 +5291,54 @@ export const kpis = hos.table(
     index("kpis_company_idx").on(t.companyId),
     /** A ratio needs the number it divides by. A ratio without one is a tile that can never show a value. */
     check("kpis_ratio_needs_denominator", sql`${t.combine} <> 'ratio' or ${t.ratioDenominatorMeasureId} is not null`),
+  ],
+);
+
+/**
+ * One act that waits for a person, and how often it waits.
+ *
+ * A stop is an act that waits for a person. The solution declares the act and where the setting starts;
+ * this row holds the current setting, and a person moves it. Picking a solution writes one row per STOPS AT
+ * line, so the acts a function stops at are data and not code.
+ *
+ * `canLoosenTo` is the ordered list of settings a person may move this stop to. An empty list never loosens.
+ * The server enforces it, so a request to set a stop to a value the solution never offered is refused.
+ * Tightening back to `every_one` is always allowed, so the list restricts loosening only.
+ *
+ * `cleanInARow` and `changesAsked` are the record the offer to loosen rests on. One request for a change sets
+ * `cleanInARow` to zero, because an offer resting on 23 approvals and 11 rejections is an offer nobody can read.
+ */
+export const stops = hos.table(
+  "stops",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    /** Stable, unique inside the function. The act path names the stop by this. */
+    actKey: text("act_key").notNull(),
+    /** The act, in the words a person reads: `Publish to YouTube`. */
+    act: text("act").notNull(),
+    setting: stopSetting("setting").notNull().default("every_one"),
+    /** One in this many waits, when the setting is `a_sample`. Read for no other setting. */
+    sampleOneIn: integer("sample_one_in").notNull().default(5),
+    /** Where the setting may move, in order. Empty means it never loosens. */
+    canLoosenTo: jsonb("can_loosen_to").$type<StopSetting[]>().notNull().default([]),
+    /** Approvals with no change asked, in a row. A change asked sets it back to zero. */
+    cleanInARow: integer("clean_in_a_row").notNull().default(0),
+    /** How many times a person asked for a change or refused. Never reset. */
+    changesAsked: integer("changes_asked").notNull().default(0),
+    /** When the product last offered to loosen this stop. Null until it has offered once. */
+    lastOfferedAt: tz("last_offered_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    /** One stop per act per function: a second row for one act would be two answers to one question. */
+    uniqueIndex("stops_function_act_uq").on(t.businessFunctionId, t.actKey),
+    index("stops_company_idx").on(t.companyId),
+    /** One in one is `every_one` by another name, and one in zero is a division by zero. */
+    check("stops_sample_one_in_positive", sql`${t.sampleOneIn} > 1`),
   ],
 );

@@ -76,7 +76,19 @@ async function actorLabel(executor: Executor, companyId: string, actor: Actor | 
 /** Whole days a row has been waiting; the web appends the aged suffix from `params.days` (Decisions). */
 export const daysWaiting = (since: string, now: Date): number => Math.floor((now.getTime() - Date.parse(since)) / 86_400_000);
 
-/** The key under `decisions.sentence.*` and the one or two verbs each kind offers. Codes and params only: no sentence is composed here. */
+/**
+ * The key under `decisions.sentence.*` and the one or two verbs each kind offers. Codes and params only: no
+ * sentence is composed here.
+ *
+ * P5 kept this union. A stop that waits opens an approval, and the first loop below already lists every
+ * pending approval, so a stopped act reaches this screen with no new source. The other five sources are
+ * things no stop can answer: a question an agent asked, a budget a scope has spent, a comment or document
+ * written under review, a credential an agent needs, and an account somebody has to connect. None of them is
+ * an act on a business function, and none has an act key to read a stop by.
+ *
+ * `GET .../waiting` answers a narrower question beside it: which work items a person owes, under which
+ * function. This answers what needs the operator across the whole company.
+ */
 export async function buildDecisions(deps: InboxServiceDeps, companyId: string, now = new Date()): Promise<InboxDecision[]> {
   const { db } = deps;
   const decisions: InboxDecision[] = [];

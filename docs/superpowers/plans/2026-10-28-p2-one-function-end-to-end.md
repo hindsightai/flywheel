@@ -215,14 +215,17 @@ composed with, still exists at `packages/shared/src/domain/roles.ts:105`.
 
 #### What 2.3 declares and does not write
 
-`instantiate()` reads the whole solution and writes rows for most of it. Three parts have no table yet,
-so the solution declares them and nothing stores them:
+`instantiate()` reads the whole solution and writes rows for most of it. One part still has no table, so the
+solution declares it and nothing stores it:
 
 | Part | Why nothing is written | Phase that writes it |
 | --- | --- | --- |
-| STOPS AT | A stop needs a row per function and act, with its setting and its clean count. | P5 |
 | TOOLS DENIED | A denial needs a row the tool call path reads before it calls. | P5 |
-| SKILLS per role | Six of the eleven names are not in the catalog, and the catalog ships no installer per role. | P4 |
+
+P5.1 wrote STOPS AT. `instantiate()` now writes one `stops` row per STOPS AT line, in the same transaction:
+the act key, the act, the setting the solution starts it at, and where it may loosen to. A solution that
+declares no stop gets a starting default from spec section 9. The publish act path reads the row before it
+acts, and an agent that acts past an `every_one` stop gets a 409 and an approval a person decides.
 
 P3.1 and P3.2 wrote REPORTS. `instantiate()` now writes one `measures` row per REPORTS line and one
 `kpis` row per measure, in the same transaction. No facts: a number reaches a tile when something reads
