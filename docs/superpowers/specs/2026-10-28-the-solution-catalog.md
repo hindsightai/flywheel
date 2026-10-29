@@ -111,7 +111,7 @@ in its own first line.
 
 ## 3. SKILLS
 
-Eleven skills, installed per role.
+Ten skills, installed per role.
 
 | Skill | Producer | Researcher | Editors | Reviewer | Publisher |
 | --- | --- | --- | --- | --- | --- |
@@ -121,15 +121,19 @@ Eleven skills, installed per role.
 | memory-protocol | yes | yes | yes | yes | yes |
 | accounts-and-vault | yes | yes | yes | yes | yes |
 | metrics-and-ledger | yes | yes | yes | yes | yes |
-| channel-playbook | yes | yes | yes | yes | yes |
+| youtube-channel-playbook | yes | yes | yes | yes | yes |
 | motion-design | yes | | yes | yes | |
 | script-craft | yes | | yes | yes | |
 | visual-review | yes | | yes | yes | |
 
 The last four are the ones that make this a YouTube solution rather than a generic one.
-`channel-playbook` carries four files: the channel registry format, the per-channel style rules, the
-packaging rules, and the four stages of one video. **Neither product has a skill like this today.**
-Hindsight ships 13 skills and all of them teach method.
+`youtube-channel-playbook` carries four files: the channel registry format, the per-channel style
+rules, the packaging rules, and the four stages of one video.
+
+Hindsight ships 12 skills today and all of them teach method. One is already called
+`channel-playbook`, at `packages/skills-catalog/skills/channel-playbook/SKILL.md`, and it teaches how
+to behave in Slack, Discord, Teams and email. The solution's skill is a different thing, so it takes a
+different name. None of the four domain skills exists yet. P4 writes them.
 
 ---
 
@@ -285,6 +289,6 @@ include getting them.**
    reach the function without discarding what the function learned.
 4. **Does the catalog ship the tools a role needs?** The video engine is a separate repository. The
    Editors cannot work without it.
-5. **Who writes the domain skills?** `channel-playbook`, `motion-design`, `script-craft` and
-   `visual-review` do not exist in Hindsight. All 13 Hindsight skills teach method. These four teach
+5. **Who writes the domain skills?** `youtube-channel-playbook`, `motion-design`, `script-craft` and
+   `visual-review` do not exist in Hindsight. All 12 Hindsight skills teach method. These four teach
    a trade.

@@ -179,6 +179,18 @@ Her MCP tools, all deleted or replaced: `start_decomposition`, `set_shape`, `dra
 | `pipeline_transitions.requiresApproval` | Written, read back, surfaced in `nextStages`. `transition()` never consults it. The settings page hardcodes it false. Implement in P4 or delete. |
 | `working-a-case` skill | Teaches claim, move, resolve. Every action needs a tool that does not exist. Fix in P4. |
 
+### What P1 left behind
+
+P1 removed objectives, key results, measurements, assumptions and findings from the schema, the API
+and the web. It did not touch the skills catalog. One skill still teaches the deleted model:
+`packages/skills-catalog/skills/narrowing-the-objective/SKILL.md`. The catalog ships 12 skills and
+`packages/skills-catalog/src/catalog.test.ts:11` asserts all 12 names, so deleting the skill also
+edits that list.
+
+P4 writes the skills a solution needs. Delete `narrowing-the-objective` there, in the same change
+that fixes `working-a-case`. Until then an agent can read a skill about a table that no longer
+exists.
+
 ---
 
 ## 6. Metrics today

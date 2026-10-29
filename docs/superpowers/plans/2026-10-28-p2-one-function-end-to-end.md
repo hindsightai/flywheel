@@ -213,6 +213,30 @@ composed with, still exists at `packages/shared/src/domain/roles.ts:105`.
 - [ ] Test: picking the solution leaves one team, one function, six agents, eight routines and six work items
       owed to a person, and nothing else.
 
+#### What 2.3 declares and does not write
+
+`instantiate()` reads the whole solution and writes rows for most of it. Four parts have no table yet,
+so the solution declares them and nothing stores them:
+
+| Part | Why nothing is written | Phase that writes it |
+| --- | --- | --- |
+| REPORTS | A KPI is a query over facts. There is no fact store. | P3 |
+| STOPS AT | A stop needs a row per function and act, with its setting and its clean count. | P5 |
+| TOOLS DENIED | A denial needs a row the tool call path reads before it calls. | P5 |
+| SKILLS per role | Six of the eleven names are not in the catalog, and the catalog ships no installer per role. | P4 |
+
+`run-a-youtube-channel.ts:13` declares eight skills for every role and `:16` three more for the three
+roles that make or judge a video. Eleven names. Five are in
+`packages/skills-catalog/skills/`: `operating-principles`, `review-protocol`,
+`delegation-and-handoffs`, `channel-playbook` and `working-a-case`. Six are not:
+`memory-protocol`, `accounts-and-vault`, `metrics-and-ledger`, `motion-design`, `script-craft` and
+`visual-review`. P4 writes them.
+
+One of the five that resolves is the wrong skill. `channel-playbook` in the catalog teaches Slack,
+Discord, Teams and email. The solution means the YouTube packaging skill, which the catalog spec now
+calls `youtube-channel-playbook`. Rename the string in `run-a-youtube-channel.ts:13` so the Producer
+does not get a chat skill, and so the name is free for P4 to write against.
+
 ---
 
 ## P2.3 — The setup queue, and a company to put it in
@@ -352,12 +376,15 @@ Needs P2.2 and P2.4.
 
 ## Three spec claims the code contradicts
 
-Fix these in the specs as part of this plan, rather than building against them.
+All three are fixed in the specs. Done 2026-10-28.
 
-1. `the-solution-catalog.md:128` says no skill like `channel-playbook` exists. One does, at
-   `packages/skills-catalog/skills/channel-playbook/SKILL.md`, and it teaches Slack, Discord, Teams and email.
-   The names collide. Rename one.
-2. `the-ux-we-are-building.md:235` states the Arcade YouTube connector cannot read comments. Nothing in
-   `catalogue.json` supports or refutes it. Soften it to what the data can say.
-3. `narrowing-the-objective` still ships and teaches an agent to ask the Boss about an objective, which no longer
-   exists. P1 deferred the rename to P6; the skill is live in the meantime.
+1. `the-solution-catalog.md` said no skill like `channel-playbook` exists. One does, at
+   `packages/skills-catalog/skills/channel-playbook/SKILL.md`, and it teaches Slack, Discord, Teams
+   and email. The solution's skill is now `youtube-channel-playbook` in the spec. The code still says
+   `channel-playbook`; Task 2.3's note above carries that edit.
+2. `the-ux-we-are-building.md` stated the Arcade YouTube connector cannot read comments. Both YouTube
+   entries in `packages/shared/src/connectors/catalogue.json` carry `methods: []`, so no file says
+   which tools a source exposes. Section 5.7 now states the requirement and says the data is missing.
+3. `narrowing-the-objective` still ships and teaches an agent to ask the Boss about an objective,
+   which no longer exists. `the-code-we-have.md` section 5 now records it under "What P1 left
+   behind", with the catalog test that has to change with it. P4 deletes it.

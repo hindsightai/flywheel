@@ -230,9 +230,14 @@ Leads with the built-in browser as the recommended path. States plainly that we 
 password and the session stays in the workspace.
 
 Below: alternative connectors from our catalog. **Each option states what it cannot do**, because the
-choice changes what the function can do. The real case: the Arcade YouTube connector cannot read
-comments, so picking it leaves the comment reply routine off. The person has to know that before
-picking, not after.
+choice changes what the function can do. If a connector cannot read comments, picking it leaves the
+comment reply routine off, and the person has to know that before picking.
+
+The data for that sentence does not exist yet. `packages/shared/src/connectors/catalogue.json` gives
+the YouTube entry `sources: ["builtin","composio","arcade"]` and `methods: []`. Both YouTube entries
+carry an empty `methods` array, so no file in the repository says which tools a given source exposes.
+Until something fills it, the screen shows the built-in browser and names the other sources without
+claiming any limit. Filling it is P5 work.
 
 Then what the team will do with the connection, as a permission list, including what is refused.
 
