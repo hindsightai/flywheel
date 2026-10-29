@@ -222,8 +222,8 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
   });
   app.openapi(r.transition, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const { toStageId, note } = c.req.valid("json");
-    return c.json(await pipelines.transition(companyId, id, toStageId, note, await deps.currentActor(c)), 200);
+    const { toStageId, note, waitingOn } = c.req.valid("json");
+    return c.json(await pipelines.transition(companyId, id, toStageId, note, await deps.currentActor(c), { waitingOn }), 200);
   });
   app.openapi(r.suggest, async (c) => {
     const { companyId, id } = c.req.valid("param");

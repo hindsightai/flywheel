@@ -15,7 +15,7 @@ export function schemaNameFor(pluginKey: string): string {
 }
 
 /**
- * The rule a plugin's SQL has to pass before it runs, and the defence this workstream exists for.
+ * The rule a plugin's SQL has to pass before it runs, and the defence the plugin host exists for.
  *
  * Isolation rule 1: a plugin's database handle can only reach its own namespace. The query runs with
  * `search_path` pinned to the plugin's schema, so an unqualified name resolves there and nowhere else — but

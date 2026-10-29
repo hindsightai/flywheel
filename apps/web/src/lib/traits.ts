@@ -25,38 +25,31 @@ export const showsGallery = (fn: BusinessFunction): boolean => reviewsItsOutput(
 
 /** Who the work waits on, and since when. */
 export interface WaitingOn {
-  /** The party the work waits on, in the words whoever stopped it used. */
+  /** The party the work waits on, in the words whoever handed the work over used. */
   who: string;
-  /** What they were asked for. Empty when nobody said. */
-  detail: string;
   since: string;
 }
-
-/** The oldest of two times. */
-const earlier = (a: string, b: string): string => (Date.parse(a) <= Date.parse(b) ? a : b);
 
 /**
  * Who this work item waits on, and since when.
  *
- * Read from the open stops on the work item, oldest first: the one that has held it up longest is the one to
- * name. Null while no stop names anybody, which is a work item nothing outside the company is holding.
+ * Read from the work item's own two fields. P4.3 stores the party outside the company, so nothing here
+ * derives it from a blocker: a blocker is our word for something we did, and a customer holding an invoice
+ * is not that. Null when nothing outside the company holds the work.
  */
 export function waitingOn(item: Case): WaitingOn | null {
-  const open = item.blockers.filter((blocker) => blocker.resolvedAt === null && blocker.cause.trim() !== "");
-  const oldest = open.reduce<(typeof open)[number] | null>((held, blocker) => (held === null || Date.parse(blocker.since) < Date.parse(held.since) ? blocker : held), null);
-  return oldest === null ? null : { who: oldest.cause, detail: oldest.detail, since: oldest.since };
+  if (item.waitingOn === null || item.waitingOn.trim() === "" || item.waitingSince === null) return null;
+  return { who: item.waitingOn, since: item.waitingSince };
 }
 
 /**
  * Since when this work item has waited.
  *
- * The oldest open stop, if one names a time. Else the time the work entered its stage, which is how long it
- * has sat there. Else the last time anything happened to it.
+ * The time the wait began, when a party holds it. Else the time the work entered its stage, which is how long
+ * it has sat there. Else the last time anything happened to it.
  */
 export function waitingSince(item: Case): string {
-  const named = waitingOn(item);
-  const moved = item.enteredStageAt ?? item.updatedAt;
-  return named === null ? moved : earlier(named.since, moved);
+  return item.waitingSince ?? item.enteredStageAt ?? item.updatedAt;
 }
 
 /** Longest wait first. The queue of a function that waits outside is read in this order. */

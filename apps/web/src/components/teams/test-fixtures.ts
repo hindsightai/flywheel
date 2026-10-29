@@ -126,7 +126,12 @@ export const caseFunction = (overrides: Partial<BusinessFunction> = {}): Busines
     ...overrides,
   });
 
-/** One invoice, which the customer's accounts payable team has held since 20 October 2026. */
+/**
+ * One invoice, which the customer's accounts payable team has held since 20 October 2026.
+ *
+ * The party and the date are the work item's own two fields, and it carries no blocker. P4.3 stores who the
+ * work waits on, so a customer holding an invoice is no longer written down as something we did.
+ */
 export const invoice = (overrides: Partial<Case> = {}): Case =>
   caseRow({
     id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35",
@@ -135,7 +140,8 @@ export const invoice = (overrides: Partial<Case> = {}): Case =>
     businessFunctionId: functionIds.invoices,
     deliverableTypeId: typeIds.invoice,
     enteredStageAt: "2026-10-21T09:00:00.000Z",
-    blockers: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", cause: "Trellis Foods accounts payable", detail: "They have the invoice.", since: "2026-10-20T09:00:00.000Z", resolvedAt: null, createdBy: null }],
+    waitingOn: "Trellis Foods accounts payable",
+    waitingSince: "2026-10-20T09:00:00.000Z",
     ...overrides,
   });
 

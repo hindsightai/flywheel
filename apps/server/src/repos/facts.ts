@@ -1,5 +1,5 @@
-import { and, asc, count, desc, eq, gte, inArray } from "drizzle-orm";
-import { cases, facts, kpis, measures, type Executor } from "@hindsight-os/db";
+import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { caseEvents, cases, facts, kpis, measures, type Executor } from "@hindsight-os/db";
 import type { Actor, Fact, Kpi, Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
@@ -135,6 +135,56 @@ export async function countResolvedCases(db: Executor, companyId: string, functi
     .from(cases)
     .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), eq(cases.status, "resolved")));
   return row?.n ?? 0;
+}
+
+/** The resolved work items of one function, and how many of them a person never touched. */
+async function resolvedAndUntouched(db: Executor, companyId: string, functionId: string): Promise<{ resolved: number; untouched: number }> {
+  const rows = await db.execute<{ resolved: string | number; untouched: string | number }>(sql`
+    select
+      count(*) as resolved,
+      count(*) filter (
+        where not exists (
+          select 1 from ${caseEvents}
+          where ${caseEvents.caseId} = ${cases.id} and ${caseEvents.actorKind} = 'user'
+        )
+      ) as untouched
+    from ${cases}
+    where ${cases.companyId} = ${companyId} and ${cases.businessFunctionId} = ${functionId} and ${cases.status} = 'resolved'`);
+  const row = rows[0];
+  return { resolved: Number(row?.resolved ?? 0), untouched: Number(row?.untouched ?? 0) };
+}
+
+/**
+ * P4.3: the share of one function's finished work that no person ever touched, as a percentage.
+ *
+ * Counted from the timeline of our own rows: a work item a person approved, answered or commented on carries
+ * an event by that person. A function that has finished nothing reads zero. Nothing has gone through without
+ * a person yet.
+ */
+export async function percentResolvedWithoutAPerson(db: Executor, companyId: string, functionId: string): Promise<number> {
+  const { resolved, untouched } = await resolvedAndUntouched(db, companyId, functionId);
+  return resolved === 0 ? 0 : Math.round((untouched / resolved) * 100);
+}
+
+/**
+ * P4.3: the median days from filing one work item to finishing it.
+ *
+ * Both dates are our own: `created_at` is when the function filed the work, and `resolved_at` is when it
+ * closed. The median, because one deal that took 180 days moves a mean too far for a reader to use. Zero
+ * when the function has finished nothing.
+ */
+export async function medianDaysToResolve(db: Executor, companyId: string, functionId: string): Promise<number> {
+  const rows = await db.execute<{ days: string | number | null }>(sql`
+    select percentile_cont(0.5) within group (
+      order by extract(epoch from (${cases.resolvedAt} - ${cases.createdAt})) / 86400
+    ) as days
+    from ${cases}
+    where ${cases.companyId} = ${companyId}
+      and ${cases.businessFunctionId} = ${functionId}
+      and ${cases.status} = 'resolved'
+      and ${cases.resolvedAt} is not null`);
+  const days = rows[0]?.days;
+  return days === null || days === undefined ? 0 : Math.round(Number(days));
 }
 
 export async function insertKpi(db: Executor, row: NewKpiRow): Promise<KpiRow> {

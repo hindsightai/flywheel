@@ -132,6 +132,28 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
   return { answer: { verb: "do", confirmed: true, note }, resolution: say(ask.confirmLabel) };
 }
 
+/** The two columns that say who holds a work item, and since when. */
+interface WaitColumns {
+  waitingOn: string | null;
+  waitingSince: Date | null;
+}
+
+/**
+ * P4.3: the wait a caller asked for, as columns. Null when the caller asked for no change.
+ *
+ * A party with no time starts its wait at `at`, because naming the party is the moment the wait began. A null
+ * party ends the wait and clears the time with it. A time with no party is refused: nothing would say who
+ * holds the work, and the table refuses that pair as well.
+ */
+export function waitColumns(input: { waitingOn?: string | null | undefined; waitingSince?: string | null | undefined }, at: Date): WaitColumns | null {
+  if (input.waitingOn === undefined && input.waitingSince === undefined) return null;
+  if (input.waitingOn === undefined || input.waitingOn === null) {
+    if (input.waitingSince) throw new ValidationError("Name the party the work waits on, or send no time", { field: "waitingOn" });
+    return { waitingOn: null, waitingSince: null };
+  }
+  return { waitingOn: input.waitingOn, waitingSince: input.waitingSince ? new Date(input.waitingSince) : at };
+}
+
 export function createPipelineService(deps: PipelineServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -307,6 +329,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         businessFunctionId: row.businessFunctionId,
         deliverableTypeId: row.deliverableTypeId,
         asks: row.asks,
+        waitingOn: row.waitingOn,
+        waitingSince: row.waitingSince?.toISOString() ?? null,
         enteredStageAt: row.enteredStageAt?.toISOString() ?? null,
         resolvedAt: row.resolvedAt?.toISOString() ?? null,
         resolution: row.resolution,
@@ -368,11 +392,14 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    * P2.5: a connect work item is closed by the thing that answers it, inside the transaction that answers it.
    * Saving a login decides the access request and closes the work item together, so the person is never asked
    * to confirm a connection the product has already seen.
+   *
+   * P4.3: the close clears the wait. Finished work waits on nobody, and a queue sorted by waiting time would
+   * otherwise put a paid invoice at the top of it.
    */
   async function resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void> {
     const row = await loadCaseRow(companyId, caseId, tx);
     if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
-    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, updatedAt: now() }).where(eq(cases.id, caseId));
+    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
     await record(tx, companyId, caseId, "resolved", { resolution }, actor);
   }
 
@@ -522,6 +549,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId, tx);
     const id = newId();
     const identifier = await allocateIdentifier(tx, companyId, input.pipelineId);
+    const wait = waitColumns(input, now()) ?? { waitingOn: null, waitingSince: null };
     await tx.insert(cases).values({
       id,
       companyId,
@@ -536,6 +564,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       businessFunctionId,
       deliverableTypeId,
       asks: input.asks ?? null,
+      waitingOn: wait.waitingOn,
+      waitingSince: wait.waitingSince,
       enteredStageAt: firstStage ? now() : null,
       createdByKind: actor?.kind ?? null,
       createdById: actor?.id ?? null,
@@ -787,7 +817,22 @@ export function createPipelineService(deps: PipelineServiceDeps) {
 
     async listCases(
       companyId: string,
-      query: { pipelineId?: string; stageId?: string; status?: Case["status"] | "all"; claimed?: boolean; parentCaseId?: string | null; businessFunctionId?: string; owed?: boolean } = {},
+      query: {
+        pipelineId?: string;
+        stageId?: string;
+        status?: Case["status"] | "all";
+        claimed?: boolean;
+        parentCaseId?: string | null;
+        businessFunctionId?: string;
+        owed?: boolean;
+        /**
+         * P4.3: the order. `newest` is the default and what every caller before P4.3 reads.
+         *
+         * `waiting` is longest wait first, read from `waiting_since`. A work item nothing outside holds has no
+         * time, so it comes after every item that has one.
+         */
+        sort?: "newest" | "waiting";
+      } = {},
     ): Promise<Case[]> {
       await requireCompany(companyId);
       const conditions = [eq(cases.companyId, companyId)];
@@ -802,7 +847,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       // P2: a work item owes a person when it carries an ask. The Waiting on a person queue reads exactly this.
       if (query.owed === true) conditions.push(isNotNull(cases.asks));
       if (query.owed === false) conditions.push(isNull(cases.asks));
-      const rows = await db.select().from(cases).where(and(...conditions)).orderBy(desc(cases.createdAt)).limit(200);
+      const order = query.sort === "waiting" ? [sql`${cases.waitingSince} asc nulls last`, desc(cases.createdAt)] : [desc(cases.createdAt)];
+      const rows = await db.select().from(cases).where(and(...conditions)).orderBy(...order).limit(200);
       return assembleCases(companyId, rows);
     },
 
@@ -839,6 +885,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         changes.businessFunctionId = input.businessFunctionId;
       }
       if (input.asks !== undefined) changes.asks = input.asks;
+      // P4.3: who holds the work. The pair moves together, so a party always carries the time its wait began.
+      const wait = waitColumns(input, now());
+      if (wait) Object.assign(changes, wait);
       // The type and the answers are checked together: a new type re-checks the fields the case already holds.
       const typeId = input.deliverableTypeId === undefined ? row.deliverableTypeId : input.deliverableTypeId;
       if (input.deliverableTypeId !== undefined) changes.deliverableTypeId = input.deliverableTypeId;
@@ -887,13 +936,17 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     },
 
     /**
-     * Moving a case to the next stage — the invariant this whole workstream is about.
+     * Moving a case to the next stage: the invariant the pipeline exists for.
      *
      * The move is legal only if somebody drew the edge. The refusal names the stages rather than their ids,
      * because "Triage cannot go straight to Done" is something a person can act on and
      * "no transition 4f3c… → 91ab…" is not.
+     *
+     * P4.3: the move carries the wait it starts. A step such as `submitted` hands the work to somebody outside
+     * the company, so the move that enters it names that party and the wait begins now. A move that sends a
+     * null party ends the wait. A move that names neither leaves the wait as it was.
      */
-    async transition(companyId: string, caseId: string, toStageId: string, note: string, actor: RequestActor | null): Promise<Case> {
+    async transition(companyId: string, caseId: string, toStageId: string, note: string, actor: RequestActor | null, wait: { waitingOn?: string | null | undefined } = {}): Promise<Case> {
       const row = await loadCaseRow(companyId, caseId);
       if (!row.pipelineId || !row.stageId) throw new ConflictError("That case is not in a pipeline", { caseId });
       if (row.status !== "open") throw new ConflictError("That case is already finished", { status: row.status });
@@ -908,9 +961,10 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         .limit(1);
       if (!edge) throw new ValidationError(`${from?.name ?? "That stage"} does not lead to ${to.name}`, { field: "toStageId", fromStage: from?.name ?? null, toStage: to.name });
 
+      const waits = waitColumns(wait, now());
       await db.transaction(async (tx) => {
-        await tx.update(cases).set({ stageId: toStageId, enteredStageAt: now(), updatedAt: now() }).where(eq(cases.id, caseId));
-        await record(tx, companyId, caseId, "transitioned", { fromStageId: row.stageId, toStageId, fromStage: from?.name ?? null, toStage: to.name, note }, actor);
+        await tx.update(cases).set({ stageId: toStageId, enteredStageAt: now(), updatedAt: now(), ...(waits ?? {}) }).where(eq(cases.id, caseId));
+        await record(tx, companyId, caseId, "transitioned", { fromStageId: row.stageId, toStageId, fromStage: from?.name ?? null, toStage: to.name, note, ...(waits ? { waitingOn: waits.waitingOn } : {}) }, actor);
       });
       await runAutomation(companyId, caseId, to, actor);
       return oneCase(companyId, caseId);
@@ -932,9 +986,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     /**
      * Answering a work item: the person gives it the one thing it asked for.
      *
-     * Three things follow. The ask goes, because nobody owes it any more. The work item closes with the answer
-     * as its resolution, because it existed to carry the question. Then the function starts, if this was the
-     * last thing anybody owed it.
+     * Four things follow. The ask goes, because nobody owes it any more. The work item closes with the answer
+     * as its resolution, because it existed to carry the question. The wait goes, because nobody holds a work
+     * item that has its answer. Then the function starts, if this was the last thing anybody owed it.
      *
      * It writes its own close rather than calling `resolveCaseWithin`. It clears the ask in the same statement
      * as the close. Its event carries the structured answer, which the other close has nothing to put there.
@@ -949,7 +1003,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (row.status !== "open") throw new ConflictError("That work item is already finished", { status: row.status });
       const { answer, resolution } = answerOf(ask, input);
       await db.transaction(async (tx) => {
-        await tx.update(cases).set({ asks: null, status: "resolved", resolvedAt: now(), resolution, updatedAt: now() }).where(eq(cases.id, caseId));
+        // P4.3: the answer clears the wait as well. Nobody holds a work item that has its answer.
+        await tx.update(cases).set({ asks: null, status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
         const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
         await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(started ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
       });

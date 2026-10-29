@@ -3972,6 +3972,18 @@ export const cases = hos.table(
     claimedAt: tz("claimed_at"),
     /** A case can be a child of another: a complaint that turns out to be three complaints. */
     parentCaseId: uuid("parent_case_id").references((): AnyPgColumn => cases.id, { onDelete: "set null" }),
+    /**
+     * P4.3: the party outside the company this work waits on, and when the wait began.
+     *
+     * A blocker is our word for something we did. A customer holding an invoice is not that, so the outside
+     * party gets its own pair of columns. The queue of a function that waits outside sorts by `waiting_since`,
+     * which is a date the server wrote, rather than by a date a screen derived from a blocker.
+     *
+     * Named in the words of whoever handed the work over: `Trellis Foods accounts payable`. The party is
+     * outside the company, so there is no row here to point at.
+     */
+    waitingOn: text("waiting_on"),
+    waitingSince: tz("waiting_since"),
     enteredStageAt: tz("entered_stage_at"),
     resolvedAt: tz("resolved_at"),
     resolution: text("resolution"),
@@ -3986,8 +3998,12 @@ export const cases = hos.table(
     index("cases_company_function_idx").on(t.companyId, t.businessFunctionId),
     index("cases_pipeline_stage_idx").on(t.pipelineId, t.stageId),
     index("cases_parent_idx").on(t.parentCaseId),
+    /** The queue of a function that waits outside, longest wait first. */
+    index("cases_company_waiting_idx").on(t.companyId, t.waitingSince),
     actorPair("cases_created_by_pair", t.createdByKind, t.createdById),
     check("cases_priority_range", sql`${t.priority} BETWEEN 0 AND 4`),
+    /** A party and a time, or neither. A party with no clock cannot be sorted by how long it has waited. */
+    check("cases_waiting_shape", sql`(${t.waitingOn} is null) = (${t.waitingSince} is null)`),
     /** Claimed by somebody, at some time, or neither. A claim with no clock cannot be aged out. */
     check("cases_claim_shape", sql`(${t.claimedByAgentId} is null) = (${t.claimedAt} is null)`),
     /** Resolved means there is a time; an open case has none. The resolution sentence is optional either way. */

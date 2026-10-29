@@ -71,10 +71,13 @@ export function createWaitingService(deps: WaitingServiceDeps) {
      *
      * Work items under no function come last, in one group of their own. They are real work somebody owes, and
      * dropping them would make the queue disagree with the count beside it.
+     *
+     * P4.3: the items of each group come back longest wait first, read from `waiting_since`. A work item
+     * nothing outside the company holds has no time, so it comes after every item that has one.
      */
     async list(companyId: string): Promise<WaitingQueue> {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
-      const owed = await deps.pipelines.listCases(companyId, { status: "open", owed: true });
+      const owed = await deps.pipelines.listCases(companyId, { status: "open", owed: true, sort: "waiting" });
       const chain = await chains(
         companyId,
         owed.map((item) => item.id),

@@ -315,3 +315,121 @@ describe("a pick that fails part way through", () => {
     await expect(ctx.services.solutions.instantiate("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", "run-a-youtube-channel", { name: "", variables: {} }, { kind: "user", id: operatorId })).rejects.toThrow(/Company not found/);
   });
 });
+
+/**
+ * P4.3 Task 3.2: two solutions, one company.
+ *
+ * One company, two teams, two functions and one rail. One makes a video somebody watches before it goes out.
+ * The other chases one invoice until the money arrives. The work of both lives in `cases`.
+ */
+describe("a case solution beside the video one", () => {
+  let video: SolutionInstantiated;
+  let cash: SolutionInstantiated;
+
+  beforeEach(async () => {
+    video = await pick();
+    cash = await ctx.services.solutions.instantiate(
+      companyId,
+      "order-to-cash",
+      { name: "Collect what we are owed", variables: { team_name: "Finance", terms: "net 30" } },
+      { kind: "user", id: operatorId },
+    );
+  }, 60_000);
+
+  it("leaves two teams, two functions, eight agents, twelve routines and thirteen work items", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 8, routines: 12, cases: 13 });
+    expect(cash.agentIds).toHaveLength(2);
+    expect(cash.routineIds).toHaveLength(4);
+    expect(cash.documentIds).toHaveLength(3);
+    // One ask, four connector slots and one piece of work that needs nobody's answer.
+    expect(cash.caseIds).toHaveLength(6);
+  });
+
+  /** Both functions' work items are rows in `cases`, each naming the function that owns it. */
+  it("keeps the work of both functions in cases, under the function that owns it", async () => {
+    const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
+    const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
+    expect(mine(video.businessFunctionId)).toBe(7);
+    expect(mine(cash.businessFunctionId)).toBe(6);
+    expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
+    // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
+    for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
+  });
+
+  /**
+   * The three traits P4 is about.
+   *
+   * The two functions answer `reviewableOutput`, `waitsOutside` and `manyInstances` the opposite way, and
+   * agree on the other four. That is what makes the screens differ without either one reading a preset name.
+   */
+  it("gives the two functions opposite answers on exactly three traits", async () => {
+    const shorts = await ctx.services.businessFunctions.get(companyId, video.businessFunctionId);
+    const invoices = await ctx.services.businessFunctions.get(companyId, cash.businessFunctionId);
+    expect(invoices.traits).toEqual({ reviewableOutput: false, owedToAPerson: true, hasStages: true, waitsOutside: true, hasWindow: false, hasArms: false, manyInstances: true });
+    const differ = (Object.keys(invoices.traits) as (keyof typeof invoices.traits)[]).filter((name) => invoices.traits[name] !== shorts.traits[name]);
+    expect(differ.sort()).toEqual(["manyInstances", "reviewableOutput", "waitsOutside"]);
+  });
+
+  /** Decision 2: a case has no deliverable, so the rail has no Published work entry for it. */
+  it("gives the case function one tracked type and nothing that leaves the company", async () => {
+    const invoices = await ctx.services.businessFunctions.get(companyId, cash.businessFunctionId);
+    expect(invoices.solutionKey).toBe("order-to-cash");
+    expect(invoices.deliverableTypes.map((type) => [type.key, type.isDeliverable])).toEqual([["deal", false]]);
+    expect(invoices.commitment).toMatchObject({ kind: "response_window", withinMinutes: 2880, wipCap: null });
+  });
+
+  it("gives the case function six stages, the first owned by the CRM watcher and the rest by the Collector", async () => {
+    const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, cash.pipelineId)).orderBy(pipelineStages.position);
+    const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    const nameOf = (id: string | null) => rows.find((row) => row.id === id)?.name ?? null;
+    expect(stages.map((stage) => [stage.key, nameOf(stage.ownerAgentId)])).toEqual([
+      ["closed", "Collect what we are owed CRM watcher"],
+      ["details-gathered", "Collect what we are owed Collector"],
+      ["invoice-drafted", "Collect what we are owed Collector"],
+      ["submitted", "Collect what we are owed Collector"],
+      ["chasing", "Collect what we are owed Collector"],
+      ["paid", "Collect what we are owed Collector"],
+    ]);
+    expect(stages.filter((stage) => stage.isTerminal).map((stage) => stage.key)).toEqual(["paid"]);
+    expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, cash.pipelineId))).toHaveLength(5);
+  });
+
+  /** Nine skills, every one from the general catalog. This solution ships no trade skill of its own. */
+  it("installs the nine general skills the case solution declares", async () => {
+    expect(cash.skillIds).toHaveLength(9);
+    const held = await ctx.services.skills.audit(companyId);
+    const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
+    const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
+    const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).filter((name) => name?.startsWith("Collect")).sort();
+    expect(holders("working-a-case")).toEqual(["Collect what we are owed CRM watcher", "Collect what we are owed Collector"]);
+    expect(holders("hosted-browser")).toEqual(["Collect what we are owed Collector"]);
+    expect(holders("metrics-and-ledger")).toEqual(["Collect what we are owed Collector"]);
+  });
+
+  /** Every number is a count over our own rows, so no measure names a page and none has a reading time. */
+  it("leaves three count measures on the case function, each with no fact", async () => {
+    const measures = await ctx.services.facts.listMeasures(companyId, cash.businessFunctionId);
+    expect(measures.map((measure) => measure.key).sort()).toEqual(["amount-outstanding", "days-from-close-to-cash", "invoices-paid-with-no-human-touch"]);
+    for (const measure of measures) expect(measure).toMatchObject({ source: "count", from: "deal rows", origin: null, readAtClock: null });
+    expect(measures.find((measure) => measure.key === "invoices-paid-with-no-human-touch")?.unit).toBe("percent");
+    expect(measures.find((measure) => measure.key === "amount-outstanding")?.unit).toBe("money_cents");
+    // The tiles of one function never read the other's numbers.
+    const readings = await ctx.services.kpis.readingsOf(companyId, cash.businessFunctionId);
+    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Invoices paid with no human touch", "Days from close to cash", "Amount outstanding"]);
+    for (const tile of readings) expect(tile.reading).toEqual({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
+  });
+
+  /** No routine of either function posts a number it was told to read. */
+  it("gives the case routines no numbers to post", async () => {
+    const built = await ctx.services.routines.list(companyId);
+    const mine = built.filter((routine) => routine.description.includes("Send invoices and collect payment"));
+    expect(mine.map((routine) => routine.name).sort()).toEqual(["Daily chase", "First invoice run", "Watch for closed deals", "Weekly debt review"]);
+    for (const routine of mine) expect(routine.instructions).not.toContain("POST /api/v1/companies/{companyId}/facts");
+  });
+
+  it("puts both functions in one rail, in name order", async () => {
+    const rail = await ctx.services.businessFunctions.list(companyId);
+    expect(rail.map((fn) => fn.name)).toEqual(["Collect what we are owed", "Generated Genius AI"]);
+    expect(rail.map((fn) => fn.teamId).sort()).toEqual([cash.teamId, video.teamId].sort());
+  });
+});

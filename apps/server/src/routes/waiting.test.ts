@@ -88,6 +88,33 @@ describe("waiting on a person", () => {
     expect(answer.groups[1]?.items[0]?.chain).toEqual([]);
   });
 
+  /**
+   * P4.3: the queue reads the stored date, and nothing derives one.
+   *
+   * Longest wait first. A work item nothing outside the company holds has no date, so it comes after every
+   * item that has one. The dates here are older than the rows, which is the point: a queue that sorted by
+   * when the row was written would answer the other way round.
+   */
+  it("puts the longest wait first, and the work nobody outside holds last", async () => {
+    const cash = await makeFunction("Collect what we are owed", "collect-what-we-are-owed");
+    const waiting = (title: string, who: string | null, since: string | null) =>
+      json<Case>("POST", "/cases", {
+        title,
+        businessFunctionId: cash.id,
+        asks: { verb: "do", instruction: `Approve ${title}`, confirmLabel: "Approved" },
+        ...(who ? { waitingOn: who, waitingSince: since } : {}),
+      });
+    // Filed youngest first, so the order the queue answers cannot come from the order they were written.
+    await waiting("Invoice 2043 to Pennant Rail", null, null);
+    await waiting("Invoice 2042 to Harbourline Safety", "Harbourline Safety accounts payable", "2026-10-26T09:00:00.000Z");
+    await waiting("Invoice 2041 to Trellis Foods", "Trellis Foods accounts payable", "2026-10-20T09:00:00.000Z");
+
+    const items = (await queue()).groups[0]?.items ?? [];
+    expect(items.map((item) => item.case.title)).toEqual(["Invoice 2041 to Trellis Foods", "Invoice 2042 to Harbourline Safety", "Invoice 2043 to Pennant Rail"]);
+    expect(items.map((item) => item.case.waitingOn)).toEqual(["Trellis Foods accounts payable", "Harbourline Safety accounts payable", null]);
+    expect(items.every((item) => item.case.blockers.length === 0)).toBe(true);
+  });
+
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {
     await makeFunction("Generated Genius AI", "generated-genius-ai");
     expect(await queue()).toEqual({ groups: [] });

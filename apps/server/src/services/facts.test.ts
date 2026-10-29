@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { facts } from "@hindsight-os/db";
+import { cases, facts } from "@hindsight-os/db";
 import { CaseCreate, MeasureDefine, type MeasureDefineInput } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
+import { createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -128,12 +128,47 @@ describe("recording a fact", () => {
     expect(fact).toMatchObject({ measureId: measure.id, value: 1, source: "count", recordedBy: null });
   });
 
+  /**
+   * P4.3: the first of the two numbers order to cash counts.
+   *
+   * A work item a person approved, answered or commented on carries an event by that person. One of the two
+   * finished items here carries one, so the share that nobody touched is half.
+   */
+  it("counts the share of finished work that no person touched", async () => {
+    const measure = await define({ key: "invoices-paid-with-no-human-touch", name: "Invoices paid with no human touch", unit: "percent", source: "count", from: "deal rows", origin: null, readAtClock: null });
+    const hired = (await hireAgent(ctx, companyId, { role: "general", name: "Collector" })) as { id: string };
+    const collector = { kind: "agent", id: hired.id } as const;
+    const alone = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Invoice 2041 to Trellis Foods"), collector);
+    const touched = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Invoice 2042 to Harbourline Safety"), collector);
+    await ctx.services.pipelines.resolve(companyId, alone.id, "The bank says it was paid on 26 October 2026.", collector);
+    await ctx.services.pipelines.resolve(companyId, touched.id, "Paid after a person chased it.", operator);
+    expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ measureId: measure.id, value: 50, source: "count", recordedBy: null });
+  });
+
+  /**
+   * P4.3: the second number. The median, so one deal that took a month leaves it where it is.
+   *
+   * The three dates are written straight onto the rows, because the service stamps both of them with the
+   * clock and a test cannot wait two days.
+   */
+  it("counts the median days from filing work to finishing it", async () => {
+    const measure = await define({ key: "days-from-close-to-cash", name: "Days from close to cash", source: "count", from: "deal rows", origin: null, readAtClock: null });
+    const day = 86_400_000;
+    for (const [index, days] of [2, 10, 30].entries()) {
+      const filed = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, `Invoice 204${index}`), operator);
+      await ctx.services.pipelines.resolve(companyId, filed.id, "Paid.", operator);
+      const createdAt = new Date(Date.now() - days * day);
+      await ctx.db.update(cases).set({ createdAt, resolvedAt: new Date(createdAt.getTime() + days * day) }).where(eq(cases.id, filed.id));
+    }
+    expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 10, source: "count" });
+  });
+
   /** Never a zero. A zero reads as "nothing happened" when the truth is "nobody counted". */
   it("refuses a recount of a measure it has no count for, with a sentence", async () => {
-    const measure = await define({ key: "invoices-paid", name: "Invoices paid", source: "count", from: "invoice rows", origin: null, readAtClock: null });
+    const measure = await define({ key: "amount-outstanding", name: "Amount outstanding", source: "count", from: "deal rows", origin: null, readAtClock: null });
     await expect(ctx.services.facts.recount(companyId, measure.id)).rejects.toMatchObject({
       status: 400,
-      message: "This server has no count for invoices-paid, so there is no number to write",
+      message: "This server has no count for amount-outstanding, so there is no number to write",
     });
     expect(await ctx.services.facts.listFacts(companyId, measure.id)).toEqual([]);
   });

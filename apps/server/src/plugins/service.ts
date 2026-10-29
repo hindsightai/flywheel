@@ -33,7 +33,7 @@ import { startWorker, WorkerError, type HostServices, type PluginWorker } from "
 /**
  * The plugin host: a product inside the product, kept at arm's length.
  *
- * Everything a plugin can do runs through here, and the five isolation rules the workstream exists for each
+ * Everything a plugin can do runs through here, and the five isolation rules the plugin host exists for each
  * have a home: the database handle is `./database.ts` (rule 1), the static UI is `./ui.ts` (rule 2), a
  * failing hook or a crashed worker marks the plugin `error` and touches nothing else (rule 3, `runLifecycle`
  * and `onExit` below), a secret config value lands in the vault and only its key is ever stored or listed

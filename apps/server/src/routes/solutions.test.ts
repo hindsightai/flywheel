@@ -25,7 +25,10 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      items: [{ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", behavesLike: "artifact", roleCount: 6, routineCount: 8 }],
+      items: [
+        { key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", behavesLike: "artifact", roleCount: 6, routineCount: 8 },
+        { key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", behavesLike: "case", roleCount: 2, routineCount: 4 },
+      ],
     });
   });
 

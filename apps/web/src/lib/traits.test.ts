@@ -21,24 +21,30 @@ describe("the trait readers", () => {
     expect(showsGallery(caseFunction())).toBe(false);
   });
 
-  it("names who the work waits on, from the oldest open stop", () => {
-    expect(waitingOn(invoice())).toEqual({ who: "Trellis Foods accounts payable", detail: "They have the invoice.", since: "2026-10-20T09:00:00.000Z" });
+  /** P4.3: the party and the date are the work item's own fields. A blocker is our word for something we did. */
+  it("names who the work waits on, and carries no blocker", () => {
+    expect(waitingOn(invoice())).toEqual({ who: "Trellis Foods accounts payable", since: "2026-10-20T09:00:00.000Z" });
+    expect(invoice().blockers).toEqual([]);
   });
 
-  it("names nobody when every stop is cleared, or when none says who", () => {
-    const cleared = invoice({ blockers: [{ id: invoice().blockers[0]!.id, cause: "Trellis Foods accounts payable", detail: "", since: "2026-10-20T09:00:00.000Z", resolvedAt: "2026-10-22T09:00:00.000Z", createdBy: null }] });
-    expect(waitingOn(cleared)).toBeNull();
-    expect(waitingOn(invoice({ blockers: [] }))).toBeNull();
+  it("names nobody when no party holds the work, whatever its blockers say", () => {
+    expect(waitingOn(invoice({ waitingOn: null, waitingSince: null }))).toBeNull();
+    const blocked = invoice({
+      waitingOn: null,
+      waitingSince: null,
+      blockers: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", cause: "Trellis Foods accounts payable", detail: "They have the invoice.", since: "2026-10-20T09:00:00.000Z", resolvedAt: null, createdBy: null }],
+    });
+    expect(waitingOn(blocked)).toBeNull();
   });
 
-  it("reads the wait from the oldest of the stop and the stage, so a stop set late does not shorten it", () => {
+  it("reads the wait from the stored date, then the stage, then the last change", () => {
     expect(waitingSince(invoice())).toBe("2026-10-20T09:00:00.000Z");
-    expect(waitingSince(invoice({ blockers: [], enteredStageAt: "2026-10-21T09:00:00.000Z" }))).toBe("2026-10-21T09:00:00.000Z");
-    expect(waitingSince(invoice({ blockers: [], enteredStageAt: null, updatedAt: "2026-10-26T09:00:00.000Z" }))).toBe("2026-10-26T09:00:00.000Z");
+    expect(waitingSince(invoice({ waitingOn: null, waitingSince: null, enteredStageAt: "2026-10-21T09:00:00.000Z" }))).toBe("2026-10-21T09:00:00.000Z");
+    expect(waitingSince(invoice({ waitingOn: null, waitingSince: null, enteredStageAt: null, updatedAt: "2026-10-26T09:00:00.000Z" }))).toBe("2026-10-26T09:00:00.000Z");
   });
 
   it("puts the longest wait first", () => {
-    const young = invoice({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f37", blockers: [], enteredStageAt: "2026-10-27T09:00:00.000Z" });
+    const young = invoice({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f37", waitingSince: "2026-10-27T09:00:00.000Z" });
     const old = invoice();
     expect(byWaitingTime([young, old], (item) => item).map((item) => item.id)).toEqual([old.id, young.id]);
   });

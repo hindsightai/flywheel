@@ -183,9 +183,12 @@ describe("the stdio MCP server against a served app", () => {
       expect(pack.pipeline).toMatchObject({ key: "support", stageName: "Triage", nextStages: ["Working"] });
       expect(pack.events.map((event: { kind: string }) => event.kind)).toContain("claimed");
 
-      const moved = await client.callTool({ name: "hos_move_case", arguments: { caseId: filed.id, toStageId: stage("working"), note: "Triaged and reproduced." } });
+      // P4.3: the move names the party outside this company, so the queue says who holds the work.
+      const moved = await client.callTool({ name: "hos_move_case", arguments: { caseId: filed.id, toStageId: stage("working"), note: "Triaged and reproduced.", waitingOn: "Trellis Foods facilities" } });
       expect(moved.isError).toBeFalsy();
-      expect(JSON.parse(text(moved))).toMatchObject({ stageName: "Working" });
+      const after = JSON.parse(text(moved));
+      expect(after).toMatchObject({ stageName: "Working", waitingOn: "Trellis Foods facilities" });
+      expect(after.waitingSince).not.toBeNull();
 
       // The edge nobody drew. The sentence names both stages, which is what the model needs to pick again.
       const refused = await client.callTool({ name: "hos_move_case", arguments: { caseId: filed.id, toStageId: stage("triage") } });
@@ -198,7 +201,8 @@ describe("the stdio MCP server against a served app", () => {
 
       const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId: filed.id, resolution: "Replaced the fuser and printed a test page." } });
       expect(resolved.isError).toBeFalsy();
-      expect(JSON.parse(text(resolved))).toMatchObject({ status: "resolved", resolution: "Replaced the fuser and printed a test page." });
+      // P4.3: the close clears the wait. Finished work waits on nobody.
+      expect(JSON.parse(text(resolved))).toMatchObject({ status: "resolved", resolution: "Replaced the fuser and printed a test page.", waitingOn: null, waitingSince: null });
     } finally {
       await client.close();
     }

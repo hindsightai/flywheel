@@ -78,6 +78,14 @@ export const CaseAnswer = z
 export type CaseAnswer = z.infer<typeof CaseAnswer>;
 export type CaseAnswerInput = z.input<typeof CaseAnswer>;
 
+/**
+ * The party outside the company a work item waits on.
+ *
+ * The words whoever handed the work over used: a team at a customer, an auditor, a bank. There is no row to
+ * point at, because the party is outside the company.
+ */
+export const WaitingParty = z.string().trim().min(1).max(200);
+
 /** One field of a pipeline's intake form. */
 export const IntakeField = z
   .object({
@@ -258,6 +266,15 @@ export const Case = z
     deliverableTypeId: Id.nullable(),
     /** What it asks a person for. Null when it asks nothing. */
     asks: CaseAsk.nullable(),
+    /**
+     * P4.3: the party outside the company this work waits on. Null when nothing outside holds it.
+     *
+     * A blocker is our word for something we did. A customer holding an invoice is not that, so the party is
+     * its own field. The pair is set together: a party always carries the time its wait began.
+     */
+    waitingOn: z.string().nullable(),
+    /** P4.3: when the wait began. Null when `waitingOn` is null. */
+    waitingSince: z.iso.datetime().nullable(),
     enteredStageAt: z.iso.datetime().nullable(),
     resolvedAt: z.iso.datetime().nullable(),
     resolution: z.string().nullable(),
@@ -299,6 +316,10 @@ export const CaseCreate = z
     deliverableTypeId: Id.nullable().optional(),
     /** P2: what it asks a person for. Absent for work that asks nothing. */
     asks: CaseAsk.nullable().optional(),
+    /** P4.3: the party outside the company this work waits on. A party with no time starts its wait now. */
+    waitingOn: WaitingParty.nullable().optional(),
+    /** P4.3: when the wait began. A time with no party is refused: nothing would say who is holding the work. */
+    waitingSince: z.iso.datetime().nullable().optional(),
   })
   .meta({ id: "CaseCreate" });
 export type CaseCreate = z.infer<typeof CaseCreate>;
@@ -319,11 +340,24 @@ export const CasePatch = z
     deliverableTypeId: Id.nullable().optional(),
     /** P2: what it asks a person for. Null takes the ask away. */
     asks: CaseAsk.nullable().optional(),
+    /** P4.3: the party outside the company this work waits on. Null ends the wait and clears the time with it. */
+    waitingOn: WaitingParty.nullable().optional(),
+    /** P4.3: when the wait began. A time with no party is refused. */
+    waitingSince: z.iso.datetime().nullable().optional(),
   })
   .meta({ id: "CasePatch" });
 export type CasePatch = z.infer<typeof CasePatch>;
 
-export const CaseTransition = z.object({ toStageId: Id, note: z.string().max(2000).default("") }).meta({ id: "CaseTransition" });
+/**
+ * A move, and the wait the move starts or ends.
+ *
+ * A step such as `submitted` hands the work to somebody outside the company, so the move that enters it names
+ * that party. A move that leaves nothing waiting sends `waitingOn: null`, which ends the wait. A move that
+ * sends neither leaves the wait as it was.
+ */
+export const CaseTransition = z
+  .object({ toStageId: Id, note: z.string().max(2000).default(""), waitingOn: WaitingParty.nullable().optional() })
+  .meta({ id: "CaseTransition" });
 export type CaseTransition = z.infer<typeof CaseTransition>;
 
 export const CaseResolve = z.object({ resolution: z.string().max(5000).default("") }).meta({ id: "CaseResolve" });

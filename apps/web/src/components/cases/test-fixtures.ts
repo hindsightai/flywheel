@@ -64,6 +64,8 @@ export const caseRow = (overrides: Partial<Case> = {}): Case => ({
   businessFunctionId: null,
   deliverableTypeId: null,
   asks: null,
+  waitingOn: null,
+  waitingSince: null,
   enteredStageAt: "2026-10-22T00:00:00.000Z",
   resolvedAt: null,
   resolution: null,

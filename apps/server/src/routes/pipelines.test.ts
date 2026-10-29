@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { cases as casesTable, pipelineStages } from "@hindsight-os/db";
+import { caseBlockers, cases as casesTable, pipelineStages } from "@hindsight-os/db";
 import type { AutomationExecution, Case, CaseEvent, Pipeline, PipelineHealth } from "@hindsight-os/shared";
 import { createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -159,7 +159,7 @@ describe("filing a case", () => {
 });
 
 /**
- * The invariant this whole workstream is about.
+ * The invariant the pipeline exists for.
  *
  * A case moves along an edge somebody drew, or it does not move. And the refusal names the stages, because
  * "Triage does not lead to Done" is something a person can act on and "no transition 4f3c… → 91ab…" is not.
@@ -208,6 +208,74 @@ describe("moving a case", () => {
     const filed = await fileCase(made.id);
     await ctx.request("POST", `${base()}/cases/${filed.id}/resolve`, { resolution: "Fixed" });
     expect((await ctx.request("POST", `${base()}/cases/${filed.id}/transition`, { toStageId: stage("working").id })).status).toBe(409);
+  });
+});
+
+/**
+ * P4.3: who holds the work, and since when.
+ *
+ * A blocker is this company's word for something this company did. A customer sitting on an invoice is not
+ * that, so the party and the date are the work item's own two fields. Every test here reads a work item that
+ * waits on a customer and holds no blocker row at all.
+ */
+describe("who the work waits on", () => {
+  const blockerRows = (caseId: string) => ctx.db.select().from(caseBlockers).where(eq(caseBlockers.caseId, caseId));
+
+  it("is filed with the party and the date, and carries no blocker", async () => {
+    const filed = await json<Case>("POST", "/cases", {
+      title: "Invoice 2041 to Trellis Foods",
+      waitingOn: "Trellis Foods accounts payable",
+      waitingSince: "2026-10-20T09:00:00.000Z",
+    });
+    expect(filed).toMatchObject({ waitingOn: "Trellis Foods accounts payable", waitingSince: "2026-10-20T09:00:00.000Z" });
+    expect(filed.blockers).toEqual([]);
+    expect(await blockerRows(filed.id)).toEqual([]);
+    expect(await json<Case>("GET", `/cases/${filed.id}`)).toMatchObject({ waitingOn: "Trellis Foods accounts payable", waitingSince: "2026-10-20T09:00:00.000Z" });
+  });
+
+  it("starts the wait now when the party arrives with no date", async () => {
+    const filed = await json<Case>("POST", "/cases", { title: "Invoice 2042", waitingOn: "Harbourline Safety accounts payable" });
+    expect(filed.waitingOn).toBe("Harbourline Safety accounts payable");
+    expect(Date.parse(filed.waitingSince!)).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it("refuses a date with no party", async () => {
+    const res = await ctx.request("POST", `${base()}/cases`, { title: "Invoice 2043", waitingSince: "2026-10-20T09:00:00.000Z" });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("Name the party the work waits on, or send no time");
+  });
+
+  it("is set by the move that hands the work over, and cleared by the move that takes it back", async () => {
+    const { pipeline: made, stage } = await pipeline();
+    const filed = await fileCase(made.id);
+    const moved = await json<Case>("POST", `/cases/${filed.id}/transition`, { toStageId: stage("working").id, note: "Submitted it.", waitingOn: "Trellis Foods accounts payable" });
+    expect(moved.waitingOn).toBe("Trellis Foods accounts payable");
+    expect(moved.waitingSince).not.toBeNull();
+    const back = await json<Case>("POST", `/cases/${filed.id}/transition`, { toStageId: stage("done").id, note: "They paid.", waitingOn: null });
+    expect(back).toMatchObject({ waitingOn: null, waitingSince: null });
+    expect(await blockerRows(filed.id)).toEqual([]);
+  });
+
+  it("is left alone by a move that names nobody", async () => {
+    const { pipeline: made, stage } = await pipeline();
+    const filed = await fileCase(made.id, { waitingOn: "Trellis Foods accounts payable", waitingSince: "2026-10-20T09:00:00.000Z" });
+    const moved = await json<Case>("POST", `/cases/${filed.id}/transition`, { toStageId: stage("working").id, note: "Chasing." });
+    expect(moved).toMatchObject({ waitingOn: "Trellis Foods accounts payable", waitingSince: "2026-10-20T09:00:00.000Z" });
+  });
+
+  it("is changed by a patch, and taken away by a patch that names nobody", async () => {
+    const filed = await json<Case>("POST", "/cases", { title: "Invoice 2044", waitingOn: "Trellis Foods accounts payable", waitingSince: "2026-10-20T09:00:00.000Z" });
+    const moved = await json<Case>("PATCH", `/cases/${filed.id}`, { waitingOn: "Trellis Foods treasury", waitingSince: "2026-10-24T09:00:00.000Z" });
+    expect(moved).toMatchObject({ waitingOn: "Trellis Foods treasury", waitingSince: "2026-10-24T09:00:00.000Z" });
+    expect(await json<Case>("PATCH", `/cases/${filed.id}`, { waitingOn: null })).toMatchObject({ waitingOn: null, waitingSince: null });
+  });
+
+  it("is cleared by a resolution and by an answer", async () => {
+    const wait = { waitingOn: "Trellis Foods accounts payable", waitingSince: "2026-10-20T09:00:00.000Z" };
+    const closed = await json<Case>("POST", "/cases", { title: "Invoice 2045", ...wait });
+    expect(await json<Case>("POST", `/cases/${closed.id}/resolve`, { resolution: "They paid on 26 October 2026." })).toMatchObject({ waitingOn: null, waitingSince: null });
+    const asked = await json<Case>("POST", "/cases", { title: "Sign in to the portal", ...wait, asks: { verb: "do", instruction: "Enter our bank details.", confirmLabel: "I entered them" } });
+    expect(await json<Case>("POST", `/cases/${asked.id}/answer`, { confirmed: true })).toMatchObject({ waitingOn: null, waitingSince: null });
   });
 });
 

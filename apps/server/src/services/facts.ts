@@ -24,10 +24,18 @@ export interface FactServiceDeps {
  *
  * `recount` writes a fact from one of these. A measure whose key is not here is refused with a sentence,
  * because a count nobody wrote is not a zero. The YouTube solution calls none of them: its three numbers are
- * read on a page. The table is here so an order to cash or an SRE solution adds a row rather than a service.
+ * read on a page. P4.3 added two for order to cash, as a row each rather than as a service.
+ *
+ * Order to cash reports a third number, `amount-outstanding`, and this table has no count for it. That sum
+ * reads the `amount` an agent copied from a CRM and the `paid-on` a bank has to set, and nothing connects a
+ * bank yet. Question 6 of the storage spec's section 11 asks how a REPORTS line names the facts it depends
+ * on, and it is open. So a recount of it is refused with a sentence, which is the honest answer.
  */
 const COUNTS: Record<string, (db: Database, companyId: string, functionId: string) => Promise<number>> = {
   "work-items-resolved": (db, companyId, functionId) => repo.countResolvedCases(db, companyId, functionId),
+  // P4.3: two of the three numbers the order to cash solution reports. Both read our own rows and nothing else.
+  "invoices-paid-with-no-human-touch": (db, companyId, functionId) => repo.percentResolvedWithoutAPerson(db, companyId, functionId),
+  "days-from-close-to-cash": (db, companyId, functionId) => repo.medianDaysToResolve(db, companyId, functionId),
 };
 
 /**

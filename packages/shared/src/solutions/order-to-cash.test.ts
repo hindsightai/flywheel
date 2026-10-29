@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { PRESETS, Solution } from "../api/solutions";
+import { ORDER_TO_CASH } from "./order-to-cash";
+import { RUN_A_YOUTUBE_CHANNEL } from "./run-a-youtube-channel";
+import { findSolution, solutionSummaries } from "./index";
+
+/**
+ * The second catalog entry, against the schema and against the spec's worked example.
+ *
+ * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
+ * figure moved when one does: two agents, nine skills, four routines, three documents, six work items.
+ */
+describe("order to cash", () => {
+  it("parses against the schema", () => {
+    expect(Solution.safeParse(ORDER_TO_CASH).success).toBe(true);
+  });
+
+  it("is in the catalog beside the video solution", () => {
+    expect(findSolution("order-to-cash")).toBe(ORDER_TO_CASH);
+    expect(solutionSummaries().map((entry) => entry.key)).toEqual(["run-a-youtube-channel", "order-to-cash"]);
+    expect(solutionSummaries()[1]).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: ORDER_TO_CASH.identity.oneLine, behavesLike: "case", roleCount: 2, routineCount: 4 });
+  });
+
+  /** The line the plan turns on: a case has no deliverable, so nothing this function makes leaves the company. */
+  it("tracks a deal and declares no deliverable type", () => {
+    expect(ORDER_TO_CASH.tracks.key).toBe("deal");
+    expect(ORDER_TO_CASH.tracks.fields.map((field) => field.name)).toEqual(["customer", "amount", "closed-on", "po-number", "ap-contact", "portal", "paid-on"]);
+    expect(ORDER_TO_CASH.produces).toEqual([]);
+  });
+
+  it("behaves like a case, which answers the three traits the video solution answers the other way", () => {
+    expect(ORDER_TO_CASH.behavesLike).toBe("case");
+    const traits = PRESETS[ORDER_TO_CASH.behavesLike];
+    const video = PRESETS[RUN_A_YOUTUBE_CHANNEL.behavesLike];
+    expect(traits).toMatchObject({ reviewableOutput: false, waitsOutside: true, manyInstances: true, hasStages: true, owedToAPerson: true });
+    for (const trait of ["reviewableOutput", "waitsOutside", "manyInstances"] as const) expect(traits[trait]).toBe(!video[trait]);
+  });
+
+  it("runs six steps, the first owned by the CRM watcher and the rest by the Collector", () => {
+    expect(ORDER_TO_CASH.steps.map((step) => [step.key, step.ownerRole])).toEqual([
+      ["closed", "crm-watcher"],
+      ["details-gathered", "collector"],
+      ["invoice-drafted", "collector"],
+      ["submitted", "collector"],
+      ["chasing", "collector"],
+      ["paid", "collector"],
+    ]);
+    expect(ORDER_TO_CASH.steps.at(-1)?.next).toEqual([]);
+  });
+
+  it("promises the first email inside two business days, and caps nothing", () => {
+    expect(ORDER_TO_CASH.promises).toMatchObject({ kind: "response_window", withinMinutes: 2880, wipCap: null, times: [] });
+  });
+
+  it("hires two agents, the Collector leading", () => {
+    const byKey = new Map(ORDER_TO_CASH.roles.map((role) => [role.key, role]));
+    expect(ORDER_TO_CASH.roles.reduce((total, role) => total + role.count, 0)).toBe(2);
+    expect(byKey.get("collector")).toMatchObject({ models: ["sonnet"], effort: "medium", count: 1, lead: true });
+    expect(byKey.get("crm-watcher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1, lead: false });
+  });
+
+  /** Nine skills, every one in the general catalog. This solution ships no trade skill of its own. */
+  it("gives nine skills to the Collector and five to the CRM watcher", () => {
+    const skillsOf = (role: string) => ORDER_TO_CASH.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
+    expect(ORDER_TO_CASH.skills).toHaveLength(9);
+    expect(skillsOf("collector")).toEqual(["operating-principles", "working-a-case", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"]);
+    expect(skillsOf("crm-watcher")).toEqual(["operating-principles", "working-a-case", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault"]);
+  });
+
+  /**
+   * Every number is counted from our own rows, and no routine posts one.
+   *
+   * A routine that names a measure key tells its agent to post a fact, which the server records as the
+   * agent's word. A count the server makes itself is the whole point of the `count` source.
+   */
+  it("counts all three numbers from our own rows, and declares no routine that posts one", () => {
+    expect(ORDER_TO_CASH.reports.map((report) => [report.name, report.source, report.unit])).toEqual([
+      ["Invoices paid with no human touch", "count", "percent"],
+      ["Days from close to cash", "count", "count"],
+      ["Amount outstanding", "count", "money_cents"],
+    ]);
+    for (const report of ORDER_TO_CASH.reports) {
+      expect(report.from).toBe("deal rows");
+      expect(report.origin).toBeNull();
+      expect(report.readAt).toBeNull();
+    }
+    for (const routine of ORDER_TO_CASH.routines) expect(routine.reads).toEqual([]);
+  });
+
+  /** Section 9's table, line for line. P5 writes the stops; here they are declared and unwritten. */
+  it("stops at the three acts the spec names, with the settings it gives", () => {
+    expect(ORDER_TO_CASH.stopsAt.map((stop) => [stop.key, stop.startsAt, stop.canLoosenTo])).toEqual([
+      ["send-the-invoice", "every_one", ["a_sample"]],
+      ["send-any-email", "every_one", ["a_sample", "never"]],
+      ["write-off-a-debt", "every_one", []],
+    ]);
+  });
+
+  it("declares four routines, all of them running, and gives the CRM watcher only the watch", () => {
+    const byKey = new Map(ORDER_TO_CASH.routines.map((routine) => [routine.key, routine]));
+    expect(ORDER_TO_CASH.routines).toHaveLength(4);
+    expect(ORDER_TO_CASH.routines.filter((routine) => routine.enabled)).toHaveLength(4);
+    expect(byKey.get("watch-for-closed-deals")).toMatchObject({ cron: "10 * * * *", ownerRole: "crm-watcher" });
+    expect(byKey.get("first-invoice-run")).toMatchObject({ cron: "30 9 * * 1-5", ownerRole: "collector" });
+    expect(byKey.get("daily-chase")).toMatchObject({ cron: "0 14 * * 1-5", ownerRole: "collector" });
+    expect(byKey.get("weekly-debt-review")).toMatchObject({ cron: "0 15 * * 5", ownerRole: "collector" });
+  });
+
+  it("keeps three documents, one of which the person writes too", () => {
+    const byKey = new Map(ORDER_TO_CASH.documents.map((doc) => [doc.key, doc]));
+    expect(ORDER_TO_CASH.documents.map((doc) => doc.key)).toEqual(["collection-policy", "chase-record", "aged-debt"]);
+    expect(byKey.get("collection-policy")).toMatchObject({ writtenByRoles: ["collector"], writtenByThePerson: true });
+    expect(byKey.get("chase-record")).toMatchObject({ writtenByRoles: ["collector"], writtenByThePerson: false });
+  });
+
+  it("asks a person one thing, needs four tools connected, and can begin one piece of work alone", () => {
+    const { asks, connections, begins } = ORDER_TO_CASH.startingWork;
+    expect(asks.map((ask) => ask.key)).toEqual(["vendor-portal-sign-in"]);
+    expect(asks[0]?.ask.verb).toBe("do");
+    expect(asks.filter((ask) => ask.blocks)).toEqual([]);
+    expect(connections.map((connection) => [connection.provider, connection.required])).toEqual([
+      ["crm", true],
+      ["email", true],
+      ["bank", true],
+      ["accounting", false],
+    ]);
+    expect(begins.map((begin) => begin.ownerRole)).toEqual(["crm-watcher"]);
+  });
+});

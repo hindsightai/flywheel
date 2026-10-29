@@ -1,0 +1,256 @@
+import { Solution, type SolutionInput } from "../api/solutions";
+
+/**
+ * Order to cash: the second entry in the catalog, and the one that tests the shape.
+ *
+ * The function tracks a deal and sends nothing out. One deal is chased until the money arrives, there are
+ * hundreds of them alike, and the customer's accounts payable team controls the clock. Every figure here
+ * comes from the worked example in `docs/superpowers/specs/2026-10-28-what-the-product-stores.md`.
+ *
+ * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * and the override wins. So the payment terms, the escalation dates and the portals this company sells into
+ * are not in this file.
+ */
+/**
+ * The five skills both roles get. Every one is in the general catalog and teaches a method.
+ *
+ * This solution declares no trade skill. A collections playbook would name a domain, which `CLAUDE.md`
+ * forbids in a general skill, so it would have to ship under this solution's own root. Nothing in P4.3 says
+ * what it should teach. `CLAUDE.md` also says a skill teaches a method and never supplies the answer.
+ */
+const SHARED_SKILLS = ["operating-principles", "working-a-case", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault"] as const;
+
+/** The four more the Collector gets, which makes nine. The CRM watcher reads one system and files work. */
+const COLLECTOR_SKILLS = ["asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"] as const;
+
+const EVERY_ROLE = ["collector", "crm-watcher"] as const;
+const COLLECTOR = ["collector"] as const;
+
+/** Denied to every role: the tools that hire, branch or message outside the work this function does. */
+const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "RemoteTrigger", "ReportFindings", "SendMessage", "TaskStop", "Workflow", "ScheduleWakeup"];
+
+/** Denied to the CRM watcher as well: it files work and never gives it out. */
+const DENIED_TO_WATCHER = [...DENIED_TO_ALL, "Agent"];
+
+const definition: SolutionInput = {
+  key: "order-to-cash",
+  identity: {
+    name: "Send invoices and collect payment",
+    oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.",
+    forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
+    variables: ["function_name", "team_name", "terms"],
+  },
+  /**
+   * The deal, which never leaves the company.
+   *
+   * `paid-on` comes from the bank. Two of the three numbers under REPORTS are worthless if an agent guesses
+   * it. So the solution needs a bank connected before the function reports anything.
+   */
+  tracks: {
+    key: "deal",
+    label: "Deal",
+    fields: [
+      { name: "customer", kind: "text", required: true },
+      { name: "amount", kind: "money", required: true },
+      { name: "closed-on", kind: "date", required: true },
+      { name: "po-number", kind: "text", required: false },
+      { name: "ap-contact", kind: "text", required: false },
+      { name: "portal", kind: "text", required: false },
+      { name: "paid-on", kind: "date", required: false },
+    ],
+  },
+  /**
+   * No deliverable type.
+   *
+   * Nothing this function makes is watched or read before it goes out, so there is no review screen, no
+   * gallery and no Published work in the rail. The invoice is a document the Collector sends, and the person
+   * sees it at the stop that sends it.
+   */
+  produces: [],
+  behavesLike: "case",
+  steps: [
+    { key: "closed", name: "Closed", ownerRole: "crm-watcher", description: "The CRM says the deal is won. Nothing has been billed.", next: ["details-gathered"] },
+    { key: "details-gathered", name: "Details gathered", ownerRole: "collector", description: "The purchase order number, the accounts payable contact and the portal, if there is one.", next: ["invoice-drafted"] },
+    { key: "invoice-drafted", name: "Invoice drafted", ownerRole: "collector", description: "The invoice is written and waits for a person to send it.", next: ["submitted"] },
+    { key: "submitted", name: "Submitted", ownerRole: "collector", description: "The customer has it. The customer's accounts payable team now holds the work.", next: ["chasing"] },
+    { key: "chasing", name: "Chasing", ownerRole: "collector", description: "Past the due date. One chase on the days the collection policy names.", next: ["paid"] },
+    { key: "paid", name: "Paid", ownerRole: "collector", description: "The bank says the money arrived.", next: [] },
+  ],
+  /** Two business days from a closed deal to the first email. No cap: hundreds of deals run at once. */
+  promises: { kind: "response_window", withinMinutes: 2880, wipCap: null },
+  /**
+   * The three numbers, every one counted from our own deal rows.
+   *
+   * `count` and not `connector`: nothing outside this company holds these figures. The server counts them,
+   * which is what `COUNTS` in `apps/server/src/services/facts.ts` serves. The server records an agent's
+   * posting as the agent's word, and no count may rest on that.
+   */
+  reports: [
+    { name: "Invoices paid with no human touch", source: "count", from: "deal rows", unit: "percent" },
+    { name: "Days from close to cash", source: "count", from: "deal rows", unit: "count" },
+    { name: "Amount outstanding", source: "count", from: "deal rows", unit: "money_cents" },
+  ],
+  /**
+   * Three stops, every one at an act that reaches a customer or cannot be undone.
+   *
+   * A function that talks to a customer stops before the first message, so even a chase email waits at the
+   * start. P5 writes the stop table; here they are declared and unwritten.
+   */
+  stopsAt: [
+    { key: "send-the-invoice", act: "Send the invoice", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+    { key: "send-any-email", act: "Send any email", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "write-off-a-debt", act: "Write off a debt", startsAt: "every_one", canLoosenTo: [] },
+  ],
+  roles: [
+    {
+      key: "collector",
+      name: "{{function_name}} Collector",
+      title: "Collector",
+      role: "pm",
+      count: 1,
+      models: ["sonnet"],
+      effort: "medium",
+      lead: true,
+      job: "Owns every deal from the day it closes to the day the money arrives: the details, the invoice, the submission and the chase.",
+      charter: [
+        "You are the {{function_name}} Collector of {{team_name}}. You turn closed deals into money in the bank.",
+        "",
+        "You own each deal through five steps. You gather the purchase order number, the accounts payable",
+        "contact and the portal. You draft the invoice. You submit it the way that customer takes invoices. Then you",
+        "chase it on the days the collection policy names, and you stop when the bank says the money arrived.",
+        "",
+        "Our terms are {{terms}}. The collection policy says when to chase, when to escalate and when to ask about a",
+        "write off. The policy overrides anything you remember from another deal.",
+        "",
+        "Say who holds each deal. Name the party whenever you hand the work to somebody outside this company, and",
+        "the queue shows how long they have had it. Block a deal only for something this company has not done.",
+        "",
+        "You send nothing to a customer without a person approving it. That holds for the invoice and for every",
+        "chase email, until the person loosens the stop.",
+        "",
+        "Never write a payment date yourself. `paid-on` comes from the bank. Two of the three numbers this function",
+        "reports are worthless if you guess it.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_ALL,
+    },
+    {
+      key: "crm-watcher",
+      name: "{{function_name}} CRM watcher",
+      title: "CRM watcher",
+      role: "general",
+      count: 1,
+      models: ["sonnet"],
+      effort: "low",
+      job: "Reads the CRM for deals that closed, and files one piece of work per deal with what the CRM already knows.",
+      charter: [
+        "You are the {{function_name}} CRM watcher of {{team_name}}. You find the deals that closed.",
+        "",
+        "You read the CRM and file one piece of work per closed deal. It carries the customer, the amount and the",
+        "close date, copied from the CRM. Copy what is there. A field the CRM leaves empty stays empty, because the",
+        "Collector asks the customer for it.",
+        "",
+        "File a deal once. Read what this function already holds before you file, so one closed deal makes one",
+        "piece of work.",
+        "",
+        "You never write to the CRM and you never message a customer. You read one system and file the work.",
+      ].join("\n"),
+      toolsDenied: DENIED_TO_WATCHER,
+    },
+  ],
+  skills: [...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })), ...COLLECTOR_SKILLS.map((slug) => ({ slug, roles: [...COLLECTOR] }))],
+  /**
+   * Four routines, and not one of them declares `reads`.
+   *
+   * A routine that names a measure key tells its agent to post a fact, and the server records an agent's
+   * posting as the agent's word. All three numbers here are counts over our own rows, and the server counts
+   * them itself. So the weekly review reads the numbers and acts on them. The server writes them.
+   */
+  routines: [
+    {
+      key: "watch-for-closed-deals",
+      name: "Watch for closed deals",
+      cron: "10 * * * *",
+      timezone: "America/Chicago",
+      ownerRole: "crm-watcher",
+      instruction: "Read the CRM for deals that closed since your last run. File one piece of work per deal, with the customer, the amount and the close date. Say how many you filed and how many you had already filed.",
+    },
+    {
+      key: "first-invoice-run",
+      name: "First invoice run",
+      cron: "30 9 * * 1-5",
+      timezone: "America/Chicago",
+      ownerRole: "collector",
+      instruction: "Work every deal that has no invoice yet. Gather the details, draft the invoice and send it for approval. We promise the first email inside two business days of the close, so say which deals are close to that limit.",
+    },
+    {
+      key: "daily-chase",
+      name: "Daily chase",
+      cron: "0 14 * * 1-5",
+      timezone: "America/Chicago",
+      ownerRole: "collector",
+      instruction: "Read every deal past its due date. Chase the ones the collection policy says to chase today, and send each email for approval. Name who holds each deal and how long they have had it. Escalate the ones the policy says to escalate.",
+    },
+    {
+      key: "weekly-debt-review",
+      name: "Weekly debt review",
+      cron: "0 15 * * 5",
+      timezone: "America/Chicago",
+      ownerRole: "collector",
+      instruction: "Read the three numbers this function reports and write the aged debt document: what is outstanding, how old each deal is, and which customers are slowest. Name the deals to escalate next week, and the ones to ask the person about writing off.",
+    },
+  ],
+  documents: [
+    {
+      key: "collection-policy",
+      title: "Collection policy",
+      writtenByRoles: ["collector"],
+      writtenByThePerson: true,
+      template: ["# Collection policy", "", "## Terms", "", "## When to chase", "", "## When to escalate", "", "## When to ask about a write off", "", "## How each customer takes invoices"].join("\n"),
+    },
+    {
+      key: "chase-record",
+      title: "Chase record",
+      writtenByRoles: ["collector"],
+      template: ["# Chase record", "", "One line per email sent: the deal, the date, who it went to and what it asked for.", ""].join("\n"),
+    },
+    {
+      key: "aged-debt",
+      title: "Aged debt",
+      writtenByRoles: ["collector"],
+      template: ["# Aged debt", "", "## Outstanding", "", "## Oldest first", "", "## Slowest customers", "", "## To escalate", ""].join("\n"),
+    },
+  ],
+  startingWork: {
+    /**
+     * One ask, and the spec raises it per deal.
+     *
+     * A solution declares its starting work, and nothing in it raises a work item per deal yet. So this ships
+     * as one work item the person reads once, and the Collector raises the same ask per deal from the stage
+     * that needs it.
+     */
+    asks: [
+      {
+        key: "vendor-portal-sign-in",
+        title: "Sign in to the customer's vendor portal and enter our bank details",
+        detail: "Some customers take invoices only through a portal such as Coupa or Ariba, and the portal asks for bank details. No agent can enter those. The Collector raises this again for each customer that needs it.",
+        ask: { verb: "do", instruction: "Sign in to the customer's vendor portal and enter our bank details, in the browser this product opens. We never see the password.", confirmLabel: "I entered them" },
+      },
+    ],
+    connections: [
+      { key: "crm", provider: "crm", label: "Your CRM", required: true, purpose: "Watch for deals that closed.", signInUrl: "" },
+      { key: "email", provider: "email", label: "Email", required: true, purpose: "Send the invoice and chase it.", signInUrl: "" },
+      { key: "bank", provider: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived. Nothing else may set a payment date.", signInUrl: "" },
+      { key: "accounting", provider: "accounting", label: "Your accounting system", required: false, purpose: "File the invoice.", signInUrl: "" },
+    ],
+    begins: [
+      {
+        key: "read-unbilled-deals",
+        title: "Read the deals nobody has invoiced",
+        ownerRole: "crm-watcher",
+        instruction: "List every deal the CRM closed in the last 90 days. Say which of them nobody has invoiced, and which are already past the terms we sell on.",
+      },
+    ],
+  },
+};
+
+export const ORDER_TO_CASH = Solution.parse(definition);

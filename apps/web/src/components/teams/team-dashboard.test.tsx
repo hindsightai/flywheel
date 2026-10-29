@@ -148,4 +148,39 @@ describe("TeamDashboard", () => {
     expect(within(table).getByText("Trellis Foods accounts payable")).toBeInTheDocument();
     expect(screen.queryByTestId("waiting-card")).toBeNull();
   });
+
+  /**
+   * P4.3 Task 3.2: the case function beside the video one, in one rail.
+   *
+   * One team, two functions, and every work item on this page comes from the one cases route. The video
+   * function reviews its output, so the gallery is drawn and its deliverable is in it. The case function
+   * reviews nothing and waits on somebody outside, so its row names the party and the video row names
+   * nobody. No screen reads which solution either function came from.
+   */
+  it("draws the gallery for the video function and names who holds the case function's work, side by side", async () => {
+    render({
+      functions: [businessFunction(), caseFunction()],
+      cases: [deliverable(), invoice()],
+      groups: [
+        waitingGroup(),
+        waitingGroup({
+          businessFunctionId: functionIds.invoices,
+          businessFunctionName: "Collect what we are owed",
+          businessFunctionSlug: "collect-what-we-are-owed",
+          teamId: teamIds.video,
+          items: [waitingItem({ case: invoice(), chain: [] })],
+        }),
+      ],
+    });
+    // One rail, two cards.
+    expect(await screen.findAllByTestId("function-card")).toHaveLength(2);
+    // The video function reviews its output, so the gallery holds its published deliverable.
+    expect(screen.getByText("Published work")).toBeInTheDocument();
+    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
+    // One queue, two rows, and the waiting column answers per function.
+    const rows = within(await screen.findByTestId("work-table")).getAllByTestId("work-row");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText("Trellis Foods accounts payable")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("Nobody named")).toBeInTheDocument();
+  });
 });

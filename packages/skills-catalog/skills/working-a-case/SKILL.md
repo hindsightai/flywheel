@@ -1,7 +1,7 @@
 ---
 name: working-a-case
-description: "How to pick up a case from a pipeline, move it through its stages, block it when it is stuck, and resolve it so the record says what happened."
-version: 2
+description: "How to pick up a case from a pipeline, move it through its stages, say who outside the company holds it, block it when it is stuck, and resolve it so the record says what happened."
+version: 3
 tags: [doctrine, cases]
 requires: [operating-principles]
 ---
@@ -27,6 +27,12 @@ Move it when the work of the current stage is done. Do not move it because you h
 Every move carries a note. Say in one sentence what the stage you are leaving finished. A move with no note makes the next owner read the whole timeline.
 
 `move_case` refuses any other move. The refusal names both stages. Read the context pack again and pick a stage it lists.
+
+## When somebody outside the company holds it
+
+A block says what this company has not done. A wait says who outside this company holds the work. Do not block a case because a customer, a supplier or an auditor has not come back.
+
+Name the party on the move that hands the work over. `move_case` takes the party in the words you would use to a person. The queue then shows who holds it and since when, longest wait first. Name nobody on the move that takes the work back.
 
 ## When it is stuck
 

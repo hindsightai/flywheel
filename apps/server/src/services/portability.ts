@@ -55,7 +55,7 @@ import type { TaskService } from "./tasks";
 /**
  * A company as a bundle, and a bundle as a company.
  *
- * The export walks every entity the plan's thirteen workstreams made the company's own definition, by the
+ * The export walks every entity the plan's thirteen phases made the company's own definition, by the
  * services that own them, and writes it under slugs and keys rather than ids so it lands anywhere. What it
  * cannot carry — runs, costs, approvals, secrets, keys, sessions — it counts, and the fidelity report says
  * so by name. `portability.test.ts` scans the serialised bundle for every class of secret the instance holds.

@@ -27,7 +27,8 @@ const young = invoice({
   identifier: "CASH-115",
   title: "Invoice 2042 to Harbourline Safety",
   enteredStageAt: "2026-10-26T09:00:00.000Z",
-  blockers: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f39", cause: "Harbourline Safety accounts payable", detail: "", since: "2026-10-26T09:00:00.000Z", resolvedAt: null, createdBy: null }],
+  waitingOn: "Harbourline Safety accounts payable",
+  waitingSince: "2026-10-26T09:00:00.000Z",
 });
 
 /** An invoice type that leaves the company, so a work item of it is a deliverable and only the trait decides the screen. */

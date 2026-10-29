@@ -168,9 +168,9 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
    * names both stages. The tool throws that sentence, so the model reads what was refused rather than a
    * code it has to guess at.
    */
-  define({ name: "move_case", title: "Move a case", description: "Move a case to the next stage. Give the note that says what the stage you are leaving finished. A case moves only along an edge somebody drew: read_case_context lists the stages it may move to. Any other move is refused, and the refusal names both stages. Move it when the work of the current stage is done.", input: { caseId: Id, toStageId: Id, note: z.string().max(2000).default("") }, claims: ["cases:write"], sideEffect: "write", call: async (a, api, env) => {
+  define({ name: "move_case", title: "Move a case", description: "Move a case to the next stage. Give the note that says what the stage you are leaving finished. A case moves only along an edge somebody drew: read_case_context lists the stages it may move to. Any other move is refused, and the refusal names both stages. Move it when the work of the current stage is done. Give waitingOn when the move hands the work to somebody outside this company, named the way you would say it to a person: the queue then shows who holds it and since when. Send waitingOn as null on the move that takes it back.", input: { caseId: Id, toStageId: Id, note: z.string().max(2000).default(""), waitingOn: z.string().max(200).optional().nullable() }, claims: ["cases:write"], sideEffect: "write", call: async (a, api, env) => {
     try {
-      return await api("POST", company(env, `/cases/${a.caseId}/transition`), { toStageId: a.toStageId, note: a.note });
+      return await api("POST", company(env, `/cases/${a.caseId}/transition`), { toStageId: a.toStageId, note: a.note, ...(a.waitingOn === undefined ? {} : { waitingOn: a.waitingOn }) });
     } catch (err) {
       const sentence = refusalSentence(err);
       if (sentence) throw new Error(sentence);
