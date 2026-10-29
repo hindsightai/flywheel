@@ -18,7 +18,6 @@ import * as repo from "../repos/approvals";
 import { insertActivity } from "../repos/task-activity";
 import { findTask, toTaskSummary } from "../repos/tasks";
 import type { GovernanceBlockers } from "./governance-blockers";
-import type { OrgProposalService } from "./org-proposals";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 
@@ -36,10 +35,6 @@ export interface ToolActionsSeam {
  * the service, because the org-proposal service is built after this one (it needs the agent, key-result, orientation and
  * task services, and the orientation service needs this one).
  */
-export interface OrgProposalsSeam {
-  current: Pick<OrgProposalService, "onDecided" | "wakeTaskId"> | null;
-}
-
 export interface ApprovalServiceDeps {
   db: Database;
   log: Logger;
@@ -47,8 +42,6 @@ export interface ApprovalServiceDeps {
   governance: GovernanceBlockers;
   /** Where a tool call's decision goes, whichever door it arrived through. */
   toolActions: ToolActionsSeam;
-  /** Where an `org_proposal` decision goes; absent in the few callers that never see a Chief. */
-  orgProposals?: OrgProposalsSeam | undefined;
 }
 
 /**
@@ -125,10 +118,6 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       }
     }
     const { approval, wake } = await db.transaction(async (tx) => {
-      // Approving a team hires under the company lock; the Chief's propose route takes the company lock and then the
-      // earlier proposal's row. Same order here, or the two meet head-on the moment the Boss approves while she re-plans.
-      const peek = await repo.findApproval(tx, companyId, id);
-      if (peek?.kind === "org_proposal" && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
       const row = await repo.lockApproval(tx, companyId, id);
       if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
       if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
@@ -143,16 +132,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       }
       const decided = repo.toApproval(updated);
       const requester = decided.requestedBy;
-      // P10a Task 10: a team proposal's decision hires the team (approved) or tells the Chief why not (rejected, or
-      // sent back) — in this transaction, before the wake, so the Chief's run finds the hires already in place.
       let wakeTaskId = taskIds[0] ?? null;
-      if (decided.kind === "org_proposal") {
-        if (!deps.orgProposals?.current) throw new ConflictError("This server has no org-proposal service; the team proposal cannot be decided here", { approvalId: id });
-        await deps.orgProposals.current.onDecided(tx, decided, next, decidedBy, decisionNote, approvedHires);
-        // The proposal links no task (D10: the Boss's thread shows no "approval pending" on her own conversation), so
-        // the wake rides the conversation the Chief talks to the Boss on.
-        wakeTaskId = deps.orgProposals.current.wakeTaskId(decided) ?? wakeTaskId;
-      }
       // Paperclip wakes the requester on approve only: a rejection is read in the thread, not acted on. And not while a
       // task of this approval is still held by another governance cause: the agent could not act on the answer, and its
       // run would clear the sentence that says the work is still waiting.

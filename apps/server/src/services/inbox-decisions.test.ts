@@ -1,4 +1,4 @@
-import { aChiefCompany, asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -7,32 +7,6 @@ beforeAll(async () => {
 });
 afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
-
-/**
- * Plan 1.1: the Chief asks with `ask_user_questions` when she knows the choices, so the Boss clicks instead of
- * retyping. Her conversation is a task like any other, and the inbox has to say so, or its Answer button takes him
- * out of the one view he reads her in.
- */
-describe("a question on the Chief's conversation", () => {
-  it("is marked for her page; a question on any other task is not", async () => {
-    const { company, token, conversationTaskId } = await aChiefCompany(ctx);
-    const task = (await createTask(ctx, company.id, { title: "Work" })) as { id: string };
-    const ask = (taskId: string, title: string) =>
-      ctx.request(
-        "POST",
-        `/api/v1/agents/me/tasks/${taskId}/interactions`,
-        { kind: "questions", title, payload: { questions: [{ id: "q1", prompt: title, selectionMode: "single", allowOther: false, options: [{ id: "a", label: "Northstar" }] }] } },
-        asAgent(token),
-      );
-    expect((await ask(conversationTaskId, "Which name?")).status).toBe(201);
-    expect((await ask(task.id, "Which font?")).status).toBe(201);
-
-    const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { decisions: Array<{ kind: string; params: { title?: string }; atChief?: boolean }> };
-    const questions = inbox.decisions.filter((d) => d.kind === "question");
-    expect(questions.find((d) => d.params.title === "Which name?")?.atChief).toBe(true);
-    expect(questions.find((d) => d.params.title === "Which font?")?.atChief).toBe(false);
-  });
-});
 
 describe("the decisions inbox", () => {
   it("lists one row per open approval, pending interaction, quarantined artifact, and budget incident, oldest first", async () => {
@@ -136,15 +110,16 @@ describe("the decisions inbox", () => {
    * and the row is the thing that tells them to. The sentence names the asker and the account and nothing else.
    */
   it("lists an agent's account ask with connect and decline, and drops it once it is answered", async () => {
-    const { company, chief, token } = await aChiefCompany(ctx);
-    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${chief.id}/trust`, { extraClaims: ["tools:request"] });
-    const asked = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }, asAgent(token));
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "general", name: "Ada Vance" })) as { id: string; name: string; apiKey: { token: string } };
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:request"] });
+    const asked = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }, asAgent(agent.apiKey.token));
     expect(asked.status).toBe(201);
     const request = (await asked.json()) as { id: string };
 
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     const row = (inbox.decisions as Record<string, unknown>[]).find((d) => d.kind === "access_request");
-    expect(row).toMatchObject({ sentence: "access_request", params: { requester: chief.name, account: "YouTube Studio" }, actions: ["connect", "decline"] });
+    expect(row).toMatchObject({ sentence: "access_request", params: { requester: agent.name, account: "YouTube Studio" }, actions: ["connect", "decline"] });
 
     expect((await ctx.request("POST", `/api/v1/companies/${company.id}/access-requests/${request.id}/decide`, { status: "declined" })).status).toBe(200);
     const after = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();

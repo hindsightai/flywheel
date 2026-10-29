@@ -155,8 +155,9 @@ describe("the acts", () => {
     const raised = await ctx.request("POST", `${base}/budget-incidents/${hard.id}/raise`, { percent: 10 }, key);
     expect(raised.status, await raised.clone().text()).toBe(200);
     expect((await raised.json()).action).toMatchObject({ action: "raised_budget", params: { amountCents: 660, previousAmountCents: 600, percent: 10 } });
+    // By scope, not by position: the company's own month policy is on this list too.
     const after = await (await ctx.request("GET", `/api/v1/companies/${companyId}/budgets`)).json();
-    expect(after.policies[0].amountCents).toBe(660);
+    expect((after.policies as { scopeId: string; amountCents: number }[]).find((policy) => policy.scopeId === writer.id)?.amountCents).toBe(660);
     /**
      * Two runs spent 1000 cents and the raise reaches 660. The agent is still over its limit, so it stays
      * stopped. The resume used to run whatever the new number was. The agent then read active while admission

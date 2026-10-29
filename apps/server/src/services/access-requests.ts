@@ -25,13 +25,11 @@ import { findCompanyById } from "../repos/companies";
 import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
 import type { ConnectorDirectService } from "./connector-direct";
-import type { OrientationService } from "./orientation";
 import type { TaskService } from "./tasks";
 
 export interface AccessRequestDeps {
   db: Database;
   /** The Chief's conversation task, which is where a decision is said back to her. Null for a company with no Chief. */
-  orientation: Pick<OrientationService, "find">;
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
   tasks: Pick<TaskService, "addCommentInTx">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
@@ -281,7 +279,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      */
     async allowWeb(companyId: string, id: string, by: Actor): Promise<AccessRequest> {
       await requireCompany(companyId);
-      const orientation = await deps.orientation.find(companyId);
       return db.transaction(async (tx) => {
         const row = await repo.lockAccessRequest(tx, companyId, id);
         if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
@@ -306,8 +303,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           decidedById: decider.id,
           decidedAt: new Date(),
         });
-        if (orientation)
-          await deps.tasks.addCommentInTx(tx, companyId, orientation.conversationTaskId, { body: `${agent.name} can read the web now. ${row.account} is answered by that switch, not by a connection.` }, by);
         return repo.toAccessRequest(updated!);
       });
     },
@@ -368,7 +363,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     by: Actor,
   ): Promise<AccessRequest> {
     await requireCompany(companyId);
-    const orientation = await deps.orientation.find(companyId);
     return db.transaction(async (tx) => {
       const row = await repo.lockAccessRequest(tx, companyId, id);
       if (!row)
@@ -392,16 +386,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         decidedById: decider.id,
         decidedAt: new Date(),
       });
-      // A company with no Chief has no conversation to say it on; the row is still decided, and the asker reads it
-      // back through `GET /api/v1/agents/me/access-requests`.
-      if (orientation)
-        await deps.tasks.addCommentInTx(
-          tx,
-          companyId,
-          orientation.conversationTaskId,
-          { body: sentenceFor(input, row.account, connection?.name ?? null) },
-          by,
-        );
+      // Nothing to say it on: the row is decided, and the asker reads it back through
+      // `GET /api/v1/agents/me/access-requests`.
       return repo.toAccessRequest(updated!);
     });
   }

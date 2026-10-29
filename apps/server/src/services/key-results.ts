@@ -11,7 +11,6 @@ import { insertActivity } from "../repos/task-activity";
 import { findConnection } from "../repos/tool-connections";
 import { validateActor } from "./actors";
 import type { EvidenceService } from "./evidence";
-import type { OrientationService } from "./orientation";
 
 export interface KeyResultServiceDeps {
   db: Database;
@@ -20,12 +19,6 @@ export interface KeyResultServiceDeps {
    * joined on at read time rather than stored, so there is nothing to keep in step. One call per list.
    */
   evidence: Pick<EvidenceService, "staleKeyResultIds">;
-  /**
-   * P10a Task 9: a Boss's edit to a key result on the draft board is written to the conversation task as a
-   * `key_result_edited` activity, so the Chief's brief lists it. The orientation service depends on this one, so the
-   * dep is a late-bound holder app.ts fills in; `current` stays null in the services that never see an orientation.
-   */
-  orientation?: { current: Pick<OrientationService, "find"> | null } | undefined;
 }
 
 /** Who reported a reading, and the run it was read in when the reporter was bound to one — as a finding carries its run. */
@@ -185,12 +178,7 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
       return rows;
     },
 
-    /**
-     * `actor` is who edited; when the key result sits on the orientation's draft goal, the edit is also recorded on the
-     * conversation task (`key_result_edited`, `data: { keyResultId, metric, target }`), which is what `forPrompt` reads
-     * back as "Subscribers target now 2,000". An edit is not a message: the stage does not move.
-     */
-    async patch(companyId: string, id: string, patch: KeyResultPatch, actor: Actor | null = null): Promise<KeyResult> {
+    async patch(companyId: string, id: string, patch: KeyResultPatch, _actor: Actor | null = null): Promise<KeyResult> {
       const existing = await repo.findKeyResult(db, companyId, id);
       if (!existing) throw notFound(companyId, id);
       const changes: repo.KeyResultChanges = {};
@@ -204,29 +192,10 @@ export function createKeyResultService(deps: KeyResultServiceDeps) {
       if (patch.basis !== undefined) Object.assign(changes, await basisChanges(db, companyId, patch.basis));
       if (patch.measurement !== undefined) Object.assign(changes, await measurementChanges(db, companyId, patch.measurement));
       if (patch.owner !== undefined) Object.assign(changes, await ownerChanges(db, companyId, patch.owner));
-      const orientation = await deps.orientation?.current?.find(companyId);
-      // P10b: "on the draft board" means anywhere on the draft *tree* — the numbers live on its leaves, not on the
-      // root objective — so the Boss's edit to a leaf is still an edit the Chief's brief has to hear about.
-      const onDraftBoard = orientation?.draftGoalId ? (await listSubtreeGoals(db, companyId, orientation.draftGoalId)).some((goal) => goal.id === existing.goalId) : false;
-      if (!orientation || !onDraftBoard) return update(companyId, id, changes);
-      await db.transaction(async (tx) => {
-        const row = await repo.updateKeyResult(tx, companyId, id, changes);
-        if (!row) throw notFound(companyId, id);
-        await insertActivity(tx, {
-          id: newId(),
-          companyId,
-          taskId: orientation.conversationTaskId,
-          actorKind: actor?.kind ?? null,
-          actorId: actor?.id ?? null,
-          kind: "key_result_edited",
-          data: { keyResultId: row.id, metric: row.metric, target: Number(row.target) },
-        });
-      });
-      // The marks are read after the write, not inside it: one connection at a time, and the answer is the board's.
-      return present(db, companyId, id);
+      return update(companyId, id, changes);
     },
 
-    /** The orientation's ownership step (P10a): hand one key result to an agent or a person, or take it back with `null`. */
+    /** Hand one key result to an agent or a person, or take it back with `null`. */
     async setOwner(companyId: string, id: string, owner: Actor | null): Promise<KeyResult> {
       return db.transaction((tx) => this.setOwnerWithin(tx, companyId, id, owner));
     },

@@ -1,3 +1,4 @@
+import { MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
 import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -59,7 +60,8 @@ describe("GET .../overview", () => {
       // Nothing ran, so nothing was left out of that figure and no plan paid for anything: the tile has nothing extra to say.
       unpricedRunsMonth: 0,
       includedRunsMonth: 0,
-      budgetMonthCents: null,
+      // Every company is created with a month budget, so the tile has a ceiling from the first second.
+      budgetMonthCents: MANAGER_MONTHLY_BUDGET_CENTS,
       recentRuns: [],
       moreRuns: 0,
     });

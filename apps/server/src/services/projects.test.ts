@@ -1,5 +1,5 @@
 import { ProjectCreate, TaskKey, type Actor, type Task } from "@hindsight-os/shared";
-import { aChiefCompany, createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { deriveProjectKey } from "./projects";
 
@@ -173,8 +173,7 @@ describe("a project with a parent and a deliverable", () => {
  *
  * The order is the whole of it: `decideAdmission` drops wakes for a retired agent, so retiring a temp that still
  * holds open tasks abandons that work where nobody will ever look at it again. The open tasks go back to the
- * project lead first — or to the Chief of Staff when the project has no lead, because she is the one who can tell
- * the Boss about it — and only then does the temp go.
+ * project lead first, and only then does the temp go.
  */
 describe("the temps go when their project closes", () => {
   let ctx: TestContext;
@@ -202,7 +201,7 @@ describe("the temps go when their project closes", () => {
 
   for (const status of ["completed", "cancelled"] as const) {
     it(`hands the temps' open work to the project lead and retires them when the project is ${status}`, async () => {
-      const { company } = await aChiefCompany(ctx);
+      const company = await createCompany(ctx);
       const lead = await hired(company.id, { role: "general", name: "Brand Lead" });
       const { project, temp, todo, inProgress, done } = await aProjectWithATemp(company.id, { lead: { kind: "agent", id: lead.id } });
 
@@ -222,34 +221,25 @@ describe("the temps go when their project closes", () => {
     });
   }
 
-  /** R21: a project with no lead still has somebody to hand the work to — the one agent who talks to the Boss. */
-  it("hands the work to the Chief of Staff when the project has no lead", async () => {
-    const { company, chief } = await aChiefCompany(ctx);
-    const { project, temp, todo } = await aProjectWithATemp(company.id, { lead: null });
-
-    await ctx.services.projects.patch(company.id, project.id, { status: "completed" });
-
-    expect((await taskOf(company.id, todo.id)).assignee).toEqual({ kind: "agent", id: chief.id });
-    expect((await agentOf(company.id, temp.id)).status).toBe("retired");
-    expect((await agentOf(company.id, chief.id)).status).toBe("active");
-  });
-
   /** R23: an agent who happens to work in the project but was not hired for it keeps its job and its task. */
   it("leaves a permanent agent working in the project alone", async () => {
-    const { company } = await aChiefCompany(ctx);
+    const company = await createCompany(ctx);
+    const lead = await hired(company.id, { role: "general", name: "Brand Lead" });
     const permanent = await hired(company.id, { role: "general", name: "Producer" });
-    const { project } = await aProjectWithATemp(company.id, { lead: null });
+    const { project, temp } = await aProjectWithATemp(company.id, { lead: { kind: "agent", id: lead.id } });
     const theirs = (await createTask(ctx, company.id, { title: "Cut the reel", projectId: project.id, assignee: { kind: "agent", id: permanent.id }, status: "todo" })) as Task;
 
     await ctx.services.projects.patch(company.id, project.id, { status: "completed" });
 
+    // The temp went, and the agent that merely worked in the project kept its job and its task.
+    expect((await agentOf(company.id, temp.id)).status).toBe("retired");
     expect((await agentOf(company.id, permanent.id)).status).toBe("active");
     expect((await taskOf(company.id, theirs.id)).assignee).toEqual({ kind: "agent", id: permanent.id });
   });
 
   /** A project that closes with no temps is the ordinary case, and nothing about it changes. */
   it("closes a project with no temps without touching anybody", async () => {
-    const { company } = await aChiefCompany(ctx);
+    const company = await createCompany(ctx);
     const lead = await hired(company.id, { role: "general", name: "Brand Lead" });
     const project = await ctx.services.projects.create(company.id, ProjectCreate.parse({ key: "SOLO", name: "Production", status: "active", lead: { kind: "agent", id: lead.id } }));
     expect((await ctx.services.projects.patch(company.id, project.id, { status: "completed" })).status).toBe("completed");
@@ -258,7 +248,7 @@ describe("the temps go when their project closes", () => {
 
   /** R20: a project from another company is not a project to be hired for. */
   it("refuses a hire for a project that is not this company's", async () => {
-    const { company } = await aChiefCompany(ctx);
+    const company = await createCompany(ctx);
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/agents`, { role: "general", name: "Stray", hiredForProjectId: UNKNOWN_ID });
     expect(res.status).toBe(404);
   });

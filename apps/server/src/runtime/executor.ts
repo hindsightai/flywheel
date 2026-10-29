@@ -25,7 +25,6 @@ import type { AgentService } from "../services/agents";
 import type { BlockerService } from "../services/blockers";
 import type { EnvironmentService, Placement } from "../services/environments";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
-import type { OrientationService } from "../services/orientation";
 import type { SecretsService } from "../services/secrets";
 import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
@@ -74,8 +73,6 @@ export interface ExecutorDeps {
   memory?: RunMemory | undefined;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
   skills?: { forAgent(companyId: string, agentId: string): Promise<{ slug: string; description: string; body: string }[]> } | undefined;
-  /** P10a: the Chief of Staff's staged brief (Task 4 renders it); absent for every company without a Chief and in older tests. */
-  orientation?: Pick<OrientationService, "forPrompt"> | undefined;
 }
 
 /** What the finalizer settles: an adapter's result, or one the runtime wrote itself (`deadline`, `orphaned`, `watchdog_killed`). */
@@ -313,15 +310,6 @@ export function createExecutor(deps: ExecutorDeps) {
           return [];
         })
       : [];
-    // P10a: the Chief's staged brief. Only her runs ask for it; `forPrompt` is null for a company with no orientation
-    // and once the walk is complete, and a read that fails leaves her with the charter alone rather than no run.
-    const orientation =
-      agent.role === "chief_of_staff" && deps.orientation
-        ? await deps.orientation.forPrompt(run.companyId).catch((err) => {
-            log.warn("orientation unavailable; prompt built without the brief", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
-            return null;
-          })
-        : null;
     const built = buildRunPrompt({
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
       company: { name: company.name },
@@ -339,8 +327,7 @@ export function createExecutor(deps: ExecutorDeps) {
       goal: goal ? { title: goal.title, slug: goal.slug } : null,
       wakeReason: run.invocationSource as WakeReason,
       wakeComments,
-      // D7: the Chief's conversation is short turns, and the brief above carries the state, so twelve comments are enough.
-      thread: thread.slice(orientation ? -12 : -30),
+      thread: thread.slice(-30),
       // The last ten, like the thread's last thirty: an answer stays in the prompt after the run that was woken for
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
@@ -353,7 +340,6 @@ export function createExecutor(deps: ExecutorDeps) {
       abilities: agentAbilities(agent.harness as AgentHarness | null),
       sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
       wakePayload: payload as Record<string, unknown>,
-      orientation,
     });
     return { ...built, task, wakeCommentId: payload.commentIds?.at(-1) ?? null };
   }

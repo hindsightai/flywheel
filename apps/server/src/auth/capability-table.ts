@@ -80,9 +80,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "chat/endpoints/telegram/install", "connections:configure"],
   ["PATCH", "chat/endpoints/{id}", "connections:configure"],
   ["POST", "chat/endpoints/{id}/identity-links", "connections:configure"],
-  // P10a. A message to the Chief is a comment on her conversation; agreeing the objective activates a goal.
-  ["POST", "chief/agree", "goals:write"],
-  ["POST", "chief/messages", "tasks:write"],
   ["DELETE", "comments/{id}", "tasks:write"],
   ["PATCH", "comments/{id}", "tasks:write"],
   ["POST", "comments/{id}/reaction", "tasks:write"],
@@ -148,7 +145,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "members/{userId}", "members:manage"],
   ["POST", "members/{userId}/archive", "members:manage"],
   ["PATCH", "members/{userId}/grants", "grants:manage"],
-  ["POST", "onboarding", "company:configure"],
   /**
    * P6b W3. Every one of these changes what *this person* sees, not what the company is, so they need only
    * the capability that lets them see it at all. A viewer who could not tidy their own inbox would have an

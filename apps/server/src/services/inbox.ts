@@ -24,7 +24,6 @@ import { findUserById } from "../repos/users";
 import type { AccessRequestService } from "./access-requests";
 import type { ApprovalService } from "./approvals";
 import type { BudgetService } from "./budgets";
-import type { OrientationService } from "./orientation";
 import type { SecretProposalService } from "./secret-proposals";
 import type { TrustService } from "./trust";
 
@@ -45,7 +44,6 @@ export interface InboxServiceDeps {
   /** P10b D7: an agent asking for an *account* the work needs. The sibling row, and the other side of the same question. */
   accessRequests: Pick<AccessRequestService, "pending">;
   /** Only to learn which task is the Chief's conversation, so her questions are answered on her page. */
-  orientation: Pick<OrientationService, "find">;
 }
 
 const ORDER: Record<InboxReason, number> = { needs_you: 0, awaiting_review: 1, assigned_to_you: 2, waiting: 3 };
@@ -132,7 +130,7 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
   }
 
   // Read once, not per interaction: a company has one Chief and one conversation with her.
-  const conversationTaskId = (await deps.orientation.find(companyId))?.conversationTaskId ?? null;
+  const conversationTaskId: string | null = null;
   for (const row of await listPendingInteractions(db, companyId)) {
     const task = await findTask(db, companyId, row.taskId);
     if (!task) continue;
