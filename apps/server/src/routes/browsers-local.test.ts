@@ -625,6 +625,30 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect(await ctx.services.browsers.listIdentities(companyId, connection.id)).toHaveLength(1);
   });
 
+  /**
+   * The connect screen reads this, every few seconds, to see the sign-in land.
+   *
+   * Before it, the person signed in, the product showed nothing, and the only way to say so was a button on a
+   * different task. `judge` already knew the answer; the page endpoint never reported it.
+   */
+  it("says whether the person is signed in on the page the browser is showing", async () => {
+    const ask = await askFor(companyId, "LinkedIn", ["https://www.linkedin.com/feed"]);
+    const where = await (await signIn(companyId, ask.id)).json();
+    const read = () => ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/page`).then((r) => r.json());
+
+    // A sign-in page is not a session, however long the person sits on it.
+    chromium.state.url = "https://www.linkedin.com/login";
+    expect(await read()).toMatchObject({ signedIn: false, signedInDetail: "Landed on a sign-in page: www.linkedin.com" });
+
+    // Signed in: the page stops asking.
+    chromium.state.url = "https://www.linkedin.com/feed";
+    expect(await read()).toMatchObject({ signedIn: true });
+
+    // A browser that is nowhere is neither, and says nothing rather than guessing.
+    chromium.state.url = "about:blank";
+    expect(await read()).toMatchObject({ url: "about:blank", signedIn: false, signedInDetail: "" });
+  });
+
   it("opens the company's browser first when it has none, so the Boss never meets a connector page", async () => {
     const bare = (await createCompany(ctx, { name: "No Browser Co", slug: "no-browser-co" })).id;
     expect((await (await ctx.request("GET", `/api/v1/companies/${bare}/tool-connections`)).json()).items).toHaveLength(0);

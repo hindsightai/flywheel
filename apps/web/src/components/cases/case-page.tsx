@@ -26,6 +26,7 @@ import {
 } from "@/lib/api/cases";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { WorkItem } from "@/components/work/work-item";
 import { Disclosure } from "@/components/disclosure";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
@@ -54,6 +55,14 @@ export function CasePage({ caseId }: { caseId: string }) {
   if (subject.isError) return <ErrorState error={subject.error} onRetry={() => void subject.refetch()} />;
   if (subject.isPending || !subject.data) return <CardSkeleton />;
   const current = subject.data;
+
+  /*
+   * A work item that asks a person gets the screen for the question, not the generic case page.
+   *
+   * UX spec 5.6 and 5.7. Setup is work items in the ordinary queue, so a person who picks a solution lands on
+   * these, and the stage machinery behind them is beside the point until the question is answered.
+   */
+  if (current.asks) return <WorkItem work={current} ask={current.asks} />;
 
   return (
     <PageContainer>

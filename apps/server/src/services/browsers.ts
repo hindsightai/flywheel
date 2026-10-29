@@ -1182,10 +1182,20 @@ export function createBrowserService(deps: BrowserServiceDeps) {
      * anywhere, and a person watching one has no way to see where it is. Both read the live handle, so they work
      * only while the browser is open, and only for a browser this instance runs.
      */
-    async page(companyId: string, taskId: string, browserId: string): Promise<{ url: string; title: string }> {
+    /**
+     * Where the browser is, and whether the person is signed in.
+     *
+     * `judge` is the reading the saved-login check already makes. Running it here is what lets the connect screen
+     * see the sign-in land. Before this the person signed in, the product showed nothing, and the only way to say
+     * so was a button on another task.
+     */
+    async page(companyId: string, taskId: string, browserId: string): Promise<{ url: string; title: string; signedIn: boolean; signedInDetail: string }> {
       const handle = await personHandle(companyId, taskId, browserId);
       const snapshot = await handle.snapshot();
-      return { url: snapshot.url, title: snapshot.title };
+      // A blank browser is neither signed in nor signed out; it is not anywhere yet.
+      if (!snapshot.url || snapshot.url === "about:blank") return { url: snapshot.url, title: snapshot.title, signedIn: false, signedInDetail: "" };
+      const verdict = judge(snapshot.url, snapshot.tree);
+      return { url: snapshot.url, title: snapshot.title, signedIn: verdict.status === "signed_in", signedInDetail: verdict.detail };
     },
 
     async navigate(companyId: string, taskId: string, browserId: string, url: string): Promise<{ url: string; title: string }> {

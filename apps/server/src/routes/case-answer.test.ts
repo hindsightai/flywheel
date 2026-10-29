@@ -69,16 +69,31 @@ describe("answering a work item", () => {
     expect(events.items.at(-1)).toMatchObject({ kind: "resolved", data: { answer: { verb: "decide", optionKey: "how-things-work", label: "How things work", note: "Start with bridges." } } });
   });
 
-  it("refuses an option the work item never offered, and a decide with no option at all", async () => {
+  it("refuses an option the work item never offered, and an answer that says nothing at all", async () => {
     const item = await decideItem();
     const wrong = await ctx.request("POST", `${base()}/cases/${item.id}/answer`, { optionKey: "something-else" });
     expect(wrong.status).toBe(400);
     expect((await wrong.json()).error.details.field).toBe("optionKey");
-    const none = await ctx.request("POST", `${base()}/cases/${item.id}/answer`, { note: "I am not sure." });
-    expect(none.status).toBe(400);
-    expect((await none.json()).error.details.field).toBe("optionKey");
+    const empty = await ctx.request("POST", `${base()}/cases/${item.id}/answer`, {});
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).error.details.field).toBe("note");
     // Neither one touched the ask.
     expect((await json<Case>("GET", `/cases/${item.id}`)).asks).toMatchObject({ verb: "decide" });
+  });
+
+  /**
+   * UX spec 5.6: the question, a text box and a send button, and the options below are the help on offer.
+   *
+   * So the person's own words are an answer. Requiring an option key made somebody pick "research it" to say
+   * what they already knew.
+   */
+  it("takes a decide answered in the person's own words", async () => {
+    const item = await decideItem();
+    const said = await ctx.request("POST", `${base()}/cases/${item.id}/answer`, { note: "Short explainers about how engines work." });
+    expect(said.status).toBe(200);
+    const after = await json<Case>("GET", `/cases/${item.id}`);
+    expect(after.asks).toBeNull();
+    expect(after.resolution).toBe("Short explainers about how engines work.");
   });
 
   it("takes the confirmation a do asks for, and refuses an answer that confirms nothing", async () => {
@@ -124,6 +139,24 @@ describe("answering a work item", () => {
 
     const loose = await json<Case>("POST", "/cases", { title: "Sign the lease", asks: { verb: "do", instruction: "Sign it.", confirmLabel: "Signed" } });
     expect(await json<Case>("POST", `/cases/${loose.id}/answer`, { confirmed: true })).toMatchObject({ asks: null, status: "resolved" });
+  });
+
+  /**
+   * A work item closed by something other than an answer.
+   *
+   * A sign-in closes the connect work item through `resolveCaseWithin`, not through `answer`. That path left
+   * the ask on the row, so the connect screen drew itself again over a work item that was already done, and
+   * the function it belonged to never started.
+   */
+  it("clears the ask and starts the function when a work item is closed without an answer", async () => {
+    const first = await decideItem();
+    const second = await doItem();
+    await json<Case>("POST", `/cases/${first.id}/answer`, { optionKey: "ai-news" });
+    expect((await theFunction()).status).toBe("setting_up");
+
+    const closed = await json<Case>("POST", `/cases/${second.id}/resolve`, { resolution: "Connected YouTube." });
+    expect(closed).toMatchObject({ asks: null, status: "resolved", resolution: "Connected YouTube." });
+    expect((await theFunction()).status).toBe("running");
   });
 
   it("is not found for a work item in another company", async () => {

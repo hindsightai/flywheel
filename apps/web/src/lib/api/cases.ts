@@ -208,3 +208,16 @@ export function useRetryAutomation(companyId: string) {
 export function useRerunStage(companyId: string) {
   return useCaseWrite(companyId, (caseId: string) => apiFetch(`/companies/${companyId}/cases/${caseId}/automation/rerun`, { method: "POST", schema: AutomationExecutionList }));
 }
+
+/**
+ * Answer a work item that asks a person something.
+ *
+ * P2.3 shipped `POST .../cases/{id}/answer` and nothing called it, so a setup work item had no way to be
+ * answered from the product. A `decide` sends the person's own words, or one of the options it offers. A `do`
+ * sends the confirmation.
+ */
+export function useAnswerCase(companyId: string) {
+  return useCaseWrite(companyId, ({ caseId, body }: { caseId: string; body: { optionKey?: string; confirmed?: boolean; note?: string } }) =>
+    apiFetch(`/companies/${companyId}/cases/${caseId}/answer`, { method: "POST", body, schema: Case }),
+  );
+}

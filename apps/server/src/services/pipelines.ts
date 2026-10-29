@@ -123,7 +123,17 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
   const note = input.note.trim();
   const say = (lead: string) => (note ? `${lead}. ${note}` : lead);
   if (ask.verb === "decide") {
-    if (input.optionKey === undefined) throw new ValidationError("Pick one of the options", { field: "optionKey" });
+    /*
+     * The person's own words are an answer.
+     *
+     * UX spec 5.6: the question, a text box and a send button, and below that the ways to get help when the
+     * person is not sure. So the options are the help, and typing the answer is the main thing the screen is
+     * for. Requiring an option key would make a person pick "research it" to say what they already know.
+     */
+    if (input.optionKey === undefined) {
+      if (note === "") throw new ValidationError("Say what you want, or pick one of the options", { field: "note" });
+      return { answer: { verb: "decide", optionKey: null, label: null, note }, resolution: note };
+    }
     const chosen = ask.options.find((option) => option.key === input.optionKey);
     if (!chosen) throw new ValidationError("That is not one of the options this work item offers", { field: "optionKey", optionKey: input.optionKey });
     return { answer: { verb: "decide", optionKey: chosen.key, label: chosen.label, note }, resolution: say(chosen.label) };
@@ -396,11 +406,22 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    * P4.3: the close clears the wait. Finished work waits on nobody, and a queue sorted by waiting time would
    * otherwise put a paid invoice at the top of it.
    */
+  /**
+   * Close a work item.
+   *
+   * The ask goes with it. A resolved work item owes nobody anything, and one that kept its ask drew its own
+   * screen again: the connect work item answered by a sign-in still showed "sign in" after the login was kept.
+   *
+   * Then the function starts, if this was the last thing anybody owed it. That is the same rule an answer
+   * follows. Without it a function whose last work item was closed by a sign-in stayed in setting up for ever.
+   */
   async function resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void> {
     const row = await loadCaseRow(companyId, caseId, tx);
     if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
-    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
+    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, asks: null, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
     await record(tx, companyId, caseId, "resolved", { resolution }, actor);
+    const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
+    if (started) await record(tx, companyId, caseId, "note", { startedFunctionId: row.businessFunctionId }, actor);
   }
 
   /**
