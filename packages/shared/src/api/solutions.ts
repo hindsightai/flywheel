@@ -3,6 +3,7 @@ import { AgentRole, HOW_YOU_WORK } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
 import { ClockTime, CommitmentUpsert, DeliverableField, FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { CaseAsk } from "./cases";
+import { DetectedHarnessKind } from "./instance";
 
 /**
  * A solution: one business process, declared, before anybody picks it.
@@ -580,6 +581,19 @@ export const SolutionInstantiate = z
      * no surviving strategy needs is not hired, and a routine no surviving strategy owns ships disabled.
      */
     strategies: z.array(Slug).max(10).nullable().default(null),
+    /**
+     * What the hires run on, as the discovery screen left it.
+     *
+     * Null takes the machine's own recommendation, which is what the pick did before anybody could choose.
+     * `model` is an override for every hire; null keeps the model the solution gives each role, because a
+     * solution that asks for opus on the producer and sonnet on the second editor means it.
+     *
+     * Every hire can be changed afterwards on its own Harness page. This sets where they start.
+     */
+    harness: z
+      .object({ kind: DetectedHarnessKind, model: z.string().max(80).nullable().default(null) })
+      .nullable()
+      .default(null),
   })
   .meta({ id: "SolutionInstantiate" });
 export type SolutionInstantiate = z.infer<typeof SolutionInstantiate>;

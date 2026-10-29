@@ -32,7 +32,7 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     key: "publish-a-daily-video",
     identity: { name: "Publish a daily video", oneLine: "Makes a short video every day and reports how it did.", forWho: "A company with a channel", category: "marketing", variables: [] },
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null },
-    produces: [{ key: "short-video", label: "Short video", completedBy: "publish", maxBytes: null }],
+    produces: [{ key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null }],
     behavesLike: "artifact",
     steps: [
       { key: "script", name: "Script", description: "", ownerRole: "producer", next: ["build"] },
@@ -126,7 +126,32 @@ export const connectorEntry = (identity: string, methods: { key: string; label: 
  * The connector search answers per name, so a slot whose provider the catalogue does not hold gets an empty
  * page and the screen states nothing about it.
  */
-export function catalogRoutes(options: { summaries?: SolutionSummary[]; solutions?: Solution[]; functions?: BusinessFunction[]; teams?: unknown[]; connectors?: Record<string, unknown[]> } = {}): MockRoute[] {
+/**
+ * What the machine detects. The discovery screen reads it to say what the team will run on.
+ *
+ * `ready` and `adapter` are what make a harness choosable: one that is missing or signed out would hire a team
+ * that cannot work.
+ */
+export const detectedHarness = (over: Record<string, unknown> = {}) => ({
+  kind: "claude_local",
+  label: "Claude Code",
+  binary: "claude",
+  status: "ready",
+  path: "/usr/local/bin/claude",
+  version: "2.1.269",
+  account: "claude.ai",
+  detail: null,
+  detailCode: null,
+  adapter: true,
+  install: null,
+  apiKeyEnv: "ANTHROPIC_API_KEY",
+  models: ["opus", "sonnet", "haiku"],
+  defaultModel: "sonnet",
+  fields: [],
+  ...over,
+});
+
+export function catalogRoutes(options: { summaries?: SolutionSummary[]; solutions?: Solution[]; functions?: BusinessFunction[]; teams?: unknown[]; connectors?: Record<string, unknown[]>; harnesses?: unknown[]; recommended?: string | null } = {}): MockRoute[] {
   const summaries = options.summaries ?? [summary(), invoiceSummary()];
   const solutions = options.solutions ?? [videoSolution(), invoiceSolution()];
   const connectors = options.connectors ?? {};
@@ -137,6 +162,7 @@ export function catalogRoutes(options: { summaries?: SolutionSummary[]; solution
     { path: api("/companies"), body: { items: [company()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: options.functions ?? [] } },
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [] } },
+    { path: new RegExp("/instance/harnesses"), body: { items: options.harnesses ?? [detectedHarness()], recommended: options.recommended === undefined ? "claude_local" : options.recommended } },
     {
       path: new RegExp(`/companies/${ids.company}/connectors\\?q=`),
       body: (_body: unknown, url: string) => {

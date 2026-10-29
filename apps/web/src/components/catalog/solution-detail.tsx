@@ -8,6 +8,7 @@ import { Button, cn, Switch } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolution, useStartSolution } from "@/lib/api/solutions";
+import { RunsOn, type RunsOnChoice } from "@/components/catalog/runs-on";
 import { useBusinessFunctions } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -41,6 +42,8 @@ export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
    */
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [withoutItems, setWithoutItems] = useState<string[]>([]);
+  // Null until the person touches it, which means the machine's recommendation and each role's own model.
+  const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
 
   if (solution.isPending)
     return (
@@ -73,7 +76,7 @@ export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
     setChosen(next);
   };
   const toggleItem = (key: string) => setWithoutItems(withoutItems.includes(key) ? withoutItems.filter((item) => item !== key) : [...withoutItems, key]);
-  const start = () => pick.mutate({ key: entry.key, input: { name: "", strategies: on } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
+  const start = () => pick.mutate({ key: entry.key, input: { name: "", strategies: on, harness: runsOn } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
 
   return (
     <Shell>
@@ -158,6 +161,13 @@ export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
           </ul>
         </section>
       ) : null}
+
+      {/* What the team runs on. The install detects it; this says which one, before the pick takes it. */}
+      <section className="rounded-lg border border-border bg-card p-5">
+        <h2 className="text-[15px] font-semibold text-foreground">{t("runsOn.title")}</h2>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">{t("runsOn.detail")}</p>
+        <RunsOn value={runsOn} onChange={setRunsOn} className="mt-3" />
+      </section>
 
       {/* What it costs and when the first thing lands, beside the one button that starts it. */}
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-primary/30 bg-primary/10 p-5">

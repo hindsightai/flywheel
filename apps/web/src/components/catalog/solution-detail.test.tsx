@@ -4,7 +4,7 @@ import { api, company, ids } from "@/test/fixtures";
 import { useRouter } from "@/i18n/navigation";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { catalogRoutes, runningFunction, teamId, videoSolution } from "@/components/catalog/test-fixtures";
+import { catalogRoutes, detectedHarness, runningFunction, teamId, videoSolution } from "@/components/catalog/test-fixtures";
 import { SolutionDetail } from "./solution-detail";
 
 const made = {
@@ -134,7 +134,61 @@ describe("SolutionDetail", () => {
     await userEvent.click(screen.getByRole("button", { name: "Set up this process" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/start"));
-    expect(pick?.body).toEqual({ name: "", strategies: ["shorts"] });
+    expect(pick?.body).toEqual({ name: "", strategies: ["shorts"], harness: null });
+  });
+
+
+  /**
+   * What the team will run on, read from the machine.
+   *
+   * The install already detected every harness. The pick took the recommendation without saying so, so a person
+   * with two installed never learned there was a choice and never saw which one the team got.
+   */
+  it("names the harness the hires will run on, and leaves the model to each role", async () => {
+    render();
+    expect(await screen.findByTestId("runs-on")).toBeInTheDocument();
+    expect(screen.getByLabelText("Harness")).toHaveTextContent("Claude Code");
+    expect(screen.getByLabelText("Model")).toHaveTextContent("The model each role asks for");
+    expect(screen.getByText("2.1.269 · signed in as claude.ai")).toBeInTheDocument();
+  });
+
+  /** A harness that is signed out would hire a team that cannot work, so it is not on offer. */
+  it("offers no harness that cannot run, and says why", async () => {
+    render("publish-a-daily-video", { harnesses: [detectedHarness({ status: "needs_login" })], recommended: null });
+    expect(await screen.findByTestId("runs-on-none")).toHaveTextContent("Claude Code is installed but signed out.");
+    expect(screen.queryByTestId("runs-on")).not.toBeInTheDocument();
+  });
+
+  it("sends the harness the person chose, and the one model they named for the whole team", async () => {
+    const { calls } = render(
+      "publish-a-daily-video",
+      {},
+      [
+        { method: "POST" as const, path: api("/solutions/publish-a-daily-video/start"), body: made },
+        { path: api(`/companies/${ids.company}/teams`), body: { items: [team] } },
+      ],
+    );
+    await userEvent.click(await screen.findByLabelText("Model"));
+    await userEvent.click(await screen.findByRole("option", { name: "opus" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set up this process" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/start"));
+    expect(pick?.body).toMatchObject({ harness: { kind: "claude_local", model: "opus" } });
+  });
+
+  /** Untouched means the machine's recommendation and each role's own model, which is what the pick did before. */
+  it("sends no harness when nobody touches it", async () => {
+    const { calls } = render(
+      "publish-a-daily-video",
+      {},
+      [
+        { method: "POST" as const, path: api("/solutions/publish-a-daily-video/start"), body: made },
+        { path: api(`/companies/${ids.company}/teams`), body: { items: [team] } },
+      ],
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Set up this process" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/start"))?.body).toMatchObject({ harness: null });
   });
 
   it("offers no pick for a solution this company already runs", async () => {

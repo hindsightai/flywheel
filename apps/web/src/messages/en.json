@@ -3641,7 +3641,19 @@
     "setUpThisProcess": "Set up this process",
     "settingUp": "Setting it up",
     "openRunning": "Open {name}",
-    "keepOne": "Keep at least one"
+    "keepOne": "Keep at least one",
+    "runsOn": {
+      "title": "What the team runs on",
+      "detail": "Every hire starts here. You can change any one of them later on its own Harness page.",
+      "harness": "Harness",
+      "model": "Model",
+      "perRole": "The model each role asks for",
+      "perRoleDetail": "This process gives each role its own model. Pick one here to use it for the whole team.",
+      "oneModel": "Every hire starts on this model.",
+      "signedIn": "{version} · signed in as {account}",
+      "needsLogin": "{name} is installed but signed out. Sign in before you pick this process, or the team cannot run.",
+      "noneReady": "No harness on this machine can run an agent yet. Install one, then pick this process."
+    }
   },
   "workItem": {
     "yourAnswer": "Your answer",

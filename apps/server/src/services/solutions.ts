@@ -76,7 +76,7 @@ export interface SolutionServiceDeps {
  * caller picks the whole solution, so making it optional keeps those callers honest rather than making them
  * write an empty list they do not mean.
  */
-export type PickInput = Omit<SolutionInstantiate, "strategies"> & { strategies?: readonly string[] | null };
+export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness"> & { strategies?: readonly string[] | null; harness?: SolutionInstantiate["harness"] };
 
 /** One agent to hire: which role it is, which instance, and the model that instance runs. */
 interface Hire {
@@ -469,9 +469,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillVariables(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
           status: "active",
           reportsToAgentId: hire.role.lead ? null : leadAgentId,
-          // The model and the effort the solution declares, on the harness this instance recommends. An
-          // adapter that reads neither key ignores them; `claude_local` declares both.
-          harness: { kind: harness.kind, config: { ...harness.config, model: hire.model, effort: hire.role.effort } },
+          /*
+           * The effort the solution declares, on the harness the person chose.
+           *
+           * The model is the solution's own per role, unless the person named one for the whole team. A
+           * solution that asks for opus on the producer and sonnet on the second editor means it, so one
+           * model for everybody is a choice somebody makes, never a default.
+           *
+           * An adapter that reads neither key ignores them; `claude_local` declares both.
+           */
+          harness: { kind: harness.kind, config: { ...harness.config, model: input.harness?.model || hire.model, effort: hire.role.effort } },
         },
         actor,
       );
@@ -561,6 +568,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           taskTitle: `${fillVariables(routine.name, values)}: {date}`,
           agentId: owner,
           projectId: null,
+          // What holds it back while the function still waits on the person.
+          businessFunctionId,
           priority: 0,
           enabled: runs,
           skipWhenOpen: true,
@@ -615,9 +624,15 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     async instantiate(companyId: string, solutionKey: string, input: PickInput, actor: RequestActor): Promise<SolutionInstantiated> {
       const solution = solutionOr404(solutionKey);
-      // Read before the transaction opens: the registry probes the machine for its recommended harness, and a
-      // probe inside the transaction would hold the company lock while it ran.
-      const harness = await deps.defaultHarness();
+      /*
+       * What the hires run on.
+       *
+       * The person chooses it on the discovery screen. With no choice the registry probes the machine for its
+       * recommendation, which is what every pick did before the screen offered one.
+       *
+       * Read before the transaction opens: a probe inside it would hold the company lock while it ran.
+       */
+      const harness = input.harness ? { kind: input.harness.kind, config: {} } : await deps.defaultHarness();
       try {
         return await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, harness));
       } catch (err) {
