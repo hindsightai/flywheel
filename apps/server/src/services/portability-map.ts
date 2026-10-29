@@ -34,6 +34,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   budget_incidents: "runtime",
   budget_policies: "runtime",
   budget_reservations: "runtime",
+  /** How the company arranged itself: a function it set up, its traits and its stages. The same hand as a pipeline. */
+  business_functions: "exported",
   case_attachments: "runtime",
   case_blockers: "runtime",
   case_events: "runtime",
@@ -47,6 +49,10 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   chat_identity_links: "runtime",
   chat_message_links: "runtime",
   cli_auth_challenges: "instance",
+  /** What happened to each slot here. The record stays with the instance that ran the clock. */
+  commitment_slots: "runtime",
+  /** What the function promises. Part of its definition, so it travels with it. */
+  commitments: "exported",
   companies: "exported",
   company_exports: "runtime",
   company_import_jobs: "runtime",
@@ -68,6 +74,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   decision_training_examples: "runtime",
   decision_triage: "runtime",
   decisions: "runtime",
+  /** What the function tracks and produces, with its field list. A declaration, like a pipeline's intake form. */
+  deliverable_types: "exported",
   document_annotation_comments: "runtime",
   document_annotations: "runtime",
   document_revisions: "derived",
@@ -152,6 +160,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   task_read_states: "runtime",
   task_relations: "runtime",
   tasks: "exported",
+  /** The company's own structure: a team it set up, and the agent leading it. Agents are exported too. */
+  teams: "exported",
   tool_access_audit_events: "runtime",
   tool_action_requests: "runtime",
   tool_applications: "runtime",

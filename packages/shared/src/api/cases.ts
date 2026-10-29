@@ -37,6 +37,27 @@ export const StageAutomation = z
   .meta({ id: "StageAutomation" });
 export type StageAutomation = z.infer<typeof StageAutomation>;
 
+/**
+ * What a work item asks a person for.
+ *
+ * Two verbs and no more. `decide` carries the options a person picks from; `do` carries the job handed to them,
+ * such as signing in to an account. Setup is work items in the normal queue, so the question lives here rather
+ * than in a wizard of its own.
+ */
+export const CaseAsk = z
+  .discriminatedUnion("verb", [
+    z.object({
+      verb: z.literal("decide"),
+      options: z
+        .array(z.object({ key: Slug, label: z.string().min(1).max(200), detail: z.string().max(2000).default("") }))
+        .min(1)
+        .max(20),
+    }),
+    z.object({ verb: z.literal("do"), instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60) }),
+  ])
+  .meta({ id: "CaseAsk" });
+export type CaseAsk = z.infer<typeof CaseAsk>;
+
 /** One field of a pipeline's intake form. */
 export const IntakeField = z
   .object({
@@ -241,6 +262,17 @@ export const CaseCreate = z
     pipelineId: Id.nullable().default(null),
     parentCaseId: Id.nullable().default(null),
     labelIds: z.array(Id).max(20).default([]),
+    /**
+     * P2: the business function this piece of work belongs to.
+     *
+     * Optional rather than defaulted, so every caller that filed a case before P2 still compiles. A case with no
+     * function is a case nobody filed under one, which is what those callers mean.
+     */
+    businessFunctionId: Id.nullable().optional(),
+    /** P2: which declared type it is. Its field list is checked against `fields` on the way in. */
+    deliverableTypeId: Id.nullable().optional(),
+    /** P2: what it asks a person for. Absent for work that asks nothing. */
+    asks: CaseAsk.nullable().optional(),
   })
   .meta({ id: "CaseCreate" });
 export type CaseCreate = z.infer<typeof CaseCreate>;
@@ -255,6 +287,12 @@ export const CasePatch = z
     fields: z.record(z.string(), z.unknown()).optional(),
     priority: z.number().int().min(0).max(4).optional(),
     parentCaseId: Id.nullable().optional(),
+    /** P2: the business function this piece of work belongs to. */
+    businessFunctionId: Id.nullable().optional(),
+    /** P2: which declared type it is. Changing it re-checks `fields` against the new type's list. */
+    deliverableTypeId: Id.nullable().optional(),
+    /** P2: what it asks a person for. Null takes the ask away. */
+    asks: CaseAsk.nullable().optional(),
   })
   .meta({ id: "CasePatch" });
 export type CasePatch = z.infer<typeof CasePatch>;

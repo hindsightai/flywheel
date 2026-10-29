@@ -33,6 +33,7 @@ import type {
   CaseRollup,
   CaseTaskLink,
   CaseTree,
+  DeliverableField,
   IntakeField,
   LabelColor,
   Pipeline,
@@ -50,6 +51,7 @@ import type {
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 
@@ -82,6 +84,27 @@ export function validateFields(form: IntakeField[], fields: Record<string, unkno
   }
   // Fields the form does not name are dropped by the caller, not refused: a form that lost a field should
   // not make every case filed before the change unreadable.
+}
+
+/**
+ * A work item's fields, checked against its type's own field list.
+ *
+ * The same rule as the intake form, over the six kinds a type declares. A missing required field is a 400 here
+ * rather than a screen that renders nothing later, and the person filing the work item is the one who knows the
+ * answer. `money` is checked as a number, because the amount is the part a screen does arithmetic on.
+ */
+export function validateDeliverableValues(fields: DeliverableField[], values: Record<string, unknown>): void {
+  for (const field of fields) {
+    const at = { field: `fields.${field.name}` };
+    const value = values[field.name];
+    const missing = value === undefined || value === null || value === "";
+    if (field.required && missing) throw new ValidationError(`${field.name} is needed`, at);
+    if (missing) continue;
+    if ((field.kind === "number" || field.kind === "money") && typeof value !== "number") throw new ValidationError(`${field.name} is a number`, at);
+    if (field.kind === "boolean" && typeof value !== "boolean") throw new ValidationError(`${field.name} is true or false`, at);
+    if (field.kind === "date" && (typeof value !== "string" || Number.isNaN(Date.parse(value)))) throw new ValidationError(`${field.name} is a date`, at);
+    if ((field.kind === "text" || field.kind === "file") && typeof value !== "string") throw new ValidationError(`${field.name} is text`, at);
+  }
 }
 
 export function createPipelineService(deps: PipelineServiceDeps) {
@@ -276,6 +299,27 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     const found = assembled[0];
     if (!found) throw new NotFoundError("Case not found", { caseId });
     return found;
+  }
+
+  /** The field list of the type a work item says it is. Empty for a case with no type. */
+  async function typeFields(companyId: string, deliverableTypeId: string | null): Promise<DeliverableField[]> {
+    if (!deliverableTypeId) return [];
+    const row = await findDeliverableType(db, companyId, deliverableTypeId);
+    if (!row) throw new NotFoundError("Deliverable type not found in this company", { field: "deliverableTypeId", deliverableTypeId });
+    return (row.fields as DeliverableField[] | null) ?? [];
+  }
+
+  async function requireFunction(companyId: string, businessFunctionId: string): Promise<void> {
+    if (!(await findFunction(db, companyId, businessFunctionId))) {
+      throw new NotFoundError("Business function not found in this company", { field: "businessFunctionId", businessFunctionId });
+    }
+  }
+
+  /** The answers both lists name. A case whose type and pipeline declare nothing keeps whatever it was sent. */
+  function keepDeclared(form: IntakeField[], declared: DeliverableField[], values: Record<string, unknown>): Record<string, unknown> {
+    const names = [...form.map((field) => field.key), ...declared.map((field) => field.name)];
+    if (names.length === 0) return values;
+    return Object.fromEntries(names.map((name) => [name, values[name]]).filter(([, value]) => value !== undefined));
   }
 
   async function record(tx: Executor, companyId: string, caseId: string, kind: CaseEventKind, data: Record<string, unknown>, actor: RequestActor | null): Promise<void> {
@@ -594,7 +638,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
      * Filing a case.
      *
      * A case with a pipeline enters its first stage and that stage's automation runs. The intake answers are
-     * checked against the pipeline's form first: a case missing a required answer is one nobody can work.
+     * checked against the pipeline's form and against the type's own field list first: a case missing a required
+     * answer is one nobody can work.
      */
     async createCase(companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<Case> {
       await requireCompany(companyId);
@@ -608,9 +653,14 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         firstStage = stages[0];
         if (!firstStage) throw new ConflictError("That pipeline has no stages yet", { field: "pipelineId" });
       }
+      const businessFunctionId = input.businessFunctionId ?? null;
+      const deliverableTypeId = input.deliverableTypeId ?? null;
+      if (businessFunctionId) await requireFunction(companyId, businessFunctionId);
+      const declared = await typeFields(companyId, deliverableTypeId);
       validateFields(form, input.fields);
-      // Answers the form does not ask for are dropped rather than refused; see `validateFields`.
-      const kept = form.length === 0 ? input.fields : Object.fromEntries(form.map((field) => [field.key, input.fields[field.key]]).filter(([, value]) => value !== undefined));
+      validateDeliverableValues(declared, input.fields);
+      // Answers neither list asks for are dropped rather than refused; see `validateFields`.
+      const kept = keepDeclared(form, declared, input.fields);
       if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId);
 
       const id = newId();
@@ -627,6 +677,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
           fields: kept,
           priority: input.priority,
           parentCaseId: input.parentCaseId,
+          businessFunctionId,
+          deliverableTypeId,
+          asks: input.asks ?? null,
           enteredStageAt: firstStage ? now() : null,
           createdByKind: actor?.kind ?? null,
           createdById: actor?.id ?? null,
@@ -650,11 +703,22 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId);
         changes.parentCaseId = input.parentCaseId;
       }
-      if (input.fields !== undefined) {
+      if (input.businessFunctionId !== undefined) {
+        if (input.businessFunctionId) await requireFunction(companyId, input.businessFunctionId);
+        changes.businessFunctionId = input.businessFunctionId;
+      }
+      if (input.asks !== undefined) changes.asks = input.asks;
+      // The type and the answers are checked together: a new type re-checks the fields the case already holds.
+      const typeId = input.deliverableTypeId === undefined ? row.deliverableTypeId : input.deliverableTypeId;
+      if (input.deliverableTypeId !== undefined) changes.deliverableTypeId = input.deliverableTypeId;
+      if (input.fields !== undefined || input.deliverableTypeId !== undefined) {
         const pipeline = row.pipelineId ? await loadPipelineRow(companyId, row.pipelineId) : null;
         const form = (pipeline?.intakeForm as IntakeField[] | null) ?? [];
-        validateFields(form, input.fields);
-        changes.fields = input.fields;
+        const declared = await typeFields(companyId, typeId);
+        const values = input.fields ?? row.fields;
+        validateFields(form, values);
+        validateDeliverableValues(declared, values);
+        changes.fields = keepDeclared(form, declared, values);
       }
       await db.update(cases).set(changes).where(eq(cases.id, caseId));
       void actor;

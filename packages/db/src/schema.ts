@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, ApprovalSubject, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, ApprovalEffect, ApprovalSubject, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -216,6 +216,19 @@ export const assumptionStatus = hos.enum("assumption_status", ["open", "confirme
 /** An ask for an account: `pending` until the operator connects it or says no. */
 export const accessRequestStatus = hos.enum("access_request_status", ["pending", "connected", "declined"]);
 
+// ---- P2: teams, business functions, and what they promise ----
+/**
+ * Where a business function stands.
+ *
+ * `setting_up` is a function whose starting work is still owed to a person, so the screen says what it waits on
+ * rather than drawing numbers nothing has filled yet.
+ */
+export const businessFunctionStatus = hos.enum("business_function_status", ["setting_up", "running", "paused"]);
+/** Which timing shape a commitment holds. One table, so the kind says which columns carry a value. */
+export const commitmentKind = hos.enum("commitment_kind", ["clock_slot", "rate", "response_window"]);
+/** How one clock slot ended. A skipped slot keeps its reason and is never made up. */
+export const commitmentSlotStatus = hos.enum("commitment_slot_status", ["filled", "skipped"]);
+
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => tz("created_at").notNull().defaultNow();
@@ -339,6 +352,13 @@ export const agents = hos.table(
      * Null for every permanent agent. No new role and no new claims: a temp is a lifespan, not a kind of worker.
      */
     hiredForProjectId: uuid("hired_for_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
+    /**
+     * P2: the team this agent works in. Null for an agent nobody put in one.
+     *
+     * The only thing that grouped agents before this was `reportsToAgentId`, which is who they answer to and not
+     * where they sit. The rail reads this, so it is a column rather than a derived walk up the reporting chain.
+     */
+    teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
     avatarSeed: text("avatar_seed").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -348,6 +368,7 @@ export const agents = hos.table(
     index("agents_company_id_idx").on(t.companyId),
     index("agents_reports_to_idx").on(t.reportsToAgentId),
     index("agents_last_check_in_idx").on(t.lastCheckInAt),
+    index("agents_team_idx").on(t.teamId),
   ],
 );
 export const documents = hos.table(
@@ -842,6 +863,21 @@ export const approvals = hos.table(
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),
+    /**
+     * P2: what saying yes does. `{ kind: "publish_deliverable", caseId }` is the only shape so far. Null is an
+     * approval that materialises nothing, which is every approval written before this column.
+     */
+    effect: jsonb("effect").$type<ApprovalEffect>(),
+    /**
+     * Where the effect got to: `pending`, `done` or `failed`.
+     *
+     * Separate from `status` because publishing can fail after the row says approved. A `tool_action` approval
+     * already settles with `failed` and tells the agent why; a `generic` approval had no way to say it, so the
+     * row read as approved while nothing went out.
+     */
+    effectState: text("effect_state"),
+    /** Why the effect failed, in the sentence the person reads. Null while it has not. */
+    effectError: text("effect_error"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -849,6 +885,8 @@ export const approvals = hos.table(
     index("approvals_company_status_idx").on(t.companyId, t.status, t.kind),
     actorPair("approvals_requested_by_pair", t.requestedByKind, t.requestedById),
     actorPair("approvals_decided_by_pair", t.decidedByKind, t.decidedById),
+    /** Three states and nothing else. An approval with no effect has no state either. */
+    check("approvals_effect_state", sql`${t.effectState} is null or ${t.effectState} in ('pending', 'done', 'failed')`),
   ],
 );
 
@@ -3775,6 +3813,13 @@ export const pipelines = hos.table(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     enabled: boolean("enabled").notNull().default(true),
+    /**
+     * P2: the business function whose steps these are. Null for a pipeline somebody drew by hand.
+     *
+     * A function names its own stages, so the stages belong to the function and not to the preset it came from.
+     * The pipeline is where they already live, so the function points at one rather than growing a second table.
+     */
+    businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
     /** `[{ key, label, kind: "text" | "number" | "choice", required, options }]`. Empty is a pipeline with no intake form. */
     intakeForm: jsonb("intake_form").$type<Record<string, unknown>[]>().notNull().default([]),
     /**
@@ -3883,7 +3928,28 @@ export const cases = hos.table(
     identifier: text("identifier").notNull(),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
-    /** The intake form's answers. Shaped by the pipeline's `intakeForm`, validated on the way in. */
+    /**
+     * P2: the business function this piece of work belongs to. Null for a case nobody filed under one.
+     *
+     * A work item is a case, so the link is here rather than in a table of its own. The function carries the
+     * seven traits every screen reads, which is why a case needs to name it.
+     */
+    businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
+    /**
+     * P2: which declared type this piece of work is. Null for a case the function did not type.
+     *
+     * A case whose type is a deliverable type is a deliverable. Everything else the function makes is a work
+     * product. The solution decided which before the function started, so no agent judges it.
+     */
+    deliverableTypeId: uuid("deliverable_type_id").references((): AnyPgColumn => deliverableTypes.id, { onDelete: "set null" }),
+    /**
+     * P2: what this work item asks a person for. Null for work that asks nothing.
+     *
+     * Two verbs: `decide` carries the options, `do` carries the instruction. Setup is work items in the normal
+     * queue, so the question lives on the work item rather than in a wizard of its own.
+     */
+    asks: jsonb("asks").$type<CaseAsk>(),
+    /** The intake form's answers. Shaped by the pipeline's `intakeForm` and by the type's field list, validated on the way in. */
     fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default({}),
     status: caseStatus("status").notNull().default("open"),
     priority: integer("priority").notNull().default(0),
@@ -3903,6 +3969,7 @@ export const cases = hos.table(
   (t) => [
     unique("cases_company_identifier_unique").on(t.companyId, t.identifier),
     index("cases_company_status_idx").on(t.companyId, t.status),
+    index("cases_company_function_idx").on(t.companyId, t.businessFunctionId),
     index("cases_pipeline_stage_idx").on(t.pipelineId, t.stageId),
     index("cases_parent_idx").on(t.parentCaseId),
     actorPair("cases_created_by_pair", t.createdByKind, t.createdById),
@@ -4867,5 +4934,177 @@ export const accessRequests = hos.table(
     uniqueIndex("access_requests_open_uq").on(t.companyId, t.account).where(sql`${t.status} = 'pending'`),
     actorPair("access_requests_requester_pair", t.requestedByKind, t.requestedById),
     actorPair("access_requests_decider_pair", t.decidedByKind, t.decidedById),
+  ],
+);
+
+// ---- P2: teams, business functions, their types and their promises ----
+
+/**
+ * A team: the group of agents a person reads the company by.
+ *
+ * Nothing grouped agents before this. `agents.reportsToAgentId` says who an agent answers to, which is a chain
+ * and not a place, so a rail built from it draws the Boss at the top and everybody under him. A team owns its
+ * business functions, and `leadAgentId` is the one agent a person asks about the whole team.
+ */
+export const teams = hos.table(
+  "teams",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    /** Set null rather than cascade: a team outlives the agent who led it, and the rail still draws it. */
+    leadAgentId: uuid("lead_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("teams_company_slug_uq").on(t.companyId, t.slug)],
+);
+
+/**
+ * A business function: one copy of a solution, running for one company.
+ *
+ * `teamId` is not null, because one team owns a function. Two teams that publish to the same channel share the
+ * channel and not the function, and the channel becomes its own row later.
+ *
+ * The seven trait booleans are what a screen reads. The solution carries a preset name instead, because a
+ * person writes solutions by hand and seven booleans per entry is a transcription error waiting to happen.
+ * Instantiation expands the name into the booleans once, and the function can differ from the preset afterwards.
+ */
+export const businessFunctions = hos.table(
+  "business_functions",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    /** Which solution it came from. Text, because a solution is a typed constant and not a row. */
+    solutionKey: text("solution_key").notNull().default(""),
+    status: businessFunctionStatus("status").notNull().default("setting_up"),
+    /** Its stages, as a pipeline. Null until the stages exist. */
+    pipelineId: uuid("pipeline_id").references(() => pipelines.id, { onDelete: "set null" }),
+    /** Is there something to look at before it goes out? Draws the gallery and the player. */
+    reviewableOutput: boolean("reviewable_output").notNull().default(false),
+    /** Is a named person holding this up? Draws the Waiting on a person queue. */
+    owedToAPerson: boolean("owed_to_a_person").notNull().default(false),
+    /** Does the work move through steps? Draws the board columns. */
+    hasStages: boolean("has_stages").notNull().default(false),
+    /** Does it wait on somebody outside the company? Draws a waiting-on column and a chase button. */
+    waitsOutside: boolean("waits_outside").notNull().default(false),
+    /** Is there a clock on it? Draws "9 days late", and time to resolve. */
+    hasWindow: boolean("has_window").notNull().default(false),
+    /** Are two versions being compared? Draws the two side by side, with sample sizes. */
+    hasArms: boolean("has_arms").notNull().default(false),
+    /** Are there hundreds, all alike? Draws a list instead of a gallery. */
+    manyInstances: boolean("many_instances").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("business_functions_company_slug_uq").on(t.companyId, t.slug),
+    index("business_functions_team_idx").on(t.companyId, t.teamId),
+  ],
+);
+
+/**
+ * A type the function tracks or produces, with its own list of fields.
+ *
+ * The fields are data and not columns. A `short_video` holds a duration and a sha256; an `invoice` holds a
+ * vendor, an amount and a due date. Neither table could hold the other, and a column per field would mean a
+ * migration per type somebody invents.
+ *
+ * `maxBytes` is per type. One global number cannot be right for both a 58-second video and a PDF invoice, and
+ * the one number Paperclip has is why each of its finished videos is a file path typed into a description.
+ */
+export const deliverableTypes = hos.table(
+  "deliverable_types",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    label: text("label").notNull(),
+    /** `[{ name, kind: "text" | "number" | "date" | "money" | "file" | "boolean", required }]`. Validated on write. */
+    fields: jsonb("fields").$type<DeliverableField[]>().notNull().default([]),
+    /** The act that finishes one, such as `publish`. Null for a type nothing completes. */
+    completedBy: text("completed_by"),
+    /** The size limit for this type's bytes. Null leaves the deliverable ceiling in place. */
+    maxBytes: bigint("max_bytes", { mode: "number" }),
+    /** True for a type named under PRODUCES: what leaves the company. False for a type the function only tracks. */
+    isDeliverable: boolean("is_deliverable").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("deliverable_types_function_key_uq").on(t.businessFunctionId, t.key)],
+);
+
+/**
+ * What the function promises: the timing, and the cap on work in progress.
+ *
+ * One table with a `kind` column, not three. Every screen that asks what a function promises has to read all
+ * three shapes, and the work in progress cap applies to all three and would otherwise be written three times.
+ * The columns the kind does not use are null.
+ *
+ * One row per function: a function that promised two timings would have two answers to "when does this go out".
+ */
+export const commitments = hos.table(
+  "commitments",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .unique()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    kind: commitmentKind("kind").notNull(),
+    /** `clock_slot`: the times of day work goes out, as `["08:00", "11:00"]`. Empty for the other two kinds. */
+    times: jsonb("times").$type<string[]>().notNull().default([]),
+    /** `clock_slot`: the zone those times are read in. A slot with no zone is a slot nobody can place. */
+    timezone: text("timezone"),
+    /** `rate`: how many per period. */
+    count: integer("count"),
+    /** `rate`: the period those go in. */
+    periodMinutes: integer("period_minutes"),
+    /** `response_window`: how long after something happens the answer is owed. */
+    withinMinutes: integer("within_minutes"),
+    /** How many finished items may wait at once. Applies to all three kinds. Null is no cap. */
+    wipCap: integer("wip_cap"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("commitments_company_idx").on(t.companyId)],
+);
+
+/**
+ * One clock slot that passed, and what happened to it.
+ *
+ * A row per slot rather than a count, because a skipped slot is written down with its reason and never made up:
+ * the live channel shows 25 skipped slots out of 37, and a counter cannot say why any of them went. A `rate`
+ * function needs none of this, because it does the work later.
+ */
+export const commitmentSlots = hos.table(
+  "commitment_slots",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    slotAt: tz("slot_at").notNull(),
+    status: commitmentSlotStatus("status").notNull(),
+    /** What filled it. Null for a skipped slot, and null again if that case is later deleted. */
+    caseId: uuid("case_id").references(() => cases.id, { onDelete: "set null" }),
+    reason: text("reason").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("commitment_slots_function_at_uq").on(t.businessFunctionId, t.slotAt),
+    index("commitment_slots_company_at_idx").on(t.companyId, t.slotAt),
+    /** A skipped slot says why. A slot with no reason is the thing this table exists to stop. */
+    check("commitment_slots_skip_reason", sql`${t.status} <> 'skipped' or length(btrim(${t.reason})) > 0`),
   ],
 );

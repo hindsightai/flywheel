@@ -338,6 +338,69 @@ describe("0021 the inbound public MCP server", () => {
   });
 });
 
+describe("0001 teams, business functions, their types and their promises", () => {
+  it("gives a business function one team it cannot be without, and the seven traits as columns", async () => {
+    const [team] = await t.sql<{ is_nullable: string }[]>`
+      select is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'business_functions' and column_name = 'team_id'`;
+    // Decision 1: one team owns a function. A nullable column would make a function nobody owns legal.
+    expect(team?.is_nullable).toBe("NO");
+    expect(await columnNames("business_functions")).toEqual(
+      expect.arrayContaining(["reviewable_output", "owed_to_a_person", "has_stages", "waits_outside", "has_window", "has_arms", "many_instances"]),
+    );
+  });
+
+  it("keeps timing in one table with a kind, one row per function, and a size limit per type", async () => {
+    // Decision 2: one table. The columns the kind does not use are nullable.
+    expect(await columnNames("commitments")).toEqual(
+      expect.arrayContaining(["kind", "times", "timezone", "count", "period_minutes", "within_minutes", "wip_cap"]),
+    );
+    const nullable = await t.sql<{ column_name: string; is_nullable: string }[]>`
+      select column_name, is_nullable from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'commitments' and column_name in ('timezone', 'count', 'period_minutes', 'within_minutes', 'wip_cap')`;
+    expect(nullable.every((row) => row.is_nullable === "YES")).toBe(true);
+    expect(await indexNames()).toEqual(expect.arrayContaining(["teams_company_slug_uq", "business_functions_company_slug_uq", "deliverable_types_function_key_uq", "commitment_slots_function_at_uq"]));
+    // Decision 3: the limit is a column on the type, so there is no one number for a video and an invoice.
+    expect(await columnNames("deliverable_types")).toEqual(expect.arrayContaining(["key", "label", "fields", "completed_by", "max_bytes", "is_deliverable"]));
+  });
+
+  it("links a work item to its function, its type and its ask, and gives an approval an effect that can fail", async () => {
+    expect(await columnNames("cases")).toEqual(expect.arrayContaining(["business_function_id", "deliverable_type_id", "asks"]));
+    expect(await columnNames("pipelines")).toEqual(expect.arrayContaining(["business_function_id"]));
+    expect(await columnNames("agents")).toEqual(expect.arrayContaining(["team_id"]));
+    expect(await columnNames("approvals")).toEqual(expect.arrayContaining(["effect", "effect_state", "effect_error"]));
+  });
+
+  it("refuses a skipped slot with no reason, and a second record of the same slot", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Media Network', 'media-network')`;
+    const functionId = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
+      values (${functionId}, ${c.id}, ${teamId}, 'Generated Genius AI', 'generated-genius-ai')`;
+    const slot = "2026-10-28T18:00:00.000Z";
+    await expect(t.sql`
+      insert into hindsight_os.commitment_slots (id, company_id, business_function_id, slot_at, status)
+      values (${newId()}, ${c.id}, ${functionId}, ${slot}, 'skipped')`).rejects.toSatisfy((err) => pgCode(err) === "23514");
+    await expect(t.sql`
+      insert into hindsight_os.commitment_slots (id, company_id, business_function_id, slot_at, status, reason)
+      values (${newId()}, ${c.id}, ${functionId}, ${slot}, 'skipped', 'nothing was approved by 18:00')`).resolves.toBeDefined();
+    await expect(t.sql`
+      insert into hindsight_os.commitment_slots (id, company_id, business_function_id, slot_at, status, reason)
+      values (${newId()}, ${c.id}, ${functionId}, ${slot}, 'filled', '')`).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    // A function belongs to one team, and losing the team takes the function with it.
+    await t.sql`delete from hindsight_os.teams where id = ${teamId}`;
+    expect(await t.sql`select id from hindsight_os.business_functions where id = ${functionId}`).toHaveLength(0);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
 describe("real users", () => {
   it("member_role carries all five levels, in authority order, and matches the shared list exactly", async () => {
     const labels = await t.sql<{ enumlabel: string }[]>`

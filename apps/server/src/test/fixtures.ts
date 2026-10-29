@@ -20,6 +20,13 @@ export const hireAgent = (ctx: TestContext, companyId: string, body: Record<stri
 export const createProject = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/projects`, body);
 export const createTask = (ctx: TestContext, companyId: string, body: Record<string, unknown>) => created(ctx, `/api/v1/companies/${companyId}/tasks`, body);
 
+/** P2: a team, and the business function one team owns. A function needs a team, so the team comes first. */
+export const createTeam = (ctx: TestContext, companyId: string, body: Record<string, unknown> = { name: "Media Network", slug: "media-network" }) =>
+  created(ctx, `/api/v1/companies/${companyId}/teams`, body) as Promise<{ id: string; slug: string; agentIds: string[] }>;
+
+export const createBusinessFunction = (ctx: TestContext, companyId: string, body: Record<string, unknown>) =>
+  created(ctx, `/api/v1/companies/${companyId}/business-functions`, body) as Promise<{ id: string; slug: string; deliverableTypes: Array<{ id: string; key: string }> }>;
+
 // ---- P3: the agent door, the run binding, and the run lifecycle a governance test needs without a tick ----
 
 /** The agent door: a standing key, no run. The governance routes (approvals, hires, interactions) take exactly this. */

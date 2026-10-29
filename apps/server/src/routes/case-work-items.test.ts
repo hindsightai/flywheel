@@ -1,0 +1,136 @@
+import { eq } from "drizzle-orm";
+import { cases as casesTable } from "@hindsight-os/db";
+import type { Case } from "@hindsight-os/shared";
+import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+/**
+ * A work item is a `cases` row.
+ *
+ * So this file pushes on the three things P2 added to that row: the business function it belongs to, the type
+ * whose field list its answers are checked against, and what it asks a person for.
+ */
+let ctx: TestContext;
+let companyId: string;
+let teamId: string;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  teamId = (await createTeam(ctx, companyId)).id;
+});
+afterAll(() => ctx.close());
+
+const base = () => `/api/v1/companies/${companyId}`;
+const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
+
+/** The channel, with the one type a short video is. `sha256` is optional; the duration is not. */
+async function theChannel() {
+  const made = await createBusinessFunction(ctx, companyId, {
+    teamId,
+    name: "Generated Genius AI",
+    slug: "generated-genius-ai",
+    traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
+    deliverableTypes: [
+      {
+        key: "short-video",
+        label: "Short video",
+        fields: [
+          { name: "duration-seconds", kind: "number", required: true },
+          { name: "published-on", kind: "date" },
+          { name: "paid", kind: "boolean" },
+          { name: "sha256", kind: "text" },
+        ],
+      },
+    ],
+  });
+  return { functionId: made.id, typeId: made.deliverableTypes[0]!.id };
+}
+
+/** The row itself, because the `Case` response does not carry the three new links yet. */
+const row = async (caseId: string) => (await ctx.db.select().from(casesTable).where(eq(casesTable.id, caseId)))[0]!;
+
+describe("a work item and its business function", () => {
+  it("files a case under a function and a type, and keeps only the fields the type declares", async () => {
+    const { functionId, typeId } = await theChannel();
+    const filed = await json<Case>("POST", "/cases", {
+      title: "Why bridges stand up",
+      businessFunctionId: functionId,
+      deliverableTypeId: typeId,
+      fields: { "duration-seconds": 58, sha256: "abc123", unasked: "dropped" },
+    });
+    expect(filed.fields).toEqual({ "duration-seconds": 58, sha256: "abc123" });
+    expect(await row(filed.id)).toMatchObject({ businessFunctionId: functionId, deliverableTypeId: typeId });
+  });
+
+  /** Decision 5: a missing required field is a 400, not a screen that renders nothing. */
+  it("refuses a work item that does not answer a required field of its type", async () => {
+    const { typeId } = await theChannel();
+    const res = await ctx.request("POST", `${base()}/cases`, { title: "No duration", deliverableTypeId: typeId, fields: { sha256: "abc123" } });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details.field).toBe("fields.duration-seconds");
+  });
+
+  it("checks each kind the type declares", async () => {
+    const { typeId } = await theChannel();
+    const file = (fields: Record<string, unknown>) => ctx.request("POST", `${base()}/cases`, { title: "x", deliverableTypeId: typeId, fields });
+    expect((await file({ "duration-seconds": "58" })).status).toBe(400);
+    expect((await file({ "duration-seconds": 58, "published-on": "soon" })).status).toBe(400);
+    expect((await file({ "duration-seconds": 58, paid: "yes" })).status).toBe(400);
+    expect((await file({ "duration-seconds": 58, sha256: 7 })).status).toBe(400);
+    expect((await file({ "duration-seconds": 58, "published-on": "2026-10-28", paid: true, sha256: "abc" })).status).toBe(201);
+  });
+
+  it("refuses a function or a type from another company, and an id that names nothing", async () => {
+    const { functionId, typeId } = await theChannel();
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    const unknownFunction = await ctx.request("POST", `${base()}/cases`, { title: "x", businessFunctionId: UNKNOWN_ID });
+    expect(unknownFunction.status).toBe(404);
+    expect((await unknownFunction.json()).error.details.field).toBe("businessFunctionId");
+    const unknownType = await ctx.request("POST", `${base()}/cases`, { title: "x", deliverableTypeId: UNKNOWN_ID });
+    expect(unknownType.status).toBe(404);
+    expect((await unknownType.json()).error.details.field).toBe("deliverableTypeId");
+    // The same ids are not reachable from the other company either.
+    expect((await ctx.request("POST", `/api/v1/companies/${other.id}/cases`, { title: "x", businessFunctionId: functionId })).status).toBe(404);
+    expect((await ctx.request("POST", `/api/v1/companies/${other.id}/cases`, { title: "x", deliverableTypeId: typeId })).status).toBe(404);
+  });
+
+  it("re-checks the fields when the type changes, and keeps the ask the work item carries", async () => {
+    const { functionId, typeId } = await theChannel();
+    const filed = await json<Case>("POST", "/cases", {
+      title: "What should this channel be about",
+      businessFunctionId: functionId,
+      asks: { verb: "decide", options: [{ key: "how-things-work", label: "How things work", detail: "Engineering, nature, history" }, { key: "ai-news", label: "AI news" }] },
+    });
+    expect(await row(filed.id)).toMatchObject({ asks: { verb: "decide" } });
+
+    // Giving it the type now checks the answers it already holds, and it has none.
+    const typed = await ctx.request("PATCH", `${base()}/cases/${filed.id}`, { deliverableTypeId: typeId });
+    expect(typed.status).toBe(400);
+    expect(await (await ctx.request("PATCH", `${base()}/cases/${filed.id}`, { deliverableTypeId: typeId, fields: { "duration-seconds": 58 } })).json()).toMatchObject({ fields: { "duration-seconds": 58 } });
+
+    const answered = await ctx.request("PATCH", `${base()}/cases/${filed.id}`, { asks: null });
+    expect(answered.status).toBe(200);
+    expect((await row(filed.id)).asks).toBeNull();
+  });
+
+  it("takes a do ask, with its instruction and its button", async () => {
+    const { functionId } = await theChannel();
+    const filed = await json<Case>("POST", "/cases", {
+      title: "Connect YouTube",
+      businessFunctionId: functionId,
+      asks: { verb: "do", instruction: "Sign in to YouTube Studio in the built-in browser.", confirmLabel: "I signed in" },
+    });
+    expect((await row(filed.id)).asks).toEqual({ verb: "do", instruction: "Sign in to YouTube Studio in the built-in browser.", confirmLabel: "I signed in" });
+    // Two verbs and no more.
+    expect((await ctx.request("POST", `${base()}/cases`, { title: "x", asks: { verb: "wait" } })).status).toBe(400);
+  });
+
+  /** A case filed with none of this still works, which is every case the product filed before P2. */
+  it("still files a case that names no function, no type and no ask", async () => {
+    const filed = await json<Case>("POST", "/cases", { title: "Just a case" });
+    expect(await row(filed.id)).toMatchObject({ businessFunctionId: null, deliverableTypeId: null, asks: null });
+  });
+});

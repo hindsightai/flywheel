@@ -69,6 +69,16 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "approvals/{id}/tasks", "tasks:write"],
   ["DELETE", "approvals/{id}/tasks/{taskId}", "tasks:write"],
   ["POST", "budget-incidents/{id}/resolve", "budgets:configure"],
+  /**
+   * P2: a team and a business function are both `agents:hire`.
+   *
+   * The same hand that hires. Making a team, putting agents in it, and standing up a function with its traits,
+   * its types and its promise are the acts of picking a solution, and picking a solution hires a roster. The
+   * work inside a function is still `tasks:write`, because a work item is a case.
+   */
+  ["POST", "business-functions", "agents:hire"],
+  ["PATCH", "business-functions/{id}", "agents:hire"],
+  ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],
@@ -277,6 +287,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "routines/{id}/triggers/{triggerId}/test", "company:read"],
 ["POST", "projects", "projects:write"],
   ["PATCH", "projects/{id}", "projects:write"],
+  ["POST", "teams", "agents:hire"],
+  ["PATCH", "teams/{id}", "agents:hire"],
   /**
    * Plugins: turning one on for the company, its config and pressing Run now are the company's configuration.
    * The bridge is the plugin's own page talking to its own worker and is open to anybody who can see the

@@ -28,6 +28,7 @@ function row(id: string, reportsToAgentId: string | null): AgentRow {
     lastRunAt: null,
     lastCheckInAt: null,
     hiredForProjectId: null,
+    teamId: null,
     avatarSeed: id,
     createdAt: now,
     updatedAt: now,

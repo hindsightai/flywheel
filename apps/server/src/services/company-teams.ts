@@ -1,0 +1,120 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { Team, TeamCreate, TeamPatch } from "@hindsight-os/shared";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, NotFoundError } from "../errors";
+import type { Logger } from "../log";
+import { findCompanyById } from "../repos/companies";
+import * as repo from "../repos/teams";
+
+/**
+ * A company's teams: the group of agents a person reads the company by.
+ *
+ * The file is not `teams.ts` because `services/teams.ts` is the Microsoft Teams chat seam. Two different things
+ * carry the same word, and the chat provider had the file first.
+ */
+export interface TeamServiceDeps {
+  db: Database;
+  log: Logger;
+  now?: () => Date;
+}
+
+export function createTeamService(deps: TeamServiceDeps) {
+  const { db, log } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  const slugTaken = (slug: string) => new ConflictError(`A team called ${slug} already exists in this company`, { field: "slug" });
+
+  /** Every agent named must work in this company, or the id names nothing and the write is refused. */
+  async function requireAgents(tx: Executor, companyId: string, agentIds: string[]): Promise<void> {
+    const found = await repo.agentsInCompany(tx, companyId, agentIds);
+    const missing = agentIds.filter((id) => !found.includes(id));
+    if (missing.length > 0) throw new NotFoundError("Agent not found in this company", { field: "agentIds", agentId: missing[0] });
+  }
+
+  async function assemble(companyId: string, rows: repo.TeamRow[]): Promise<Team[]> {
+    if (rows.length === 0) return [];
+    const members = await repo.membersOfTeams(db, companyId, rows.map((row) => row.id));
+    const names = await repo.agentNames(db, companyId);
+    return rows.map((row) => ({
+      id: row.id,
+      companyId: row.companyId,
+      name: row.name,
+      slug: row.slug,
+      leadAgentId: row.leadAgentId,
+      leadAgentName: row.leadAgentId ? (names.get(row.leadAgentId) ?? null) : null,
+      agentIds: members.get(row.id) ?? [],
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+  }
+
+  async function one(companyId: string, id: string): Promise<Team> {
+    const row = await repo.findTeam(db, companyId, id);
+    if (!row) throw new NotFoundError("Team not found", { companyId, teamId: id });
+    const [team] = await assemble(companyId, [row]);
+    if (!team) throw new NotFoundError("Team not found", { companyId, teamId: id });
+    return team;
+  }
+
+  /** The whole create inside one transaction: the lead check, the membership check, the insert and the members. */
+  async function createWithin(tx: Executor, companyId: string, input: TeamCreate): Promise<string> {
+    if (input.leadAgentId) await requireAgents(tx, companyId, [input.leadAgentId]);
+    if (input.agentIds.length > 0) await requireAgents(tx, companyId, input.agentIds);
+    const id = newId();
+    try {
+      await repo.insertTeam(tx, { id, companyId, name: input.name, slug: input.slug, leadAgentId: input.leadAgentId });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw slugTaken(input.slug);
+      throw err;
+    }
+    await repo.setTeamMembers(tx, companyId, id, input.agentIds);
+    log.info("team created", { companyId, teamId: id, slug: input.slug });
+    return id;
+  }
+
+  return {
+    createWithin,
+
+    async list(companyId: string): Promise<Team[]> {
+      await requireCompany(companyId);
+      return assemble(companyId, await repo.listTeams(db, companyId));
+    },
+
+    async get(companyId: string, id: string): Promise<Team> {
+      await requireCompany(companyId);
+      return one(companyId, id);
+    },
+
+    async create(companyId: string, input: TeamCreate): Promise<Team> {
+      await requireCompany(companyId);
+      const id = await db.transaction((tx) => createWithin(tx, companyId, input));
+      return one(companyId, id);
+    },
+
+    async patch(companyId: string, id: string, patch: TeamPatch): Promise<Team> {
+      await requireCompany(companyId);
+      await db.transaction(async (tx) => {
+        const current = await repo.findTeam(tx, companyId, id);
+        if (!current) throw new NotFoundError("Team not found", { companyId, teamId: id });
+        const changes: repo.TeamChanges = { updatedAt: now() };
+        if (patch.name !== undefined) changes.name = patch.name;
+        if (patch.leadAgentId !== undefined) {
+          if (patch.leadAgentId) await requireAgents(tx, companyId, [patch.leadAgentId]);
+          changes.leadAgentId = patch.leadAgentId;
+        }
+        await repo.updateTeam(tx, companyId, id, changes);
+        if (patch.agentIds !== undefined) {
+          await requireAgents(tx, companyId, patch.agentIds);
+          await repo.setTeamMembers(tx, companyId, id, patch.agentIds);
+        }
+      });
+      return one(companyId, id);
+    },
+  };
+}
+
+export type TeamService = ReturnType<typeof createTeamService>;

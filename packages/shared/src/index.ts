@@ -15,6 +15,8 @@ export * from "./api/artifacts";
 export * from "./api/status-cards";
 export * from "./api/decisions";
 export * from "./api/cases";
+export * from "./api/teams";
+export * from "./api/business-functions";
 export * from "./api/skills";
 export * from "./api/plugins";
 export * from "./api/portability";

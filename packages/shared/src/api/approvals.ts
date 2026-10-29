@@ -51,6 +51,27 @@ export const ApprovalSubject = z
 export type ApprovalSubject = z.infer<typeof ApprovalSubject>;
 export type ApprovalSubjectInput = z.input<typeof ApprovalSubject>;
 
+/**
+ * What saying yes does.
+ *
+ * Approving a video is not a note on a row; it publishes the video. One shape so far, and it names the work item
+ * rather than the file, because the work item is what the person was looking at.
+ */
+export const ApprovalEffect = z
+  .discriminatedUnion("kind", [z.object({ kind: z.literal("publish_deliverable"), caseId: Id })])
+  .meta({ id: "ApprovalEffect" });
+export type ApprovalEffect = z.infer<typeof ApprovalEffect>;
+
+export const APPROVAL_EFFECT_STATES = ["pending", "done", "failed"] as const;
+/**
+ * Where the effect got to, separately from the decision.
+ *
+ * Publishing can fail after the row says approved. A `tool_action` approval already settles with `failed` and
+ * says why; a `generic` approval had no way to say it, so the row read as approved while nothing went out.
+ */
+export const ApprovalEffectState = z.enum(APPROVAL_EFFECT_STATES);
+export type ApprovalEffectState = z.infer<typeof ApprovalEffectState>;
+
 const approvalShape = {
   id: Id,
   companyId: Id,

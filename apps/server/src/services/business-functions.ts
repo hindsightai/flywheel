@@ -1,0 +1,251 @@
+import { and, eq } from "drizzle-orm";
+import { newId, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
+import type {
+  BusinessFunction,
+  BusinessFunctionCreate,
+  BusinessFunctionPatch,
+  CommitmentSlot,
+  CommitmentSlotRecord,
+  CommitmentUpsert,
+  DeliverableTypeCreate,
+} from "@hindsight-os/shared";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
+import { findCompanyById } from "../repos/companies";
+import * as repo from "../repos/business-functions";
+
+export interface BusinessFunctionServiceDeps {
+  db: Database;
+  log: Logger;
+  now?: () => Date;
+}
+
+/**
+ * The promise, checked against the shape it says it is.
+ *
+ * One table holds all three shapes, so nothing in the database stops a `clock_slot` with no times. A promise
+ * that names no time is a promise nothing can be measured against, which is the failure this product is ending.
+ */
+export function validateCommitment(input: CommitmentUpsert): void {
+  if (input.kind === "clock_slot") {
+    if (input.times.length === 0) throw new ValidationError("A clock slot promise needs at least one time", { field: "commitment.times" });
+    if (!input.timezone) throw new ValidationError("A clock slot promise needs a timezone", { field: "commitment.timezone" });
+  }
+  if (input.kind === "rate") {
+    if (input.count === null) throw new ValidationError("A rate promise needs a count", { field: "commitment.count" });
+    if (input.periodMinutes === null) throw new ValidationError("A rate promise needs a period", { field: "commitment.periodMinutes" });
+  }
+  if (input.kind === "response_window" && input.withinMinutes === null) {
+    throw new ValidationError("A response window promise needs a window", { field: "commitment.withinMinutes" });
+  }
+}
+
+export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps) {
+  const { db, log } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  async function requireCompany(companyId: string): Promise<void> {
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+  }
+
+  async function requireTeam(tx: Executor, companyId: string, teamId: string): Promise<void> {
+    const [row] = await tx.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
+    if (!row) throw new NotFoundError("Team not found in this company", { field: "teamId", teamId });
+  }
+
+  async function requirePipeline(tx: Executor, companyId: string, pipelineId: string): Promise<void> {
+    const [row] = await tx.select({ id: pipelines.id }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
+    if (!row) throw new NotFoundError("Pipeline not found in this company", { field: "pipelineId", pipelineId });
+  }
+
+  const slugTaken = (slug: string) => new ConflictError(`A business function called ${slug} already exists in this company`, { field: "slug" });
+
+  async function assemble(companyId: string, rows: repo.BusinessFunctionRow[]): Promise<BusinessFunction[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+    const types = await repo.typesOfFunctions(db, ids);
+    const promises = await repo.commitmentsOfFunctions(db, ids);
+    return rows.map((row) => ({
+      id: row.id,
+      companyId: row.companyId,
+      teamId: row.teamId,
+      name: row.name,
+      slug: row.slug,
+      solutionKey: row.solutionKey,
+      status: row.status,
+      pipelineId: row.pipelineId,
+      traits: repo.toTraits(row),
+      deliverableTypes: types.filter((type) => type.businessFunctionId === row.id).map(repo.toDeliverableType),
+      commitment: promises.filter((promise) => promise.businessFunctionId === row.id).map(repo.toCommitment)[0] ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+  }
+
+  async function one(companyId: string, id: string): Promise<BusinessFunction> {
+    const row = await repo.findFunction(db, companyId, id);
+    if (!row) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
+    const [item] = await assemble(companyId, [row]);
+    if (!item) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
+    return item;
+  }
+
+  async function addType(tx: Executor, companyId: string, functionId: string, input: DeliverableTypeCreate): Promise<void> {
+    const names = input.fields.map((field) => field.name);
+    if (new Set(names).size !== names.length) throw new ValidationError("A type names each field once", { field: "deliverableTypes.fields" });
+    try {
+      await repo.insertDeliverableType(tx, {
+        id: newId(),
+        companyId,
+        businessFunctionId: functionId,
+        key: input.key,
+        label: input.label,
+        fields: input.fields,
+        completedBy: input.completedBy,
+        maxBytes: input.maxBytes,
+        isDeliverable: input.isDeliverable,
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictError(`This function already has a type called ${input.key}`, { field: "deliverableTypes.key" });
+      throw err;
+    }
+  }
+
+  async function setCommitment(tx: Executor, companyId: string, functionId: string, input: CommitmentUpsert): Promise<void> {
+    validateCommitment(input);
+    await repo.upsertCommitment(tx, {
+      id: newId(),
+      companyId,
+      businessFunctionId: functionId,
+      kind: input.kind,
+      times: input.times,
+      timezone: input.timezone,
+      count: input.count,
+      periodMinutes: input.periodMinutes,
+      withinMinutes: input.withinMinutes,
+      wipCap: input.wipCap,
+    });
+  }
+
+  /**
+   * The function, its types and its promise, in one transaction.
+   *
+   * Instantiating a solution makes all three. A function with no type is one no work item can name, so a create
+   * that gets halfway leaves a function nothing can be filed against.
+   */
+  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate): Promise<string> {
+    await requireTeam(tx, companyId, input.teamId);
+    if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
+    const id = newId();
+    try {
+      await repo.insertFunction(tx, {
+        id,
+        companyId,
+        teamId: input.teamId,
+        name: input.name,
+        slug: input.slug,
+        solutionKey: input.solutionKey,
+        status: input.status,
+        pipelineId: input.pipelineId,
+        ...input.traits,
+      });
+    } catch (err) {
+      if (isUniqueViolation(err)) throw slugTaken(input.slug);
+      throw err;
+    }
+    for (const type of input.deliverableTypes) await addType(tx, companyId, id, type);
+    if (input.commitment) await setCommitment(tx, companyId, id, input.commitment);
+    log.info("business function created", { companyId, businessFunctionId: id, slug: input.slug, solutionKey: input.solutionKey });
+    return id;
+  }
+
+  return {
+    createWithin,
+
+    async list(companyId: string): Promise<BusinessFunction[]> {
+      await requireCompany(companyId);
+      return assemble(companyId, await repo.listFunctions(db, companyId));
+    },
+
+    async get(companyId: string, id: string): Promise<BusinessFunction> {
+      await requireCompany(companyId);
+      return one(companyId, id);
+    },
+
+    async create(companyId: string, input: BusinessFunctionCreate): Promise<BusinessFunction> {
+      await requireCompany(companyId);
+      const id = await db.transaction((tx) => createWithin(tx, companyId, input));
+      return one(companyId, id);
+    },
+
+    async patch(companyId: string, id: string, patch: BusinessFunctionPatch): Promise<BusinessFunction> {
+      await requireCompany(companyId);
+      await db.transaction(async (tx) => {
+        const current = await repo.findFunction(tx, companyId, id);
+        if (!current) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
+        const changes: repo.BusinessFunctionChanges = { updatedAt: now() };
+        if (patch.teamId !== undefined) {
+          await requireTeam(tx, companyId, patch.teamId);
+          changes.teamId = patch.teamId;
+        }
+        if (patch.name !== undefined) changes.name = patch.name;
+        if (patch.status !== undefined) changes.status = patch.status;
+        if (patch.pipelineId !== undefined) {
+          if (patch.pipelineId) await requirePipeline(tx, companyId, patch.pipelineId);
+          changes.pipelineId = patch.pipelineId;
+        }
+        if (patch.traits !== undefined) Object.assign(changes, patch.traits);
+        await repo.updateFunction(tx, companyId, id, changes);
+        if (patch.commitment !== undefined) {
+          if (patch.commitment === null) await repo.deleteCommitment(tx, companyId, id);
+          else await setCommitment(tx, companyId, id, patch.commitment);
+        }
+      });
+      return one(companyId, id);
+    },
+
+    /** A type added to a function that is already running. The field list a running function has is its own. */
+    async addDeliverableType(companyId: string, functionId: string, input: DeliverableTypeCreate): Promise<BusinessFunction> {
+      await requireCompany(companyId);
+      await one(companyId, functionId);
+      await db.transaction((tx) => addType(tx, companyId, functionId, input));
+      return one(companyId, functionId);
+    },
+
+    /**
+     * One clock slot, written down after it passed.
+     *
+     * A skipped slot carries its reason and is never made up. Two records of the same slot are refused, because
+     * a slot that both filled and skipped is two answers to one question.
+     */
+    async recordSlot(companyId: string, functionId: string, input: CommitmentSlotRecord): Promise<CommitmentSlot> {
+      await requireCompany(companyId);
+      await one(companyId, functionId);
+      if (input.status === "skipped" && input.reason.trim() === "") throw new ValidationError("A skipped slot says why", { field: "reason" });
+      try {
+        const row = await repo.insertCommitmentSlot(db, {
+          id: newId(),
+          companyId,
+          businessFunctionId: functionId,
+          slotAt: new Date(input.slotAt),
+          status: input.status,
+          caseId: input.caseId,
+          reason: input.reason,
+        });
+        return repo.toCommitmentSlot(row);
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new ConflictError("That slot is already written down", { field: "slotAt" });
+        throw err;
+      }
+    },
+
+    async listSlots(companyId: string, functionId: string): Promise<CommitmentSlot[]> {
+      await requireCompany(companyId);
+      await one(companyId, functionId);
+      return (await repo.listCommitmentSlots(db, companyId, functionId)).map(repo.toCommitmentSlot);
+    },
+  };
+}
+
+export type BusinessFunctionService = ReturnType<typeof createBusinessFunctionService>;

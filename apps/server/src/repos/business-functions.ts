@@ -1,0 +1,168 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { businessFunctions, commitmentSlots, commitments, deliverableTypes, type Executor } from "@hindsight-os/db";
+import type { BusinessFunctionStatus, Commitment, CommitmentSlot, DeliverableField, DeliverableType, FunctionTraits } from "@hindsight-os/shared";
+
+export type BusinessFunctionRow = typeof businessFunctions.$inferSelect;
+export type NewBusinessFunctionRow = typeof businessFunctions.$inferInsert;
+export type DeliverableTypeRow = typeof deliverableTypes.$inferSelect;
+export type CommitmentRow = typeof commitments.$inferSelect;
+export type CommitmentSlotRow = typeof commitmentSlots.$inferSelect;
+
+/** Built with conditional assignment so no key is ever explicitly undefined. */
+export interface BusinessFunctionChanges {
+  teamId?: string;
+  name?: string;
+  status?: BusinessFunctionStatus;
+  pipelineId?: string | null;
+  reviewableOutput?: boolean;
+  owedToAPerson?: boolean;
+  hasStages?: boolean;
+  waitsOutside?: boolean;
+  hasWindow?: boolean;
+  hasArms?: boolean;
+  manyInstances?: boolean;
+  updatedAt?: Date;
+}
+
+/** The seven columns, read off a row. The screen reads traits, so every read hands it the whole set. */
+export function toTraits(row: BusinessFunctionRow): FunctionTraits {
+  return {
+    reviewableOutput: row.reviewableOutput,
+    owedToAPerson: row.owedToAPerson,
+    hasStages: row.hasStages,
+    waitsOutside: row.waitsOutside,
+    hasWindow: row.hasWindow,
+    hasArms: row.hasArms,
+    manyInstances: row.manyInstances,
+  };
+}
+
+export function toDeliverableType(row: DeliverableTypeRow): DeliverableType {
+  return {
+    id: row.id,
+    businessFunctionId: row.businessFunctionId,
+    key: row.key,
+    label: row.label,
+    fields: (row.fields as DeliverableField[] | null) ?? [],
+    completedBy: row.completedBy,
+    maxBytes: row.maxBytes,
+    isDeliverable: row.isDeliverable,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function toCommitment(row: CommitmentRow): Commitment {
+  return {
+    id: row.id,
+    businessFunctionId: row.businessFunctionId,
+    kind: row.kind,
+    times: (row.times as string[] | null) ?? [],
+    timezone: row.timezone,
+    count: row.count,
+    periodMinutes: row.periodMinutes,
+    withinMinutes: row.withinMinutes,
+    wipCap: row.wipCap,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function toCommitmentSlot(row: CommitmentSlotRow): CommitmentSlot {
+  return {
+    id: row.id,
+    businessFunctionId: row.businessFunctionId,
+    slotAt: row.slotAt.toISOString(),
+    status: row.status,
+    caseId: row.caseId,
+    reason: row.reason,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function listFunctions(db: Executor, companyId: string): Promise<BusinessFunctionRow[]> {
+  return db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId)).orderBy(asc(businessFunctions.name));
+}
+
+/** Always scoped by company: an id from another company is simply not found. */
+export async function findFunction(db: Executor, companyId: string, id: string): Promise<BusinessFunctionRow | null> {
+  const [row] = await db.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id))).limit(1);
+  return row ?? null;
+}
+
+export async function insertFunction(db: Executor, row: NewBusinessFunctionRow): Promise<BusinessFunctionRow> {
+  const [inserted] = await db.insert(businessFunctions).values(row).returning();
+  if (!inserted) throw new Error("insert into business_functions returned no row");
+  return inserted;
+}
+
+export async function updateFunction(db: Executor, companyId: string, id: string, changes: BusinessFunctionChanges): Promise<BusinessFunctionRow | null> {
+  const [row] = await db
+    .update(businessFunctions)
+    .set(changes)
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id)))
+    .returning();
+  return row ?? null;
+}
+
+export async function typesOfFunctions(db: Executor, functionIds: string[]): Promise<DeliverableTypeRow[]> {
+  if (functionIds.length === 0) return [];
+  return db.select().from(deliverableTypes).where(inArray(deliverableTypes.businessFunctionId, functionIds)).orderBy(asc(deliverableTypes.key));
+}
+
+export async function insertDeliverableType(db: Executor, row: typeof deliverableTypes.$inferInsert): Promise<DeliverableTypeRow> {
+  const [inserted] = await db.insert(deliverableTypes).values(row).returning();
+  if (!inserted) throw new Error("insert into deliverable_types returned no row");
+  return inserted;
+}
+
+/** Always scoped by company: a type from another company cannot shape this company's work item. */
+export async function findDeliverableType(db: Executor, companyId: string, id: string): Promise<DeliverableTypeRow | null> {
+  const [row] = await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.id, id))).limit(1);
+  return row ?? null;
+}
+
+export async function commitmentsOfFunctions(db: Executor, functionIds: string[]): Promise<CommitmentRow[]> {
+  if (functionIds.length === 0) return [];
+  return db.select().from(commitments).where(inArray(commitments.businessFunctionId, functionIds));
+}
+
+/** One row per function, so a second promise replaces the first rather than sitting beside it. */
+export async function upsertCommitment(db: Executor, row: typeof commitments.$inferInsert): Promise<CommitmentRow> {
+  const [inserted] = await db
+    .insert(commitments)
+    .values(row)
+    .onConflictDoUpdate({
+      target: commitments.businessFunctionId,
+      set: {
+        kind: row.kind,
+        times: row.times,
+        timezone: row.timezone ?? null,
+        count: row.count ?? null,
+        periodMinutes: row.periodMinutes ?? null,
+        withinMinutes: row.withinMinutes ?? null,
+        wipCap: row.wipCap ?? null,
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+  if (!inserted) throw new Error("upsert into commitments returned no row");
+  return inserted;
+}
+
+export async function deleteCommitment(db: Executor, companyId: string, functionId: string): Promise<void> {
+  await db.delete(commitments).where(and(eq(commitments.companyId, companyId), eq(commitments.businessFunctionId, functionId)));
+}
+
+export async function insertCommitmentSlot(db: Executor, row: typeof commitmentSlots.$inferInsert): Promise<CommitmentSlotRow> {
+  const [inserted] = await db.insert(commitmentSlots).values(row).returning();
+  if (!inserted) throw new Error("insert into commitment_slots returned no row");
+  return inserted;
+}
+
+export async function listCommitmentSlots(db: Executor, companyId: string, functionId: string): Promise<CommitmentSlotRow[]> {
+  return db
+    .select()
+    .from(commitmentSlots)
+    .where(and(eq(commitmentSlots.companyId, companyId), eq(commitmentSlots.businessFunctionId, functionId)))
+    .orderBy(asc(commitmentSlots.slotAt));
+}
