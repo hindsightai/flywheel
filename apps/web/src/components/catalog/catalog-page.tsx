@@ -13,6 +13,7 @@ import { useBusinessFunctions } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { SolutionCard } from "@/components/catalog/solution-card";
 import { catalogHref } from "@/components/nav-items";
 import { readCategory } from "@/components/catalog/solution-lines";
@@ -82,6 +83,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
     // The page is one step darker than a card, which is how a surface reads here. No pattern on the ground.
     <div className="min-h-dvh bg-background">
       <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-8 px-6 py-12">
+        <OrganizationBar organization={organization} />
         {/* The opening: what the catalog is for. No marketing bar; this is inside the product. */}
         <header>
           <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{t("heading")}</div>

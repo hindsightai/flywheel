@@ -95,6 +95,13 @@ describe("CatalogPage", () => {
     expect(within(card).getByRole("link", { name: "Publish a daily video" })).toHaveAttribute("href", "/catalog/acme/publish-a-daily-video");
   });
 
+  /** The catalog has no rail, so the bar says which organization the team is built into, and the way back. */
+  it("names the organization the team is built into, and the way back to it", async () => {
+    render();
+    expect(await screen.findByText("Building in Acme Video")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Acme Video" })).toHaveAttribute("href", "/c/acme");
+  });
+
   it("says the catalog is empty when the route returns nothing", async () => {
     render({ summaries: [], solutions: [] });
     expect(await screen.findByText("The catalog has no solution yet")).toBeInTheDocument();

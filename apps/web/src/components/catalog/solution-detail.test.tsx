@@ -85,6 +85,24 @@ describe("SolutionDetail", () => {
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
   });
 
+  /** The page has no rail, so the bar says which organization the team is built into, and the way back. */
+  it("names the organization the team is built into, and the way back to it", async () => {
+    render();
+    expect(await screen.findByText("Building in Acme Video")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Acme Video" })).toHaveAttribute("href", "/c/acme");
+  });
+
+  /** "One thing needs you" said nothing about what. The line counts the questions and the accounts apart. */
+  it("lists what setup needs from the person, by kind", async () => {
+    render();
+    expect(await screen.findByText("1 question to answer and 2 accounts to connect.")).toBeInTheDocument();
+  });
+
+  it("says there is nothing to set up when the solution asks nothing and connects nothing", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { asks: [], connections: [], begins: [] } })] });
+    expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
+  });
+
   /** No price. This is an open source project, and the screen said $120 a month. */
   it("names no price", async () => {
     render();

@@ -29,6 +29,16 @@ const mockPlural = (template: string, values: Record<string, string | number>): 
     return chosen.replace(/#/g, String(count));
   });
 
+/** `{both, select, yes { and } other {}}`: the arm named by the value, or `other`. Same reason as `mockPlural`. */
+const mockSelect = (template: string, values: Record<string, string | number>): string =>
+  template.replace(/\{(\w+),\s*select\s*,\s*((?:\w+\s*\{[^{}]*\}\s*)+)\}/g, (whole, name: string, arms: string) => {
+    const value = values[name];
+    if (value === undefined) return whole;
+    const branches = new Map<string, string>();
+    for (const match of arms.matchAll(/(\w+)\s*\{([^{}]*)\}/g)) branches.set(match[1] ?? "", match[2] ?? "");
+    return branches.get(String(value)) ?? branches.get("other") ?? "";
+  });
+
 /**
  * Every message key a test asked for that en.json does not have. next-intl renders a missing key as the key
  * itself ("task.tabBrowser" on a tab, "connectors.accounts.blurb.zapier" under a card), which is exactly what a
@@ -45,7 +55,7 @@ const mockBuildT = (ns?: string) => {
       mockMissingKeys.add(ns ? `${ns}.${key}` : key);
       return key;
     }
-    v = mockPlural(v, values ?? {});
+    v = mockSelect(mockPlural(v, values ?? {}), values ?? {});
     for (const [k, val] of Object.entries(values ?? {})) v = v.replace(new RegExp(`\\{${k}\\}`, "g"), String(val));
     // ICU quoting, as next-intl renders it in the product: '{'date'}' is the literal text {date}, '' is one apostrophe.
     v = v.replace(/'\{'/g, "{").replace(/'\}'/g, "}").replace(/''/g, "'");

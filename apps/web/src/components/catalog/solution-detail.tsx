@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { catalogHref, functionHref, teamHref } from "@/components/nav-items";
+import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { RunsOn, type RunsOnChoice } from "@/components/catalog/runs-on";
 
 /** A colour per role chip, so a team reads as a set of people rather than a list. */
@@ -73,8 +74,9 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // The harness by its own name, so the line reads "6 agents on Claude Code" rather than a kind.
   // Empty until detection answers, and the line says the team without it rather than "6 agents on ".
   const harnessName = harnesses.data?.items.find((item) => item.kind === runsOn?.kind)?.label ?? "";
-  // The work items this pick will raise for a person: one per question, one per connection still wanted.
-  const needsYou = entry.startingWork.asks.length + tally.connections.length;
+  // What this pick will ask of a person: the questions, and the connections the strategies left on still want.
+  const asks = entry.startingWork.asks.length;
+  const connections = tally.connections.length;
 
   // The last one on cannot be switched off: a function with no line of output has nothing to make.
   const toggleStrategy = (key: string) => {
@@ -87,7 +89,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
 
   return (
     <Shell>
-      <nav aria-label={t("breadcrumb")} className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]">
+      <OrganizationBar organization={organization} />
+      <nav aria-label={t("breadcrumb")} className="mt-8 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]">
         <Link href={catalogHref(organizationSlug)} className="text-muted-foreground hover:text-foreground">
           {t("solutions")}
         </Link>
@@ -189,9 +192,9 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
                 ? t("teamLine", { agents: tally.agents, harness: harnessName })
                 : t("teamLinePlain", { agents: tally.agents })}
           </p>
-          {/* What the person still owes it, and what it hands back. Both are read from the solution. */}
+          {/* What setup asks of the person, by kind. "One thing needs you" said nothing about what. */}
           <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">
-            {t("needsYou", { count: needsYou })}
+            {asks + connections === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, connections, both: asks > 0 && connections > 0 ? "yes" : "no" })}
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-stretch gap-2">
