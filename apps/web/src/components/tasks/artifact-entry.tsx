@@ -6,11 +6,16 @@ import type { Artifact } from "@hindsight-os/shared";
 import { Link } from "@/i18n/navigation";
 import { companyHref } from "@/components/nav-items";
 
+/** Where a hand-over opens: the task that produced it, on the document when the artifact has one. */
+export function artifactHref(slug: string, artifact: Artifact): string {
+  const task = companyHref(slug, `tasks/${artifact.taskIdentifier ?? ""}`);
+  return artifact.documentId ? `${task}?document=${artifact.documentId}` : task;
+}
+
 /** One handed-over document, in the thread where it happened. The title is the link; the preview is the first lines. */
 export function ArtifactEntry({ artifact, slug }: { artifact: Artifact; slug: string }) {
   const t = useTranslations("task");
-  const task = companyHref(slug, `tasks/${artifact.taskIdentifier ?? ""}`);
-  const href = artifact.documentId ? `${task}?document=${artifact.documentId}` : task;
+  const href = artifactHref(slug, artifact);
   return (
     <article className="rounded-lg border border-border bg-card p-3">
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">

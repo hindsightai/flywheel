@@ -1,9 +1,9 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, company, me } from "@/test/fixtures";
+import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { assetId, businessFunction, deliverable, sreFunction, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
+import { assetId, businessFunction, deliverable, sreFunction, teamRoutes, videoArtifact, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { PublishedWorkPage } from "./published-work-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
@@ -81,5 +81,13 @@ describe("PublishedWorkPage", () => {
   it("counts only what is finished", async () => {
     render({ cases: [deliverable(), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", status: "open", resolvedAt: null })] });
     expect(await screen.findByRole("heading", { name: "1 deliverable is published" })).toBeInTheDocument();
+  });
+});
+
+describe("PublishedWorkPage hand-overs", () => {
+  it("counts the documents handed over when nothing is published", async () => {
+    const doc = (n: number) => videoArtifact({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f9${n}`, kind: "document", asset: null, title: `Brief ${n}`, producedByAgentId: ids.cmo, producedByAgentName: "Cleo", createdAt: `2026-10-2${n}T09:00:00.000Z` });
+    render({ cases: [], artifacts: [doc(1), doc(2), doc(3)] });
+    expect(await screen.findByText("3 documents are handed over and not yet published.")).toBeInTheDocument();
   });
 });

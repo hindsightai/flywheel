@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import type { Artifact, BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
 import { useCases } from "@/lib/api/cases";
 import { useBusinessFunctions, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
@@ -159,4 +159,14 @@ export function useTeamWork(companyId: string) {
 export function platformOf(solution: Solution | undefined): string | null {
   const connection = solution?.startingWork.connections.find((slot) => slot.required) ?? solution?.startingWork.connections[0];
   return connection?.label ?? null;
+}
+
+/**
+ * The team's own hand-overs: the documents its agents made, newest first.
+ * The gallery is organization-wide and has no page yet, so each page filters it here.
+ */
+export function teamHandOvers(work: TeamWork, items: readonly Artifact[]): Artifact[] {
+  return items
+    .filter((item) => item.kind === "document" && item.producedByAgentId !== null && work.team.agentIds.includes(item.producedByAgentId))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }

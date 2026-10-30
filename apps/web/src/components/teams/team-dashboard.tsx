@@ -3,18 +3,20 @@
 import { CircleAlert, Clock, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { BusinessFunction, Case } from "@hindsight-os/shared";
-import { Button, SectionLabel, StatTile } from "@hindsight-os/ui";
+import { Button, RelativeTime, SectionLabel, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { useRoutines } from "@/lib/api/routines";
-import { isReviewable, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { useArtifacts } from "@/lib/api/artifacts";
+import { isReviewable, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { teamHref } from "@/components/nav-items";
+import { artifactHref } from "@/components/tasks/artifact-entry";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
@@ -27,6 +29,7 @@ import { WorkTable } from "@/components/teams/work-table";
 
 const WAITING_ON_THE_DASHBOARD = 4;
 const PUBLISHED_ON_THE_DASHBOARD = 5;
+const HANDED_ON_THE_DASHBOARD = 5;
 
 /**
  * One team, top to bottom, as UX spec section 5.2 orders it.
@@ -45,6 +48,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const agents = useAgents(company.id);
   const routines = useRoutines(company.id);
   const media = useDeliverableMedia(company.id);
+  const handed = useArtifacts(company.id, {});
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
 
   if (isPending) {
@@ -87,6 +91,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const questionsShown = questions.slice(0, WAITING_ON_THE_DASHBOARD);
   const waitingShown = ordered.slice(0, Math.max(0, WAITING_ON_THE_DASHBOARD - questionsShown.length));
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
+  const handedOver = teamHandOvers(team, handed.data?.items ?? []);
   const teamRoutines = routines.data?.items ?? [];
   const stopped = stoppedAgents(team, agents.data ?? []);
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], routines.data?.items);
@@ -228,6 +233,25 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               <p className="text-[11px] text-muted-foreground">{t("galleryNote")}</p>
             </>
           )}
+        </section>
+      ) : null}
+
+      {handedOver.length > 0 ? (
+        <section className="flex flex-col gap-3">
+          <SectionLabel count={handedOver.length}>{t("handedOver")}</SectionLabel>
+          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+            {handedOver.slice(0, HANDED_ON_THE_DASHBOARD).map((artifact) => (
+              <li key={artifact.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <Link href={artifactHref(company.slug, artifact)} className="block truncate text-[13px] text-foreground hover:underline">
+                    {artifact.title}
+                  </Link>
+                  {artifact.producedByAgentName ? <div className="truncate text-[12px] text-muted-foreground">{artifact.producedByAgentName}</div> : null}
+                </div>
+                <RelativeTime at={artifact.createdAt} className="shrink-0 text-[12px] text-muted-foreground" />
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 

@@ -17,6 +17,7 @@ import {
   stagedFunction,
   teamIds,
   teamRoutes,
+  videoArtifact,
   waitingGroup,
   waitingItem,
   withTrait,
@@ -336,5 +337,35 @@ describe("TeamDashboard", () => {
     expect(rows).toHaveLength(2);
     expect(within(rows[0]!).getByText("Trellis Foods accounts payable")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("Nobody named")).toBeInTheDocument();
+  });
+});
+
+const handedDocument = (n: number, overrides: Parameters<typeof videoArtifact>[0] = {}) =>
+  videoArtifact({
+    id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f9${n}`,
+    kind: "document",
+    asset: null,
+    title: `Brief ${n}`,
+    taskIdentifier: `ACME-${20 + n}`,
+    producedByAgentId: ids.cmo,
+    producedByAgentName: "Cleo",
+    createdAt: `2026-10-2${n}T09:00:00.000Z`,
+    ...overrides,
+  });
+
+describe("TeamDashboard hand-overs", () => {
+  it("lists what the team handed over, newest first, and leaves out other teams", async () => {
+    render({ artifacts: [handedDocument(1), handedDocument(3), handedDocument(2), handedDocument(4, { title: "Not ours", producedByAgentId: ids.writer })] });
+    const section = (await screen.findByText("Handed over")).closest("section")!;
+    const links = await within(section).findAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["Brief 3", "Brief 2", "Brief 1"]);
+    expect(links[0]).toHaveAttribute("href", "/c/acme/tasks/ACME-23");
+    expect(within(section).queryByText("Not ours")).toBeNull();
+  });
+
+  it("leaves the section out when the team handed nothing over", async () => {
+    render({ artifacts: [] });
+    await screen.findByText("Published this week");
+    expect(screen.queryByText("Handed over")).toBeNull();
   });
 });

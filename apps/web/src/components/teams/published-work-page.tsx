@@ -5,7 +5,8 @@ import { Send } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Case } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
-import { useTeamWork } from "@/lib/team-work";
+import { useArtifacts } from "@/lib/api/artifacts";
+import { teamHandOvers, useTeamWork } from "@/lib/team-work";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -34,6 +35,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const t = useTranslations("publishedWork");
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const media = useDeliverableMedia(company.id);
+  const handed = useArtifacts(company.id, {});
   const [functionId, setFunctionId] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>("newest");
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
@@ -68,6 +70,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const chosen = functionId === null ? team.published : team.published.filter((item: Case) => item.businessFunctionId === functionId);
   const shown = [...chosen].sort((a, b) => (sort === "newest" ? publishedAt(b) - publishedAt(a) : publishedAt(a) - publishedAt(b)));
   const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
+  const handedOver = teamHandOvers(team, handed.data?.items ?? []);
 
   return (
     <PageContainer>
@@ -104,7 +107,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
       </div>
 
       {shown.length === 0 ? (
-        <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
+        <EmptyState icon={Send} title={t("nothingPublished")} description={handedOver.length > 0 ? t("handedOverNotPublished", { count: handedOver.length }) : t("nothingPublishedDetail")} />
       ) : /* Hundreds, all alike, are one row each. A gallery of cards is for work a person looks at one at a time. */
       shown.some((item: Case) => listsAsRows(functionOf(item.businessFunctionId))) ? (
         <WorkTable
