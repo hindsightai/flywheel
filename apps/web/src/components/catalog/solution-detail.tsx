@@ -84,8 +84,11 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
     if (next.length === 0) return;
     setChosen(next);
   };
-  const start = () =>
-    pick.mutate({ key: entry.key, input: { name: "", strategies: on, harness: runsOn } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
+  // The button waits until the organization in the path is known, so the pick always names it.
+  const start = () => {
+    if (!organization) return;
+    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
+  };
 
   return (
     <Shell>
@@ -198,7 +201,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-stretch gap-2">
-          <Button variant="gradient" size="lg" disabled={tally.agents === 0 || pick.isPending} onClick={start}>
+          <Button variant="gradient" size="lg" disabled={tally.agents === 0 || !organization || pick.isPending} onClick={start}>
             {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
             <ArrowRight aria-hidden />
           </Button>

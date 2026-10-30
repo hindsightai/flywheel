@@ -34,18 +34,18 @@ export function useSolution(key: string | null) {
  * already runs. Nothing here rewrites that sentence: `useErrorToast` shows the server's own words.
  */
 /**
- * Pick a solution.
+ * Pick a solution into one organization.
  *
- * It names no organization. The catalog is a page of its own and an install has one organization, so the
- * server finds it or makes it. Threading an id from the screen meant the button did nothing at all when there
- * was no organization: the request went to `/companies//solutions/...`, came back 404, and nobody was told.
+ * The catalog page carries the organization in its path, and the screen passes that organization's id here.
+ * The pick once went to `POST /solutions/{key}/start`, which names no organization and builds into the first
+ * one the install has. With two organizations, a team built from the second one's catalog landed in the first.
  */
 export function useStartSolution() {
   const client = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: ({ key, input }: { key: string; input: SolutionInstantiateInput }) =>
-      apiFetch(`/solutions/${encodeURIComponent(key)}/start`, { method: "POST", body: input, schema: SolutionInstantiated }),
+    mutationFn: ({ organizationId, key, input }: { organizationId: string; key: string; input: SolutionInstantiateInput }) =>
+      apiFetch(`/companies/${organizationId}/solutions/${encodeURIComponent(key)}/instantiate`, { method: "POST", body: input, schema: SolutionInstantiated }),
     // One call writes an organization, a team, a function, agents, routines and work items, so everything is stale.
     onSuccess: () => client.clear(),
     onError: (err) => toastError(err),

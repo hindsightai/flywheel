@@ -10,8 +10,7 @@ import { SolutionDetail } from "./solution-detail";
 const made = {
   teamId,
   businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac02",
-  // The response carries the slugs, so the screen routes without refetching a list. The organization slug is
-  // here because `start` makes one when the install has none.
+  // The response carries the slugs, so the screen routes without refetching a list.
   organizationSlug: "acme",
   teamSlug: "video-production",
   businessFunctionSlug: "generated-genius-ai",
@@ -45,7 +44,7 @@ const render = (key = "publish-a-daily-video", extra: Parameters<typeof catalogR
 
 /** The routes a pick needs: the call it makes, and the team list it reads on the way out. */
 const startRoutes = [
-  { method: "POST" as const, path: api("/solutions/publish-a-daily-video/start"), body: made },
+  { method: "POST" as const, path: api(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`), body: made },
   { path: api(`/companies/${ids.company}/teams`), body: { items: [team] } },
 ];
 
@@ -140,11 +139,12 @@ describe("SolutionDetail", () => {
     expect(screen.getByText("Keep at least one")).toBeInTheDocument();
   });
 
-  it("builds the team and goes to its setup queue", async () => {
+  /** The organization is the one in the path. A pick that named none built into the install's first organization. */
+  it("builds the team into the organization in the path and goes to its setup queue", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production/waiting"));
-    expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/solutions/publish-a-daily-video/start"))).toBe(true);
+    expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`))).toBe(true);
   });
 
   /** The pick carries the chosen set, so the server hires what the figure on the button promised. */
@@ -153,7 +153,7 @@ describe("SolutionDetail", () => {
     await userEvent.click(await screen.findByRole("switch", { name: "Include Long form" }));
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/start"));
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
     expect(pick?.body).toMatchObject({ name: "", strategies: ["shorts"] });
   });
 
@@ -195,7 +195,7 @@ describe("SolutionDetail", () => {
     await userEvent.click(within(model).getByRole("radio", { name: /sonnet/ }));
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/start"));
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
     expect(pick?.body).toMatchObject({ harness: { kind: "claude_local", model: "sonnet" } });
   });
 
@@ -204,7 +204,7 @@ describe("SolutionDetail", () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
-    expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/start"))?.body).toMatchObject({ harness: { kind: "claude_local", model: null } });
+    expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"))?.body).toMatchObject({ harness: { kind: "claude_local", model: null } });
   });
 
   /**
