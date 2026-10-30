@@ -71,6 +71,8 @@ export const CaseAnswer = z
     optionKey: Slug.optional(),
     /** The person did it. Needed by a `do` ask and ignored by a `decide` ask. */
     confirmed: z.boolean().optional(),
+    /** The person will not do it. The team carries on without it. A `do` ask only. */
+    declined: z.boolean().optional(),
     /** What the person wants on the record with the answer. */
     note: z.string().max(5000).default(""),
   })

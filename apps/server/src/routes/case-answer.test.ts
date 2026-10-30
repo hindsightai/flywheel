@@ -124,6 +124,21 @@ describe("answering a work item", () => {
     expect(confirmed.resolution).toBe("I verified it");
   });
 
+  /** The team carries on without it. The answer says so, and the function starts. */
+  it("takes a decline on a do, closes the work item as skipped, and starts the function", async () => {
+    const item = await doItem("Connect Slack");
+    const answered = await json<Case>("POST", `/cases/${item.id}/answer`, { declined: true, note: "We do not use Slack." });
+    expect(answered).toMatchObject({ status: "resolved", resolution: "Skipped. We do not use Slack." });
+    expect((await theFunction()).status).toBe("running");
+    const events = await json<CaseEventList>("GET", `/cases/${item.id}/events`);
+    expect(events.items.at(-1)).toMatchObject({ kind: "resolved", data: { answer: { verb: "do", declined: true } } });
+  });
+
+  it("refuses a decline on a decide", async () => {
+    const item = await decideItem();
+    expect((await ctx.request("POST", `${base()}/cases/${item.id}/answer`, { declined: true })).status).toBe(400);
+  });
+
   it("refuses an answer to a work item that asks nothing, and an answer to one already answered", async () => {
     const plain = await json<Case>("POST", "/cases", { title: "Read what this company already pays for", businessFunctionId: functionId });
     const nothing = await ctx.request("POST", `${base()}/cases/${plain.id}/answer`, { confirmed: true });

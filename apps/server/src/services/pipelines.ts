@@ -128,6 +128,7 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
   const note = input.note.trim();
   const say = (lead: string) => (note ? `${lead}. ${note}` : lead);
   if (ask.verb === "decide") {
+    if (input.declined) throw new ValidationError("A question cannot be declined. Answer it, or pick an option", { field: "declined" });
     /*
      * The person's own words are an answer.
      *
@@ -143,7 +144,10 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
     if (!chosen) throw new ValidationError("That is not one of the options this work item offers", { field: "optionKey", optionKey: input.optionKey });
     return { answer: { verb: "decide", optionKey: chosen.key, label: chosen.label, note }, resolution: say(chosen.label) };
   }
-  if (input.confirmed !== true) throw new ValidationError("Confirm that it is done", { field: "confirmed" });
+  if (input.declined === true) {
+    return { answer: { verb: "do", confirmed: false, declined: true, note }, resolution: note ? `Skipped. ${note}` : "Skipped." };
+  }
+  if (input.confirmed !== true) throw new ValidationError("Confirm that it is done, or decline it", { field: "confirmed" });
   // The person's words are the answer. The button label stands in only when they said nothing.
   return { answer: { verb: "do", confirmed: true, note }, resolution: note || ask.confirmLabel };
 }
