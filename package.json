@@ -24,13 +24,14 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "lint:tokens": "node scripts/check-design-tokens.mjs",
+    "lint:words": "node scripts/check-words.mjs",
     "test": "pnpm -r --if-present test",
     "test:scripts": "node --test \"scripts/**/*.test.mjs\" \"docker/**/*.test.mjs\"",
     "test:cli": "pnpm --filter hindsight-os test",
     "verify:install": "pnpm build && node scripts/verify-install.mjs",
     "build:web": "pnpm --filter @hindsight-os/web build",
   "build": "pnpm -r --if-present --filter '!hindsight-os' build && pnpm --filter hindsight-os build",
-    "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm test && pnpm test:scripts && pnpm build"
+    "check": "pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm lint:words && pnpm test && pnpm test:scripts && pnpm build"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",

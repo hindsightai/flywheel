@@ -1,0 +1,22 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { findBannedWords } from "./check-words.mjs";
+
+test("flags company in a string a person reads", () => {
+  const hits = findBannedWords({ shell: { createCompany: "Create company" } });
+  assert.deepEqual(hits, [{ path: "shell.createCompany", word: "company", text: "Create company" }]);
+});
+
+test("ignores a placeholder, which is a variable name and not a word", () => {
+  assert.deepEqual(findBannedWords({ nav: { back: "Back to {company}" } }), []);
+});
+
+test("flags the words the product is removing", () => {
+  const hits = findBannedWords({ a: { b: "Your Chief of Staff runs on it", c: "An objective", d: "A workstream" } });
+  assert.deepEqual(hits.map((h) => h.word), ["Chief of Staff", "objective", "workstream"]);
+});
+
+test("is case-insensitive and matches whole words only", () => {
+  assert.equal(findBannedWords({ a: "Companies" }).length, 1);
+  assert.equal(findBannedWords({ a: "accompany" }).length, 0);
+});
