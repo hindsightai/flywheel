@@ -615,6 +615,27 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       documentIds.push(row.id);
     }
 
+    /*
+     * The one document every function has whatever its solution declares.
+     *
+     * Every answer the person gives lands here, and every run of the function reads it. Before this the answer
+     * sat on the closed work item, and the Watcher asked for the competitors the person had already named.
+     */
+    const answers = await deps.documents.createWithin(
+      tx,
+      companyId,
+      {
+        ownerKind: "pipeline",
+        ownerId: pipeline.id,
+        key: "answers",
+        title: "What the person told the team",
+        body: "# What the person told the team\n\nEach answer the person gave, under the question that asked for it. Newest last.",
+        summary: `Started by ${solution.identity.name}`,
+      },
+      actor,
+    );
+    documentIds.push(answers.id);
+
     const caseIds: string[] = [];
     const taskIds: string[] = [];
     for (const { item, connection, ownerRole } of startingWork(solution, businessFunctionId, values)) {

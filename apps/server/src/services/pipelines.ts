@@ -65,6 +65,8 @@ export interface PipelineServiceDeps {
   log: Logger;
   /** The task service's own transactional create: a case's work is an ordinary task. */
   tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task> };
+  /** The function's answers document, written in the same transaction as the close. */
+  documents: { appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> };
   now?: () => Date;
 }
 
@@ -424,9 +426,30 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     const row = await loadCaseRow(companyId, caseId, tx);
     if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
     await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
+    await recordAnswerWithin(tx, companyId, row, resolution, actor);
     await record(tx, companyId, caseId, "resolved", { resolution }, actor);
     const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
     if (started) await record(tx, companyId, caseId, "note", { startedFunctionId: row.businessFunctionId }, actor);
+  }
+
+  /**
+   * The answer, into the function's answers document.
+   *
+   * A work item under no function, or a function whose pipeline has no such document (made before this),
+   * writes nothing. Nothing here may stop the close.
+   */
+  async function recordAnswerWithin(tx: Executor, companyId: string, row: CaseRow, resolution: string, actor: RequestActor | null): Promise<void> {
+    if (!row.businessFunctionId || !actor) return;
+    const fn = await findFunction(tx, companyId, row.businessFunctionId);
+    if (!fn?.pipelineId) return;
+    const [doc] = await tx
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, fn.pipelineId), eq(documents.key, "answers")))
+      .limit(1);
+    if (!doc) return;
+    const stamp = now().toISOString().slice(0, 16).replace("T", " ");
+    await deps.documents.appendWithin(tx, companyId, doc.id, `## ${row.title}\n${resolution}\n\n_Answered ${stamp} UTC_`, `Answered: ${row.title}`, actor);
   }
 
   /**
@@ -1081,6 +1104,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         // P4.3: the answer clears the wait as well. Nobody holds a work item that has its answer.
         // The ask stays: it is what the work item asked, and the screen reads it to say what was answered.
         await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
+        await recordAnswerWithin(tx, companyId, row, resolution, actor);
         const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
         await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(started ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
       });

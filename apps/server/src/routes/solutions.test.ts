@@ -54,7 +54,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(res.status).toBe(201);
     expect(body.agentIds).toHaveLength(5);
     expect(body.routineIds).toHaveLength(7);
-    expect(body.documentIds).toHaveLength(4);
+    expect(body.documentIds).toHaveLength(5);
     // Two the person owes, and two the team starts on its own.
     expect(body.caseIds).toHaveLength(4);
     expect(typeof body.teamId).toBe("string");

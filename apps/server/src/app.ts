@@ -518,7 +518,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Cases, and the pipelines they move through. A case's work is an ordinary task, so this is built on the
   // task service the same way routines are. Built before the account asks: an ask can carry a connect work
   // item, and the answer that connects the account closes that work item on the same transaction.
-  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks });
+  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks, documents });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });

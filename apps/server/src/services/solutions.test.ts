@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, businessFunctions, caseTaskLinks, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
-import { RUN_A_YOUTUBE_CHANNEL, slugify, type SolutionInstantiated } from "@hindsight-os/shared";
+import { CaseAnswer, RUN_A_YOUTUBE_CHANNEL, slugify, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
@@ -86,7 +86,7 @@ describe("picking a solution", () => {
     expect(made.agentIds).toHaveLength(5);
     expect(made.routineIds).toHaveLength(7);
     expect(made.caseIds).toHaveLength(4);
-    expect(made.documentIds).toHaveLength(4);
+    expect(made.documentIds).toHaveLength(5);
   });
 
   /**
@@ -249,9 +249,9 @@ describe("picking a solution", () => {
     expect(owners).toEqual(new Set(["Generated Genius AI Producer", "Generated Genius AI Researcher", "Generated Genius AI Publisher"]));
   });
 
-  it("keeps four documents on the function's own pipeline, each with its starting template", async () => {
+  it("keeps the four declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
     const rows = await ctx.db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerId, made.pipelineId)));
-    expect(rows.map((row) => row.key).sort()).toEqual(["channel-changes", "direction", "release-record", "targets"]);
+    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "direction", "release-record", "targets"]);
     for (const row of rows) expect(row.ownerKind).toBe("pipeline");
     const detail = await ctx.services.documents.get(companyId, made.documentIds[0]!);
     expect(detail.currentRevision.revisionNumber).toBe(1);
@@ -401,7 +401,7 @@ describe("a case solution beside the video one", () => {
     expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, cases: 10 });
     expect(cash.agentIds).toHaveLength(2);
     expect(cash.routineIds).toHaveLength(4);
-    expect(cash.documentIds).toHaveLength(3);
+    expect(cash.documentIds).toHaveLength(4);
     // One ask, four connector slots and one piece of work that needs nobody's answer.
     expect(cash.caseIds).toHaveLength(6);
   });
@@ -503,18 +503,18 @@ describe("a case solution beside the video one", () => {
  * solution shows here as the figure that moved.
  */
 const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; stops: number; stages: number; types: number }][] = [
-  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 8, measures: 3, stops: 2, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 2, skills: 10, measures: 3, stops: 3, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 3, skills: 10, measures: 3, stops: 2, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 3, skills: 10, measures: 3, stops: 3, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 2, skills: 8, measures: 4, stops: 2, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 2, skills: 9, measures: 4, stops: 3, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 3, skills: 9, measures: 4, stops: 4, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 3, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 2, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 3, routines: 4, cases: 5, documents: 3, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 3, skills: 9, measures: 3, stops: 3, stages: 6, types: 2 }],
+  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, stops: 2, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 10, measures: 3, stops: 3, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 4, skills: 10, measures: 3, stops: 2, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, stops: 3, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 8, measures: 4, stops: 2, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 4, stops: 3, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, stops: 4, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, stops: 3, stages: 6, types: 2 }],
 ];
 
 /**
@@ -674,6 +674,23 @@ describe("the team starts working", () => {
     for (const name of ["Comment replies", "Daily report", "Daily start", "Studio reading"]) expect(due.has(name), name).toBe(true);
     // Every routine the function owns, and nothing else: the catch-up never touches another function's work.
     expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
+  });
+
+  it("gives the function an answers document, with nothing in it yet", async () => {
+    const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
+    const answers = docs.find((doc) => doc.key === "answers");
+    expect(answers).toBeDefined();
+    expect(answers?.title).toBe("What the person told the team");
+  });
+
+  it("writes each answer into the answers document, under the question it answers", async () => {
+    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
+    const question = open.find((row) => row.asks !== null && (row.asks as { verb: string }).verb === "decide")!;
+    await ctx.services.pipelines.answer(companyId, question.id, CaseAnswer.parse({ note: "Business history, one minute each." }), { kind: "user", id: operatorId });
+    const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
+    const detail = await ctx.services.documents.get(companyId, docs.find((doc) => doc.key === "answers")!.id);
+    expect(detail.currentRevision.body).toContain("## What should this channel be about?");
+    expect(detail.currentRevision.body).toContain("Business history, one minute each.");
   });
 
   /** A function still setting up has answered nothing, so nothing is pulled forward. */
