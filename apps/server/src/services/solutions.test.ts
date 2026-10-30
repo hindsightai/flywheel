@@ -190,6 +190,24 @@ describe("picking a solution", () => {
     expect(config("GG Researcher")).toMatchObject({ model: "haiku", effort: "medium" });
   });
 
+  /**
+   * Codex lists its models and none is the solution's opus or sonnet. The setup screen tells the person every
+   * role runs the harness default, so each hire carries that model and the CLI does not fall to its own.
+   */
+  it("hires on the harness default when the harness cannot run the role's model and nobody picked one", async () => {
+    await ctx.reset();
+    companyId = (await createCompany(ctx)).id;
+    await ctx.services.solutions.instantiate(
+      companyId,
+      "run-a-youtube-channel",
+      { name: "GG", variables: { team_name: "Media Network", handle: "@gg", subject: "how things work", format: "mostly Shorts", goal: "monetization" }, harness: { kind: "codex_local", model: null } },
+      { kind: "user", id: operatorId },
+    );
+    const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.harness?.config).toMatchObject({ model: "gpt-5.6-terra" });
+  });
+
   it("fills the holes in the charter, and keeps the shared working rules", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Generated Genius AI Producer")));
     expect(producer?.charter).toContain("Generated Genius AI Producer of Media Network");

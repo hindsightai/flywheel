@@ -597,9 +597,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
     harnessModels: async (kind) => {
       const adapter = registry.get(kind);
-      if (!adapter?.listModels) return [];
+      if (!adapter?.listModels) return { ids: [], defaultModel: adapter?.defaultModel ?? null };
       const models = await adapter.listModels({}).catch(() => []);
-      return models.map((m) => m.id);
+      // The same default the registry reports to the setup screen.
+      return { ids: models.map((m) => m.id), defaultModel: adapter.defaultModel ?? models[0]?.id ?? null };
     },
   });
   /**

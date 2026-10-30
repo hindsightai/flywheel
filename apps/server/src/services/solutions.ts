@@ -51,6 +51,12 @@ import type { TaskService } from "./tasks";
 import { modelForHire } from "./harness-model";
 import { ANY_CHANGE, FIRST_MESSAGE, type StopService } from "./stops";
 
+/** What a harness can run, read once before the pick opens its transaction. */
+export interface HarnessModels {
+  ids: readonly string[];
+  defaultModel: string | null;
+}
+
 export interface SolutionServiceDeps {
   db: Database;
   log: Logger;
@@ -73,8 +79,11 @@ export interface SolutionServiceDeps {
   stops: Pick<StopService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
-  /** The model ids a harness lists, or [] when it lists none. The pick drops a role's model the harness cannot run. */
-  harnessModels: (kind: string) => Promise<readonly string[]>;
+  /**
+   * The model ids a harness lists, or [] when it lists none, and the model it runs by default. A role's model the
+   * harness cannot run gives way to that default.
+   */
+  harnessModels: (kind: string) => Promise<HarnessModels>;
 }
 
 /**
@@ -437,7 +446,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     input: PickInput,
     actor: RequestActor,
     harness: AgentHarness,
-    known: readonly string[],
+    known: HarnessModels,
   ): Promise<SolutionInstantiated> {
     // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs, the case
     // identifiers and the pipeline's case counter are all read and bumped under this one lock.
@@ -476,7 +485,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * harness, and one model for the whole team when they want one. Effort is never overridden: it is the job's.
      */
     const harnessFor = (hire: Hire) => {
-      const model = modelForHire({ picked: input.harness?.model, role: hire.model, known });
+      const model = modelForHire({ picked: input.harness?.model, role: hire.model, known: known.ids, fallback: known.defaultModel });
       return { kind: harness.kind, config: { ...harness.config, ...(model ? { model } : {}), effort: hire.role.effort } };
     };
 
