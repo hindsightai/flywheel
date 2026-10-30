@@ -280,6 +280,14 @@ describe("the working rules a run is given", () => {
     // One copy, not two.
     expect(prompt.split("## How you work")).toHaveLength(2);
   });
+
+  it("names the business function, its work item, and where its documents are", () => {
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", pipelineId: "01a1-pipe", caseIdentifier: "CASE-5", caseId: "01a1-case" } });
+    expect(built.prompt).toContain("## Your business function");
+    expect(built.prompt).toContain("Watch competitors");
+    expect(built.prompt).toContain("CASE-5");
+    expect(built.prompt).toContain('list_documents with ownerKind "pipeline" and ownerId 01a1-pipe');
+  });
 });
 
 /**

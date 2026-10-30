@@ -10,6 +10,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
+import { functionOfTask } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, upsertSession } from "../repos/sessions";
@@ -265,10 +266,17 @@ export function createExecutor(deps: ExecutorDeps) {
       else thread.push(entry);
     }
     const documents = [];
+    const fn = task ? await functionOfTask(db, run.companyId, task.id) : null;
     if (task) {
-      for (const d of await listDocumentsByOwner(db, run.companyId, "task", task.id)) {
-        const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
-        if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
+      // The task's own documents, then the function's. The function's answers document is the one that
+      // carries what the person said, and it was never read before this.
+      const owners: Array<["task" | "pipeline", string]> = [["task", task.id]];
+      if (fn?.pipelineId) owners.push(["pipeline", fn.pipelineId]);
+      for (const [kind, id] of owners) {
+        for (const d of await listDocumentsByOwner(db, run.companyId, kind, id)) {
+          const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
+          if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
+        }
       }
     }
     const answers: AnsweredInteraction[] = [];
@@ -329,6 +337,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
       documents,
+      businessFunction: fn ? { name: fn.functionName, pipelineId: fn.pipelineId, caseId: fn.caseId, caseIdentifier: fn.caseIdentifier } : null,
       skills,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,

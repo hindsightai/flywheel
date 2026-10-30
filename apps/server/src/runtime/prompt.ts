@@ -41,6 +41,13 @@ export interface PromptInput {
    * any wake the supervisor made carries `supervisorInstructions`, which the woken agent reads at the top.
    */
   wakePayload?: Record<string, unknown> | undefined;
+  /**
+   * The function this run works for, when it works for one.
+   *
+   * The documents the person and the team wrote for the function ride in `documents`. This names the function,
+   * the work item the task does, and where to read more, so the agent never has to guess a UUID.
+   */
+  businessFunction?: { name: string; pipelineId: string | null; caseId: string | null; caseIdentifier: string | null } | null | undefined;
 }
 
 export interface BuiltPrompt {
@@ -213,6 +220,13 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
     if (t.description.trim()) lines.push("", "Description:", fence(t.description));
+    const fn = input.businessFunction;
+    if (fn) {
+      lines.push("", "## Your business function", `- Name: ${JSON.stringify(fn.name)}`);
+      if (fn.caseIdentifier && fn.caseId) lines.push(`- This task does work item ${fn.caseIdentifier}. Read it with read_case_context, caseId ${fn.caseId}.`);
+      lines.push('- What the person told the team, and the team\'s own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.');
+      if (fn.pipelineId) lines.push(`- More documents: list_documents with ownerKind "pipeline" and ownerId ${fn.pipelineId}.`);
+    }
     if (t.parent) lines.push("", "## Parent", `${t.parent.identifier}: ${JSON.stringify(t.parent.title)}`);
     if (t.children.length > 0) {
       lines.push("", "## Subtasks");
