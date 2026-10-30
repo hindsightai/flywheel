@@ -29,7 +29,12 @@ const mockPlural = (template: string, values: Record<string, string | number>): 
     return chosen.replace(/#/g, String(count));
   });
 
-/** `{both, select, yes { and } other {}}`: the arm named by the value, or `other`. Same reason as `mockPlural`. */
+/**
+ * `{both, select, yes { and } other {}}`: the arm named by the value, or `other`. Same reason as `mockPlural`.
+ *
+ * It runs after `mockPlural`, and neither arm pattern allows a brace inside an arm. So a select nested in a
+ * plural arm, or a plural in a select arm, renders raw. Every message that uses select is flat; `setupNeeds` is.
+ */
 const mockSelect = (template: string, values: Record<string, string | number>): string =>
   template.replace(/\{(\w+),\s*select\s*,\s*((?:\w+\s*\{[^{}]*\}\s*)+)\}/g, (whole, name: string, arms: string) => {
     const value = values[name];

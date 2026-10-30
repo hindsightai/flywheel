@@ -125,6 +125,15 @@ describe("CatalogPage", () => {
     expect(useRouter().push).toHaveBeenCalledWith("/catalog/acme");
   });
 
+  /** An empty box over an empty category read "Nothing matches .", and offered to clear a box with nothing in it. */
+  it("says a category is empty without naming a search", async () => {
+    globalThis.__hosTestSearch = "category=research";
+    render();
+    expect(await screen.findByText("Nothing in this category yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    expect(screen.getByRole("button", { name: "See every solution" })).toBeInTheDocument();
+  });
+
   it("clears only the box on Clear search", async () => {
     render();
     await screen.findByRole("heading", { name: "Collect the money" });

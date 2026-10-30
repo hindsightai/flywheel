@@ -4,12 +4,11 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { LayoutGrid } from "lucide-react";
-import { SOLUTION_CATEGORIES, type BusinessFunction, type SolutionSummary } from "@hindsight-os/shared";
+import { SOLUTION_CATEGORIES, type SolutionSummary } from "@hindsight-os/shared";
 import { Button, cn, Input } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolutions } from "@/lib/api/solutions";
-import { useBusinessFunctions } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
@@ -37,7 +36,6 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
   const solutions = useSolutions();
   // The organization in the path. Reading "the first one" answered about the wrong organization.
   const organization = organizations.data?.find((row) => row.slug === organizationSlug) ?? null;
-  const functions = useBusinessFunctions(organization?.id ?? "");
 
   const body = () => {
     if (solutions.isPending || organizations.isPending) return <CardSkeleton />;
@@ -68,11 +66,13 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         ) : shown.length === 0 ? (
           /* A miss offers a way out. A sentence alone left the person with a filtered page and no next step. */
           <div className="flex flex-col items-center gap-4 rounded-lg border border-border bg-card px-6 py-10 text-center shadow-sm">
-            <p className="text-[13.5px] text-muted-foreground">{t("nothingMatches", { query: query.trim() })}</p>
+            <p className="text-[13.5px] text-muted-foreground">{query.trim() ? t("nothingMatches", { query: query.trim() }) : t("nothingInCategory")}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => setQuery("")}>
-                {t("clearSearch")}
-              </Button>
+              {query.trim() ? (
+                <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+                  {t("clearSearch")}
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 size="sm"

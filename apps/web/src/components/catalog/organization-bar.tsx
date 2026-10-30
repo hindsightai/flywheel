@@ -12,9 +12,10 @@ import { companyHref } from "@/components/nav-items";
  */
 export function OrganizationBar({ organization }: { organization: { name: string; slug: string } | null }) {
   const t = useTranslations("catalog");
-  if (!organization) return null;
+  // The bar keeps its height while the organizations load, so the page under it does not shift when it fills.
+  if (!organization) return <div aria-hidden className="h-[18px]" />;
   return (
-    <div className="flex items-center justify-between gap-4 text-[12px] text-muted-foreground">
+    <div className="flex h-[18px] items-center justify-between gap-4 text-[12px] text-muted-foreground">
       <span>{t("buildingIn", { name: organization.name })}</span>
       <Link href={companyHref(organization.slug, "")} className="hover:text-foreground">
         {t("backTo", { name: organization.name })}

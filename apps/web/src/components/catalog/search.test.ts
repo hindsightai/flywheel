@@ -15,6 +15,13 @@ describe("catalog search", () => {
     expect(matches("youtube", item)).toBe(false);
   });
 
+  /** The stem of a plural can be shorter than the singular a person types: "opportunit" against "opportunity". */
+  it("finds a singular from the plural the catalog carries", () => {
+    expect(matches("opportunity", { name: "Look for investment opportunities", oneLine: "Reads the sources and writes a memo.", category: "research" })).toBe(true);
+    expect(matches("employee", { name: "Onboard new employees", oneLine: "Gets the accounts and the meetings ready.", category: "people" })).toBe(true);
+    expect(matches("invoice", { name: "Send invoices and collect payment", oneLine: "Chases every closed deal.", category: "finance" })).toBe(true);
+  });
+
   it("matches everything when nothing is typed", () => {
     expect(matches("  ", { name: "Grow organic traffic", oneLine: "", category: "marketing" })).toBe(true);
   });

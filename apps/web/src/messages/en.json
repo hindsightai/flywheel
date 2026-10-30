@@ -3630,6 +3630,7 @@
     "eyebrow": "Automation catalog",
     "searchPlaceholder": "Search solutions",
     "nothingMatches": "Nothing matches {query}.",
+    "nothingInCategory": "Nothing in this category yet.",
     "clearSearch": "Clear search",
     "seeEvery": "See every solution",
     "kpi": "KPI",
