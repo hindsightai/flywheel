@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { stageIds } from "@/components/cases/test-fixtures";
 import { api, company, ids, me } from "@/test/fixtures";
-import { mockFetch, type MockRoute } from "@/test/mock-fetch";
+import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { businessFunction, deliverable, outputTaskId, routineRun, stagedFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "./task-board-page";
@@ -16,6 +16,21 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}, more: MockRoute[] 
 
 /** An open work item. `workProduct` is open already, so this names what the board is about. */
 const open = workProduct;
+
+/** The drag payload a browser would carry: the card's id under the board's own type. */
+const transfer = (id: string) => ({ setData: () => {}, getData: () => id, types: ["application/x-hos-case"], effectAllowed: "move", dropEffect: "move" });
+
+/** An item in Triage that the pipeline lets move to Working. */
+const inTriage = () => open({ stageId: stageIds.triage, stageName: "Triage", nextStages: [{ stageId: stageIds.working, stageName: "Working" }] });
+
+const dropOn = async (region: string) => {
+  const card = await screen.findByTestId("board-card");
+  const target = screen.getByRole("region", { name: region });
+  const dataTransfer = transfer(workProduct().id);
+  fireEvent.dragStart(card, { dataTransfer });
+  fireEvent.dragOver(target, { dataTransfer });
+  fireEvent.drop(target, { dataTransfer });
+};
 
 const blockedLink = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "blocked", role: "work", assignee: { kind: "agent", id: ids.cmo }, blocked: { code: "agent_blocked", params: { detail: "No competitors named." } } } as const;
 
@@ -80,30 +95,40 @@ describe("TaskBoardPage", () => {
   it("puts the agent's face on a card, and the sentence it stopped on", async () => {
     render({ cases: [open({ stageId: stageIds.working, stageName: "Working", tasks: [blockedLink] })] });
     const card = await screen.findByTestId("board-card");
-    expect(within(card).getByRole("img", { name: "Casey Morgan" })).toBeInTheDocument();
+    // The name arrives with the agents list, a tick after the card.
+    expect(await within(card).findByRole("img", { name: "Casey Morgan" })).toBeInTheDocument();
     expect(within(card).getByText("No competitors named.")).toBeInTheDocument();
   });
 
   it("moves a card to the next stage on drop, through the transition the pipeline allows", async () => {
-    const item = open({ stageId: stageIds.triage, stageName: "Triage", nextStages: [{ stageId: stageIds.working, stageName: "Working" }] });
+    const item = inTriage();
     const { calls } = render({ cases: [item] }, [{ method: "POST", path: api(`/companies/${ids.company}/cases/${item.id}/transition`), body: open({ stageId: stageIds.working, stageName: "Working" }) }]);
-    const card = await screen.findByTestId("board-card");
-    const target = screen.getByRole("region", { name: "Working" });
-    fireEvent.dragStart(card, { dataTransfer: { setData: () => {}, effectAllowed: "move" } });
-    fireEvent.dragOver(target, { dataTransfer: { types: ["application/x-hos-case"], dropEffect: "move" } });
-    fireEvent.drop(target, { dataTransfer: { getData: () => item.id } });
+    await dropOn("Working");
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/cases/${item.id}/transition`))).toBe(true));
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({ toStageId: stageIds.working, note: "" });
   });
 
+  /** The list is refetched after a move, and the card must not jump back while the old list is still on screen. */
+  it("keeps a dropped card in its new column until the list agrees", async () => {
+    const item = inTriage();
+    const { calls } = render({ cases: [item] }, [{ method: "POST", path: api(`/companies/${ids.company}/cases/${item.id}/transition`), body: open({ stageId: stageIds.working, stageName: "Working" }) }]);
+    await dropOn("Working");
+    // The refetch is the second read of the list. The mock still answers Triage, so the list has not caught up.
+    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.endsWith("/cases?status=all")).length).toBeGreaterThan(1));
+    expect(within(screen.getByRole("region", { name: "Working" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
+  });
+
+  it("puts a card back when the move fails", async () => {
+    const item = inTriage();
+    render({ cases: [item] }, [{ method: "POST", path: api(`/companies/${ids.company}/cases/${item.id}/transition`), status: 500, body: apiError("internal", "The move failed.") }]);
+    await dropOn("Working");
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Triage" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument());
+  });
+
   /** The pipeline draws the moves. A drop on a stage the item may not go to does nothing. */
   it("refuses a drop on a stage the pipeline does not allow", async () => {
-    const item = open({ stageId: stageIds.triage, stageName: "Triage", nextStages: [{ stageId: stageIds.working, stageName: "Working" }] });
-    const { calls } = render({ cases: [item] });
-    const card = await screen.findByTestId("board-card");
-    const target = screen.getByRole("region", { name: "Done" });
-    fireEvent.dragStart(card, { dataTransfer: { setData: () => {}, effectAllowed: "move" } });
-    fireEvent.drop(target, { dataTransfer: { getData: () => item.id } });
+    const { calls } = render({ cases: [inTriage()] });
+    await dropOn("Done");
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 

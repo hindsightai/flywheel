@@ -85,8 +85,8 @@ const SETUP_LANES: ReadonlyArray<{ key: CardState; tone: BoardLane["tone"] }> = 
  * stage of `steady-state.html#board`, with what the person owes in a first column so a stage never buries it.
  * A stage lane carries the stage's name; every other lane has none, and the screen names it from its key.
  */
-export function boardLanes(input: { status: BusinessFunctionStatus; stages: readonly PipelineStage[]; items: readonly Case[] }): BoardLane[] {
-  const cards = input.items.map(cardOf);
+export function boardLanes(input: { status: BusinessFunctionStatus; stages: readonly PipelineStage[]; cards: readonly BoardCard[] }): BoardLane[] {
+  const { cards } = input;
   if (input.status === "setting_up") {
     return SETUP_LANES.map(({ key, tone }) => ({
       key,
@@ -105,7 +105,7 @@ export function boardLanes(input: { status: BusinessFunctionStatus; stages: read
   if (unstaged.length > 0) lanes.push({ key: NO_STAGE, name: null, tone: "stage", stageId: null, cards: unstaged });
   for (const stage of [...input.stages].sort((a, b) => a.position - b.position)) {
     const mine = staged.filter((card) => card.stageId === stage.id);
-    lanes.push({ key: stage.id, name: stage.name, tone: stage.isTerminal ? "terminal" : mine.some((card) => card.state === "blocked") ? "blocked" : "stage", stageId: stage.id, cards: mine });
+    lanes.push({ key: stage.id, name: stage.name, tone: stage.isTerminal ? "terminal" : "stage", stageId: stage.id, cards: mine });
   }
   return lanes;
 }

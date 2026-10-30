@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { Columns3 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, BusinessFunction, Case, PipelineStage, Routine, RoutineRun } from "@hindsight-os/shared";
+import type { Actor, BusinessFunction, Case, PipelineStage, Routine, RoutineRun } from "@hindsight-os/shared";
 import { cn, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useAgents } from "@/lib/api/agents";
 import { usePipelines, useTransitionCase } from "@/lib/api/cases";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { formatTime } from "@/lib/format";
@@ -46,7 +45,6 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const t = useTranslations("taskBoard");
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const pipelines = usePipelines(company.id);
-  const agents = useAgents(company.id);
   const [functionId, setFunctionId] = useState<string | null>(null);
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [grouped, setGrouped] = useState(false);
@@ -80,9 +78,9 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
 
   // A function that sets up has the four lanes. A function that runs has a board only once it has stages.
   const withBoard = team.functions.filter((fn) => fn.status === "setting_up" || fn.pipelineId !== null);
+  // A function that sets up comes first: its four lanes are what a new team looks at first.
   const chosen = withBoard.find((fn) => fn.id === functionId) ?? withBoard.find((fn) => fn.status === "setting_up") ?? withBoard[0] ?? null;
   const pipeline = chosen?.pipelineId ? (pipelines.data?.items.find((entry) => entry.id === chosen.pipelineId) ?? null) : null;
-  const teamAgents = (agents.data ?? []).filter((agent) => team.team.agentIds.includes(agent.id));
 
   return (
     <PageContainer>
@@ -126,7 +124,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
           stages={pipeline?.stages ?? []}
           items={team.items}
           types={types}
-          agents={teamAgents}
+          agentIds={team.team.agentIds}
           filter={filter}
           onFilter={setFilter}
           grouped={grouped}
@@ -138,20 +136,20 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   );
 }
 
-/** Does this work item pass the chip the person pressed? */
-function passes(item: Case, filter: BoardFilter, types: TypeIndex): boolean {
-  if (filter === "waiting") return item.asks !== null;
-  if (filter === "deliverables") return isDeliverable(item, types);
-  if (filter === "products") return !isDeliverable(item, types);
-  if (filter === "blocked") return item.blockers.length > 0 || cardOf(item).state === "blocked";
+/** Does this card pass the chip the person pressed? */
+function passes(card: BoardCard, filter: BoardFilter, types: TypeIndex): boolean {
+  if (filter === "waiting") return card.state === "waiting";
+  if (filter === "deliverables") return isDeliverable(card.item, types);
+  if (filter === "products") return !isDeliverable(card.item, types);
+  if (filter === "blocked") return card.item.blockers.length > 0 || card.state === "blocked";
   return true;
 }
 
-/** One lane per agent on the team, then any other agent a card names, then nobody. */
-function agentLanes(cards: readonly BoardCard[], agents: readonly Agent[], nobody: string): BoardLane[] {
-  const named = new Map(agents.map((agent) => [agent.id, agent.name]));
-  for (const card of cards) if (card.agentId !== null && !named.has(card.agentId)) named.set(card.agentId, card.agentId);
-  const lanes: BoardLane[] = [...named].map(([id, name]) => ({ key: id, name, tone: "agent", stageId: null, cards: cards.filter((card) => card.agentId === id) }));
+/** One lane per agent on the team, in the team's order, then any other agent a card names, then nobody. */
+function agentLanes(cards: readonly BoardCard[], agentIds: readonly string[], label: (actor: Actor) => string | null, nobody: string): BoardLane[] {
+  const ids = [...agentIds];
+  for (const card of cards) if (card.agentId !== null && !ids.includes(card.agentId)) ids.push(card.agentId);
+  const lanes: BoardLane[] = ids.map((id) => ({ key: id, name: label({ kind: "agent", id }) ?? id, tone: "agent", stageId: null, cards: cards.filter((card) => card.agentId === id) }));
   lanes.push({ key: "nobody", name: nobody, tone: "stage", stageId: null, cards: cards.filter((card) => card.agentId === null) });
   return lanes;
 }
@@ -162,7 +160,7 @@ function Board({
   stages,
   items,
   types,
-  agents,
+  agentIds,
   filter,
   onFilter,
   grouped,
@@ -172,27 +170,38 @@ function Board({
   stages: readonly PipelineStage[];
   items: readonly Case[];
   types: TypeIndex;
-  agents: readonly Agent[];
+  agentIds: readonly string[];
   filter: BoardFilter;
   onFilter: (next: BoardFilter) => void;
   grouped: boolean;
 }) {
   const t = useTranslations("taskBoard");
+  const label = useActorLabel(company.id);
   const transition = useTransitionCase(company.id);
-  // A drop shows at once. The entry clears when the move fails; a successful move refetches the list.
+  // A drop shows at once. The entry clears when the list comes back agreeing, or when the move fails.
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
 
+  useEffect(() => {
+    setMoved((current) => {
+      const next = Object.fromEntries(Object.entries(current).filter(([id, stageId]) => items.some((item) => item.id === id && item.stageId !== stageId)));
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [items]);
+
   // The setup lanes hold settled work too. A running board holds only what is open.
   const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id && (fn.status === "setting_up" || item.status === "open")), [items, fn.id, fn.status]);
-  const shown = useMemo(() => mine.filter((item) => passes(item, filter, types)).map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]! } : item)), [mine, filter, types, moved]);
-  const lanes = useMemo(() => (grouped ? agentLanes(shown.map(cardOf), agents, t("nobody")) : boardLanes({ status: fn.status, stages, items: shown })), [grouped, shown, agents, t, fn.status, stages]);
-  const cards = useMemo(() => new Map(lanes.flatMap((lane) => lane.cards).map((card) => [card.id, card])), [lanes]);
+  // A moved item loses its next stages: the ones it carries belong to the stage it left. A second drag waits for the refetch.
+  const placed = useMemo(() => mine.map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]!, nextStages: [] } : item)), [mine, moved]);
+  const cards = useMemo(() => placed.map(cardOf), [placed]);
+  const shown = useMemo(() => cards.filter((card) => passes(card, filter, types)), [cards, filter, types]);
+  const lanes = useMemo(() => (grouped ? agentLanes(shown, agentIds, label, t("nobody")) : boardLanes({ status: fn.status, stages, cards: shown })), [grouped, shown, agentIds, label, t, fn.status, stages]);
+  const byId = useMemo(() => new Map(shown.map((card) => [card.id, card])), [shown]);
 
   /** A lane takes a card only when it is a stage, and the pipeline draws a move from the card's stage to it. */
   const accepts = (lane: BoardLane, cardId: string | null): boolean =>
-    lane.stageId !== null && cardId !== null && (cards.get(cardId)?.item.nextStages.some((next) => next.stageId === lane.stageId) ?? false);
+    lane.stageId !== null && cardId !== null && (byId.get(cardId)?.item.nextStages.some((next) => next.stageId === lane.stageId) ?? false);
 
   const dragOver = (lane: BoardLane) => (event: DragEvent) => {
     if (!dragging && !event.dataTransfer.types.includes(DRAG_TYPE)) return;
@@ -209,15 +218,14 @@ function Board({
     const toStageId = lane.stageId;
     if (!cardId || !toStageId || !accepts(lane, cardId)) return;
     setMoved((current) => ({ ...current, [cardId]: toStageId }));
-    const forget = () => setMoved((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== cardId)));
-    transition.mutate({ caseId: cardId, toStageId }, { onSuccess: forget, onError: forget });
+    transition.mutate({ caseId: cardId, toStageId }, { onError: () => setMoved((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== cardId))) });
   };
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByState")}>
         {FILTERS.map((key) => (
-          <Chip key={key} active={filter === key} onClick={() => onFilter(key)} label={t(`filter.${key}`)} count={mine.filter((item) => passes(item, key, types)).length} />
+          <Chip key={key} active={filter === key} onClick={() => onFilter(key)} label={t(`filter.${key}`)} count={cards.filter((card) => passes(card, key, types)).length} />
         ))}
       </div>
 
@@ -264,10 +272,10 @@ function Board({
   );
 }
 
-/** The column's dot. Amber for what a person owes, red for a stall, green at the end of the line, blue while work moves. */
+/** The column's dot, as the mocks draw it. Amber for what a person owes, faint for a stall, green at the end, blue while work moves. */
 const DOT: Record<BoardLane["tone"], string> = {
   waiting: "bg-warning",
-  blocked: "bg-danger",
+  blocked: "bg-muted-foreground/50",
   agent: "bg-primary",
   stage: "bg-primary",
   settled: "bg-success",
@@ -360,6 +368,7 @@ function WorkCard({
             {blocker ? <Tag tone="blocked">{blocker.cause}</Tag> : null}
           </span>
         ) : null}
+        {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
         {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger">{card.stall}</span> : null}
         <span className="flex items-center gap-2">
           {card.agentId && agentName ? (
