@@ -33,7 +33,7 @@ import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "
 import type { AppEnv } from "../env";
 import type { PipelineService } from "../services/pipelines";
 import type { StopService } from "../services/stops";
-import { CompanyIdParam, CompanyScopedIdParam } from "./params";
+import { CaseIdentifier, CompanyIdParam, CompanyScopedCaseParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface PipelineRouteDeps {
@@ -52,9 +52,10 @@ const illegal = errorResponse("Not a move this pipeline allows");
 const conflict = errorResponse("Already done, or taken");
 
 const StageParam = z.object({ companyId: z.uuid(), id: z.uuid(), stageId: z.uuid() });
-const CaseTaskParam = z.object({ companyId: z.uuid(), id: z.uuid(), taskId: z.uuid() });
-const BlockerParam = z.object({ companyId: z.uuid(), id: z.uuid(), blockerId: z.uuid() });
-const ExecutionParam = z.object({ companyId: z.uuid(), id: z.uuid(), executionId: z.uuid() });
+const CaseSlot = z.union([z.uuid(), CaseIdentifier]);
+const CaseTaskParam = z.object({ companyId: z.uuid(), id: CaseSlot, taskId: z.uuid() });
+const BlockerParam = z.object({ companyId: z.uuid(), id: CaseSlot, blockerId: z.uuid() });
+const ExecutionParam = z.object({ companyId: z.uuid(), id: CaseSlot, executionId: z.uuid() });
 
 const r = {
   // pipelines
@@ -82,14 +83,14 @@ const r = {
     responses: { 200: json("Cases", CaseList), 404: notFound },
   }),
   createCase: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases", tags, summary: "File a case, with or without a pipeline", request: { params: CompanyIdParam, ...body(CaseCreate) }, responses: { 201: json("Case", Case), 400: errorResponse("The intake form was not answered"), 404: notFound, 409: conflict } }),
-  getCase: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "One case, with its labels, blockers, linked tasks and where it may go next", request: { params: CompanyScopedIdParam }, responses: { 200: json("Case", Case), 404: notFound } }),
-  patchCase: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "Change a case", request: { params: CompanyScopedIdParam, ...body(CasePatch) }, responses: { 200: json("Case", Case), 400: errorResponse("Validation failed"), 404: notFound } }),
-  removeCase: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "Delete a case and its history", request: { params: CompanyScopedIdParam }, responses: { 204: { description: "Gone" }, 404: notFound } }),
-  claim: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/claim", tags, summary: "Take a case; refused if somebody already has it", request: { params: CompanyScopedIdParam, ...body(z.object({ agentId: z.uuid() })) }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
-  release: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/release", tags, summary: "Put it back", request: { params: CompanyScopedIdParam }, responses: { 200: json("Case", Case), 404: notFound } }),
-  transition: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/transition", tags, summary: "Move it to the next stage; only along an edge somebody drew", request: { params: CompanyScopedIdParam, ...body(CaseTransition) }, responses: { 200: json("Case", Case), 400: illegal, 404: notFound, 409: conflict } }),
-  suggest: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/suggest-transition", tags, summary: "Where it may go from here", request: { params: CompanyScopedIdParam }, responses: { 200: json("Stages", z.object({ items: Case.shape.nextStages })), 404: notFound } }),
-  resolve: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/resolve", tags, summary: "Finish it, with a sentence saying how", request: { params: CompanyScopedIdParam, ...body(CaseResolve) }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
+  getCase: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "One case, with its labels, blockers, linked tasks and where it may go next", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Case", Case), 404: notFound } }),
+  patchCase: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "Change a case", request: { params: CompanyScopedCaseParam, ...body(CasePatch) }, responses: { 200: json("Case", Case), 400: errorResponse("Validation failed"), 404: notFound } }),
+  removeCase: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "Delete a case and its history", request: { params: CompanyScopedCaseParam }, responses: { 204: { description: "Gone" }, 404: notFound } }),
+  claim: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/claim", tags, summary: "Take a case; refused if somebody already has it", request: { params: CompanyScopedCaseParam, ...body(z.object({ agentId: z.uuid() })) }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
+  release: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/release", tags, summary: "Put it back", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Case", Case), 404: notFound } }),
+  transition: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/transition", tags, summary: "Move it to the next stage; only along an edge somebody drew", request: { params: CompanyScopedCaseParam, ...body(CaseTransition) }, responses: { 200: json("Case", Case), 400: illegal, 404: notFound, 409: conflict } }),
+  suggest: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/suggest-transition", tags, summary: "Where it may go from here", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Stages", z.object({ items: Case.shape.nextStages })), 404: notFound } }),
+  resolve: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/resolve", tags, summary: "Finish it, with a sentence saying how", request: { params: CompanyScopedCaseParam, ...body(CaseResolve) }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
   /**
    * P2: the person answers what the work item asked.
    *
@@ -101,24 +102,24 @@ const r = {
     path: "/api/v1/companies/{companyId}/cases/{id}/answer",
     tags,
     summary: "Answer it: the option a decide asks for, or the confirmation a do asks for",
-    request: { params: CompanyScopedIdParam, ...body(CaseAnswer) },
+    request: { params: CompanyScopedCaseParam, ...body(CaseAnswer) },
     responses: { 200: json("Case", Case), 400: errorResponse("The answer does not fit the ask"), 404: notFound, 409: errorResponse("It asks nothing, or it is already finished") },
   }),
-  reopen: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/reopen", tags, summary: "Open it again", request: { params: CompanyScopedIdParam }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
-  events: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/events", tags, summary: "What happened to it, in order", request: { params: CompanyScopedIdParam }, responses: { 200: json("Events", CaseEventList), 404: notFound } }),
-  note: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/notes", tags, summary: "Leave a note on the timeline", request: { params: CompanyScopedIdParam, ...body(CaseNote) }, responses: { 201: json("Events", CaseEventList), 404: notFound } }),
-  blockers: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/blockers", tags, summary: "Why it is not moving, including what has been cleared", request: { params: CompanyScopedIdParam }, responses: { 200: json("Blockers", CaseBlockerList), 404: notFound } }),
-  block: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/blockers", tags, summary: "Say what is in the way", request: { params: CompanyScopedIdParam, ...body(CaseBlockerCreate) }, responses: { 201: json("Case", Case), 404: notFound } }),
+  reopen: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/reopen", tags, summary: "Open it again", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Case", Case), 404: notFound, 409: conflict } }),
+  events: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/events", tags, summary: "What happened to it, in order", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Events", CaseEventList), 404: notFound } }),
+  note: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/notes", tags, summary: "Leave a note on the timeline", request: { params: CompanyScopedCaseParam, ...body(CaseNote) }, responses: { 201: json("Events", CaseEventList), 404: notFound } }),
+  blockers: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/blockers", tags, summary: "Why it is not moving, including what has been cleared", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Blockers", CaseBlockerList), 404: notFound } }),
+  block: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/blockers", tags, summary: "Say what is in the way", request: { params: CompanyScopedCaseParam, ...body(CaseBlockerCreate) }, responses: { 201: json("Case", Case), 404: notFound } }),
   unblock: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/cases/{id}/blockers/{blockerId}", tags, summary: "Clear one", request: { params: BlockerParam }, responses: { 200: json("Case", Case), 404: notFound } }),
-  putLabels: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/cases/{id}/labels", tags, summary: "The whole set of labels at once", request: { params: CompanyScopedIdParam, ...body(CaseLabelsPut) }, responses: { 200: json("Case", Case), 404: notFound } }),
-  linkTask: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/cases/{id}/tasks", tags, summary: "Link a task that is doing this case's work", request: { params: CompanyScopedIdParam, ...body(CaseTaskLinkPut) }, responses: { 200: json("Case", Case), 404: notFound } }),
+  putLabels: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/cases/{id}/labels", tags, summary: "The whole set of labels at once", request: { params: CompanyScopedCaseParam, ...body(CaseLabelsPut) }, responses: { 200: json("Case", Case), 404: notFound } }),
+  linkTask: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/cases/{id}/tasks", tags, summary: "Link a task that is doing this case's work", request: { params: CompanyScopedCaseParam, ...body(CaseTaskLinkPut) }, responses: { 200: json("Case", Case), 404: notFound } }),
   unlinkTask: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/cases/{id}/tasks/{taskId}", tags, summary: "Unlink a task", request: { params: CaseTaskParam }, responses: { 200: json("Case", Case), 404: notFound } }),
-  tree: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/tree", tags, summary: "The case and its children", request: { params: CompanyScopedIdParam }, responses: { 200: json("Tree", CaseTree), 404: notFound } }),
-  rollup: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/rollup", tags, summary: "Where the whole thing stands, counting its children", request: { params: CompanyScopedIdParam }, responses: { 200: json("Rollup", CaseRollup), 404: notFound } }),
-  contextPack: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/context-pack", tags, summary: "Everything needed to work the case, in one read", request: { params: CompanyScopedIdParam }, responses: { 200: json("Context", CaseContextPack), 404: notFound } }),
-  automation: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/automation", tags, summary: "Every automation attempt on this case, including the ones that did nothing", request: { params: CompanyScopedIdParam }, responses: { 200: json("Attempts", AutomationExecutionList), 404: notFound } }),
+  tree: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/tree", tags, summary: "The case and its children", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Tree", CaseTree), 404: notFound } }),
+  rollup: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/rollup", tags, summary: "Where the whole thing stands, counting its children", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Rollup", CaseRollup), 404: notFound } }),
+  contextPack: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/context-pack", tags, summary: "Everything needed to work the case, in one read", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Context", CaseContextPack), 404: notFound } }),
+  automation: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}/automation", tags, summary: "Every automation attempt on this case, including the ones that did nothing", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Attempts", AutomationExecutionList), 404: notFound } }),
   retryAutomation: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/automation/{executionId}/retry", tags, summary: "Try a failed attempt again", request: { params: ExecutionParam }, responses: { 200: json("Attempts", AutomationExecutionList), 404: notFound, 409: conflict } }),
-  rerunStage: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/automation/rerun", tags, summary: "Run the current stage's automation again", request: { params: CompanyScopedIdParam }, responses: { 200: json("Attempts", AutomationExecutionList), 404: notFound } }),
+  rerunStage: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases/{id}/automation/rerun", tags, summary: "Run the current stage's automation again", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Attempts", AutomationExecutionList), 404: notFound } }),
 
   reviewQueue: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/review-queue", tags, summary: "Every open case nobody has claimed, oldest first, across every pipeline", request: { params: CompanyIdParam }, responses: { 200: json("Cases", CaseList), 404: notFound } }),
   attentionAll: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/case-attention", tags, summary: "Every case that needs somebody, and why", request: { params: CompanyIdParam }, responses: { 200: json("Attention", CaseAttention), 404: notFound } }),
@@ -127,6 +128,8 @@ const r = {
 export function pipelineRoutes(deps: PipelineRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   const { pipelines } = deps;
+  /** A case slot holds an id or an identifier (`CASE-7`). The service below reads only the id. */
+  const caseParam = async <P extends { companyId: string; id: string }>(param: P): Promise<P> => ({ ...param, id: await pipelines.caseIdOf(param.companyId, param.id) });
 
   app.openapi(r.list, async (c) => c.json({ items: await pipelines.listPipelines(c.req.valid("param").companyId) }, 200));
   app.openapi(r.create, async (c) => c.json(await pipelines.createPipeline(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 201));
@@ -203,33 +206,33 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
   });
   app.openapi(r.createCase, async (c) => c.json(await pipelines.createCase(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 201));
   app.openapi(r.getCase, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.getCase(companyId, id), 200);
   });
   app.openapi(r.patchCase, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.patchCase(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(r.removeCase, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     await pipelines.removeCase(companyId, id);
     return c.body(null, 204);
   });
   app.openapi(r.claim, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.claim(companyId, id, c.req.valid("json").agentId, await deps.currentActor(c)), 200);
   });
   app.openapi(r.release, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.release(companyId, id, await deps.currentActor(c)), 200);
   });
   app.openapi(r.transition, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     const { toStageId, note, waitingOn } = c.req.valid("json");
     return c.json(await pipelines.transition(companyId, id, toStageId, note, await deps.currentActor(c), { waitingOn }), 200);
   });
   app.openapi(r.suggest, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json({ items: await pipelines.suggestTransitions(companyId, id) }, 200);
   });
   /**
@@ -241,7 +244,7 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
    * never stopped.
    */
   app.openapi(r.resolve, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     const actor = await deps.currentActor(c);
     await deps.stops.guard(companyId, id, actor);
     return c.json(await pipelines.resolve(companyId, id, c.req.valid("json").resolution, actor), 200);
@@ -253,69 +256,69 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
    * be the team answering its own question. That is the one thing this work item exists to stop.
    */
   app.openapi(r.answer, async (c) => {
-    const { companyId, id } = c.req.valid("param");
     await requireUser(deps.principal, c);
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.answer(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(r.reopen, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.reopen(companyId, id, await deps.currentActor(c)), 200);
   });
   app.openapi(r.events, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json({ items: await pipelines.events(companyId, id) }, 200);
   });
   app.openapi(r.note, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json({ items: await pipelines.note(companyId, id, c.req.valid("json").body, await deps.currentActor(c)) }, 201);
   });
   app.openapi(r.blockers, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json({ items: await pipelines.blockers(companyId, id) }, 200);
   });
   app.openapi(r.block, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.block(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 201);
   });
   app.openapi(r.unblock, async (c) => {
-    const { companyId, id, blockerId } = c.req.valid("param");
+    const { companyId, id, blockerId } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.unblock(companyId, id, blockerId, await deps.currentActor(c)), 200);
   });
   app.openapi(r.putLabels, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.putLabels(companyId, id, c.req.valid("json").labelIds), 200);
   });
   app.openapi(r.linkTask, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     const { taskId, role } = c.req.valid("json");
     return c.json(await pipelines.linkTask(companyId, id, taskId, role, await deps.currentActor(c)), 200);
   });
   app.openapi(r.unlinkTask, async (c) => {
-    const { companyId, id, taskId } = c.req.valid("param");
+    const { companyId, id, taskId } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.unlinkTask(companyId, id, taskId, await deps.currentActor(c)), 200);
   });
   app.openapi(r.tree, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.tree(companyId, id), 200);
   });
   app.openapi(r.rollup, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.rollup(companyId, id), 200);
   });
   app.openapi(r.contextPack, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.contextPack(companyId, id), 200);
   });
   app.openapi(r.automation, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json({ items: await pipelines.automationExecutions(companyId, id) }, 200);
   });
   app.openapi(r.retryAutomation, async (c) => {
-    const { companyId, id, executionId } = c.req.valid("param");
+    const { companyId, id, executionId } = await caseParam(c.req.valid("param"));
     return c.json({ items: await pipelines.retryAutomation(companyId, id, executionId, await deps.currentActor(c)) }, 200);
   });
   app.openapi(r.rerunStage, async (c) => {
-    const { companyId, id } = c.req.valid("param");
+    const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json({ items: await pipelines.rerunStage(companyId, id, await deps.currentActor(c)) }, 200);
   });
 

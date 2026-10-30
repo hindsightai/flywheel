@@ -404,6 +404,34 @@ describe("a stage's automation", () => {
   });
 });
 
+/** Run three: the Writer named a work item by `CASE-7`. A person and an agent both read that name. */
+describe("finding a work item by its identifier", () => {
+  it("answers by its identifier with the same work item as by its id", async () => {
+    const filed = await json<Case>("POST", "/cases", { title: "Just a case" });
+    expect(filed.identifier).toBe("CASE-1");
+    const byId = await json<Case>("GET", `/cases/${filed.id}`);
+    const byIdentifier = await ctx.request("GET", `${base()}/cases/CASE-1`);
+    expect(byIdentifier.status).toBe(200);
+    expect(((await byIdentifier.json()) as Case).id).toBe(byId.id);
+    const resolved = await ctx.request("POST", `${base()}/cases/CASE-1/resolve`, { resolution: "Done on 30 October 2026." });
+    expect(resolved.status).toBe(200);
+    expect((await resolved.json()) as Case).toMatchObject({ id: filed.id, status: "resolved" });
+  });
+
+  it("answers a pipeline work item by its pipeline identifier", async () => {
+    const { pipeline: made } = await pipeline({ key: "sup" });
+    const filed = await fileCase(made.id);
+    expect(filed.identifier).toBe("SUP-1");
+    const res = await ctx.request("GET", `${base()}/cases/SUP-1`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Case).id).toBe(filed.id);
+  });
+
+  it("answers 404 for an identifier that names nothing", async () => {
+    expect((await ctx.request("GET", `${base()}/cases/NOPE-9`)).status).toBe(404);
+  });
+});
+
 describe("what a case carries", () => {
   it("takes labels as a whole set, and refuses one from another company", async () => {
     const { pipeline: made } = await pipeline();

@@ -186,6 +186,8 @@ export function waitColumns(input: { waitingOn?: string | null | undefined; wait
   return { waitingOn: input.waitingOn, waitingSince: input.waitingSince ? new Date(input.waitingSince) : at };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function createPipelineService(deps: PipelineServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -401,8 +403,11 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     });
   }
 
+  /** A work item by its id, or by its identifier when the caller names it that way (`CASE-7`). */
   async function loadCaseRow(companyId: string, caseId: string, on: Executor = db): Promise<CaseRow> {
-    const [row] = await on.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);
+    const row = UUID.test(caseId)
+      ? (await on.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1))[0]
+      : await findCaseByIdentifier(companyId, caseId, on);
     if (!row) throw new NotFoundError("Case not found", { caseId });
     return row;
   }
@@ -565,6 +570,11 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (!missed || missed.getTime() > at.getTime()) continue;
       await tx.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, trigger.id));
     }
+  }
+
+  async function findCaseByIdentifier(companyId: string, identifier: string, on: Executor = db): Promise<CaseRow | null> {
+    const [row] = await on.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.identifier, identifier))).limit(1);
+    return row ?? null;
   }
 
   /** Allocated under a row lock, exactly as a task's identifier is: a count would reuse a deleted case's number. */
@@ -1002,6 +1012,14 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     },
 
     getCase: oneCase,
+
+    /**
+     * The id of a work item a caller named by its id or its identifier. A route turns the slot into the id first,
+     * because every write below and the stop on resolve match on the id.
+     */
+    async caseIdOf(companyId: string, idOrIdentifier: string): Promise<string> {
+      return (await loadCaseRow(companyId, idOrIdentifier)).id;
+    },
 
     /**
      * Filing a case.

@@ -4,6 +4,7 @@ import { ForbiddenError } from "../errors";
 import { sentences } from "../services/sentences";
 import { parseBearer } from "./agent-keys";
 import type { PrincipalResolver } from "./current-actor";
+import { CASE_IDENTIFIER } from "../routes/params";
 
 /**
  * The operator surface is everything under `/api/v1` that is not on this list. An agent principal is refused there
@@ -60,11 +61,11 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
    * from another company. The operator's own review queue and the answer route stay off this list: both call
    * `requireUser`, because a question put to a person is not answered by the team.
    */
-  "GET /api/v1/companies/:companyId/cases/:id/context-pack", // read_case_context
-  "POST /api/v1/companies/:companyId/cases/:id/claim", // claim_case
-  "POST /api/v1/companies/:companyId/cases/:id/transition", // move_case
-  "POST /api/v1/companies/:companyId/cases/:id/blockers", // block_case
-  "POST /api/v1/companies/:companyId/cases/:id/resolve", // resolve_case
+  "GET /api/v1/companies/:companyId/cases/:caseId/context-pack", // read_case_context
+  "POST /api/v1/companies/:companyId/cases/:caseId/claim", // claim_case
+  "POST /api/v1/companies/:companyId/cases/:caseId/transition", // move_case
+  "POST /api/v1/companies/:companyId/cases/:caseId/blockers", // block_case
+  "POST /api/v1/companies/:companyId/cases/:caseId/resolve", // resolve_case
   "POST /api/v1/companies/:companyId/cases", // file_case: a deliverable is a work item the agent files
 
   // ---- Not a catalog call, but a read P2 documents with a test, kept exactly as it was ----
@@ -95,6 +96,8 @@ function matches(entry: Entry, method: string, segments: readonly string[]): boo
   if (entry.prefix ? segments.length < entry.segments.length : segments.length !== entry.segments.length) return false;
   return entry.segments.every((want, i) => {
     const got = segments[i] ?? "";
+    // Run three: an agent names a work item by its identifier (`CASE-7`). Only the `:caseId` slot takes one.
+    if (want === ":caseId") return UUID.test(got) || CASE_IDENTIFIER.test(got);
     if (want.startsWith(":")) return UUID.test(got);
     if (want === "#") return NUMBER.test(got);
     return want === got;

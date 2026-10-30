@@ -81,6 +81,12 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/tool-connections`)).toBe(false);
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tool-invocations`)).toBe(false);
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tool-audit`)).toBe(false);
+    // A work item slot takes its identifier too. Run three: the Writer resolved `CASE-7` by name.
+    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/CASE-7/resolve`)).toBe(true);
+    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/${ID}/resolve`)).toBe(true);
+    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/case-7/resolve`)).toBe(false);
+    // Only the work item slot: a task slot still takes a uuid alone.
+    expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tasks/TASK-7`)).toBe(false);
     // Every entry parsed, so a typo in the list is a loud failure rather than a silently dead entry.
     expect(AGENT_ALLOWLIST.every((line) => /^(ALL|GET|POST|PUT|PATCH|DELETE) \/api\/v1\//.test(line))).toBe(true);
   });

@@ -234,8 +234,10 @@ describe("the stdio MCP server against a served app", () => {
       expect(item).toMatchObject({ businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, status: "open" });
       caseId = item.id;
 
-      const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId, resolution: "The Mem0 card is ready for sellers." } });
+      // Run three: the Writer named the work item by its identifier. The stop answers, not the surface guard.
+      const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId: item.identifier, resolution: "The Mem0 card is ready for sellers." } });
       expect(resolved.isError).toBe(true);
+      expect(text(resolved)).not.toContain("operator_only");
       expect(text(resolved)).toContain("waits for a person");
     } finally {
       await client.close();
