@@ -3735,7 +3735,15 @@
       "connect": "Connect",
       "do": "Do it"
     },
-    "noStage": "No stage",
+    "lane": {
+      "blocked": "Blocked",
+      "waiting": "Waiting on you",
+      "agent": "An agent is on it",
+      "settled": "Settled",
+      "no-stage": "Not started"
+    },
+    "groupByAgent": "Group by agent",
+    "nobody": "Nobody",
     "emptyColumn": "Empty.",
     "unclaimed": "Nobody has it",
     "noTeam": "No such team",

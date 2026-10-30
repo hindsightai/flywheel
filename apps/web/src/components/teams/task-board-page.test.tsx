@@ -1,21 +1,23 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { stageIds } from "@/components/cases/test-fixtures";
-import { api, company, me } from "@/test/fixtures";
-import { mockFetch } from "@/test/mock-fetch";
+import { api, company, ids, me } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, routineRun, stagedFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, outputTaskId, routineRun, stagedFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "./task-board-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ functions: [stagedFunction()], ...extra })];
 
-const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
-  mockFetch(routes(extra));
-  return renderWithProviders(<TaskBoardPage teamSlug="video-production" />, { company: company() });
+const render = (extra: Parameters<typeof teamRoutes>[0] = {}, more: MockRoute[] = []) => {
+  const calls = mockFetch([...more, ...routes(extra)]);
+  return { calls, ...renderWithProviders(<TaskBoardPage teamSlug="video-production" />, { company: company() }) };
 };
 
 /** An open work item. `workProduct` is open already, so this names what the board is about. */
 const open = workProduct;
+
+const blockedLink = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "blocked", role: "work", assignee: { kind: "agent", id: ids.cmo }, blocked: { code: "agent_blocked", params: { detail: "No competitors named." } } } as const;
 
 describe("TaskBoardPage", () => {
   it("draws one column per stage of the function's pipeline, in the drawn order", async () => {
@@ -24,11 +26,30 @@ describe("TaskBoardPage", () => {
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Triage", "Working", "Done"]);
   });
 
+  it("draws the four setup lanes while the function sets up", async () => {
+    render({ functions: [stagedFunction({ status: "setting_up" })], cases: [open({ asks: { verb: "do", instruction: "x", confirmLabel: "y" } })] });
+    const columns = await screen.findAllByRole("region");
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Blocked", "Waiting on you", "An agent is on it", "Settled"]);
+    expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
+  });
+
+  /** A function that sets up has no pipeline yet. The four lanes do not need one. */
+  it("draws the setup lanes for a function with no pipeline", async () => {
+    render({ functions: [businessFunction({ status: "setting_up" })], cases: [open()] });
+    expect(await screen.findByRole("region", { name: "An agent is on it" })).toBeInTheDocument();
+  });
+
   it("puts an open work item in the column of the stage it sits in", async () => {
     render({ cases: [open({ stageId: stageIds.working, stageName: "Working" })] });
     const column = await screen.findByTestId("task-board").then(() => screen.getByRole("region", { name: "Working" }));
     expect(within(column).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Triage" })).getByText("Empty.")).toBeInTheDocument();
+  });
+
+  it("puts what the person owes in a first column, ahead of the stages", async () => {
+    render({ cases: [open({ asks: { verb: "do", instruction: "x", confirmLabel: "y" } })] });
+    const columns = await screen.findAllByRole("region");
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Waiting on you", "Triage", "Working", "Done"]);
   });
 
   /** A finished work item belongs to the gallery. The board is what is still in flight. */
@@ -56,7 +77,47 @@ describe("TaskBoardPage", () => {
     expect(await screen.findByText("Decide")).toBeInTheDocument();
   });
 
-  /** A function still setting up has no stages, so there is nothing to draw and the page says so. */
+  it("puts the agent's face on a card, and the sentence it stopped on", async () => {
+    render({ cases: [open({ stageId: stageIds.working, stageName: "Working", tasks: [blockedLink] })] });
+    const card = await screen.findByTestId("board-card");
+    expect(within(card).getByRole("img", { name: "Casey Morgan" })).toBeInTheDocument();
+    expect(within(card).getByText("No competitors named.")).toBeInTheDocument();
+  });
+
+  it("moves a card to the next stage on drop, through the transition the pipeline allows", async () => {
+    const item = open({ stageId: stageIds.triage, stageName: "Triage", nextStages: [{ stageId: stageIds.working, stageName: "Working" }] });
+    const { calls } = render({ cases: [item] }, [{ method: "POST", path: api(`/companies/${ids.company}/cases/${item.id}/transition`), body: open({ stageId: stageIds.working, stageName: "Working" }) }]);
+    const card = await screen.findByTestId("board-card");
+    const target = screen.getByRole("region", { name: "Working" });
+    fireEvent.dragStart(card, { dataTransfer: { setData: () => {}, effectAllowed: "move" } });
+    fireEvent.dragOver(target, { dataTransfer: { types: ["application/x-hos-case"], dropEffect: "move" } });
+    fireEvent.drop(target, { dataTransfer: { getData: () => item.id } });
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/cases/${item.id}/transition`))).toBe(true));
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({ toStageId: stageIds.working, note: "" });
+  });
+
+  /** The pipeline draws the moves. A drop on a stage the item may not go to does nothing. */
+  it("refuses a drop on a stage the pipeline does not allow", async () => {
+    const item = open({ stageId: stageIds.triage, stageName: "Triage", nextStages: [{ stageId: stageIds.working, stageName: "Working" }] });
+    const { calls } = render({ cases: [item] });
+    const card = await screen.findByTestId("board-card");
+    const target = screen.getByRole("region", { name: "Done" });
+    fireEvent.dragStart(card, { dataTransfer: { setData: () => {}, effectAllowed: "move" } });
+    fireEvent.drop(target, { dataTransfer: { getData: () => item.id } });
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("groups the cards by agent on request, with a lane for nobody", async () => {
+    render({ cases: [open({ tasks: [blockedLink] }), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video" })] });
+    expect(await screen.findByText("Script for the LEGO video")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Group by agent" }));
+    const columns = screen.getAllByRole("region");
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Casey Morgan", "Nobody"]);
+    expect(within(screen.getByRole("region", { name: "Casey Morgan" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Nobody" })).getByText("Script for the LEGO video")).toBeInTheDocument();
+  });
+
+  /** A function that runs with no pipeline has no stages to draw, so the page says so. */
   it("says the team has no stages rather than drawing an empty board", async () => {
     render({ functions: [businessFunction()], cases: [open()] });
     expect(await screen.findByText("This team has no stages yet")).toBeInTheDocument();
