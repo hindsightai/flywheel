@@ -297,6 +297,18 @@ describe("the working rules a run is given", () => {
     expect(built.prompt).toContain("resolve_case");
   });
 
+  it("tells only the role that files a type to file it", () => {
+    const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", filedBy: "writer", fields: [] }];
+    const businessFunction = { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables };
+    const watcher = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "watcher" }, businessFunction });
+    expect(watcher.prompt).not.toContain("file_case");
+    const writer = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "writer" }, businessFunction });
+    expect(writer.prompt).toContain("file_case with businessFunctionId 01a1-fn and deliverableTypeId 01a1-type");
+    // An agent hired by hand has no role key, so it reads every filing line.
+    const byHand = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: null }, businessFunction });
+    expect(byHand.prompt).toContain("file_case");
+  });
+
   it("says nothing about filing when the function sends nothing out", () => {
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables: [] } });
     expect(built.prompt).not.toContain("file_case");

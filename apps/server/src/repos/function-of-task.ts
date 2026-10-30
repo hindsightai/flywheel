@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agents, businessFunctions, caseTaskLinks, cases, deliverableTypes, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
+import { findSolution } from "@hindsight-os/shared";
 
 export interface FunctionOfTask {
   functionId: string;
@@ -16,6 +17,8 @@ export interface FunctionDeliverable {
   id: string;
   label: string;
   completedBy: string | null;
+  /** The solution role that files one. Null when the solution names none, so every agent may file it. */
+  filedBy: string | null;
   fields: Array<{ name: string; required: boolean }>;
 }
 
@@ -58,15 +61,18 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   const functionId = viaCase?.functionId ?? viaRoutine?.functionId ?? viaTeam?.functionId ?? null;
   if (!functionId) return null;
   const [fn] = await db
-    .select({ name: businessFunctions.name, pipelineId: businessFunctions.pipelineId })
+    .select({ name: businessFunctions.name, pipelineId: businessFunctions.pipelineId, solutionKey: businessFunctions.solutionKey })
     .from(businessFunctions)
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
     .limit(1);
   if (!fn) return null;
   const types = await db
-    .select({ id: deliverableTypes.id, label: deliverableTypes.label, completedBy: deliverableTypes.completedBy, fields: deliverableTypes.fields })
+    .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, completedBy: deliverableTypes.completedBy, fields: deliverableTypes.fields })
     .from(deliverableTypes)
     .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.isDeliverable, true)));
-  const deliverables = types.map((t) => ({ id: t.id, label: t.label, completedBy: t.completedBy, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) }));
+  // The filer is read from the catalog entry, which is a typed constant: a change to it reaches every function.
+  const produces = findSolution(fn.solutionKey)?.produces ?? [];
+  const filerOf = (key: string) => produces.find((type) => type.key === key)?.filedBy ?? null;
+  const deliverables = types.map((t) => ({ id: t.id, label: t.label, completedBy: t.completedBy, filedBy: filerOf(t.key), fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) }));
   return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: viaCase?.caseId ?? null, caseIdentifier: viaCase?.caseIdentifier ?? null, deliverables };
 }

@@ -317,7 +317,7 @@ export function createExecutor(deps: ExecutorDeps) {
         })
       : [];
     const built = buildRunPrompt({
-      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
+      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
       task: task
         ? {

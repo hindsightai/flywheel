@@ -382,6 +382,13 @@ export const agents = hos.table(
      * where they sit. The rail reads this, so it is a column rather than a derived walk up the reporting chain.
      */
     teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
+    /**
+     * The solution role this agent was hired for, such as `writer`. Null for an agent hired by hand.
+     *
+     * The prompt reads it to tell only the role that files a type to file it. Run three's Watcher read the
+     * filing lines and filed its baseline as three Battlecards.
+     */
+    solutionRoleKey: text("solution_role_key"),
     avatarSeed: text("avatar_seed").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

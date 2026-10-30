@@ -104,6 +104,13 @@ export const SolutionType = z
     completedBy: z.string().max(60).nullable().default(null),
     /** This type's own size limit, in bytes. Null leaves the deliverable ceiling in place. */
     maxBytes: z.number().int().positive().nullable().default(null),
+    /**
+     * The role key that files one, such as `writer`. Null lets every agent of the function file it.
+     *
+     * Only this role reads the filing lines in its prompt. Run three's Watcher read them and filed its
+     * baseline as three Battlecards.
+     */
+    filedBy: Slug.nullable().default(null),
   })
   .meta({ id: "SolutionType" });
 export type SolutionType = z.infer<typeof SolutionType>;
@@ -501,6 +508,10 @@ export const Solution = z
     });
     solution.skills.forEach((skill, index) => {
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
+    });
+    if (solution.tracks.filedBy !== null && !roleKeys.has(solution.tracks.filedBy)) at(["tracks", "filedBy"], `No role called ${solution.tracks.filedBy}`);
+    solution.produces.forEach((type, index) => {
+      if (type.filedBy !== null && !roleKeys.has(type.filedBy)) at(["produces", index, "filedBy"], `No role called ${type.filedBy}`);
     });
     if (solution.strategies.length > 0 && !solution.strategies.some((strategy) => strategy.required || strategy.on)) {
       at(["strategies"], "At least one strategy starts switched on, or the function does nothing");

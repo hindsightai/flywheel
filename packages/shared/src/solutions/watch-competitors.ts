@@ -50,7 +50,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a card and the card is what goes out to the sellers. */
-  produces: [{ key: "battlecard", label: "Battlecard", completedBy: "publish" }],
+  produces: [{ key: "battlecard", label: "Battlecard", completedBy: "publish", filedBy: "writer" }],
   behavesLike: "artifact",
   steps: [
     { key: "watched", name: "Watched", ownerRole: "watcher", description: "What this competitor changed, with the page and the date it was read.", next: ["drafted"] },

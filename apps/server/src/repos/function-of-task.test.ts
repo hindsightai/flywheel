@@ -26,7 +26,7 @@ describe("the function a task works for", () => {
     expect(found).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId });
     expect(found?.caseIdentifier).toMatch(/^CASE-\d+$/);
     // Only the type the entry sends out. A type the function only tracks is never a deliverable.
-    expect(found?.deliverables.map((d) => [d.label, d.completedBy])).toEqual([["Short video", "publish"]]);
+    expect(found?.deliverables.map((d) => [d.label, d.completedBy, d.filedBy])).toEqual([["Short video", "publish", "editor"]]);
   });
 
   it("finds it through the routine a routine task came from", async () => {

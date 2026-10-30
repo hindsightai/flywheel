@@ -1,7 +1,8 @@
 import { HOW_YOU_WORK, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 export interface PromptInput {
-  agent: { name: string; slug: string; title: string; charter: string };
+  /** `solutionRoleKey` is the solution role the agent was hired for. Null or absent for an agent hired by hand. */
+  agent: { name: string; slug: string; title: string; charter: string; solutionRoleKey?: string | null | undefined };
   company: { name: string };
   task: { identifier: string; title: string; description: string; status: TaskStatus; priority: number; parent: { identifier: string; title: string } | null; children: { identifier: string; title: string; status: TaskStatus }[] } | null;
   wakeReason: WakeReason;
@@ -54,7 +55,7 @@ export interface PromptInput {
         pipelineId: string | null;
         caseId: string | null;
         caseIdentifier: string | null;
-        deliverables?: Array<{ id: string; label: string; completedBy: string | null; fields: Array<{ name: string; required: boolean }> }>;
+        deliverables?: Array<{ id: string; label: string; completedBy: string | null; filedBy?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
       }
     | null
     | undefined;
@@ -238,7 +239,11 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       if (fn.pipelineId) lines.push(`- More documents: list_documents with ownerKind "pipeline" and ownerId ${fn.pipelineId}.`);
       // A document is work product. Only a work item of a declared type reaches Published work, and only the
       // resolve of one is the act a stop guards. So the prompt hands over the two ids that filing one takes.
-      for (const d of fn.functionId ? (fn.deliverables ?? []) : []) {
+      // Only the role that files a type reads these lines. Run three's Watcher read them and filed its baseline
+      // as three Battlecards. An agent hired by hand has no role key and reads every line.
+      const role = input.agent.solutionRoleKey ?? null;
+      const files = (d: { filedBy?: string | null | undefined }) => !d.filedBy || role === null || d.filedBy === role;
+      for (const d of fn.functionId ? (fn.deliverables ?? []).filter(files) : []) {
         const fields = d.fields.map((f) => (f.required ? `${f.name} (required)` : f.name)).join(", ");
         lines.push(`- This function sends out ${JSON.stringify(d.label)}. File one per finished piece with file_case with businessFunctionId ${fn.functionId} and deliverableTypeId ${d.id}.`);
         if (fields) lines.push(`  Fields: ${fields}.`);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "./business-functions";
 import { PRESETS, PRESET_NAMES, Solution, composeRoleCharter, fillVariables, instanceName, traitsOfPreset } from "./solutions";
+import { SOLUTIONS } from "../solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../solutions/run-a-youtube-channel";
 
 /** A solution that parses, used as the base for each refinement test. A deep copy, so one test cannot move another. */
@@ -51,6 +52,18 @@ describe("the solution schema", () => {
       const solution = base();
       break_(solution);
       expect(Solution.safeParse(solution).success).toBe(false);
+    }
+  });
+
+  it("refuses a type that names a filer nothing declares", () => {
+    const solution = base();
+    (solution.produces as { filedBy: string }[])[0]!.filedBy = "nobody";
+    expect(Solution.safeParse(solution).success).toBe(false);
+  });
+
+  it("names the role that files each type an entry produces", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const type of solution.produces) expect(typeof type.filedBy, `${solution.key}: ${type.key}`).toBe("string");
     }
   });
 

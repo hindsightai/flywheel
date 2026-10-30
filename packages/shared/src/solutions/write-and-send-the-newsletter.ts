@@ -51,7 +51,7 @@ const definition: SolutionInput = {
    * `completedBy` is the act key the stop reads, so `send-the-issue` here and the `send-the-issue` stop below
    * are the same act. Sending is the act that cannot be taken back: the list has it the moment it goes.
    */
-  produces: [{ key: "issue", label: "Issue", completedBy: "send the issue" }],
+  produces: [{ key: "issue", label: "Issue", completedBy: "send the issue", filedBy: "writer" }],
   behavesLike: "artifact",
   steps: [
     { key: "planned", name: "Planned", ownerRole: "editor", description: "What this issue carries, in order, approved before anybody writes.", next: ["drafted"] },

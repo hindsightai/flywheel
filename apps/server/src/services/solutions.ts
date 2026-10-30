@@ -516,6 +516,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
            * An adapter that reads neither key ignores them; `claude_local` declares both.
            */
           harness: harnessFor(hire),
+          // The role key, so the prompt tells only the role that files a type to file it.
+          solutionRoleKey: hire.role.key,
         },
         actor,
       );

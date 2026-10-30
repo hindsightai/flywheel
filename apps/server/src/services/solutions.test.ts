@@ -585,6 +585,13 @@ describe("picking each of the twelve", () => {
     });
   }
 
+  it("writes on each hire the role it was hired for", async () => {
+    await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    const hires = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    expect(hires.find((hire) => hire.title === "Writer")?.solutionRoleKey).toBe("writer");
+    expect(hires.find((hire) => hire.title === "Watcher")?.solutionRoleKey).toBe("watcher");
+  });
+
   /**
    * Rule: a `count` number has a count behind it, or the recount refuses with a sentence.
    *

@@ -69,6 +69,7 @@ const definition: SolutionInput = {
       key: "memo",
       label: "Memo",
       completedBy: "send the memo",
+      filedBy: "analyst",
       fields: [
         { name: "company", kind: "text", required: true },
         { name: "what-they-do", kind: "text", required: true },

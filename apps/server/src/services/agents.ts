@@ -220,7 +220,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * An agent's hire waits for the operator: it lands `pending_approval`, records who asked, and takes no wakes and
    * appears in no org chart until Approve. The operator's own hires are `active` the moment they are made.
    */
-  async function hireWithin(tx: Executor, companyId: string, input: AgentHire, actor: Actor): Promise<AgentHired> {
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string }, actor: Actor): Promise<AgentHired> {
     await lockCompany(tx, companyId);
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
@@ -275,6 +275,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         // Conditional, because `exactOptionalPropertyTypes` is on and an absent key is not the same as a null one.
         ...(input.environmentId !== undefined ? { environmentId: input.environmentId } : {}),
         ...(input.hiredForProjectId !== undefined ? { hiredForProjectId: input.hiredForProjectId } : {}),
+        // Only a pick writes it. The public hire route has no such field, so a hand hire stays null.
+        ...(input.solutionRoleKey !== undefined ? { solutionRoleKey: input.solutionRoleKey } : {}),
         avatarSeed: id,
       });
     } catch (err) {
