@@ -1565,7 +1565,8 @@ export function boardLanes(input: { status: BusinessFunctionStatus; stages: read
   const lanes: BoardLane[] = waiting.length > 0 ? [{ key: "waiting", name: "waiting", tone: "waiting", stageId: null, cards: waiting }] : [];
   for (const stage of [...input.stages].sort((a, b) => a.position - b.position)) {
     const mine = open.filter((card) => card.state !== "waiting" && card.stageId === stage.id);
-    lanes.push({ key: stage.id, name: stage.name, tone: stage.isTerminal ? "terminal" : mine.some((card) => card.state === "blocked") ? "blocked" : "stage", stageId: stage.id, cards: mine });
+    // A stage lane is terminal or stage. Neither mock recolours a stage because one card in it is blocked.
+    lanes.push({ key: stage.id, name: stage.name, tone: stage.isTerminal ? "terminal" : "stage", stageId: stage.id, cards: mine });
   }
   const unstaged = open.filter((card) => card.state !== "waiting" && card.stageId === null);
   if (unstaged.length > 0) lanes.splice(waiting.length > 0 ? 1 : 0, 0, { key: "no-stage", name: "no-stage", tone: "stage", stageId: null, cards: unstaged });
@@ -1696,7 +1697,7 @@ it("approves every deliverable that waits on the person, after a confirmation th
 });
 ```
 
-`approvalDetail()` is whatever builder `review-deliverable-page.test.tsx` uses for `GET /approvals/{id}`; reuse it. The route is `POST /companies/{id}/approvals/{approvalId}/approve` with body `{ decisionNote }` (`apps/web/src/lib/api/approvals.ts:43`).
+The builder is the local `approval()` in `apps/web/src/components/review/review-deliverable-page.test.tsx:12`; it is not exported. Copy its shape into `teams/test-fixtures.ts` as `approvalDetail()` and use it in both tests. The route is `POST /companies/{id}/approvals/{approvalId}/approve` with body `{ decisionNote }` (`apps/web/src/lib/api/approvals.ts:43`).
 
 - [ ] **Step 2: Implement**
 
@@ -1826,7 +1827,7 @@ it("lists what setup needs from the person, by kind", async () => {
 });
 ```
 
-(`company()` in `apps/web/src/test/fixtures.ts` is named Acme with slug `acme`; check.)
+(`company()` in `apps/web/src/test/fixtures.ts:145` is named "Acme Video" with slug `acme`, so the texts are "Building in Acme Video" and "Back to Acme Video".)
 
 - [ ] **Step 2: Implement**
 
