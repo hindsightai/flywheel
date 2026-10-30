@@ -350,6 +350,20 @@ describe("an agent acting past a stop", () => {
     expect(after.status).toBe("open");
   });
 
+  /** The battlecards run on 2026-10-30: the Writer resolved CASE-10 twice, and the person saw two approvals for one card. */
+  it("refuses a second try with the approval the first opened, and opens no second one", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId, { startsAt: "every_one" });
+    const video = await aVideo(functionId, typeId);
+    const key = await aPublisher();
+
+    const first = await (await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).json();
+    const again = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it, again." }, key);
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.details.approvalId).toBe(first.error.details.approvalId);
+    expect(await approvalsOfCompany()).toHaveLength(1);
+  });
+
   it("publishes with the stop at never, and opens no approval", async () => {
     const { functionId, typeId } = await theChannel();
     await writeStop(functionId, { startsAt: "never", canLoosenTo: [] });

@@ -1,5 +1,5 @@
-import { and, eq } from "drizzle-orm";
-import { caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
 import { slugify, type ApprovalEffect, type SolutionStop, type Stop, type StopDecision, type StopRecord, type StopSetting } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -295,6 +295,13 @@ export function createStopService(deps: StopServiceDeps) {
     if (decision !== "wait" || !stop) return decision;
 
     const sentence = `${stop.act} waits for a person. The stop is set to ${IN_WORDS[stop.setting]}.`;
+    // A second try waits for the approval the first opened. Two approvals for one act ask the person twice.
+    const [open] = await db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"]), sql`${approvals.effect}->>'caseId' = ${caseId}`))
+      .limit(1);
+    if (open) throw new ConflictError(`${sentence} It waits for approval ${open.id}.`, { code: "stopped", actKey, setting: stop.setting, approvalId: open.id, caseId });
     const effect: ApprovalEffect = { kind: "publish_deliverable", caseId };
     const approval = await db.transaction(async (tx) => {
       const opened = await deps.approvals.createWithin(
