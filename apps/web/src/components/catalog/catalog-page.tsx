@@ -5,8 +5,8 @@ import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { LayoutGrid } from "lucide-react";
 import { SOLUTION_CATEGORIES, type BusinessFunction, type SolutionSummary } from "@hindsight-os/shared";
-import { cn, Input } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
+import { Button, cn, Input } from "@hindsight-os/ui";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolutions } from "@/lib/api/solutions";
 import { useBusinessFunctions } from "@/lib/api/teams";
@@ -16,6 +16,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { SolutionCard } from "@/components/catalog/solution-card";
 import { catalogHref } from "@/components/nav-items";
+import { matches } from "@/components/catalog/search";
 import { readCategory } from "@/components/catalog/solution-lines";
 
 /**
@@ -28,6 +29,7 @@ import { readCategory } from "@/components/catalog/solution-lines";
  */
 export function CatalogPage({ organizationSlug }: { organizationSlug: string }) {
   const t = useTranslations("catalog");
+  const router = useRouter();
   const search = useSearchParams();
   const category = readCategory(search?.get("category") ?? null);
   const [query, setQuery] = useState("");
@@ -43,10 +45,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
     if (organizations.error) return <ErrorState error={organizations.error} onRetry={organizations.refetch} />;
 
     const items: SolutionSummary[] = solutions.data.items;
-    const needle = query.trim().toLowerCase();
-    const shown = items
-      .filter((item) => category === null || item.category === category)
-      .filter((item) => needle === "" || item.name.toLowerCase().includes(needle) || item.oneLine.toLowerCase().includes(needle));
+    const shown = items.filter((item) => category === null || item.category === category).filter((item) => matches(query, item));
 
     return (
       <>
@@ -67,7 +66,25 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         {items.length === 0 ? (
           <EmptyState icon={LayoutGrid} title={t("empty")} description={t("emptyDetail")} />
         ) : shown.length === 0 ? (
-          <p className="py-10 text-center text-[13px] text-muted-foreground">{t("nothingMatches")}</p>
+          /* A miss offers a way out. A sentence alone left the person with a filtered page and no next step. */
+          <div className="flex flex-col items-center gap-4 rounded-lg border border-border bg-card px-6 py-10 text-center shadow-sm">
+            <p className="text-[13.5px] text-muted-foreground">{t("nothingMatches", { query: query.trim() })}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+                {t("clearSearch")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setQuery("");
+                  router.push(catalogHref(organizationSlug));
+                }}
+              >
+                {t("seeEvery")}
+              </Button>
+            </div>
+          </div>
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((item) => (

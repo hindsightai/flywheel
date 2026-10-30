@@ -1,8 +1,10 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { company } from "@/test/fixtures";
+import { useRouter } from "@/i18n/navigation";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { catalogRoutes, runningFunction, summary, videoSolution } from "@/components/catalog/test-fixtures";
+import { catalogRoutes, invoiceSummary, runningFunction, summary, videoSolution } from "@/components/catalog/test-fixtures";
 import { CatalogPage } from "./catalog-page";
 
 const render = (extra: Parameters<typeof catalogRoutes>[0] = {}) => {
@@ -100,6 +102,37 @@ describe("CatalogPage", () => {
     render();
     expect(await screen.findByText("Building in Acme Video")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to Acme Video" })).toHaveAttribute("href", "/c/acme");
+  });
+
+  /** A person types "competitive" and the card says "competitors". The search finds the word they meant. */
+  it("finds a card from a word with a different ending", async () => {
+    render({ summaries: [summary({ key: "watch-competitors", name: "Watch competitors", oneLine: "Keeps one card per competitor." }), invoiceSummary()] });
+    await screen.findByRole("heading", { name: "Watch competitors" });
+    await userEvent.type(screen.getByRole("searchbox"), "competitive");
+    expect(screen.getByRole("heading", { name: "Watch competitors" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Collect the money" })).not.toBeInTheDocument();
+  });
+
+  it("offers a way out of a search that matches nothing", async () => {
+    globalThis.__hosTestSearch = "category=finance";
+    render();
+    await screen.findByRole("heading", { name: "Collect the money" });
+    await userEvent.type(screen.getByRole("searchbox"), "zzz");
+    expect(screen.getByText("Nothing matches zzz.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "See every solution" }));
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(useRouter().push).toHaveBeenCalledWith("/catalog/acme");
+  });
+
+  it("clears only the box on Clear search", async () => {
+    render();
+    await screen.findByRole("heading", { name: "Collect the money" });
+    await userEvent.type(screen.getByRole("searchbox"), "zzz");
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("heading", { name: "Collect the money" })).toBeInTheDocument();
+    expect(useRouter().push).not.toHaveBeenCalled();
   });
 
   it("says the catalog is empty when the route returns nothing", async () => {
