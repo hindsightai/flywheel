@@ -173,6 +173,14 @@ describe("SolutionDetail", () => {
     expect(within(model).getAllByRole("radio").map((option) => option.textContent)).toEqual(["opusDefault", "sonnet", "haiku"]);
   });
 
+  /** Under a harness that lists other models, the roles' Claude names are not sent. The line says so before the click. */
+  it("says every role runs the harness default when the harness has none of the roles' models", async () => {
+    const codex = detectedHarness({ kind: "codex_local", label: "Codex", status: "ready", models: [{ id: "gpt-5.6-sol", detail: "" }, { id: "gpt-5.6-terra", detail: "" }], defaultModel: "gpt-5.6-terra" });
+    render("publish-a-daily-video", { harnesses: [detectedHarness(), codex] });
+    await userEvent.click(await screen.findByRole("radio", { name: /Codex/ }));
+    expect(await screen.findByText("Under Codex every role runs gpt-5.6-terra. Pick a model to change that for the whole team.")).toBeInTheDocument();
+  });
+
   /** Nothing is preselected, so the line says each role keeps the model its job asks for. */
   it("picks no model until the person picks one", async () => {
     render();

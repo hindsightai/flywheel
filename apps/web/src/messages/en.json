@@ -3658,6 +3658,7 @@
       "eyebrow": "Harness",
       "appliesToEveryone": "Applies to every agent on the team",
       "perRoleDefault": "Each role runs the model its job asks for. Pick one for the whole team.",
+      "harnessRunsForAll": "Under {harness} every role runs {model}. Pick a model to change that for the whole team.",
       "harnessDefault": "Default"
     },
     "hero": "Put a business process on autopilot.",

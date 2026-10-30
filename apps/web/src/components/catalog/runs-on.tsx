@@ -39,7 +39,7 @@ export interface RunsOnChoice {
  * `onboarding/step-connect.tsx` drew the tiles and the sign-in until 28 October 2026, when the wizard was
  * removed and took them with it. They are the same components.
  */
-export function RunsOn({ companyId, value, onChange, className }: { companyId: string; value: RunsOnChoice | null; onChange: (next: RunsOnChoice) => void; className?: string }) {
+export function RunsOn({ companyId, value, onChange, className, roleModels = [] }: { companyId: string; value: RunsOnChoice | null; onChange: (next: RunsOnChoice) => void; className?: string; roleModels?: readonly string[] }) {
   const t = useTranslations("catalog.runsOn");
   const tc = useTranslations("onboarding.connect");
   const harnesses = useHarnesses(companyId || null);
@@ -71,6 +71,12 @@ export function RunsOn({ companyId, value, onChange, className }: { companyId: s
       </div>
     );
   if (harnesses.error) return <ErrorState error={harnesses.error} onRetry={() => void harnesses.refetch()} />;
+
+  const known = current?.models.map((model) => model.id) ?? [];
+  // The roles name models this harness does not have, so every one of them falls to the harness default.
+  // A harness that lists no models keeps the role names, so an empty list says nothing.
+  const noneKnown = known.length > 0 && roleModels.length > 0 && !roleModels.some((model) => known.includes(model));
+  const line = value?.model ? t("appliesToEveryone") : noneKnown && current ? t("harnessRunsForAll", { harness: current.label, model: current.defaultModel ?? known[0] ?? "" }) : t("perRoleDefault");
 
   return (
     <div className={cn("flex flex-col gap-4", className)} data-testid="runs-on">
@@ -111,7 +117,7 @@ export function RunsOn({ companyId, value, onChange, className }: { companyId: s
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t("modelFor", { name: current.label })}</span>
-            <span className="text-[12.5px] text-muted-foreground">{value?.model ? t("appliesToEveryone") : t("perRoleDefault")}</span>
+            <span className="text-[12.5px] text-muted-foreground">{line}</span>
           </div>
           <div role="radiogroup" aria-label={t("model")} className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
             {current.models.map((model) => {

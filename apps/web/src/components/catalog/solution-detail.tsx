@@ -176,7 +176,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           <h2 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground text-balance">{t("runsOn.title")}</h2>
           <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("runsOn.detail")}</p>
         </div>
-        <RunsOn companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} />
+        <RunsOn companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
       </section>
 
       {/*
