@@ -155,6 +155,16 @@ describe("skills in the prompt", () => {
   });
 });
 
+describe("a task someone else closed", () => {
+  it("tells the filer to send on each open deliverable from the task, listed by identifier and title", () => {
+    const { prompt } = buildRunPrompt({ ...base, wakeReason: "task_closed_by_other", wakePayload: { openDeliverables: [{ identifier: "CASE-7", title: "Mem0 battlecard" }, { identifier: "CASE-8", title: "Zep battlecard" }] } });
+    expect(prompt).toContain(
+      "## Why you were woken\nSomeone else closed this task. Your open deliverables from it are listed below. Send each one on with resolve_case. A person may have to approve first.",
+    );
+    expect(prompt).toContain('## Open deliverables from this task\n- CASE-7: "Mem0 battlecard"\n- CASE-8: "Zep battlecard"');
+  });
+});
+
 describe("P7: the supervisor's brief and the supervisor's instructions", () => {
   it("a supervision wake lists what paged the supervisor, or says it is the schedule", () => {
     const paged = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "unproductive_streak", stoppedForMinutes: 190 }, { taskIdentifier: "ACME-9", cause: "approval_pending" }] } }).prompt;

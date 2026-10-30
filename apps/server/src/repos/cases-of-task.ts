@@ -1,0 +1,48 @@
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { caseEvents, caseTaskLinks, cases, runs, type Executor } from "@hindsight-os/db";
+
+/** One open work item, as the wake payload and the resolve name it. */
+export interface OpenCaseOfTask {
+  id: string;
+  identifier: string;
+  title: string;
+}
+
+/**
+ * The open work items this task does that are not deliverables.
+ *
+ * Only a `work` link counts. A deliverable is left out: only its stop resolves it.
+ */
+export async function openWorkItemsOfTask(db: Executor, companyId: string, taskId: string): Promise<OpenCaseOfTask[]> {
+  return db
+    .select({ id: cases.id, identifier: cases.identifier, title: cases.title })
+    .from(caseTaskLinks)
+    .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
+    .where(and(eq(caseTaskLinks.taskId, taskId), eq(caseTaskLinks.role, "work"), eq(cases.companyId, companyId), eq(cases.status, "open"), isNull(cases.deliverableTypeId)))
+    .orderBy(cases.createdAt);
+}
+
+/**
+ * The open deliverables that came from this task.
+ *
+ * Two ways count. The deliverable is linked to the task, in any role. Or the agent filed it during one of its runs
+ * on the task: the `created` event names the agent and carries the run id. The run id is exact, so a second run
+ * of the same agent on another task at the same time does not count.
+ */
+export async function openDeliverablesOfTask(db: Executor, companyId: string, taskId: string, agentId: string): Promise<OpenCaseOfTask[]> {
+  const runIds = (await db.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.agentId, agentId)))).map((r) => r.id);
+  const linked = db.select({ caseId: caseTaskLinks.caseId }).from(caseTaskLinks).where(eq(caseTaskLinks.taskId, taskId));
+  const filed =
+    runIds.length > 0
+      ? db
+          .select({ caseId: caseEvents.caseId })
+          .from(caseEvents)
+          .where(and(eq(caseEvents.companyId, companyId), eq(caseEvents.kind, "created"), eq(caseEvents.actorKind, "agent"), eq(caseEvents.actorId, agentId), inArray(sql`${caseEvents.data}->>'runId'`, runIds)))
+      : null;
+  const fromTask = filed ? or(inArray(cases.id, linked), inArray(cases.id, filed)) : inArray(cases.id, linked);
+  return db
+    .select({ id: cases.id, identifier: cases.identifier, title: cases.title })
+    .from(cases)
+    .where(and(eq(cases.companyId, companyId), eq(cases.status, "open"), isNotNull(cases.deliverableTypeId), fromTask))
+    .orderBy(cases.createdAt);
+}

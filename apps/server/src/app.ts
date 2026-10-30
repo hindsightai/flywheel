@@ -165,7 +165,7 @@ import { createConnectorAppsService } from "./services/connector-apps";
 import { createConnectorsService } from "./services/connectors";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
-import { createTaskService, type ChannelPublishSeam, type TaskService } from "./services/tasks";
+import { createTaskService, type CaseCloseSeam, type ChannelPublishSeam, type TaskService } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolGatewaysService } from "./services/tool-gateways";
@@ -347,7 +347,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Memory underneath (spec §7a): recall at run start, feedback and verdict retains. Nothing of it is on screen.
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef });
+  // The pipeline service is built after the tasks, so the seam starts empty and is filled in below.
+  const casesRef: CaseCloseSeam = { resolveCaseWithin: async () => undefined };
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, cases: casesRef });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -519,6 +521,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // task service the same way routines are. Built before the account asks: an ask can carry a connect work
   // item, and the answer that connects the account closes that work item on the same transaction.
   const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks, documents });
+  casesRef.resolveCaseWithin = pipelines.resolveCaseWithin;
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });

@@ -719,7 +719,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       createdById: actor?.id ?? null,
     });
     if (input.labelIds.length > 0) await tx.insert(caseLabels).values(input.labelIds.map((labelId) => ({ caseId: id, labelId })));
-    await record(tx, companyId, id, "created", { identifier, stageId: firstStage?.id ?? null }, actor);
+    // The run id says which task the agent filed it from. Closing that task wakes the agent to send it on.
+    await record(tx, companyId, id, "created", { identifier, stageId: firstStage?.id ?? null, ...(actor?.runId ? { runId: actor.runId } : {}) }, actor);
     return { id, firstStage };
   }
 

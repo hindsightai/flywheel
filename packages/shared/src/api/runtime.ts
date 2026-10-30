@@ -78,6 +78,8 @@ export const WakeReason = z.enum([
   "question_answered",
   /** P7: the supervisor agent is woken with a brief of what looks stuck, by the rule sweep, Check now, or its schedule. */
   "supervision",
+  /** Someone other than the assignee closed the task while a deliverable the assignee filed from it is still open. */
+  "task_closed_by_other",
 ]);
 export type WakeReason = z.infer<typeof WakeReason>;
 

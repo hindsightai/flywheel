@@ -92,6 +92,8 @@ export const wakeReason = hos.enum("wake_reason", [
   "question_answered",
   /** P7: the supervisor agent is woken with a brief of what looks stuck. Added by 0047. */
   "supervision",
+  /** Someone other than the assignee closed the task while a deliverable filed from it is open. Added by 0009. */
+  "task_closed_by_other",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);

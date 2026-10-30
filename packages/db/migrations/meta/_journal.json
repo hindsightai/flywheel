@@ -64,6 +64,13 @@
       "when": 1793403245032,
       "tag": "0008_agent_solution_role_key",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1793403741457,
+      "tag": "0009_wake_task_closed_by_other",
+      "breakpoints": true
     }
   ]
 }

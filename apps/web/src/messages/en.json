@@ -599,7 +599,8 @@
       "manual": "Woken",
       "retry": "Retry",
       "recovery": "After restart",
-      "question_answered": "Answered"
+      "question_answered": "Answered",
+      "task_closed_by_other": "Task closed"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",

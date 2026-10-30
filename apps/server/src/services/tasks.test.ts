@@ -1,3 +1,7 @@
+import { eq } from "drizzle-orm";
+import { cases as casesTable } from "@hindsight-os/db";
+import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
 import type { ActivityRow } from "../repos/task-activity";
 import type { CommentRow } from "../repos/task-comments";
 import { mergeThread, normalizeRelation } from "./tasks";
@@ -52,5 +56,111 @@ describe("normalizeRelation", () => {
       expect(normalizeRelation("b", "a", kind)).toEqual({ taskId: "a", relatedTaskId: "b" });
       expect(normalizeRelation("a", "b", kind)).toEqual({ taskId: "a", relatedTaskId: "b" });
     }
+  });
+});
+
+/**
+ * Run three: the Analyst approved the cards by marking the Writer's task done. Nothing woke the Writer, so nobody
+ * sent the cards on. And the BEGINS work item stayed open after its task was done.
+ */
+describe("closing a task finishes its work item and wakes the filer", () => {
+  let ctx: TestContext;
+  let companyId: string;
+  let base: string;
+  let functionId: string;
+  let typeId: string;
+  let writer: { id: string; apiKey: { token: string } };
+  let analyst: { id: string; apiKey: { token: string } };
+  let analystKey: Record<string, string>;
+  beforeAll(async () => {
+    ctx = await createTestContext({}, { runtime: "manual" });
+  });
+  beforeEach(async () => {
+    await ctx.reset();
+    companyId = (await createCompany(ctx)).id;
+    base = `/api/v1/companies/${companyId}`;
+    const teamId = (await createTeam(ctx, companyId)).id;
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Battlecards",
+      slug: "battlecards",
+      traits: { reviewableOutput: true },
+      deliverableTypes: [{ key: "battlecard", label: "Battlecard", fields: [{ name: "competitor", kind: "text", required: true }] }],
+    });
+    functionId = made.id;
+    typeId = made.deliverableTypes[0]!.id;
+    writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as typeof writer;
+    analyst = (await hireAgent(ctx, companyId, { role: "engineer", name: "Analyst" })) as typeof analyst;
+    const analystTask = (await createTask(ctx, companyId, { title: "Review the cards", assignee: { kind: "agent", id: analyst.id } })) as { id: string };
+    analystKey = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, analystTask.id)).id);
+  });
+  afterAll(() => ctx.close());
+
+  const writerTask = async () => (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id } })) as { id: string; identifier: string };
+  const fileCard = async (headers: Record<string, string>, competitor: string) => {
+    const res = await ctx.request("POST", `${base}/cases`, { title: `${competitor} battlecard`, businessFunctionId: functionId, deliverableTypeId: typeId, fields: { competitor } }, headers);
+    expect(res.status).toBe(201);
+    return (await res.json()) as { id: string; identifier: string; title: string };
+  };
+  const close = async (taskId: string, headers?: Record<string, string>) => {
+    const res = await ctx.request("PATCH", `${base}/tasks/${taskId}`, { status: "done" }, headers);
+    expect(res.status).toBe(200);
+  };
+  const closedWakes = async () => (await wakesFor(ctx, companyId, writer.id)).filter((w) => w.reason === "task_closed_by_other");
+  const caseRow = async (caseId: string) => (await ctx.db.select().from(casesTable).where(eq(casesTable.id, caseId)))[0]!;
+
+  it("a done task resolves the work item it does, with the task named in the resolution", async () => {
+    const task = await writerTask();
+    const work = (await (await ctx.request("POST", `${base}/cases`, { title: "Write the first cards", businessFunctionId: functionId })).json()) as { id: string };
+    expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
+    await close(task.id);
+    expect(await caseRow(work.id)).toMatchObject({ status: "resolved", resolution: `Finished on ${task.identifier}.` });
+  });
+
+  it("a done task never resolves a deliverable linked to it", async () => {
+    const task = await writerTask();
+    const card = await fileCard({}, "Mem0");
+    expect((await ctx.request("PUT", `${base}/cases/${card.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
+    await close(task.id);
+    expect((await caseRow(card.id)).status).toBe("open");
+  });
+
+  it("wakes the Writer when the Analyst closes its task while a card it filed from that task is open", async () => {
+    const task = await writerTask();
+    const run = await startRun(ctx, companyId, writer.id, task.id);
+    const card = await fileCard(boundAgent(writer.apiKey.token, run.id), "Mem0");
+    await finishRun(ctx, run.id);
+    await close(task.id, analystKey);
+    const wakes = await closedWakes();
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ taskId: task.id, payload: { openDeliverables: [{ identifier: card.identifier, title: card.title }] } });
+  });
+
+  it("wakes the Writer for an open card linked to the task", async () => {
+    const task = await writerTask();
+    const card = await fileCard({}, "Zep");
+    expect((await ctx.request("PUT", `${base}/cases/${card.id}/tasks`, { taskId: task.id, role: "output" })).status).toBe(200);
+    await close(task.id, analystKey);
+    expect((await closedWakes()).map((w) => w.taskId)).toEqual([task.id]);
+  });
+
+  it("does not wake the Writer when no open card came from the task", async () => {
+    const task = await writerTask();
+    const other = await writerTask();
+    // A card the Writer filed from another task does not count.
+    const run = await startRun(ctx, companyId, writer.id, other.id);
+    await fileCard(boundAgent(writer.apiKey.token, run.id), "Mem0");
+    await finishRun(ctx, run.id);
+    await close(task.id, analystKey);
+    expect(await closedWakes()).toEqual([]);
+  });
+
+  it("does not wake the Writer when it closes its own task", async () => {
+    const task = await writerTask();
+    const run = await startRun(ctx, companyId, writer.id, task.id);
+    const key = boundAgent(writer.apiKey.token, run.id);
+    await fileCard(key, "Mem0");
+    await close(task.id, key);
+    expect(await closedWakes()).toEqual([]);
   });
 });

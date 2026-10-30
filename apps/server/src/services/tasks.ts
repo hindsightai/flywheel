@@ -30,6 +30,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, findAgentBySlug } from "../repos/agents";
+import { openDeliverablesOfTask, openWorkItemsOfTask } from "../repos/cases-of-task";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
@@ -66,6 +67,13 @@ export interface TaskServiceDeps {
    * *arriving* from a channel takes, and a channel that published what it had just received would talk to itself.
    */
   channels?: ChannelPublishSeam | undefined;
+  /** A done task resolves the work item it does. The pipeline service is built later, so app.ts fills this in. */
+  cases?: CaseCloseSeam | undefined;
+}
+
+/** The one thing the task service asks of the pipeline service: close this work item, on this transaction. */
+export interface CaseCloseSeam {
+  resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void>;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -184,8 +192,10 @@ export function createTaskService(deps: TaskServiceDeps) {
   /**
    * A task closed (done or cancelled): wake the parent's agent when this was its last open child, and the agent of every
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
+   * A done task also finishes its work item and wakes the agent that filed deliverables from it (`onDone`).
    */
   async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+    if (closed.status === "done") await onDone(tx, companyId, closed, actor);
     if (closed.parentTaskId) {
       const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
       if (parent && parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
@@ -222,6 +232,38 @@ export function createTaskService(deps: TaskServiceDeps) {
       await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
+  }
+
+  /**
+   * A task is done.
+   *
+   * Run three: CASE-6, the BEGINS work item, stayed open after its task was done. So each open work item the task
+   * does is resolved here. A deliverable is never resolved here: only its stop resolves it.
+   *
+   * Run three: the Analyst marked the Writer's task done to approve the cards. Nothing woke the Writer, so nobody
+   * sent the cards on. So when someone other than the assignee closes the task, and a deliverable from it is still
+   * open, the assignee is woken with the list.
+   */
+  async function onDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+    if (deps.cases) {
+      for (const item of await openWorkItemsOfTask(tx, companyId, closed.id)) {
+        await deps.cases.resolveCaseWithin(tx, companyId, item.id, `Finished on ${closed.identifier}.`, actor);
+      }
+    }
+    if (closed.assigneeKind !== "agent" || !closed.assigneeId) return;
+    if (actor.kind === "agent" && actor.id === closed.assigneeId) return;
+    const open = await openDeliverablesOfTask(tx, companyId, closed.id, closed.assigneeId);
+    if (open.length === 0) return;
+    await deps.wakes.enqueue(tx, {
+      companyId,
+      agentId: closed.assigneeId,
+      taskId: closed.id,
+      reason: "task_closed_by_other",
+      // Each close is its own cause: a task reopened and closed again wakes the filer again.
+      detail: newId(),
+      requestedBy: actor,
+      payload: { openDeliverables: open.map((d) => ({ identifier: d.identifier, title: d.title })) },
+    });
   }
 
   /**

@@ -1,0 +1,1 @@
+ALTER TYPE "hindsight_os"."wake_reason" ADD VALUE 'task_closed_by_other';

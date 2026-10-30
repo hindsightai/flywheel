@@ -93,6 +93,7 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   recovery: "Your previous run was interrupted by a restart; continue from the thread.",
   question_answered: "The operator answered what you asked.",
   supervision: "You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).",
+  task_closed_by_other: "Someone else closed this task. Your open deliverables from it are listed below. Send each one on with resolve_case. A person may have to approve first.",
 };
 
 /** One interaction the operator has resolved, as the prompt renders it: what the agent asked, and what the person did with it. */
@@ -211,6 +212,12 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     lines.push("", "## What looks stuck");
     if (stalls.length === 0) lines.push("Nothing specific paged you; this is your schedule. Look at the company and decide what, if anything, needs you.");
     for (const stall of stalls) lines.push(`- ${JSON.stringify(String(stall.taskIdentifier ?? "?"))}: ${String(stall.cause ?? "unknown")}${typeof stall.stoppedForMinutes === "number" ? `, stopped ${stall.stoppedForMinutes} min` : ""}`);
+  }
+  // Keyed on the payload, not the reason: a wake folded into an earlier pending wake keeps its payload but not its reason.
+  const openDeliverables = Array.isArray(payload.openDeliverables) ? (payload.openDeliverables as Array<Record<string, unknown>>) : [];
+  if (openDeliverables.length > 0) {
+    lines.push("", "## Open deliverables from this task");
+    for (const d of openDeliverables) lines.push(`- ${String(d.identifier ?? "?")}: ${JSON.stringify(String(d.title ?? ""))}`);
   }
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
   if (input.answers.length > 0) {

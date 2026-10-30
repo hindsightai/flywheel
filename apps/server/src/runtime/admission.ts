@@ -82,7 +82,8 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
 
   if (!s.harnessConfigured) return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
   if (s.task) {
-    if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
+    // The one wake about a closed task: the filer still has to send on what it filed from it.
+    if ((s.task.status === "done" || s.task.status === "cancelled") && s.wake.reason !== "task_closed_by_other") return { kind: "drop", why: "task_closed" };
     /*
      * The answer on a person's task reaches the agent that asked for it.
      *
