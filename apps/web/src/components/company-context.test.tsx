@@ -30,8 +30,8 @@ describe("CompanyProvider", () => {
         <Probe />
       </CompanyProvider>,
     );
-    expect(await screen.findByText("Company not found")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Create company" })).toHaveAttribute("href", "/auth");
+    expect(await screen.findByText("Organization not found")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create an organization" })).toHaveAttribute("href", "/auth");
     expect(document.cookie).not.toContain("hos-last-company=gone");
   });
 });

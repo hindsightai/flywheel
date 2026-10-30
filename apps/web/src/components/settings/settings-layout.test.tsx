@@ -15,7 +15,7 @@ describe("SettingsLayout", () => {
     const nav = screen.getByTestId("settings-nav");
     const links = within(nav).getAllByRole("link").map((link) => link.textContent);
     expect(links).toEqual(["Back to Acme Video", "Settings", "Who approves what", "People", "Secrets", "Environments", "Tools", "Export", "Import", "Plugins", "Supervisor", "Instance settings", "Instance plugins"]);
-    for (const group of ["Company", "Data", "Extend", "Instance"]) expect(within(nav).getByText(group)).toBeInTheDocument();
+    for (const group of ["Organization", "Data", "Extend", "Instance"]) expect(within(nav).getByText(group)).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Secrets" })).toHaveAttribute("href", "/c/acme/settings/secrets");
     expect(within(nav).getByRole("link", { name: "Secrets" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Settings" })).not.toHaveAttribute("aria-current");

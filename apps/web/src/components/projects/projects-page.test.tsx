@@ -48,7 +48,7 @@ describe("ProjectsPage", () => {
     expect(within(dialog).getByLabelText("Key")).toHaveValue("OPERAT");
     await user.clear(within(dialog).getByLabelText("Key"));
     await user.type(within(dialog).getByLabelText("Key"), "acme");
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("The company already uses ACME.");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("The organization already uses ACME.");
     await user.clear(within(dialog).getByLabelText("Key"));
     await user.type(within(dialog).getByLabelText("Key"), "operat");
     await user.click(within(dialog).getByRole("button", { name: "Create project" }));

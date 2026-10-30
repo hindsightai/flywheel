@@ -125,7 +125,7 @@ describe("the channels on the Connectors page", () => {
   it("names the rule that lets a stranger in, and says what it means", async () => {
     open([endpoint({ allowUnlinkedPeople: false })]);
     expect(await screen.findByText("Let people you have not linked use this")).toBeInTheDocument();
-    expect(screen.getByText(/only people you have matched to someone in this company/i)).toBeInTheDocument();
+    expect(screen.getByText(/only people you have matched to someone in this organization/i)).toBeInTheDocument();
   });
 
   it("turns a rule on with one switch, and sends only that field", async () => {

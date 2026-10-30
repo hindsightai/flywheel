@@ -14,7 +14,7 @@ describe("CompanyForm", () => {
     await user.type(screen.getByLabelText("Mission"), " Ship weekly.");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Company saved"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Organization saved"));
     expect(calls[0]?.body).toEqual({ mission: "One great video a week. Ship weekly." });
 
     // The provider re-renders the page with the saved company; the draft now matches it, so there is nothing to save.

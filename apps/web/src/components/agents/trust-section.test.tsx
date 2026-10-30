@@ -24,7 +24,7 @@ describe("TrustSection", () => {
     open();
     expect(await screen.findByRole("radio", { name: /Standard/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /Under review/ })).not.toBeChecked();
-    expect(screen.getByText("Standard — works across the company.")).toBeInTheDocument();
+    expect(screen.getByText("Standard — works across the organization.")).toBeInTheDocument();
     expect(screen.getByText("Under review — works only where you say, and what it writes waits for you.")).toBeInTheDocument();
     // Claims follow from the preset; they are never a list of boxes for the operator to tick.
     expect(screen.getByText("See the tasks")).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe("TrustSection", () => {
   it("neither control is shown for a standard agent", async () => {
     mockFetch(routes());
     open();
-    await screen.findByText("Standard — works across the company.");
+    await screen.findByText("Standard — works across the organization.");
     expect(screen.queryByLabelText("Tools this agent may use")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Credentials this agent may use")).not.toBeInTheDocument();
   });

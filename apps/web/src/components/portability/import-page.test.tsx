@@ -75,7 +75,7 @@ describe("ImportPage", () => {
     await userEvent.click(screen.getByLabelText("Or paste it"));
     await userEvent.paste(JSON.stringify(bundle()));
     await userEvent.selectOptions(screen.getByLabelText("Where"), "new_company");
-    await userEvent.type(screen.getByLabelText("New company's slug"), "northwind-copy");
+    await userEvent.type(screen.getByLabelText("New organization's slug"), "northwind-copy");
     await userEvent.selectOptions(screen.getByLabelText("When a name is taken"), "skip");
     await userEvent.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByTestId("import-preview");
@@ -88,7 +88,7 @@ describe("ImportPage", () => {
     await userEvent.click(screen.getByLabelText("Or paste it"));
     await userEvent.paste('{"schema":"nope"}');
     await userEvent.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByText("That is not a company bundle this version can read.")).toBeInTheDocument();
+    expect(await screen.findByText("That is not an organization bundle this version can read.")).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith("/imports/preview"))).toBe(false);
   });
 });

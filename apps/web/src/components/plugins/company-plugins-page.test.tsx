@@ -22,14 +22,14 @@ describe("CompanyPluginsPage", () => {
     mockFetch(routes());
     renderWithProviders(<CompanyPluginsPage />, { company: company() });
     const card = await screen.findByTestId(`plugin-${pluginKey}`);
-    expect(within(card).getByRole("switch", { name: "Turn off Hello dashboard for this company" })).toBeChecked();
+    expect(within(card).getByRole("switch", { name: "Turn off Hello dashboard for this organization" })).toBeChecked();
     expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", `/c/acme/plugins/${pluginKey}`);
   });
 
   it("turns a plugin off and on for this company", async () => {
     const calls = mockFetch(routes());
     renderWithProviders(<CompanyPluginsPage />, { company: company() });
-    await userEvent.click(await screen.findByRole("switch", { name: "Turn off Hello dashboard for this company" }));
+    await userEvent.click(await screen.findByRole("switch", { name: "Turn off Hello dashboard for this organization" }));
     await waitFor(() => expect(calls.some((call) => call.url.endsWith(`/plugins/${pluginKey}/disable`))).toBe(true));
   });
 

@@ -123,8 +123,8 @@ describe("OverviewPage", () => {
     mockFetch([{ path: `${base}/overview/series?days=1`, body: overviewSeries() }, ...routes()]);
     renderWithProviders(<OverviewPage />, { company: company({ createdAt: hoursOld }) });
     // Run activity and success rate share one line. The tasks chart counts what was created, so it says so.
-    expect(await screen.findAllByText("Since this company started")).toHaveLength(2);
-    expect(screen.getByText("Created since this company started, by where they are now")).toBeInTheDocument();
+    expect(await screen.findAllByText("Since this organization started")).toHaveLength(2);
+    expect(screen.getByText("Created since this organization started, by where they are now")).toBeInTheDocument();
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/overview/series?days=1"), expect.anything()));
   });
 

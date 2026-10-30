@@ -16,11 +16,11 @@
   "shell": {
     "home": "Home",
     "operator": "Boss",
-    "noCompany": "No company yet",
-    "chooseCompany": "Choose a company",
-    "switchCompany": "Switch company",
-    "companies": "Companies",
-    "createCompany": "Create company",
+    "noCompany": "No organization yet",
+    "chooseCompany": "Choose an organization",
+    "switchCompany": "Switch organization",
+    "companies": "Organizations",
+    "createCompany": "Create an organization",
     "invitePeople": "Invite people to {company}",
     "settings": "Settings",
     "invite": "Invite people"
@@ -64,7 +64,7 @@
     "recentSection": "Recent tasks",
     "breadcrumb": "Breadcrumb",
     "settingsGroups": {
-      "company": "Company",
+      "company": "Organization",
       "data": "Data",
       "extend": "Extend",
       "instance": "Instance"
@@ -91,13 +91,13 @@
   "palette": {
     "open": "Search",
     "title": "Command palette",
-    "description": "Jump to a page, an agent, a task, or a company",
+    "description": "Jump to a page, an agent, a task, or an organization",
     "placeholder": "Jump to…",
     "empty": "Nothing matches",
     "navigate": "Go to",
     "agents": "Agents",
-    "companies": "Companies",
-    "createCompany": "Create company",
+    "companies": "Organizations",
+    "createCompany": "Create organization",
     "tasks": "Tasks",
     "recent": "Recent",
     "jump": "Jump to",
@@ -121,44 +121,28 @@
   },
   "loading": "Loading",
   "company": {
-    "notFound": "Company not found",
-    "notFoundHint": "This company may have been deleted.",
-    "create": "Create company"
+    "notFound": "Organization not found",
+    "notFoundHint": "This organization may have been deleted.",
+    "create": "Create an organization"
   },
   "companies": {
-    "notCreated": "The company was not created because the memory service is unreachable.",
+    "notCreated": "The organization was not created because the memory service is unreachable.",
     "create": {
       "name": "Name",
-      "nameTaken": "A company with this name already exists; choose a different name.",
+      "nameTaken": "An organization with this name already exists. Choose a different name.",
       "nameTooShort": "Use at least two letters or digits.",
-      "heading": "New company",
-      "description": "A name, and the slug that goes in its URL. No agents yet.",
+      "heading": "New organization",
+      "description": "A name. The address is made from it, and you can change the name later in Settings.",
       "slug": "Slug",
-      "slugHint": "Lowercase letters, digits and single hyphens. It is in every URL for this company.",
+      "slugHint": "Lowercase letters, digits and single hyphens. It is in every address for this organization.",
       "slugInvalid": "Use lowercase letters, digits and single hyphens.",
       "cancel": "Cancel",
-      "submit": "Create company",
+      "submit": "Create the organization",
       "submitting": "Creating…"
     }
   },
   "onboarding": {
-    "title": "Set up your company",
-    "steps": {
-      "organization": "Name",
-      "connect": "Model",
-      "review": "Review"
-    },
-    "stepOf": "Step {n} of 3",
-    "organization": {
-      "heading": "What is your company called?",
-      "hint": "You can change the name later in Settings.",
-      "name": "Company name",
-      "continue": "Continue",
-      "creating": "Creating…"
-    },
     "connect": {
-      "heading": "What should your Chief of Staff run on?",
-      "hint": "Your Chief of Staff runs on a coding agent already installed on this computer.",
       "detecting": "Looking for the coding agents installed on this computer…",
       "status": {
         "ready": "Signed in",
@@ -180,7 +164,7 @@
       "orTerminal": "Or run {command} in a terminal, then check again.",
       "useApiKey": "Use an API key instead",
       "apiKey": "API key",
-      "apiKeyHint": "Stored encrypted on this computer and used only by this company’s agents.",
+      "apiKeyHint": "Stored encrypted on this computer and used only by this organization’s agents.",
       "saveApiKey": "Save key",
       "savingApiKey": "Saving…",
       "apiKeySaved": "API key saved",
@@ -188,25 +172,11 @@
       "noHarness": "No coding agent found. Install one of these, then check again.",
       "continue": "Continue",
       "back": "Back"
-    },
-    "review": {
-      "heading": "Ready to start?",
-      "hint": "Finish hires your Chief of Staff, then opens her conversation so you can tell her what you want.",
-      "company": "Company",
-      "chief": "Chief of Staff",
-      "chiefValue": "Chief",
-      "chiefDescription": "Your chief of staff. She opens the conversation and runs the orientation.",
-      "runsOn": "Runs on",
-      "finish": "Finish",
-      "finishing": "Finishing…",
-      "back": "Back"
-    },
-    "back": "Back to {company}",
-    "backHome": "Back"
+    }
   },
   "overview": {
     "title": "Overview",
-    "subtitle": "What the company is doing right now.",
+    "subtitle": "What the organization is doing right now.",
     "activeAgents": "Active agents",
     "openTasks": "Open tasks",
     "awaitingYou": "Awaiting you",
@@ -239,12 +209,12 @@
       "runs": "Run activity",
       "tasks": "Tasks by status",
       "tasksHint": "Created in the last {count} days, by where they are now",
-      "tasksSinceStart": "Created since this company started, by where they are now",
+      "tasksSinceStart": "Created since this organization started, by where they are now",
       "successRate": "Success rate",
       "lastDays": "Last {count} days",
       "noRuns": "No runs in this period",
       "noTasks": "No tasks created in this period",
-      "sinceStart": "Since this company started"
+      "sinceStart": "Since this organization started"
     },
     "noActivity": "No activity yet",
     "noActivityHint": "Hire an agent, then create a task and assign it. The feed starts with the first change.",
@@ -540,7 +510,7 @@
     "environment": "The place it runs",
     "command": "claude login",
     "title": "something",
-    "scope": "This company",
+    "scope": "This organization",
     "window": "month",
     "days": "a while",
     "tool": "a tool",
@@ -703,10 +673,10 @@
   },
   "tasks": {
     "title": "Tasks",
-    "subtitle": "Every task in the company, newest first.",
+    "subtitle": "Every task in the organization, newest first.",
     "create": "Create task",
     "empty": "No tasks yet",
-    "emptyHint": "Create the first task. Tasks are the stages of an objective and carry the thread and the documents.",
+    "emptyHint": "Create the first task. Tasks are the stages of a goal and carry the thread and the documents.",
     "noMatch": "No tasks match",
     "noMatchHint": "Clear a filter or search for something else.",
     "clearFilters": "Clear filters",
@@ -823,7 +793,7 @@
       "promoted": "was promoted",
       "tool_call": "used a tool",
       "secret_proposal": "asked for a credential",
-      "key_result_edited": "edited a key result",
+      "key_result_edited": "edited a number",
       "runtime": "The runtime",
       "outcome": {
         "advanced": "made progress",
@@ -861,7 +831,7 @@
       "descriptionField": "Description",
       "descriptionHint": "Markdown.",
       "project": "Project",
-      "goal": "Objective",
+      "goal": "Goal",
       "priority": "Priority",
       "assignee": "Assignee",
       "parent": "Parent task",
@@ -1001,7 +971,7 @@
     "confirmDelete": "Delete task",
     "deleted": "{identifier} deleted",
     "notFound": "Task not found",
-    "notFoundHint": "There is no task {identifier} in this company.",
+    "notFoundHint": "There is no task {identifier} in this organization.",
     "backToTasks": "Back to tasks",
     "monitor": {
       "label": "Monitor",
@@ -1056,11 +1026,11 @@
       "description": "The key prefixes every task identifier in the project and cannot change later.",
       "name": "Name",
       "key": "Key",
-      "keyHint": "2 to 6 uppercase letters, different from the company key {companyKey}.",
+      "keyHint": "2 to 6 uppercase letters, different from the organization key {companyKey}.",
       "keyInvalid": "Use 2 to 6 uppercase letters.",
-      "keyEqualsCompany": "The company already uses {companyKey}.",
+      "keyEqualsCompany": "The organization already uses {companyKey}.",
       "summary": "Summary",
-      "goal": "Objective",
+      "goal": "Goal",
       "lead": "Lead",
       "submit": "Create project",
       "submitting": "Creating…",
@@ -1083,7 +1053,7 @@
       "targetDate": "Target date",
       "updated": "Project updated",
       "notFound": "Project not found",
-      "notFoundHint": "There is no project with this id in the company.",
+      "notFoundHint": "There is no project with this id in the organization.",
       "backToProjects": "Back to projects"
     }
   },
@@ -1163,7 +1133,7 @@
     "noComments": "No comments yet.",
     "backToApprovals": "Back to approvals",
     "notFound": "Approval not found",
-    "notFoundHint": "There is no approval here, or it belongs to another company.",
+    "notFoundHint": "There is no approval here, or it belongs to another organization.",
     "status": {
       "pending": "Pending",
       "revision_requested": "Sent back",
@@ -1305,7 +1275,7 @@
     },
     "grants": {
       "heading": "Who can use it",
-      "organization": "Everyone in the company",
+      "organization": "Everyone in the organization",
       "agent": "{name} only",
       "add": "Give an agent access",
       "revoke": "Remove access",
@@ -1348,7 +1318,7 @@
       "disconnect": "Disconnect",
       "dialog": {
         "heading": "Connect {name}",
-        "description": "Nothing you enter here reaches an agent. A key, if you use one, is stored in this company's vault and never shown again.",
+        "description": "Nothing you enter here reaches an agent. A key, if you use one, is stored in this organization's vault and never shown again.",
         "apiKey": "{name} API key",
         "apiKeyPlaceholder": "Paste the key",
         "where": "Where do I find my key?",
@@ -1381,7 +1351,7 @@
     },
     "channels": {
       "title": "Where your agents can be reached",
-      "subtitle": "A channel lets a person talk to one of your agents where they already are. It is also a door into this company, so each one says who may use it.",
+      "subtitle": "A channel lets a person talk to one of your agents where they already are. It is also a door into this organization, so each one says who may use it.",
       "add": "Add a channel",
       "empty": "No channels yet. Add one and an agent can hold a conversation with your team in Slack, Discord, Telegram, Microsoft Teams or email, or take part in review on GitHub.",
       "live": "Listening",
@@ -1424,7 +1394,7 @@
         "allowGroupChats": "Take messages in channels"
       },
       "ruleHint": {
-        "allowUnlinkedPeople": "On, anyone who can reach this channel can open work here. Off, only people you have matched to someone in this company can, and everybody else is turned away. An email address is especially easy to put on a message, so leaving this off matters most on an inbox.",
+        "allowUnlinkedPeople": "On, anyone who can reach this channel can open work here. Off, only people you have matched to someone in this organization can, and everybody else is turned away. An email address is especially easy to put on a message, so leaving this off matters most on an inbox.",
         "requireAtMention": "In a channel, the agent reads a message only when it is addressed to it by name. A direct message is already addressed to it, so this does not apply there — and mail has no mention at all, so it does not apply to an inbox.",
         "allowDirectMessages": "A message to the agent alone — a direct message, or mail written only to its inbox — becomes a task of its own.",
         "allowGroupChats": "A conversation with other people on it — a thread in a channel, or mail you were copied into — becomes a task, and its replies become comments."
@@ -1579,7 +1549,7 @@
       "connecting": "Connecting…"
     },
     "assistants": {
-      "title": "Assistants connected to this company",
+      "title": "Assistants connected to this organization",
       "subtitle": "Each acts as the person who connected it, within what they agreed to.",
       "asUser": "as {name}",
       "lastUsed": "last used {when}",
@@ -1763,7 +1733,7 @@
   },
   "environments": {
     "title": "Environments",
-    "subtitle": "Where this company's work runs.",
+    "subtitle": "Where this organization's work runs.",
     "list": "Environments",
     "empty": "Your agents run on this machine.",
     "emptyHint": "Add an environment to run them somewhere else.",
@@ -1809,7 +1779,7 @@
     },
     "create": {
       "heading": "Add environment",
-      "description": "Somewhere else for this company's work to run. Nothing is stored until you choose Create.",
+      "description": "Somewhere else for this organization's work to run. Nothing is stored until you choose Create.",
       "name": "Name",
       "driver": "Driver",
       "provider": "Provider",
@@ -1820,7 +1790,7 @@
     },
     "delete": {
       "heading": "Delete {name}?",
-      "description": "Agents that run here go back to the company default. Nothing else changes.",
+      "description": "Agents that run here go back to the organization default. Nothing else changes.",
       "agents": "These agents run here: {names}.",
       "noAgents": "No agents run here.",
       "leasesHint": "Deleting does not tear an open lease down. It stays on the lease list until the provider confirms.",
@@ -1909,7 +1879,7 @@
     "heading": "Trust",
     "legend": "How far this agent is trusted",
     "standard": "Standard",
-    "standardHint": "Standard — works across the company.",
+    "standardHint": "Standard — works across the organization.",
     "lowTrust": "Under review",
     "lowTrustHint": "Under review — works only where you say, and what it writes waits for you.",
     "boundary": "Where it may work",
@@ -1932,7 +1902,7 @@
       "api:discover": "Look up which APIs exist",
       "cases:read": "Read cases",
       "cases:write": "Write cases",
-      "company:admin": "Administer the company",
+      "company:admin": "Administer the organization",
       "delegation:agents:create": "Hire agents",
       "delegation:tasks:assign": "Assign tasks",
       "delegation:tasks:create": "Create tasks",
@@ -1946,7 +1916,7 @@
       "governance:approvals:decide": "Decide approvals",
       "governance:approvals:read": "See approvals",
       "governance:approvals:request": "Ask for approval",
-      "portability:export": "Export the company’s work",
+      "portability:export": "Export the organization’s work",
       "routines:read": "See routines",
       "routines:write": "Change routines",
       "secrets:metadata:read": "See which secrets exist",
@@ -1960,7 +1930,7 @@
   },
   "agents": {
     "title": "Agents",
-    "subtitle": "Everyone hired into this company.",
+    "subtitle": "Everyone hired into this organization.",
     "hire": "Hire agent",
     "count": "{count, plural, one {1 agent} other {# agents}}",
     "view": "View",
@@ -2167,8 +2137,8 @@
     "whereItRuns": {
       "heading": "Where it runs",
       "subtitle": "The place this agent's work happens.",
-      "companyDefault": "Company default ({name})",
-      "companyDefaultUnknown": "Company default",
+      "companyDefault": "Organization default ({name})",
+      "companyDefaultUnknown": "Organization default",
       "localOnly": "{harness} runs on this machine for now.",
       "saved": "Where it runs is saved"
     },
@@ -2198,7 +2168,7 @@
       "runs": "Runs per day",
       "runsHint": "Stops a loop. Leave empty for no limit.",
       "cost": "Spending per day, in dollars",
-      "costHint": "Leave empty: the company budget is the spending limit.",
+      "costHint": "Leave empty: the organization budget is the spending limit.",
       "none": "No limit",
       "save": "Save limits",
       "saving": "Saving",
@@ -2215,24 +2185,24 @@
   },
   "settings": {
     "title": "Settings",
-    "subtitle": "Company identity, documents, and deletion.",
+    "subtitle": "Organization identity, documents, and deletion.",
     "company": {
-      "heading": "Company",
+      "heading": "Organization",
       "name": "Name",
       "slug": "Slug",
       "taskKey": "Task key",
       "description": "Description",
       "mission": "Mission",
-      "missionHint": "Optional. What the company is working toward.",
+      "missionHint": "Optional. What the organization is working toward.",
       "advanced": "Advanced",
       "save": "Save changes",
       "saving": "Saving…",
-      "saved": "Company saved"
+      "saved": "Organization saved"
     },
     "browsers": {
       "heading": "Browsers",
       "maxOpen": "Open browsers at most",
-      "maxOpenHint": "How many self-hosted browsers this company may have open at once. The cloud sets this per plan.",
+      "maxOpenHint": "How many self-hosted browsers this organization may have open at once. The cloud sets this per plan.",
       "price": "Price per browser minute (cents)",
       "priceHint": "Booked to the ledger for every minute a self-hosted browser is open. Zero books nothing.",
       "save": "Save limits",
@@ -2248,12 +2218,12 @@
       "egressCleared": "Egress proxy cleared"
     },
     "danger": {
-      "heading": "Delete company",
+      "heading": "Delete organization",
       "description": "Deletes every agent, task, and document in {name}. This cannot be undone.",
-      "delete": "Delete company",
+      "delete": "Delete organization",
       "confirmHeading": "Delete {name}?",
-      "confirmDescription": "Everything in the company is removed, including what its agents have learned. This cannot be undone.",
-      "confirm": "Delete company",
+      "confirmDescription": "Everything in the organization is removed, including what its agents have learned. This cannot be undone.",
+      "confirm": "Delete organization",
       "cancel": "Cancel",
       "deleted": "{name} deleted"
     },
@@ -2288,7 +2258,7 @@
   },
   "access": {
     "title": "People",
-    "subtitle": "Who is in this company, and what each of them may do.",
+    "subtitle": "Who is in this organization, and what each of them may do.",
     "members": {
       "heading": "Members",
       "subtitle": "A role decides what somebody may do. A grant adds one thing on top of it.",
@@ -2388,7 +2358,7 @@
     "subtitle": "One link, used once.",
     "invitedBy": "{who} invited you to {company}.",
     "invitedTo": "You have been invited to {company}.",
-    "thisCompany": "this company",
+    "thisCompany": "this organization",
     "alreadyHaveAccount": "You already have an account with this address. Sign in and the invitation will be waiting.",
     "signInFirst": "Sign in",
     "yourName": "Your name",
@@ -2428,7 +2398,7 @@
     "backupRetention": "Backups to remember",
     "backupRetentionHint": "How many to keep in this list. The files are never deleted; 0 remembers all of them.",
     "executionMode": "Where work may run",
-    "executionModeHint": "A company cannot widen this.",
+    "executionModeHint": "An organization cannot widen this.",
     "executionAny": "Anywhere an environment allows",
     "executionSandboxed": "Sandboxed only — refuse local and ssh",
     "lifecycle": "In flight",
@@ -2492,7 +2462,7 @@
   },
   "timeline": {
     "note": "Note",
-    "notePlaceholder": "Write a note on the company's feed",
+    "notePlaceholder": "Write a note on the organization's feed",
     "addNote": "Add note",
     "noted": "Noted.",
     "empty": "Nothing yet",
@@ -2545,7 +2515,7 @@
     "subtitle": "Talk to one agent directly. A chat is a task, so it keeps its own thread.",
     "off": "Chats are not turned on",
     "offHint": "An instance administrator can turn them on under This instance.",
-    "boardChat": "Talk to the Chief of Staff",
+    "boardChat": "Talk to the CEO",
     "yours": "Your chats",
     "start": "Start a chat",
     "talk": "Talk",
@@ -2838,7 +2808,7 @@
   },
   "skills": {
     "title": "Skills",
-    "subtitle": "How this company works, as files every agent reads before it starts.",
+    "subtitle": "How this organization works, as files every agent reads before it starts.",
     "installed": "Installed",
     "discover": "Discover",
     "sources": "Sources",
@@ -2972,7 +2942,7 @@
     "webhooksCount": "{count, plural, =0 {no webhooks} one {1 webhook} other {# webhooks}}",
     "toolsCount": "{count, plural, =0 {no tools} one {1 tool} other {# tools}}",
     "pagesCount": "{count, plural, =0 {no pages} one {1 page} other {# pages}}",
-    "onFor": "{count, plural, =0 {on for no company yet} one {on for 1 company} other {on for # companies}}",
+    "onFor": "{count, plural, =0 {on for no organization yet} one {on for 1 organization} other {on for # organizations}}",
     "status": {
       "installed": "Installed",
       "enabled": "On",
@@ -2996,16 +2966,16 @@
     },
     "company": {
       "title": "Plugins",
-      "subtitle": "Which plugins are on for this company, and what each is told.",
+      "subtitle": "Which plugins are on for this organization, and what each is told.",
       "manage": "Install and manage",
       "empty": "No plugins are on for this instance.",
-      "emptyHint": "An administrator installs and enables plugins for the whole instance; then each company turns them on here.",
+      "emptyHint": "An administrator installs and enables plugins for the whole instance; then each organization turns them on here.",
       "open": "Open",
-      "turnOn": "Turn on {name} for this company",
-      "turnOff": "Turn off {name} for this company",
-      "turnedOn": "{name} is on for this company.",
-      "turnedOff": "{name} is off for this company.",
-      "configHeading": "For this company"
+      "turnOn": "Turn on {name} for this organization",
+      "turnOff": "Turn off {name} for this organization",
+      "turnedOn": "{name} is on for this organization.",
+      "turnedOff": "{name} is off for this organization.",
+      "configHeading": "For this organization"
     },
     "dashboard": {
       "title": "Plugin",
@@ -3051,26 +3021,26 @@
       "ackOk": "ok in {ms} ms",
       "ackFailed": "failed",
       "managed": "Made by this plugin",
-      "managedHint": "Things the plugin created in this company. They stay when it is uninstalled.",
-      "notOn": "Not on for this company",
-      "notOnHint": "Turn it on in the company's plugin settings."
+      "managedHint": "Things the plugin created in this organization. They stay when it is uninstalled.",
+      "notOn": "Not on for this organization",
+      "notOnHint": "Turn it on in the organization's plugin settings."
     },
     "page": {
       "title": "Plugin page",
       "dashboard": "Dashboard",
       "notFound": "No such page",
-      "notFoundHint": "The plugin is not on for this company, or it has no page by that name.",
+      "notFoundHint": "The plugin is not on for this organization, or it has no page by that name.",
       "settings": "Plugin settings"
     }
   },
   "portability": {
     "export": {
-      "title": "Export this company",
-      "subtitle": "A bundle of everything this company defines, and an honest list of what it cannot carry.",
+      "title": "Export this organization",
+      "subtitle": "A bundle of everything this organization defines, and an honest list of what it cannot carry.",
       "toImport": "Import instead",
       "include": "What goes",
       "entity": {
-        "company": "Company",
+        "company": "Organization",
         "labels": "Labels",
         "agents": "Agents",
         "skills": "Skills",
@@ -3085,24 +3055,24 @@
       "export": "Export",
       "created": "Exported ({size}). Download it below.",
       "staysBehind": "What stays behind",
-      "nothingStays": "Nothing. Everything this company has is in the bundle.",
+      "nothingStays": "Nothing. Everything this organization has is in the bundle.",
       "past": "Exports",
       "none": "No exports yet.",
       "summary": "{agents, plural, one {1 agent} other {# agents}}, {tasks, plural, one {1 task} other {# tasks}} · {size}",
       "download": "Download"
     },
     "import": {
-      "title": "Import a company",
+      "title": "Import an organization",
       "subtitle": "Preview first: every collision is named before anything is written.",
       "toExport": "Export instead",
       "file": "Pick the bundle file",
       "paste": "Or paste it",
       "notJson": "That is not JSON.",
-      "notBundle": "That is not a company bundle this version can read.",
+      "notBundle": "That is not an organization bundle this version can read.",
       "target": "Where",
       "intoThis": "Into {name}",
-      "intoNew": "Into a new company",
-      "newSlug": "New company's slug",
+      "intoNew": "Into a new organization",
+      "newSlug": "New organization's slug",
       "collisions": "When a name is taken",
       "rename": "Give it a numbered name",
       "skip": "Leave it out",
@@ -3113,7 +3083,7 @@
       "willCreate": "Will create {name} ({slug})",
       "willReuse": "Into {name}",
       "entity": {
-        "company": "Company",
+        "company": "Organization",
         "labels": "Labels",
         "agents": "Agents",
         "skills": "Skills",
@@ -3124,7 +3094,7 @@
         "documents": "Documents"
       },
       "tasksPlan": "{create, plural, one {1 task} other {# tasks}} and {documents, plural, one {1 document} other {# documents}} will be created.",
-      "needs": "Secrets this company will need",
+      "needs": "Secrets this organization will need",
       "env": {
         "present": "set",
         "missing": "not set"
@@ -3258,7 +3228,7 @@
       "openAtPlaceholder": "https://example.com (optional)",
       "noneOpen": "No browser is open.",
       "you": "You",
-      "noBrowser": "This company has no browser yet.",
+      "noBrowser": "This organization has no browser yet.",
       "noBrowserHint": "Agents reach an account that has no API the way a person does: in a browser. Set one up and it runs here, on this machine.",
       "setUp": "Set up the browser",
       "settingUp": "Setting up…",
@@ -3272,7 +3242,7 @@
   },
   "learnings": {
     "title": "Learnings",
-    "subtitle": "What the company learned, by day: what the supervisor found and did, what the rules did, what you decided, and the cases a person moved.",
+    "subtitle": "What the organization learned, by day: what the supervisor found and did, what the rules did, what you decided, and the cases a person moved.",
     "emptyTitle": "Nothing learned yet",
     "emptyDescription": "Findings, the supervisor's acts, answered decisions and case moves will show up here as they happen.",
     "older": "Older",
@@ -3296,11 +3266,11 @@
   },
   "supervisorPage": {
     "title": "Supervisor",
-    "subtitle": "Who keeps the company's work moving, what it may do on its own, what it found, and what the system did.",
+    "subtitle": "Who keeps the organization's work moving, what it may do on its own, what it found, and what the system did.",
     "back": "Settings",
     "who": {
       "heading": "Who",
-      "none": "This company has no supervisor. Hire one with the supervisor role and it starts looking every fifteen minutes.",
+      "none": "This organization has no supervisor. Hire one with the supervisor role and it starts looking every fifteen minutes.",
       "hire": "Hire a supervisor"
     },
     "limits": {
@@ -3617,7 +3587,7 @@
     "noStops": "It stops at nothing.",
     "stopSetting": "Waits on {setting}",
     "canLoosen": "You can loosen a stop later, once the function has a record of clean approvals.",
-    "produces": "What leaves the company",
+    "produces": "What leaves the organization",
     "reviewed": "You review each one before it goes out.",
     "pick": "Pick this process",
     "picking": "Picking it",

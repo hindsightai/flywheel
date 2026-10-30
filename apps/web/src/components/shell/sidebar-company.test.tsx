@@ -13,8 +13,8 @@ describe("SidebarCompany", () => {
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     renderWithProviders(<SidebarCompany slug="acme" collapsed={false} />);
 
-    await user.click(await screen.findByRole("button", { name: "Switch company" }));
-    await user.click(await screen.findByText("Create company"));
+    await user.click(await screen.findByRole("button", { name: "Switch organization" }));
+    await user.click(await screen.findByText("Create an organization"));
     expect(await screen.findByLabelText("Slug")).toBeInTheDocument();
     expect(useRouter().push).not.toHaveBeenCalledWith("/auth");
   });

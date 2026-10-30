@@ -29,7 +29,7 @@ describe("InstancePluginsPage", () => {
     expect(within(card).getByTestId("plugin-status")).toHaveTextContent("On");
     const capabilities = within(card).getByTestId("plugin-capabilities");
     for (const capability of ["state:read-write", "config:read", "stream:emit", "activity:write"]) expect(within(capabilities).getByText(capability)).toBeInTheDocument();
-    expect(within(card).getByTestId("plugin-companies")).toHaveTextContent("on for 1 company");
+    expect(within(card).getByTestId("plugin-companies")).toHaveTextContent("on for 1 organization");
     expect(within(card).getByText("1 job")).toBeInTheDocument();
   });
 

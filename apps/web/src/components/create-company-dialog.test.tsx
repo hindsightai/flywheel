@@ -18,7 +18,7 @@ describe("CreateCompanyDialog", () => {
 
     await user.type(screen.getByLabelText("Name"), "Media Network");
     expect(screen.getByLabelText("Slug")).toHaveValue("media-network");
-    await user.click(screen.getByRole("button", { name: "Create company" }));
+    await user.click(screen.getByRole("button", { name: "Create the organization" }));
 
     const posted = calls.find((call) => call.method === "POST");
     expect(posted?.body).toEqual({ name: "Media Network", slug: "media-network" });
@@ -36,12 +36,12 @@ describe("CreateCompanyDialog", () => {
     await user.type(slug, "Media Network");
     expect(slug).toHaveValue("Media Network");
     expect(screen.getByText("Use lowercase letters, digits and single hyphens.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create company" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create the organization" })).toBeDisabled();
   });
 
   it("will not create a company with no name", () => {
     mockFetch([{ path: api("/companies"), body: { items: [] } }]);
     renderWithProviders(<CreateCompanyDialog open onOpenChange={jest.fn()} />);
-    expect(screen.getByRole("button", { name: "Create company" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create the organization" })).toBeDisabled();
   });
 });

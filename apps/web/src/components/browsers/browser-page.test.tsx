@@ -116,7 +116,7 @@ describe("the Browser page", () => {
   it("offers to make the browser when the company has none, and nothing else", async () => {
     const calls = mockFetch(routes({ connections: [] }));
     open();
-    expect(await screen.findByText("This company has no browser yet.")).toBeInTheDocument();
+    expect(await screen.findByText("This organization has no browser yet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open a browser" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Set up the browser" }));
     await waitFor(() => expect(calls.some((call) => call.url === `${base}/connectors/hindsightbrowser/connect`)).toBe(true));

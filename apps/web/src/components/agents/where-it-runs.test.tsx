@@ -40,7 +40,7 @@ describe("WhereItRuns", () => {
   it("a process agent is offered every environment", async () => {
     const calls = mockFetch(routes([local, cloud], [{ method: "PATCH", path: `${base}/agents/${ids.cmo}`, body: () => processAgent({ environmentId: ids.environment2 }) }]));
     renderWithProviders(<WhereItRuns agent={processAgent()} />, { company: co });
-    await screen.findByText("Company default (Local)");
+    await screen.findByText("Organization default (Local)");
     await userEvent.click(screen.getByLabelText("Where it runs"));
     expect(screen.getByRole("option", { name: "Local" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Cloud" })).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("WhereItRuns", () => {
   it("the default option names the company default rather than saying `none`", async () => {
     mockFetch(routes());
     renderWithProviders(<WhereItRuns agent={agent()} />, { company: co });
-    expect(await screen.findByText("Company default (Local)")).toBeInTheDocument();
+    expect(await screen.findByText("Organization default (Local)")).toBeInTheDocument();
     // "None" would read as "nowhere". An agent with no environment of its own runs in the company's default.
     expect(screen.queryByText("None")).not.toBeInTheDocument();
     // And the machine the server runs on has no probe to report, so the line is not there at all.

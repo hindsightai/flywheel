@@ -36,7 +36,7 @@ describe("CommandPalette", () => {
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     renderWithProviders(<CommandPalette slug="acme" />);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    await user.click(await screen.findByText("Create company"));
+    await user.click(await screen.findByText("Create organization"));
     expect(await screen.findByLabelText("Slug")).toBeInTheDocument();
     expect(useRouter().push).not.toHaveBeenCalledWith("/auth");
   });

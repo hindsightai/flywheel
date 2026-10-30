@@ -19,7 +19,7 @@ describe("SettingsPage", () => {
     await user.clear(screen.getByLabelText("Name"));
     await user.type(screen.getByLabelText("Name"), "Acme");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Company saved"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Organization saved"));
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ name: "Acme" });
     expect(screen.queryByLabelText("Slug")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Advanced" }));
@@ -31,7 +31,7 @@ describe("SettingsPage", () => {
     mockFetch([]);
     renderWithProviders(<SettingsPage />, { company: company() });
     expect(screen.getByLabelText("Mission")).toHaveValue("One great video a week.");
-    expect(screen.getByLabelText("Mission")).toHaveAccessibleDescription("Optional. What the company is working toward.");
+    expect(screen.getByLabelText("Mission")).toHaveAccessibleDescription("Optional. What the organization is working toward.");
   });
 
   it("shows no memory internals: no bank, stats, disposition, or connection status", () => {
@@ -48,12 +48,12 @@ describe("SettingsPage", () => {
     document.cookie = "hos-last-company=acme; path=/";
     const calls = mockFetch([{ method: "DELETE", path: /\/api\/v1\/companies\/[^/?]+\?deleteBank=(true|false)$/ }]);
     renderWithProviders(<SettingsPage />, { company: company() });
-    await user.click(screen.getByRole("button", { name: "Delete company" }));
+    await user.click(screen.getByRole("button", { name: "Delete organization" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete Acme Video?" });
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
-    expect(dialog).toHaveTextContent("Everything in the company is removed, including what its agents have learned.");
+    expect(dialog).toHaveTextContent("Everything in the organization is removed, including what its agents have learned.");
     expect(dialog).not.toHaveTextContent(/Hindsight|bank/);
-    await user.click(within(dialog).getByRole("button", { name: "Delete company" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete organization" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/"));
     expect(calls.find((c) => c.method === "DELETE")?.url).toBe(`${companyPath}?deleteBank=true`);
     expect(document.cookie).not.toContain("hos-last-company=acme");
@@ -64,7 +64,7 @@ describe("SettingsPage", () => {
     const user = userEvent.setup();
     const calls = mockFetch([{ method: "DELETE", path: /\/api\/v1\/companies\/[^/?]+\?deleteBank=(true|false)$/ }]);
     renderWithProviders(<SettingsPage />, { company: company() });
-    await user.click(screen.getByRole("button", { name: "Delete company" }));
+    await user.click(screen.getByRole("button", { name: "Delete organization" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Delete Acme Video?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -102,7 +102,7 @@ describe("SettingsPage", () => {
     renderWithProviders(<SettingsPage />, { company: company() });
     const field = screen.getByLabelText("Open browsers at most");
     expect(field).toHaveValue(2);
-    expect(field).toHaveAccessibleDescription("How many self-hosted browsers this company may have open at once. The cloud sets this per plan.");
+    expect(field).toHaveAccessibleDescription("How many self-hosted browsers this organization may have open at once. The cloud sets this per plan.");
     const price = screen.getByLabelText("Price per browser minute (cents)");
     expect(price).toHaveValue(0);
     expect(price).toHaveAccessibleDescription("Booked to the ledger for every minute a self-hosted browser is open. Zero books nothing.");

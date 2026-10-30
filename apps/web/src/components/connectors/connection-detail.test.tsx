@@ -75,7 +75,7 @@ describe("a connection's detail page", () => {
     const refusal = "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this company.";
     mockFetch(routes([{ method: "POST", path: `${connection}/grants`, status: 403, body: apiError("low_trust_write_tool", refusal) }]));
     open();
-    expect(await screen.findByText("Everyone in the company")).toBeInTheDocument();
+    expect(await screen.findByText("Everyone in the organization")).toBeInTheDocument();
     await selectOption("Give an agent access", "Wren Ito");
     expect(await screen.findByText(refusal)).toBeInTheDocument();
   });
