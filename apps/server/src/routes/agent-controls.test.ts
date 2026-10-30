@@ -22,6 +22,16 @@ describe("agent controls", () => {
     expect(body.refused).toBeNull();
   });
 
+  /** A wake with no task from the agent page carries the agent's own open task, so the run gets the task's documents. */
+  it("wakes the agent on its newest open task when the body names none", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await createTask(ctx, companyId, { title: "Older", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    const newer = await createTask(ctx, companyId, { title: "Newer", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/wakeup`, {});
+    expect(res.status).toBe(202);
+    expect(((await res.json()) as { wake: { taskId: string | null } | null }).wake?.taskId).toBe(newer.id);
+  });
+
   it("pause refuses wakes with agent_paused on the task, resume lets them through, both are idempotent", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const task = await createTask(ctx, companyId, { title: "Write", assignee: { kind: "agent", id: agent.id }, status: "todo" });

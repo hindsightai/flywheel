@@ -537,10 +537,20 @@ export function createAgentService(deps: AgentServiceDeps) {
     async wakeup(companyId: string, id: string, input: WakeupCreate, requestedBy: Actor): Promise<WakeupResult> {
       await load(companyId, id);
       if (input.taskId && !(await findTask(db, companyId, input.taskId))) throw new NotFoundError("Task not found", { taskId: input.taskId });
+      let taskId = input.taskId;
+      if (!taskId && input.reason === "manual") {
+        // The agent page's Wake names no task. A run with no task gets no function and no documents.
+        // A Watcher once asked for a competitor list that was already written down.
+        // The newest open task the agent holds is what a person pressing Wake means. The statuses match `clearError`.
+        // `listOpenTasksForAgent` orders by id. An id is a uuid v7, so the last one is the newest.
+        // Two tasks made in the same millisecond still order, which a `createdAt` sort would not.
+        const open = (await listOpenTasksForAgent(db, companyId, id)).filter((task) => task.status === "todo" || task.status === "in_progress");
+        taskId = open.at(-1)?.id ?? null;
+      }
       const outcome = await deps.wakes.enqueue(null, {
         companyId,
         agentId: id,
-        taskId: input.taskId,
+        taskId,
         reason: input.reason,
         detail: input.idempotencyKey ?? newId(),
         requestedBy,
