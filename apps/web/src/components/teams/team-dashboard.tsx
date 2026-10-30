@@ -18,6 +18,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
+import { SetupProgress } from "@/components/teams/setup-progress";
 import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
 import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
 import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
@@ -96,6 +97,13 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         <h2 className="text-[20px] font-semibold text-foreground">{team.team.name}</h2>
         <p className="mt-1 text-[13px] text-muted-foreground">{t("teamLine", { functions: team.functions.length, agents: team.team.agentIds.length })}</p>
       </header>
+
+      {/* Setup, one panel per function that has not started. The counts are that function's own work items. */}
+      {team.functions
+        .filter((fn) => fn.status === "setting_up")
+        .map((fn) => (
+          <SetupProgress key={fn.id} fn={fn} items={team.items.filter((item) => item.businessFunctionId === fn.id)} />
+        ))}
 
       {/* Three counts of work items. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
       <div className="grid gap-4 md:grid-cols-3">

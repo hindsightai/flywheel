@@ -12,7 +12,9 @@ import {
   kpiIds,
   kpiReading,
   measureIds,
+  outputTaskId,
   sreFunction,
+  stagedFunction,
   teamIds,
   teamRoutes,
   waitingGroup,
@@ -130,6 +132,48 @@ describe("TeamDashboard", () => {
     expect(cards).toHaveLength(1);
     expect(within(cards[0]!).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/review/${deliverable().id}`);
     expect(within(cards[0]!).getByTestId("approval-chain")).toHaveTextContent("Reviewer signed off");
+  });
+
+  /**
+   * `day-zero.html#team`: "Setting up the YouTube channel: 2 of 8 settled", then the four states as a row.
+   *
+   * The four states come from the work item itself: settled is resolved; waits on you is open with an ask; an
+   * agent is doing it when its work task is open; blocked when its work task is blocked.
+   */
+  describe("setup progress", () => {
+    const setupItems = () => [
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41", asks: { verb: "do", instruction: "Sign in.", confirmLabel: "Done" } }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "in_progress", role: "work" }] }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-2", taskTitle: "Read", taskStatus: "blocked", role: "work" }] }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f44", status: "resolved", resolvedAt: "2026-10-30T02:00:00.000Z" }),
+    ];
+
+    it("counts the four states of setup while a function is still setting up", async () => {
+      render({ functions: [stagedFunction({ status: "setting_up" })], cases: setupItems() });
+      const panel = await screen.findByTestId("setup-progress");
+      expect(panel).toHaveTextContent("Setting up Generated Genius AI");
+      expect(panel).toHaveTextContent("1 of 4 settled");
+      expect(panel).toHaveTextContent("1 settled");
+      expect(panel).toHaveTextContent("1 waits on you");
+      expect(panel).toHaveTextContent("1 an agent is doing now");
+      expect(panel).toHaveTextContent("1 blocked");
+      expect(panel).toHaveTextContent("The team starts producing on its own as soon as everything that waits on you is settled.");
+    });
+
+    /** The panel counts the function's own work items. Another function's items are not its setup. */
+    it("counts only the work items of the function that is setting up", async () => {
+      render({
+        functions: [stagedFunction({ status: "setting_up" }), sreFunction()],
+        cases: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f45", businessFunctionId: functionIds.sre, status: "resolved", resolvedAt: "2026-10-30T02:00:00.000Z" })],
+      });
+      expect(await screen.findByTestId("setup-progress")).toHaveTextContent("1 of 4 settled");
+    });
+
+    it("draws no setup panel for a function that is running", async () => {
+      render({ functions: [stagedFunction()], cases: setupItems() });
+      expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+      expect(screen.queryByTestId("setup-progress")).toBeNull();
+    });
   });
 
   /**

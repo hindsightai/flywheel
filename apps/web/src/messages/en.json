@@ -3354,6 +3354,13 @@
     "noTeam": "No team by that name",
     "noTeamDetail": "Pick a team in the rail on the left.",
     "you": "You",
+    "settingUp": "Setting up {fn}",
+    "settledOf": "{settled} of {total} settled",
+    "stateSettled": "{count} settled",
+    "stateWaits": "{count, plural, one {# waits} other {# wait}} on you",
+    "stateAgent": "{count} an agent is doing now",
+    "stateBlocked": "{count} blocked",
+    "startsWhen": "The team starts producing on its own as soon as everything that waits on you is settled.",
     "whyNothingRuns": {
       "settingUp": "{fn} is still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before it starts.",
       "allPaused": "Every agent on this team is paused. Nothing runs until one is resumed.",
