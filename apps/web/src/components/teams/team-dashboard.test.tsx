@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { api, company, ids, me } from "@/test/fixtures";
+import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import {
@@ -132,11 +132,56 @@ describe("TeamDashboard", () => {
     expect(within(cards[0]!).getByTestId("approval-chain")).toHaveTextContent("Reviewer signed off");
   });
 
-  it("raises a cause bar while a function is paused, and links to it", async () => {
-    render({ functions: [businessFunction({ status: "paused" })] });
-    const bar = await screen.findByTestId("cause-bar");
-    expect(bar).toHaveTextContent("1 function is not running");
-    expect(within(bar).getByRole("link")).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+  /**
+   * One true reason, and one fix.
+   *
+   * Paperclip says "All agents in this organization are paused: nothing will run" and offers the one button. The
+   * dashboard says the first reason that holds, in the order a person would check them, and nothing else.
+   */
+  describe("why nothing is running", () => {
+    it("says the function is still setting up, and counts what waits on the person", async () => {
+      render({ functions: [businessFunction({ status: "setting_up" })], groups: [waitingGroup()] });
+      const why = await screen.findByTestId("why-nothing-runs");
+      expect(why).toHaveTextContent("Generated Genius AI is still setting up. 1 thing waits on you before it starts.");
+      expect(within(why).getByRole("link", { name: "Open the queue" })).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
+      // The one reason. The bar for work that waits on a person stays out.
+      expect(screen.queryByTestId("cause-bar")).toBeNull();
+    });
+
+    it("says every agent on the team is paused, and links to the agents", async () => {
+      render({ functions: [businessFunction()], groups: [], agents: [agent({ status: "paused" })] });
+      const why = await screen.findByTestId("why-nothing-runs");
+      expect(why).toHaveTextContent("Every agent on this team is paused. Nothing runs until one is resumed.");
+      expect(within(why).getByRole("link", { name: "Open the agents" })).toHaveAttribute("href", "/c/acme/agents");
+    });
+
+    /** A paused agent that is not on this team says nothing about this team. */
+    it("counts only the agents on the team", async () => {
+      render({ functions: [businessFunction()], groups: [], agents: [agent(), agent({ id: ids.writer, status: "paused" })] });
+      expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+    });
+
+    it("says the team has nothing to do when no routine is on and nothing is open", async () => {
+      render({ functions: [businessFunction()], groups: [], cases: [], routines: [] });
+      const why = await screen.findByTestId("why-nothing-runs");
+      expect(why).toHaveTextContent("No routine is on and nothing is open. The team has nothing to do.");
+      expect(within(why).getByRole("link", { name: "Open the routines" })).toHaveAttribute("href", "/c/acme/routines");
+    });
+
+    it("says the function is paused, and links to it", async () => {
+      render({ functions: [businessFunction({ status: "paused" })] });
+      const why = await screen.findByTestId("why-nothing-runs");
+      expect(why).toHaveTextContent("Generated Genius AI is paused.");
+      expect(within(why).getByRole("link", { name: "Open the function" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    });
+
+    it("falls back to the bar for work that waits on a person", async () => {
+      render();
+      const bar = await screen.findByTestId("cause-bar");
+      expect(bar).toHaveTextContent("1 work item waits for a person");
+      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+    });
   });
 
   it("puts a platform chip on every published card", async () => {

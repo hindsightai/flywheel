@@ -5,21 +5,22 @@ import { useTranslations } from "next-intl";
 import type { BusinessFunction, Case } from "@hindsight-os/shared";
 import { Button, SectionLabel, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
-import { useRoutines } from "@/lib/api/routines";
 import { isReviewable, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { functionHref, teamHref } from "@/components/nav-items";
+import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
 import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
 import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
+import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { WorkTable } from "@/components/teams/work-table";
 
 const WAITING_ON_THE_DASHBOARD = 4;
@@ -37,9 +38,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const t = useTranslations("teams");
   // The queue's own words, so one row asks for the same thing here as it does on the queue screen.
   const tw = useTranslations("waiting");
-  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, types, routines, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
-  const routines = useRoutines(company.id);
+  const agents = useAgents(company.id);
   const media = useDeliverableMedia(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
 
@@ -83,7 +84,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const questionsShown = questions.slice(0, WAITING_ON_THE_DASHBOARD);
   const waitingShown = ordered.slice(0, Math.max(0, WAITING_ON_THE_DASHBOARD - questionsShown.length));
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
-  const teamRoutines = routines.data?.items ?? [];
+  const teamRoutines = routines;
+  const why = whyNothingRuns(company.slug, team, agents.data ?? []);
   const typeLabel = (item: Case) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
 
   return (
@@ -103,7 +105,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       </div>
       <p className="-mt-2 text-[11px] text-muted-foreground">{t("countsNote")}</p>
 
-      <CauseBar slug={company.slug} team={team} />
+      {/* One reason, and one fix. The bar for work that waits on a person is drawn only when nothing else stops the team. */}
+      {why ? <WhyNothingRunsBar why={why} /> : <CauseBar slug={company.slug} team={team} />}
 
       <section className="flex flex-col gap-3">
         <SectionLabel
@@ -240,32 +243,13 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 }
 
 /**
- * The cause bar: what is wrong, and the link to the fix.
+ * The cause bar: work the team cannot finish without a person, and the link to the queue.
  *
- * It names one cause. A bar that lists three things is a bar nobody reads, and the first cause is the one
- * that stops work: a function nobody can start, then work the team cannot finish without a person.
+ * It names one cause. A bar that lists three things is a bar nobody reads. What stops the team outright is
+ * `WhyNothingRunsBar`, drawn in its place.
  */
 function CauseBar({ slug, team }: { slug: string; team: TeamWork }) {
   const t = useTranslations("teams");
-  const stuck = team.functions.filter((fn) => fn.status !== "running");
-  if (stuck.length > 0) {
-    const first = stuck[0];
-    if (!first) return null;
-    return (
-      <div data-testid="cause-bar" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/20 bg-danger/10 p-3">
-        <div className="flex min-w-0 items-start gap-2">
-          <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
-          <div className="min-w-0">
-            <p className="text-[13px] font-medium text-foreground">{t("causeStopped", { count: stuck.length })}</p>
-            <p className="text-[12px] text-muted-foreground">{t("causeStoppedDetail", { name: first.name })}</p>
-          </div>
-        </div>
-        <Button asChild size="sm">
-          <Link href={functionHref(slug, first.slug)}>{t("openFunction")}</Link>
-        </Button>
-      </div>
-    );
-  }
   if (team.waitingCount === 0) return null;
   return (
     <div data-testid="cause-bar" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/20 bg-warning/10 p-3">

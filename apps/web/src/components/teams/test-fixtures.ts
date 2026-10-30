@@ -1,5 +1,5 @@
-import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
-import { api, ids } from "@/test/fixtures";
+import type { Agent, Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import { agent, api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
 
@@ -397,6 +397,8 @@ export function teamRoutes(
     pipelines?: Pipeline[];
     routines?: Routine[];
     runs?: RoutineRun[];
+    /** The organization's agents. The team's own are the ones whose ids its `agentIds` names. */
+    agents?: Agent[];
   } = {},
 ): MockRoute[] {
   const items = options.cases ?? [deliverable(), workProduct()];
@@ -414,6 +416,7 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/pipelines`), body: { items: options.pipelines ?? [pipeline()] } },
     { path: api(`/companies/${ids.company}/routines`), body: { items: options.routines ?? [routine()] } },
     { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
+    { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution() : otherSolution(key) })),
     // Three routes per function: the numbers of one function, and the acts it waits on a person for. One
