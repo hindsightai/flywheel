@@ -197,6 +197,35 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       return detail(db, row);
     },
 
+    /**
+     * Add text under the current body, as one revision, on the caller's transaction.
+     *
+     * The person's answer to a work item lands here, in the same transaction that closes the work item, so a
+     * closed work item whose answer never reached the team cannot exist. The company row is locked first, the
+     * same order `revise` keeps.
+     */
+    async appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> {
+      await requireLockedCompany(tx, companyId);
+      const row = await repo.lockDocument(tx, companyId, id);
+      if (!row) throw new NotFoundError("Document not found", { companyId, documentId: id });
+      const current = row.currentRevisionId ? await repo.findRevisionById(tx, companyId, row.currentRevisionId) : null;
+      const body = current && current.body.trim() ? `${current.body.replace(/\s+$/, "")}\n\n${text}` : text;
+      const revisionNumber = (await repo.maxRevisionNumber(tx, row.id)) + 1;
+      const revision = await repo.insertRevision(tx, {
+        id: newId(),
+        companyId,
+        documentId: row.id,
+        revisionNumber,
+        body,
+        authorKind: actor.kind,
+        authorId: actor.id,
+        summary,
+        runId: actor.runId ?? null,
+      });
+      const after = await repo.setCurrentRevision(tx, row.id, revision.id);
+      if (!after) throw new Error("document vanished under its own lock");
+    },
+
     /** `PATCH`: title only, no revision (spec §5). */
     async patch(companyId: string, id: string, patch: DocumentPatch): Promise<Document> {
       await requireCompany(companyId);
