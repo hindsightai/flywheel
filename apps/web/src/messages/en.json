@@ -3478,7 +3478,7 @@
     "since": "since",
     "waitingSince": "Waiting since",
     "verbConnect": "Connect",
-    "verbStuck": "Stopped",
+    "verbStuck": "Blocked",
     "anAgent": "An agent",
     "onTask": "On {identifier}, {title}",
     "approveAll": "Approve all {count} of yours",

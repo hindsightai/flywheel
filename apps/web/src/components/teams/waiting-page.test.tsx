@@ -194,6 +194,36 @@ describe("WaitingPage", () => {
     expect(screen.getByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
   });
 
+  /** One word for stopped work. The board and the queue said different ones for the same blocker. */
+  it("calls a blocked question Blocked, the word the board uses", async () => {
+    mockFetch(
+      routes({
+        groups: [
+          waitingGroup({
+            items: [],
+            questions: [
+              {
+                id: outputTaskId,
+                kind: "blocked",
+                title: "I cannot read the pages without the list",
+                taskId: outputTaskId,
+                taskIdentifier: "ACME-12",
+                taskTitle: "Read the pages",
+                agentId: ids.writer,
+                agentName: "Wren Ito",
+                caseId: null,
+                since: "2026-10-30T03:08:00.000Z",
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("waiting-question");
+    expect(within(card).getByText("Blocked")).toBeInTheDocument();
+  });
+
   /** The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation. */
   it("approves every deliverable that waits on the person, after a confirmation that names the count", async () => {
     const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43";
