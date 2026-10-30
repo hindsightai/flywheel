@@ -46,6 +46,8 @@ export function DocumentsPanel({
   // The deleted document stays in the cached list until the invalidation lands; filtering it keeps it from being re-selected (and re-requested).
   const list = (documents.data ?? []).filter((doc) => doc.id !== removedId);
   const selected = selectedId ?? list[0]?.id ?? null;
+  // A hand-over link can name a document another owner holds, such as a pipeline. The panel still shows it.
+  const outside = selectedId !== null && !list.some((doc) => doc.id === selectedId);
 
   const dialog = <NewDocumentDialog open={createOpen} onOpenChange={setCreateOpen} companyId={company.id} ownerKind={ownerKind} ownerId={ownerId} onCreated={(created) => setSelectedId(created.id)} />;
   const newButton = (
@@ -57,7 +59,7 @@ export function DocumentsPanel({
 
   if (documents.isPending) return <CardSkeleton className="h-48" />;
   if (documents.error) return <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />;
-  if (list.length === 0) {
+  if (list.length === 0 && !outside) {
     return (
       <>
         <EmptyState icon={FileText} title={t("empty")} description={t("emptyHint")} action={newButton} />
@@ -74,27 +76,29 @@ export function DocumentsPanel({
         {newButton}
       </div>
       <div className={cn("grid gap-5", !narrow && "lg:grid-cols-[240px_1fr]")}>
-        <nav
-          aria-label={t("list")}
-          className={cn("gap-1", narrow ? "flex flex-row flex-wrap border-b border-border/60 pb-3" : "flex flex-col lg:border-r lg:border-border/60 lg:pr-4")}
-        >
-          {list.map((doc) => (
-            <button
-              key={doc.id}
-              type="button"
-              aria-current={doc.id === selected ? "true" : undefined}
-              onClick={() => setSelectedId(doc.id)}
-              className={cn(
-                "rounded-[10px] px-3 py-2 text-left transition-colors hover:bg-accent",
-                narrow ? "text-[12px] leading-[17px]" : "flex flex-col items-start gap-0.5",
-                doc.id === selected ? "bg-accent/60 text-foreground" : "text-muted-foreground",
-              )}
-            >
-              <span className={narrow ? "font-medium" : "text-[13px] font-medium leading-[19px]"}>{doc.title}</span>
-              {narrow ? null : <span className="font-mono text-[11px] text-muted-foreground">{doc.key}</span>}
-            </button>
-          ))}
-        </nav>
+        {list.length > 0 ? (
+          <nav
+            aria-label={t("list")}
+            className={cn("gap-1", narrow ? "flex flex-row flex-wrap border-b border-border/60 pb-3" : "flex flex-col lg:border-r lg:border-border/60 lg:pr-4")}
+          >
+            {list.map((doc) => (
+              <button
+                key={doc.id}
+                type="button"
+                aria-current={doc.id === selected ? "true" : undefined}
+                onClick={() => setSelectedId(doc.id)}
+                className={cn(
+                  "rounded-[10px] px-3 py-2 text-left transition-colors hover:bg-accent",
+                  narrow ? "text-[12px] leading-[17px]" : "flex flex-col items-start gap-0.5",
+                  doc.id === selected ? "bg-accent/60 text-foreground" : "text-muted-foreground",
+                )}
+              >
+                <span className={narrow ? "font-medium" : "text-[13px] font-medium leading-[19px]"}>{doc.title}</span>
+                {narrow ? null : <span className="font-mono text-[11px] text-muted-foreground">{doc.key}</span>}
+              </button>
+            ))}
+          </nav>
+        ) : null}
         {selected ? (
           <DocumentView
             key={selected}

@@ -130,6 +130,36 @@ describe("TaskPage", () => {
       await waitFor(() => expect(within(panel).getByTestId("markdown")).toHaveTextContent("Mem0 forgets."));
       expect(shownIn(panel, "Battlecard: Mem0")).toHaveAttribute("aria-current", "true");
     });
+
+    /** A pipeline step can hand over a document the pipeline owns. The task owns no documents, but the link still opens it. */
+    describe("to a document the task does not own", () => {
+      const pipelineId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f50";
+      const pipelineCard = documentRow({ id: ids.document2, ownerKind: "pipeline", ownerId: pipelineId, key: "battlecard-mem0", title: "Battlecard: Mem0" });
+      const pipelineRoutes = (): MockRoute[] => [
+        { path: `${docsPath}?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } },
+        { path: `${docsPath}/${ids.document2}`, body: documentDetail({ ...pipelineCard, currentRevision: revision({ documentId: ids.document2, body: "# Battlecard\n\nMem0 forgets." }) }) },
+      ];
+
+      it("opens it from the link", async () => {
+        globalThis.__hosTestSearch = `document=${ids.document2}`;
+        mockFetch([...shared(), ...liveTask(), ...pipelineRoutes()]);
+        open();
+        const panel = await screen.findByTestId("task-document-panel");
+        expect(await within(panel).findByTestId("markdown")).toHaveTextContent("Mem0 forgets.");
+        expect(within(panel).getByRole("heading", { name: "Battlecard: Mem0" })).toBeInTheDocument();
+      });
+
+      it("opens it from the card in the thread", async () => {
+        const user = userEvent.setup();
+        const card = artifact({ title: "Battlecard: Mem0", kind: "document", documentId: ids.document2 });
+        mockFetch([{ path: new RegExp(`${base}/artifacts\\?taskId=${ids.task1}$`), body: { items: [card], groups: [], total: 1 } }, ...shared(), ...liveTask(), ...pipelineRoutes()]);
+        open();
+        const thread = await screen.findByRole("list", { name: "Thread" });
+        await user.click(await within(thread).findByRole("link", { name: "Battlecard: Mem0" }));
+        const panel = await screen.findByTestId("task-document-panel");
+        expect(await within(panel).findByTestId("markdown")).toHaveTextContent("Mem0 forgets.");
+      });
+    });
   });
 
   it("posts a comment and clears the composer", async () => {
