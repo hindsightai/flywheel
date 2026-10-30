@@ -1,3 +1,4 @@
+import type { CommitmentSlotRecord } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -139,8 +140,8 @@ describe("GET and PATCH .../business-functions", () => {
   it("lists the slots of one day in the commitment's timezone, with the totals since the first slot", async () => {
     const made = await createBusinessFunction(ctx, companyId, theChannel());
     const filled = await (await ctx.request("POST", `/api/v1/companies/${companyId}/cases`, { title: "Madam C.J. Walker", businessFunctionId: made.id })).json();
-    const record = (slotAt: string, over: Record<string, unknown> = {}) =>
-      ctx.services.businessFunctions.recordSlot(companyId, made.id, { slotAt, status: "skipped", caseId: null, reason: "Nothing approved", ...over } as never);
+    const record = (slotAt: string, over: Partial<CommitmentSlotRecord> = {}) =>
+      ctx.services.businessFunctions.recordSlot(companyId, made.id, { slotAt, status: "skipped", caseId: null, reason: "Nothing approved", ...over });
     // 19 October: one skipped slot. 28 October, Chicago: 08:00 skipped, 14:00 filled. 29 October 00:00 Chicago is 05:00 UTC, not the 28th.
     await record("2026-10-19T13:00:00.000Z");
     await record("2026-10-28T13:00:00.000Z");
@@ -157,6 +158,8 @@ describe("GET and PATCH .../business-functions", () => {
     ]);
 
     expect((await ctx.request("GET", `${base()}/${made.id}/slots?day=28-10-2026`)).status).toBe(400);
+    // The shape is right and the day is not: there is no 45th of a 13th month.
+    expect((await ctx.request("GET", `${base()}/${made.id}/slots?day=2026-13-45`)).status).toBe(400);
     expect((await ctx.request("GET", `${base()}/${UNKNOWN_ID}/slots`)).status).toBe(404);
   });
 

@@ -1,4 +1,5 @@
-import { createBusinessFunction, createCompany, createTeam } from "../test/fixtures";
+import type { CommitmentSlotRecord } from "@hindsight-os/shared";
+import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { validateCommitment } from "./business-functions";
 
@@ -42,11 +43,14 @@ describe("validateCommitment", () => {
  * reason and never made up belongs with the table rather than with whoever gets there first.
  */
 describe("the record of a clock slot", () => {
-  const record = (over: Record<string, unknown>) =>
-    ctx.services.businessFunctions.recordSlot(companyId, functionId, { slotAt: "2026-10-28T18:00:00.000Z", status: "filled", caseId: null, reason: "", ...over } as never);
+  const record = (over: Partial<CommitmentSlotRecord>) =>
+    ctx.services.businessFunctions.recordSlot(companyId, functionId, { slotAt: "2026-10-28T18:00:00.000Z", status: "filled", caseId: null, reason: "", ...over });
+  const fileCase = async (company = companyId): Promise<string> =>
+    (await (await ctx.request("POST", `/api/v1/companies/${company}/cases`, { title: "Madam C.J. Walker" })).json()).id;
 
   it("writes a filled slot and a skipped slot with its reason", async () => {
-    expect(await record({})).toMatchObject({ status: "filled", reason: "", caseId: null });
+    const caseId = await fileCase();
+    expect(await record({ caseId })).toMatchObject({ status: "filled", reason: "", caseId });
     expect(await record({ slotAt: "2026-10-28T14:00:00.000Z", status: "skipped", reason: "nothing was approved by 14:00" })).toMatchObject({
       status: "skipped",
       reason: "nothing was approved by 14:00",
@@ -57,7 +61,15 @@ describe("the record of a clock slot", () => {
 
   it("refuses a skipped slot with no reason, and a second record of the same slot", async () => {
     await expect(record({ status: "skipped", reason: "  " })).rejects.toThrow(/says why/);
-    await record({});
-    await expect(record({})).rejects.toThrow(/already written down/);
+    const caseId = await fileCase();
+    await record({ caseId });
+    await expect(record({ caseId })).rejects.toThrow(/already written down/);
+  });
+
+  it("refuses a filled slot that names no work item, or one from another company", async () => {
+    await expect(record({})).rejects.toThrow(/names its work item/);
+    await expect(record({ caseId: UNKNOWN_ID })).rejects.toThrow(/Case not found/);
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    await expect(record({ caseId: await fileCase(other.id) })).rejects.toThrow(/Case not found/);
   });
 });

@@ -96,6 +96,16 @@ export type CommitmentKind = z.infer<typeof CommitmentKind>;
 /** A time of day, as `08:00`. What a `clock_slot` promise is made of. */
 export const ClockTime = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, "Use a time of day, such as 08:00");
 
+/** A calendar day, as `2026-10-28`. The shape alone lets `2026-13-45` through, so the day is rebuilt and compared. */
+export const CalendarDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a day, such as 2026-10-28")
+  .refine((day) => {
+    const at = new Date(`${day}T00:00:00Z`);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return !Number.isNaN(at.getTime()) && `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}` === day;
+  }, "Use a day that exists, such as 2026-10-28");
+
 /**
  * What a function promises: the timing, and the cap on work in progress.
  *
@@ -156,9 +166,6 @@ export const CommitmentSlot = z
   })
   .meta({ id: "CommitmentSlot" });
 export type CommitmentSlot = z.infer<typeof CommitmentSlot>;
-
-/** A calendar day, as `2026-10-28`. Read in the commitment's timezone. */
-export const CalendarDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a day, such as 2026-10-28");
 
 /** One slot as the function page shows it: the slot, and the title of the work item that filled it. */
 export const CommitmentSlotView = CommitmentSlot.extend({ caseTitle: z.string().nullable() }).meta({ id: "CommitmentSlotView" });

@@ -48,6 +48,8 @@ export function validateCommitment(input: CommitmentUpsert): void {
  * A slot at 18:00 Chicago is 23:00 UTC, and a slot at 23:00 Chicago is 04:00 UTC the next day. The day the
  * person sees is the Chicago one, so the day is read through the zone.
  */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export function dayIn(timezone: string, at: Date): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
   const part = (type: string) => parts.find((candidate) => candidate.type === type)?.value ?? "";
@@ -236,6 +238,9 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       await requireCompany(companyId);
       await one(companyId, functionId);
       if (input.status === "skipped" && input.reason.trim() === "") throw new ValidationError("A skipped slot says why", { field: "reason" });
+      if (input.status === "filled" && input.caseId === null) throw new ValidationError("A filled slot names its work item", { field: "caseId" });
+      // The foreign key checks the id alone, so a work item from another company is refused here.
+      if (input.caseId !== null && !(await repo.caseExists(db, companyId, input.caseId))) throw new NotFoundError("Case not found", { caseId: input.caseId });
       try {
         const row = await repo.insertCommitmentSlot(db, {
           id: newId(),
@@ -270,17 +275,18 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       const fn = await one(companyId, functionId);
       const timezone = fn.commitment?.timezone ?? "UTC";
       const chosen = day ?? dayIn(timezone, now());
-      const rows = await repo.listCommitmentSlotsWithTitles(db, companyId, functionId);
-      const first = rows[0]?.slot.slotAt ?? null;
+      // No zone is more than a day from UTC, so the day's slots all sit in the UTC window from the day before to
+      // the day after. The window keeps the read small; the zone check on each row keeps it exact.
+      const midnight = new Date(`${chosen}T00:00:00Z`);
+      const from = new Date(midnight.getTime() - DAY_MS);
+      const to = new Date(midnight.getTime() + 2 * DAY_MS);
+      const [rows, totals] = await Promise.all([repo.listCommitmentSlotsBetween(db, companyId, functionId, from, to), repo.commitmentSlotTotals(db, companyId, functionId)]);
       return {
         day: chosen,
         timezone,
         slots: rows.filter((row) => dayIn(timezone, row.slot.slotAt) === chosen).map((row) => ({ ...repo.toCommitmentSlot(row.slot), caseTitle: row.caseTitle })),
-        since: first ? first.toISOString() : null,
-        totals: {
-          skipped: rows.filter((row) => row.slot.status === "skipped").length,
-          filled: rows.filter((row) => row.slot.status === "filled").length,
-        },
+        since: totals.first ? totals.first.toISOString() : null,
+        totals: { skipped: totals.byStatus.skipped, filled: totals.byStatus.filled },
       };
     },
   };

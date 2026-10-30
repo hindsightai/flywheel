@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, lt, min } from "drizzle-orm";
 import { businessFunctions, cases, commitmentSlots, commitments, deliverableTypes, type Executor } from "@hindsight-os/db";
-import type { BusinessFunctionStatus, Commitment, CommitmentSlot, DeliverableField, DeliverableType, FunctionTraits } from "@hindsight-os/shared";
+import type { BusinessFunctionStatus, Commitment, CommitmentSlot, CommitmentSlotStatus, DeliverableField, DeliverableType, FunctionTraits } from "@hindsight-os/shared";
 
 export type BusinessFunctionRow = typeof businessFunctions.$inferSelect;
 export type NewBusinessFunctionRow = typeof businessFunctions.$inferInsert;
@@ -186,13 +186,36 @@ export async function listCommitmentSlots(db: Executor, companyId: string, funct
     .orderBy(asc(commitmentSlots.slotAt));
 }
 
-/** Every slot with the title of the work item that filled it. A skipped slot, or one whose case is gone, has none. */
-export async function listCommitmentSlotsWithTitles(db: Executor, companyId: string, functionId: string): Promise<Array<{ slot: CommitmentSlotRow; caseTitle: string | null }>> {
+/**
+ * The slots in a UTC window, with the title of the work item that filled each one.
+ *
+ * A skipped slot, or one whose case is gone, has no title. The join holds the company as well as the id, so a
+ * slot can never show a title from another company's work item.
+ */
+export async function listCommitmentSlotsBetween(db: Executor, companyId: string, functionId: string, from: Date, to: Date): Promise<Array<{ slot: CommitmentSlotRow; caseTitle: string | null }>> {
   const rows = await db
     .select({ slot: commitmentSlots, caseTitle: cases.title })
     .from(commitmentSlots)
-    .leftJoin(cases, eq(cases.id, commitmentSlots.caseId))
-    .where(and(eq(commitmentSlots.companyId, companyId), eq(commitmentSlots.businessFunctionId, functionId)))
+    .leftJoin(cases, and(eq(cases.id, commitmentSlots.caseId), eq(cases.companyId, commitmentSlots.companyId)))
+    .where(and(eq(commitmentSlots.companyId, companyId), eq(commitmentSlots.businessFunctionId, functionId), gte(commitmentSlots.slotAt, from), lt(commitmentSlots.slotAt, to)))
     .orderBy(asc(commitmentSlots.slotAt));
   return rows.map((row) => ({ slot: row.slot, caseTitle: row.caseTitle ?? null }));
+}
+
+/** How many slots of each status the function has written down, and when the first one was. One query, no rows loaded. */
+export async function commitmentSlotTotals(db: Executor, companyId: string, functionId: string): Promise<{ byStatus: Record<CommitmentSlotStatus, number>; first: Date | null }> {
+  const scope = and(eq(commitmentSlots.companyId, companyId), eq(commitmentSlots.businessFunctionId, functionId));
+  const [counts, [earliest]] = await Promise.all([
+    db.select({ status: commitmentSlots.status, total: count() }).from(commitmentSlots).where(scope).groupBy(commitmentSlots.status),
+    db.select({ first: min(commitmentSlots.slotAt) }).from(commitmentSlots).where(scope),
+  ]);
+  const byStatus: Record<CommitmentSlotStatus, number> = { filled: 0, skipped: 0 };
+  for (const row of counts) byStatus[row.status] = row.total;
+  return { byStatus, first: earliest?.first ?? null };
+}
+
+/** Whether the company has a work item with this id. The slot's foreign key checks the id alone. */
+export async function caseExists(db: Executor, companyId: string, caseId: string): Promise<boolean> {
+  const [row] = await db.select({ id: cases.id }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);
+  return row !== undefined;
 }
