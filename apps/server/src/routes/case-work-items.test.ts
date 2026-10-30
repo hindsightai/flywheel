@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { cases as casesTable } from "@hindsight-os/db";
+import { agentWakeupRequests, cases as casesTable } from "@hindsight-os/db";
 import type { Case } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
+import { createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -132,5 +132,30 @@ describe("a work item and its business function", () => {
   it("still files a case that names no function, no type and no ask", async () => {
     const filed = await json<Case>("POST", "/cases", { title: "Just a case" });
     expect(await row(filed.id)).toMatchObject({ businessFunctionId: null, deliverableTypeId: null, asks: null });
+  });
+});
+
+describe("a note on a work item", () => {
+  /** A note is a comment on the work task, so the agent is woken for it. The timeline row alone wakes nobody. */
+  it("posts the note to the work task's thread, and queues a wake for its agent", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Watcher" })) as { id: string };
+    const task = await ctx.services.tasks.create(companyId, { title: "Read the pages", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: agent.id }, parentTaskId: null, projectId: null, dueDate: null }, actor);
+    const item = await ctx.services.pipelines.createCase(companyId, { title: "Read the pages", description: "", fields: {}, priority: 0, pipelineId: null, parentCaseId: null, labelIds: [] }, actor);
+    await ctx.services.pipelines.linkTask(companyId, item.id, task.id, "work", actor);
+    await ctx.services.pipelines.note(companyId, item.id, "The competitors are Hindsight, Mem0, Zep and Letta.", actor);
+    const thread = await ctx.services.tasks.thread(companyId, task.id);
+    const comments = thread.items.flatMap((entry) => (entry.type === "comment" ? [entry.comment.body] : []));
+    expect(comments).toContain("The competitors are Hindsight, Mem0, Zep and Letta.");
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(wakes.some((wake) => wake.reason === "commented")).toBe(true);
+  });
+
+  /** A work item with no work task keeps its note on the timeline and nowhere else. */
+  it("keeps a note on a work item with no work task on the timeline", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const item = await ctx.services.pipelines.createCase(companyId, { title: "Just a case", description: "", fields: {}, priority: 0, pipelineId: null, parentCaseId: null, labelIds: [] }, actor);
+    const events = await ctx.services.pipelines.note(companyId, item.id, "Noted.", actor);
+    expect(events.some((event) => event.kind === "note")).toBe(true);
   });
 });
