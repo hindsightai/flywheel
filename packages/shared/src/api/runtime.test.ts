@@ -39,7 +39,8 @@ describe("wake and run enums", () => {
       "retry",
       "recovery",
       "question_answered",
-    "supervision",
+      "supervision",
+      "task_closed_by_other",
     ]);
     expect(RunStatus.options).toEqual(["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);
   });
