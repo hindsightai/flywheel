@@ -194,6 +194,13 @@ describe("the twelve solutions", () => {
     expect(entry.firstOutputWithin).toBe("the same day");
   });
 
+  /** Both lines read "What the person told the team", so both wait until setup is done. */
+  it("watch-competitors holds its first work until the person has answered", () => {
+    const entry = findSolution("watch-competitors")!;
+    expect(entry.startingWork.begins.map((begin) => begin.afterSetup)).toEqual([true, true]);
+    expect(findSolution("run-a-youtube-channel")!.startingWork.begins.every((begin) => !begin.afterSetup)).toBe(true);
+  });
+
   it("each ask a person at least one question, and one of them blocks everything", () => {
     for (const solution of twelve()) {
       const { asks, connections, begins } = solution.startingWork;

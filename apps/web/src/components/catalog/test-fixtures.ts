@@ -61,7 +61,7 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
         { key: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", needs: null, options: [{ provider: "airtable", label: "Airtable", signInUrl: "" }] },
         { key: "video-builder", label: "A video build tool", required: false, purpose: "Render the video.", needs: null, options: [{ provider: "video-builder", label: "A video build tool", signInUrl: "" }] },
       ],
-      begins: [{ key: "read-the-channel", title: "Read the channel", ownerRole: "producer", instruction: "Read it." }],
+      begins: [{ key: "read-the-channel", title: "Read the channel", ownerRole: "producer", instruction: "Read it.", afterSetup: false }],
     },
     ...overrides,
   });

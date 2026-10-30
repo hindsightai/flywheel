@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, businessFunctions, caseTaskLinks, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
-import { CaseAnswer, RUN_A_YOUTUBE_CHANNEL, slugify, type SolutionInstantiated } from "@hindsight-os/shared";
+import { accessRequests, agentWakeupRequests, agents, businessFunctions, caseTaskLinks, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
+import { CaseAnswer, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, Solution, slugify, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
+import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
@@ -733,5 +734,74 @@ describe("the team starts working", () => {
     await ctx.services.pipelines.resolve(companyId, first!.id, "Settled.", { kind: "user", id: operatorId });
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("setting_up");
     for (const trigger of await ctx.db.select().from(routineTriggers)) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
+  });
+});
+
+/**
+ * Work that reads the answers waits for them.
+ *
+ * Run three: the Writer started at 22:22:55 and the second answer arrived at 22:23:28. So no card said where
+ * we lose. A BEGINS line marked `afterSetup` is held in the backlog, and the last answer moves it to todo.
+ */
+describe("work that reads the answers", () => {
+  const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
+  const actor = () => ({ kind: "user" as const, id: operatorId });
+  const beginTasks = async (made: SolutionInstantiated) => {
+    const rows = await ctx.db.select({ task: tasks }).from(caseTaskLinks).innerJoin(cases, eq(cases.id, caseTaskLinks.caseId)).innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId)).where(eq(cases.businessFunctionId, made.businessFunctionId));
+    return rows.map((row) => row.task);
+  };
+  const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
+  const settle = async () => {
+    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
+    for (const row of open.filter((item) => item.asks !== null)) await ctx.services.pipelines.resolve(companyId, row.id, "Settled.", actor());
+  };
+
+  it("holds both first tasks of watch-competitors in the backlog, with no wake, until setup is done", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    const held = await beginTasks(made);
+    expect(held.map((task) => task.title).sort()).toEqual(WATCH_COMPETITORS.startingWork.begins.map((begin) => begin.title).sort());
+    for (const task of held) {
+      expect(task.status, task.title).toBe("backlog");
+      expect(await wakesOf(task.id), task.title).toHaveLength(0);
+    }
+
+    await settle();
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
+    for (const task of await beginTasks(made)) {
+      expect(task.status, task.title).toBe("todo");
+      expect(await wakesOf(task.id), task.title).toHaveLength(1);
+      // The status change wakes it. A setup comment as well would tell the agent the same thing twice.
+      expect((await listCommentsForTask(ctx.db, companyId, task.id)).filter((comment) => comment.body === SETUP_DONE)).toHaveLength(0);
+    }
+  });
+
+  it("starts a first task that reads no answer at once, and tells it when setup is done", async () => {
+    const made = await pick();
+    const begun = await beginTasks(made);
+    expect(begun).toHaveLength(RUN_A_YOUTUBE_CHANNEL.startingWork.begins.length);
+    for (const task of begun) expect(task.status, task.title).toBe("todo");
+
+    await settle();
+    for (const task of await beginTasks(made)) {
+      expect(task.status, task.title).toBe("todo");
+      expect((await listCommentsForTask(ctx.db, companyId, task.id)).filter((comment) => comment.body === SETUP_DONE), task.title).toHaveLength(1);
+    }
+  });
+
+  /** Nothing owed at the pick means no answer ever arrives to release the work. So it is never held. */
+  it("does not hold the work of a function that asks the person nothing", async () => {
+    // The same entry with nothing to ask. It keeps its key, because the skills it ships are found by the key.
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: [], connections: [] } });
+    try {
+      const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, actor());
+      const begun = await beginTasks(made);
+      expect(begun).toHaveLength(2);
+      for (const task of begun) {
+        expect(task.status, task.title).toBe("todo");
+        expect(await wakesOf(task.id), task.title).toHaveLength(1);
+      }
+    } finally {
+      SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+    }
   });
 });

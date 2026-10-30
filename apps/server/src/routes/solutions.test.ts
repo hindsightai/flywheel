@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, businessFunctions } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, businessFunctions, tasks } from "@hindsight-os/db";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -135,9 +135,20 @@ describe("an answered setup", () => {
       for (const item of begun) total += (await listCommentsForTask(ctx.db, companyId, workTaskOf(item))).filter((comment) => comment.body === SETUP_DONE).length;
       return total;
     };
+    const statusesAndWakes = async () =>
+      Promise.all(
+        begun.map(async (item) => {
+          const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, workTaskOf(item)));
+          const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, workTaskOf(item)));
+          return { status: task!.status, wakes: wakes.length };
+        }),
+      );
+    // Both first tasks read the answers, so they wait in the backlog and nobody is woken for them.
+    const held = begun.map(() => ({ status: "backlog", wakes: 0 }));
+    expect(await statusesAndWakes()).toEqual(held);
     for (const item of questions) {
       await ctx.services.pipelines.answer(companyId, item.id, { confirmed: true, note: "Mem0, Zep, Letta" }, actor);
-      expect(await countDone()).toBe(0);
+      expect(await statusesAndWakes()).toEqual(held);
     }
     for (const [index, item] of connects.entries()) {
       if (close === "declined") await ctx.services.pipelines.answer(companyId, item.id, { declined: true, note: "" }, actor);
@@ -146,25 +157,19 @@ describe("an answered setup", () => {
         const [ask] = await ctx.db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.caseId, item.id)));
         await ctx.services.accessRequests.decide(companyId, ask!.id, { status: "connected" }, actor);
       }
-      if (index < connects.length - 1) expect(await countDone()).toBe(0);
+      if (index < connects.length - 1) expect(await statusesAndWakes()).toEqual(held);
     }
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(fn?.status).toBe("running");
-    // Exactly one comment per task, and it wakes the agent that holds it.
-    expect(await countDone()).toBe(begun.length);
-    for (const item of begun) {
-      const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, workTaskOf(item)), eq(agentWakeupRequests.reason, "commented")));
-      expect(wakes).toHaveLength(1);
-    }
-    // The person did not write the comment, so it carries no author.
-    for (const item of begun) {
-      for (const comment of (await listCommentsForTask(ctx.db, companyId, workTaskOf(item))).filter((row) => row.body === SETUP_DONE)) expect(comment.authorId).toBeNull();
-    }
+    // Each task moves to todo, and that one change wakes the agent that holds it.
+    expect(await statusesAndWakes()).toEqual(begun.map(() => ({ status: "todo", wakes: 1 })));
+    // A task that was held gets no setup comment as well: it would say the same thing twice.
+    expect(await countDone()).toBe(0);
   };
 
   /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */
-  it("comments on the function's open tasks when the last answer starts the function", () => setUpAndClose("declined"));
-  /** A sign-in closes the last connect item. The function starts on that close, so its tasks wake on it too. */
-  it("comments on the function's open tasks when a sign-in closes the last item", () => setUpAndClose("signed-in"));
-  it("comments on the function's open tasks when a resolve closes the last item", () => setUpAndClose("resolved"));
+  it("starts the function's held tasks when the last answer starts the function", () => setUpAndClose("declined"));
+  /** A sign-in closes the last connect item. The function starts on that close, so its tasks start on it too. */
+  it("starts the function's held tasks when a sign-in closes the last item", () => setUpAndClose("signed-in"));
+  it("starts the function's held tasks when a resolve closes the last item", () => setUpAndClose("resolved"));
 });

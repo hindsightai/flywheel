@@ -441,6 +441,12 @@ export const SolutionBegin = z
     title: z.string().min(1).max(200),
     ownerRole: Slug,
     instruction: z.string().min(1).max(5000),
+    /**
+     * The work reads what the person answers, so it waits until setup is done.
+     *
+     * Its task is created in the backlog with no wake. The last answer moves it to todo, and that wakes it.
+     */
+    afterSetup: z.boolean().default(false),
   })
   .meta({ id: "SolutionBegin" });
 export type SolutionBegin = z.infer<typeof SolutionBegin>;

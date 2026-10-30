@@ -106,6 +106,8 @@ interface StartingItem {
    * with no agent and no task, so fourteen solutions declared work that never ran.
    */
   ownerRole: string | null;
+  /** A BEGINS line that reads the answers. Its task waits in the backlog until setup is done. */
+  afterSetup: boolean;
 }
 
 /**
@@ -392,6 +394,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         },
         connection: null,
         ownerRole: null,
+        afterSetup: false,
       });
     }
     for (const connection of connections) {
@@ -415,6 +418,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         },
         connection,
         ownerRole: null,
+        afterSetup: false,
       });
     }
     for (const begin of begins) {
@@ -434,6 +438,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         },
         connection: null,
         ownerRole: begin.ownerRole,
+        afterSetup: begin.afterSetup,
       });
     }
     return items;
@@ -655,7 +660,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     const caseIds: string[] = [];
     const taskIds: string[] = [];
-    for (const { item, connection, ownerRole } of startingWork(solution, businessFunctionId, values)) {
+    const work = startingWork(solution, businessFunctionId, values);
+    // With nothing to ask, no answer ever comes to start held work. So nothing is held.
+    const owesThePerson = work.some(({ item }) => item.asks !== null);
+    for (const { item, connection, ownerRole, afterSetup } of work) {
       const created = await deps.pipelines.createCaseWithin(tx, companyId, item, actor);
       caseIds.push(created.id);
       // P2.5: the ask beside the connect work item. It names the work item, so saving the login closes it.
@@ -671,11 +679,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
        */
       const owner = ownerRole ? (agentOfRole.get(ownerRole) ?? null) : null;
       if (ownerRole && owner) {
+        // Work that reads the answers waits in the backlog, unwoken. The last answer moves it to todo.
+        const held = afterSetup && owesThePerson;
         const task = await deps.tasks.createWithin(
           tx,
           companyId,
-          { title: item.title, description: item.description, status: "todo", priority: item.priority, assignee: { kind: "agent", id: owner }, parentTaskId: null, projectId: null, dueDate: null },
+          { title: item.title, description: item.description, status: held ? "backlog" : "todo", priority: item.priority, assignee: { kind: "agent", id: owner }, parentTaskId: null, projectId: null, dueDate: null },
           actor,
+          { silentAssign: held },
         );
         taskIds.push(task.id);
         await deps.pipelines.linkTaskWithin(tx, companyId, created.id, task.id, "work", actor);

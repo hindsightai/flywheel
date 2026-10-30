@@ -321,6 +321,21 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * backlog -> todo for an agent's task, with one wake. A finished setup calls this for the work it held.
+   *
+   * The task was created with `silentAssign`, so this wake is its first. Any other status is left alone.
+   */
+  async function releaseFromBacklogWithin(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null): Promise<void> {
+    const current = await load(tx, companyId, taskId);
+    if (current.status !== "backlog") return;
+    await repo.updateTask(tx, companyId, taskId, { status: "todo" });
+    const activityId = await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: "backlog", after: "todo" } });
+    if (current.assigneeKind === "agent" && current.assigneeId) {
+      await deps.wakes.enqueue(tx, { companyId, agentId: current.assigneeId, taskId, reason: "assigned", detail: activityId, requestedBy: actor, payload: { mutation: "release" } });
+    }
+  }
+
+  /**
    * The task, its parent, children, and relations are read in one read-only REPEATABLE READ
    * transaction, so the detail is a single snapshot: a concurrent re-parent or relation change
    * cannot show up in one part of the response and not another.
@@ -615,6 +630,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: "blocked" } });
     },
     unblockStatus,
+    releaseFromBacklogWithin,
     reassignWithin,
 
     /** Why the task stopped, newest first (P7 slice one). */

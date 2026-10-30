@@ -252,12 +252,14 @@ const definition: SolutionInput = {
         key: "read-the-competitor-pages",
         title: "Read each competitor's pages as they are today",
         ownerRole: "watcher",
+        afterSetup: true,
         instruction: "Read \"What the person told the team\" for the competitors. Then read the product, pricing and customer pages of each competitor and write down what each says today. The first card for each competitor starts from this, and the next change is read against it.",
       },
       {
         key: "write-the-first-cards",
         title: "Write the first card for each competitor",
         ownerRole: "writer",
+        afterSetup: true,
         instruction:
           "Read \"What the person told the team\" for the competitors and for what a seller may say. Read the Watcher's baseline when it exists. Write one card per competitor. Say who they are, where they are strong and where we win. Name the objections a seller will hear and their pricing posture. Every claim carries the page and the date you read it. File one Battlecard work item per card with file_case, with the whole card in its description. Hand each card over and ask the Analyst to review it. After the sign-off, resolve each work item with resolve_case.",
       },

@@ -75,6 +75,8 @@ export interface PipelineServiceDeps {
     addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor): Promise<TaskComment>;
     /** The same comment on the caller's transaction. It wakes the assignee and does not publish or retain. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
+    /** backlog -> todo on the caller's transaction, with one wake for the agent that holds it. */
+    releaseFromBacklogWithin(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null): Promise<void>;
   };
   /** The function's answers document, written in the same transaction as the close. */
   documents: { appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> };
@@ -514,6 +516,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    *
    * Every close that starts the function comes through here, so the wake is here too. The agents on the
    * function's first tasks blocked before the answers existed. One comment per open task wakes each assignee.
+   * A task held in the backlog for the answers moves to todo instead, and that move is its one wake.
    * The comment carries no author, because the person did not write it. So it goes to no channel and into no
    * memory. It is on this transaction: the start and the wakes commit together, or neither does.
    */
@@ -530,7 +533,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
     await catchUpRoutines(tx, companyId, businessFunctionId);
     for (const task of await openTasksOfFunction(tx, companyId, businessFunctionId)) {
-      await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
+      // Work held until setup was done: the move to todo is its wake, so it gets no comment as well.
+      if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
+      else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
     }
     return true;
   }
