@@ -8,11 +8,14 @@ import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
 import { createCodexStreamParser, type CodexParseResult } from "./parse";
 
-/** The models the Codex CLI offers, in the order it lists them, with its own words for each. */
+/**
+ * The models the Codex CLI offers, in the order it lists them. The CLI calls all three "Older", which tells a
+ * person nothing, so each detail says which one to pick.
+ */
 export const CODEX_MODELS = [
-  { id: "gpt-5.6-sol", detail: "Older generation workhorse model." },
-  { id: "gpt-5.6-terra", detail: "Older balanced model for straightforward work." },
-  { id: "gpt-5.6-luna", detail: "Older fast and efficient model." },
+  { id: "gpt-5.6-sol", detail: "The largest. Slowest and most thorough." },
+  { id: "gpt-5.6-terra", detail: "Balanced. What most work runs on." },
+  { id: "gpt-5.6-luna", detail: "The fastest. For short, plain work." },
 ];
 
 /** What a hire runs on unless somebody picks otherwise. The CLI's own default is sol; this is the product's. */
