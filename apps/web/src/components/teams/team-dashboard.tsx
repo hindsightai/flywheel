@@ -22,7 +22,7 @@ import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
 import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
-import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
+import { stoppedAgents, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { WorkTable } from "@/components/teams/work-table";
 
 const WAITING_ON_THE_DASHBOARD = 4;
@@ -88,6 +88,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const waitingShown = ordered.slice(0, Math.max(0, WAITING_ON_THE_DASHBOARD - questionsShown.length));
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const teamRoutines = routines.data?.items ?? [];
+  const stopped = stoppedAgents(team, agents.data ?? []);
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], routines.data?.items);
   const typeLabel = (item: Case) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
 
@@ -111,7 +112,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       <div className="grid gap-4 md:grid-cols-3">
         <StatTile label={t("publishedThisWeek")} value={team.publishedThisWeek.length} sub={t("publishedSub", { total: team.published.length })} icon={<Send />} />
         <StatTile label={t("waitingOnAPerson")} value={team.waitingCount} sub={t("waitingSub", { approver })} icon={<Clock />} iconBadgeClassName="bg-warning/10 text-warning" />
-        <StatTile label={t("functionsRunning")} value={`${team.runningCount} of ${team.functions.length}`} sub={t("functionsSub", { paused: team.pausedFunctions.length })} icon={<Workflow />} />
+        <StatTile label={t("functionsRunning")} value={`${team.runningCount} of ${team.functions.length}`} sub={stopped.length > 0 ? t("functionsStopped", { count: stopped.length }) : t("functionsSub", { paused: team.pausedFunctions.length })} icon={<Workflow />} />
       </div>
       <p className="-mt-2 text-[11px] text-muted-foreground">{t("countsNote")}</p>
 

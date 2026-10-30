@@ -3332,6 +3332,7 @@
     "waitingOnAPerson": "Waiting on a person",
     "waitingSub": "{approver} answers these",
     "functionsRunning": "Functions running",
+    "functionsStopped": "{count, plural, one {1 agent stopped} other {# agents stopped}}",
     "functionsSub": "{paused, plural, =0 {None paused} one {1 paused} other {# paused}}",
     "countsNote": "This row counts work items. Each function reads its own numbers from its own platform, so no two platforms are added here.",
     "waitingForYou": "Waiting for you",
@@ -3362,12 +3363,14 @@
     "stateBlocked": "{count} blocked",
     "startsWhen": "The team starts producing on its own as soon as everything that waits on you is settled.",
     "whyNothingRuns": {
+      "stopped": "{agent} is stopped. {sentence}",
       "settingUp": "{fn} is still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before it starts.",
       "allPaused": "Every agent on this team is paused. Nothing runs until one is resumed.",
       "nothingToDo": "No routine is on and nothing is open. The team has nothing to do.",
       "paused": "{fn} is paused."
     },
     "whyNothingRunsAction": {
+      "stopped": "Open the agent",
       "settingUp": "Open the queue",
       "allPaused": "Open the agents",
       "nothingToDo": "Open the routines",

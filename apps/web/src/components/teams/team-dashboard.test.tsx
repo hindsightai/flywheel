@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { agent, api, company, ids, me } from "@/test/fixtures";
+import { agent, api, blocked, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import {
@@ -201,6 +201,16 @@ describe("TeamDashboard", () => {
       expect(within(why).getByRole("link", { name: "Open the queue" })).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
       // The one reason. The bar for work that waits on a person stays out.
       expect(screen.queryByTestId("cause-bar")).toBeNull();
+    });
+
+    /** The run failed at setup. Nothing on the team's screens said so. The agent is the first reason, by name. */
+    it("says an agent on the team is stopped, with its sentence, before any other reason", async () => {
+      const stopped = agent({ name: "Wren Ito", runtime: { ...agent().runtime, blockedReason: blocked("setup_invalid", { agent: "Wren Ito", detail: "The 'sonnet' model is not supported" }) } });
+      render({ functions: [businessFunction({ status: "setting_up" })], groups: [waitingGroup()], agents: [stopped] });
+      const why = await screen.findByTestId("why-nothing-runs");
+      expect(why).toHaveTextContent("Wren Ito is stopped. Wren Ito's coding tool refused its setup: The 'sonnet' model is not supported. Change its setup on the agent page, then start it again.");
+      expect(within(why).getByRole("link", { name: "Open the agent" })).toHaveAttribute("href", `/c/acme/agents/${stopped.id}`);
+      expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 agent stopped");
     });
 
     it("says every agent on the team is paused, and links to the agents", async () => {
