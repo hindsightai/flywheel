@@ -1323,21 +1323,23 @@ export function whyNothingRuns(work: TeamWork, agents: readonly Agent[]): { key:
 Write the pure function first so the sentence is testable without a render:
 
 ```ts
-export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[]) {
+export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], routines: readonly Routine[] | undefined) {
   const settingUp = work.functions.find((fn) => fn.status === "setting_up");
   if (settingUp) return { key: "settingUp" as const, fn: settingUp.name, count: work.waitingCount, href: teamHref(slug, work.team.slug, "waiting") };
   const mine = agents.filter((agent) => work.team.agentIds.includes(agent.id));
-  if (mine.length > 0 && mine.every((agent) => agent.status === "paused")) return { key: "allPaused" as const, href: `/c/${slug}/agents` };
+  if (mine.length > 0 && mine.every((agent) => agent.status === "paused")) return { key: "allPaused" as const, href: companyHref(slug, "agents") };
+  // Before paused on purpose: a team whose only functions are paused has runningCount 0 and gets the paused sentence.
+  const on = routines?.filter((r) => r.enabled && work.functions.some((fn) => fn.id === r.businessFunctionId)).length;
+  if (on === 0 && work.boardCount === 0 && work.runningCount > 0) return { key: "nothingToDo" as const, href: companyHref(slug, "routines") };
   const paused = work.pausedFunctions[0];
   if (paused) return { key: "paused" as const, fn: paused.name, href: functionHref(slug, paused.slug) };
-  if (work.boardCount === 0 && work.runningCount > 0 && work.routinesOn === 0) return { key: "nothingToDo" as const, href: `/c/${slug}/routines` };
   return null;
 }
 ```
 
-`TeamWork` needs `routinesOn` (count of enabled routines whose `businessFunctionId` is in the team). Add it in `team-work.ts` from `useRoutines` (already fetched on the dashboard; move the query into `useTeamWork`).
+The routines come from `useRoutines` on the dashboard, which already calls it. They stay out of `TeamWork` and `useTeamWork`: the rail, the queue, the gallery and the board read `useTeamWork` too and none of them needs routines. While `routines` is undefined the `nothingToDo` case returns null, so the dashboard never says "no routine is on" before the routines arrive. (Changed on 2026-10-30 after the code-quality review of Part 5. The first version put `routinesOn` on `TeamWork` and could flash the sentence.)
 
-The component renders the sentence from `teams.whyNothingRuns.<key>` with `{fn}` and `{count}`, and one `Button asChild` to `href` with label `teams.whyNothingRunsAction.<key>`. `data-testid="why-nothing-runs"`. Keep the existing `CauseBar` for the "waits on you" case and render `WhyNothingRuns` above it.
+The component renders the sentence from `teams.whyNothingRuns.<key>` with `{fn}` and `{count}`, and one `Button asChild` to `href` with label `teams.whyNothingRunsAction.<key>`. `data-testid="why-nothing-runs"`. The dashboard draws `WhyNothingRuns` when it has a reason, else the existing `CauseBar` for the "waits on you" case. One bar, never two.
 
 `en.json` `teams`:
 ```json
