@@ -16,10 +16,13 @@ export interface SetupCounts {
  *
  * Settled is resolved. Waits on you is open with an ask. An agent is on it when its work task is open. Blocked
  * when its work task is blocked. An open item with no ask and no task is counted in the total and in no state.
+ * A cancelled item is not setup any more: it is in no state and not in the total.
  */
 export function setupCounts(items: readonly Case[]): SetupCounts {
-  const counts: SetupCounts = { settled: 0, waitsOnYou: 0, agentOnIt: 0, blocked: 0, total: items.length };
+  const counts: SetupCounts = { settled: 0, waitsOnYou: 0, agentOnIt: 0, blocked: 0, total: 0 };
   for (const item of items) {
+    if (item.status === "cancelled") continue;
+    counts.total += 1;
     if (item.status === "resolved") counts.settled += 1;
     else if (item.asks !== null) counts.waitsOnYou += 1;
     else if (item.tasks.some((task) => task.taskStatus === "in_progress" || task.taskStatus === "todo")) counts.agentOnIt += 1;

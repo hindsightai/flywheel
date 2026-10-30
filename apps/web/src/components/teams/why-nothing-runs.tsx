@@ -27,6 +27,7 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
   if (settingUp) return { key: "settingUp", fn: settingUp.name, count: work.waitingCount, href: teamHref(slug, work.team.slug, "waiting") };
   const mine = agents.filter((agent) => work.team.agentIds.includes(agent.id));
   if (mine.length > 0 && mine.every((agent) => agent.status === "paused")) return { key: "allPaused", href: `/c/${slug}/agents` };
+  // A team whose only functions are paused gets the paused sentence: a routine turned on does nothing until the function runs.
   if (work.boardCount === 0 && work.runningCount > 0 && work.routinesOn === 0) return { key: "nothingToDo", href: `/c/${slug}/routines` };
   const paused = work.pausedFunctions[0];
   if (paused) return { key: "paused", fn: paused.name, href: functionHref(slug, paused.slug) };

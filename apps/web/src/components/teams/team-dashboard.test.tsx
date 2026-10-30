@@ -169,6 +169,17 @@ describe("TeamDashboard", () => {
       expect(await screen.findByTestId("setup-progress")).toHaveTextContent("1 of 4 settled");
     });
 
+    /** A cancelled work item is not setup any more. It is in no state and not in the total. */
+    it("leaves a cancelled work item out of every count", async () => {
+      render({
+        functions: [stagedFunction({ status: "setting_up" })],
+        cases: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f46", status: "cancelled", asks: { verb: "do", instruction: "Sign in.", confirmLabel: "Done" } })],
+      });
+      const panel = await screen.findByTestId("setup-progress");
+      expect(panel).toHaveTextContent("1 of 4 settled");
+      expect(panel).toHaveTextContent("1 waits on you");
+    });
+
     it("draws no setup panel for a function that is running", async () => {
       render({ functions: [stagedFunction()], cases: setupItems() });
       expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
