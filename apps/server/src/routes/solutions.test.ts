@@ -1,3 +1,4 @@
+import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -105,5 +106,32 @@ describe("POST .../solutions/{key}/instantiate", () => {
   it("needs agents:hire", async () => {
     const { ROUTE_CAPABILITIES } = await import("../auth/capability-table");
     expect(ROUTE_CAPABILITIES).toContainEqual(["POST", "solutions/{key}/instantiate", "agents:hire"]);
+  });
+});
+
+describe("an answered setup", () => {
+  const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
+
+  /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */
+  it("comments on the function's open tasks when the last answer starts the function", async () => {
+    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const items = await Promise.all((made.caseIds as string[]).map((id) => ctx.services.pipelines.getCase(companyId, id)));
+    const asked = items.filter((item) => item.asks);
+    const begun = items.filter((item) => !item.asks);
+    expect(begun.length).toBeGreaterThan(0);
+    const workTaskOf = (item: (typeof items)[number]) => item.tasks.find((link) => link.role === "work")!.taskId;
+    const countDone = async () => {
+      let total = 0;
+      for (const item of begun) total += (await listCommentsForTask(ctx.db, companyId, workTaskOf(item))).filter((comment) => comment.body === SETUP_DONE).length;
+      return total;
+    };
+    for (const [index, item] of asked.entries()) {
+      const ask = item.asks!;
+      const connect = ask.verb === "do" && ask.confirmLabel === "I connected it";
+      await ctx.services.pipelines.answer(companyId, item.id, connect ? { declined: true, note: "" } : { confirmed: true, note: "Mem0, Zep, Letta" }, actor);
+      if (index < asked.length - 1) expect(await countDone()).toBe(0);
+    }
+    expect(await countDone()).toBe(begun.length);
   });
 });

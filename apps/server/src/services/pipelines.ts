@@ -57,11 +57,14 @@ import type {
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { openTasksOfFunction } from "../repos/tasks";
 import { decideAccessRequest, lockPendingByCase } from "../repos/access-requests";
 import { findDeliverableType, findFunction, updateFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { nextDueAt, type RoutineSchedule } from "./routine-schedule";
 import type { Logger } from "../log";
+
+const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 
 export interface PipelineServiceDeps {
   db: Database;
@@ -1138,7 +1141,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (!ask) throw new ConflictError("That work item asks nothing", { caseId });
       if (row.status !== "open") throw new ConflictError("That work item is already finished", { status: row.status });
       const { answer, resolution } = answerOf(ask, input);
-      await db.transaction(async (tx) => {
+      const started = await db.transaction(async (tx) => {
         // First, the access request a declined connect item carries. The decide route locks the ask before the
         // case, so this path locks in the same order. Left pending, the team reads the account as still owed.
         const request = input.declined === true ? await lockPendingByCase(tx, companyId, caseId) : null;
@@ -1153,9 +1156,17 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
         // The locked ask is still pending, so nobody decided it in between.
         if (request) await decideAccessRequest(tx, request.id, "declined", actor, null);
-        const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
-        await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(started ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
+        const didStart = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
+        await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(didStart ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
+        return didStart;
       });
+      if (started && actor) {
+        // The agents on this function's first tasks blocked before the answers existed. A comment wakes an
+        // assignee, so one comment per open task tells them the answers are there.
+        for (const task of await openTasksOfFunction(db, companyId, row.businessFunctionId)) {
+          await deps.tasks.addComment(companyId, task.id, { body: SETUP_DONE }, actor);
+        }
+      }
       log.info("work item answered", { companyId, caseId, businessFunctionId: row.businessFunctionId, verb: ask.verb });
       return oneCase(companyId, caseId);
     },
