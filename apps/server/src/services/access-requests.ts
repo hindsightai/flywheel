@@ -327,14 +327,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if (!harness || !supported.includes("webAccess"))
           throw new ConflictError(`${agent.name} runs on ${harness?.kind ?? "no harness"}, which has no web switch`, { agentId: agent.id, harness: harness?.kind ?? null });
         await updateAgent(tx, companyId, agent.id, { harness: { kind: harness.kind, config: { ...harness.config, webAccess: true } } });
-        const decider = actorPair(by);
-        const updated = await repo.updateAccessRequest(tx, id, {
-          status: "connected",
-          connectionId: null,
-          decidedByKind: decider.kind,
-          decidedById: decider.id,
-          decidedAt: new Date(),
-        });
+        const updated = await repo.decideAccessRequest(tx, id, "connected", by, null);
         return repo.toAccessRequest(updated!);
       });
     },
@@ -410,24 +403,22 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         input.status === "connected" && input.connectionId
           ? await requireConnection(tx, companyId, input.connectionId)
           : null;
-      const decider = actorPair(by);
-      const updated = await repo.updateAccessRequest(tx, id, {
-        status: input.status,
-        connectionId: connection?.id ?? null,
-        decidedByKind: decider.kind,
-        decidedById: decider.id,
-        decidedAt: new Date(),
-      });
+      const updated = await repo.decideAccessRequest(tx, id, input.status, by, connection?.id ?? null);
       /*
-       * P2.5: the connect work item the ask carries is closed by the connection, on this transaction.
+       * The connect work item the ask carries closes with the answer, on this transaction.
        *
-       * Only a `connected` answer closes it. A decline leaves the work item open, because the account is
-       * still not connected and the person may change their mind. A work item somebody closed by hand is
-       * left as it is: the ConflictError says it is already resolved, which is the answer we want.
+       * Both answers close it. A connection closes it because the account is connected. A decline closes it
+       * because the team carries on without the account: a work item left open keeps the function setting up
+       * for ever, and the function starts when nothing is owed. A work item somebody closed by hand is left
+       * as it is: the ConflictError says it is already resolved, which is the answer we want.
+       *
+       * The ask is locked above and the case is locked here, in that order. A decline on the work item locks
+       * the two in the same order, so the two paths cannot deadlock.
        */
-      if (input.status === "connected" && row.caseId) {
+      if (row.caseId) {
+        const resolution = input.status === "connected" ? `Connected ${row.account}.` : `Skipped. ${row.account} is not connected.`;
         try {
-          await deps.pipelines.resolveCaseWithin(tx, companyId, row.caseId, `Connected ${row.account}.`, by);
+          await deps.pipelines.resolveCaseWithin(tx, companyId, row.caseId, resolution, by);
         } catch (err) {
           if (!(err instanceof ConflictError) && !(err instanceof NotFoundError)) throw err;
         }

@@ -53,10 +53,9 @@ import type {
   TaskCreate,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
-import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
-import { findPendingByCase, updateAccessRequest } from "../repos/access-requests";
+import { decideAccessRequest, lockPendingByCase } from "../repos/access-requests";
 import { findDeliverableType, findFunction, updateFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { nextDueAt, type RoutineSchedule } from "./routine-schedule";
@@ -130,7 +129,7 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
   const note = input.note.trim();
   const say = (lead: string) => (note ? `${lead}. ${note}` : lead);
   if (ask.verb === "decide") {
-    if (input.declined) throw new ValidationError("A question cannot be declined. Answer it, or pick an option", { field: "declined" });
+    if (input.declined === true) throw new ValidationError("A question cannot be declined. Answer it, or pick an option", { field: "declined" });
     /*
      * The person's own words are an answer.
      *
@@ -146,6 +145,7 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
     if (!chosen) throw new ValidationError("That is not one of the options this work item offers", { field: "optionKey", optionKey: input.optionKey });
     return { answer: { verb: "decide", optionKey: chosen.key, label: chosen.label, note }, resolution: say(chosen.label) };
   }
+  if (input.confirmed === true && input.declined === true) throw new ValidationError("Confirm it, or decline it, not both", { field: "declined" });
   if (input.declined === true) {
     return { answer: { verb: "do", confirmed: false, declined: true, note }, resolution: note ? `Skipped. ${note}` : "Skipped." };
   }
@@ -1113,6 +1113,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (row.status !== "open") throw new ConflictError("That work item is already finished", { status: row.status });
       const { answer, resolution } = answerOf(ask, input);
       await db.transaction(async (tx) => {
+        // First, the access request a declined connect item carries. The decide route locks the ask before the
+        // case, so this path locks in the same order. Left pending, the team reads the account as still owed.
+        const request = input.declined === true ? await lockPendingByCase(tx, companyId, caseId) : null;
         // Before the case update: the answers document takes the company lock, and the company row comes first.
         await recordAnswerWithin(tx, companyId, row, resolution, actor);
         // The check above ran outside the transaction. Under the row lock, a second answer to the same work
@@ -1122,14 +1125,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         // P4.3: the answer clears the wait as well. Nobody holds a work item that has its answer.
         // The ask stays: it is what the work item asked, and the screen reads it to say what was answered.
         await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
-        // A declined connect item closes its access request. Left pending, the team reads the account as still owed.
-        if (input.declined === true) {
-          const request = await findPendingByCase(tx, companyId, caseId);
-          if (request) {
-            const decider = actorPair(actor);
-            await updateAccessRequest(tx, request.id, { status: "declined", connectionId: null, decidedByKind: decider.kind, decidedById: decider.id, decidedAt: new Date() });
-          }
-        }
+        // The locked ask is still pending, so nobody decided it in between.
+        if (request) await decideAccessRequest(tx, request.id, "declined", actor, null);
         const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
         await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(started ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
       });

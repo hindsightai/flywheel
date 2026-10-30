@@ -151,6 +151,14 @@ describe("answering a work item", () => {
     expect(view.items.find((row) => row.id === request!.id)).toMatchObject({ status: "declined", decidedBy: by });
   });
 
+  it("refuses an answer that both confirms and declines", async () => {
+    const item = await doItem();
+    const both = await ctx.request("POST", `${base()}/cases/${item.id}/answer`, { confirmed: true, declined: true });
+    expect(both.status).toBe(400);
+    expect((await both.json()).error.details.field).toBe("declined");
+    expect((await json<Case>("GET", `/cases/${item.id}`)).status).toBe("open");
+  });
+
   it("refuses a decline on a decide", async () => {
     const item = await decideItem();
     expect((await ctx.request("POST", `${base()}/cases/${item.id}/answer`, { declined: true })).status).toBe(400);

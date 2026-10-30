@@ -52,6 +52,29 @@ async function aConnectionNamed(companyId: string, name: string, url: string): P
   return connection.id;
 }
 
+/**
+ * The connect work item the ask carries closes with the answer, either way.
+ *
+ * A decline that left the work item open kept the function setting up for ever. The team carries on without
+ * the account, and the work item says so.
+ */
+describe("deciding an ask that a connect work item carries", () => {
+  it("closes the work item as skipped on a decline", async () => {
+    const company = await createCompany(ctx);
+    const item = (await (
+      await ctx.request("POST", `/api/v1/companies/${company.id}/cases`, { title: "Connect YouTube Studio", asks: { verb: "do", instruction: "Sign in to Studio.", confirmLabel: "I connected it" } })
+    ).json()) as { id: string };
+    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, STUDIO, { kind: "user", id: ctx.operator.id }, item.id);
+    expect(request?.status).toBe("pending");
+
+    const declined = await decide(company.id, request!.id, { status: "declined" });
+    expect(declined.status).toBe(200);
+    expect(await declined.json()).toMatchObject({ status: "declined", decidedBy: { kind: "user", id: ctx.operator.id } });
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/cases/${item.id}`)).json()) as { status: string; resolution: string | null };
+    expect(after).toMatchObject({ status: "resolved", resolution: "Skipped. YouTube Studio is not connected." });
+  });
+});
+
 describe("an agent asks for an account", () => {
   it("names the account, why the work needs it and where it is signed into; it is pending, and it is in the operator's list", async () => {
     const { company, agent, token } = await anAgentWhoMayAsk();

@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { accessRequests, type Executor } from "@hindsight-os/db";
-import type { AccessRequest } from "@hindsight-os/shared";
-import { toActor } from "../db/actors";
+import type { AccessRequest, Actor } from "@hindsight-os/shared";
+import { actorPair, toActor } from "../db/actors";
 
 export type AccessRequestRow = typeof accessRequests.$inferSelect;
 export type NewAccessRequestRow = typeof accessRequests.$inferInsert;
@@ -65,17 +65,29 @@ export async function findPendingByAccount(db: Executor, companyId: string, acco
   return row ?? null;
 }
 
-/** The pending ask a connect work item carries, so a decline on the work item can close it. */
-export async function findPendingByCase(db: Executor, companyId: string, caseId: string): Promise<AccessRequestRow | null> {
+/**
+ * The pending ask a connect work item carries, locked, so a decline on the work item can close it.
+ *
+ * `for update`, and taken before the case lock. The decide route locks the ask first and then the case, so a
+ * decline on the work item takes the two in the same order, and the two paths cannot deadlock.
+ */
+export async function lockPendingByCase(db: Executor, companyId: string, caseId: string): Promise<AccessRequestRow | null> {
   const [row] = await db
     .select()
     .from(accessRequests)
     .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.caseId, caseId), eq(accessRequests.status, "pending")))
-    .limit(1);
+    .limit(1)
+    .for("update");
   return row ?? null;
 }
 
 export async function updateAccessRequest(db: Executor, id: string, changes: Partial<NewAccessRequestRow>): Promise<AccessRequestRow | null> {
   const [row] = await db.update(accessRequests).set(changes).where(eq(accessRequests.id, id)).returning();
   return row ?? null;
+}
+
+/** The one shape of a decided ask: who answered, when, and the connection a `connected` answer names. */
+export async function decideAccessRequest(db: Executor, id: string, status: AccessRequestRow["status"], by: Actor | null, connectionId: string | null): Promise<AccessRequestRow | null> {
+  const decider = actorPair(by);
+  return updateAccessRequest(db, id, { status, connectionId, decidedByKind: decider.kind, decidedById: decider.id, decidedAt: new Date() });
 }
