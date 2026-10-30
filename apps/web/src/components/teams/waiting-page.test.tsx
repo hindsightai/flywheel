@@ -186,6 +186,7 @@ describe("WaitingPage", () => {
   /** The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation. */
   it("approves every deliverable that waits on the person, after a confirmation that names the count", async () => {
     const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43";
+    const gates: Array<() => void> = [];
     const another = waitingItem({
       case: deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-389", status: "open", resolvedAt: null }),
       chain: [{ approvalId: second, title: "You approve", status: "pending", decidedBy: null, decidedAt: null, createdAt: "2026-10-28T09:00:00.000Z" }],
@@ -193,8 +194,8 @@ describe("WaitingPage", () => {
     const calls = mockFetch([
       // Each read answers the approval the URL names, so the decision that follows posts to the same id.
       { path: new RegExp(`/approvals/(${approvalId}|${second})$`), body: (_: unknown, url: string) => approvalDetail({ id: url.slice(url.lastIndexOf("/") + 1) }) },
-      // Each approve takes 100 ms, so the confirm button is read while the loop is between the two.
-      { method: "POST", path: /\/approvals\/[^/]+\/approve$/, body: () => new Promise((resolve) => setTimeout(() => resolve(approvalDetail()), 100)) },
+      // Each approve waits on a gate the test opens by hand, so the confirm button is read between the two.
+      { method: "POST", path: /\/approvals\/[^/]+\/approve$/, body: () => new Promise((resolve) => gates.push(() => resolve(approvalDetail()))) },
       ...routes({ groups: [waitingGroup({ items: [waitingItem(), another, decision] })] }),
     ]);
     const user = userEvent.setup();
@@ -203,7 +204,11 @@ describe("WaitingPage", () => {
     expect(screen.getByText("Each one goes out as its agent reviewer signed it off. You can ask for a change on any of them first.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Approve 2" }));
     // The confirm button counts up while the loop runs, so a person sees how far it got.
+    await waitFor(() => expect(gates).toHaveLength(1));
+    gates[0]!();
     await screen.findByRole("button", { name: "Approving 1 of 2" });
+    await waitFor(() => expect(gates).toHaveLength(2));
+    gates[1]!();
     await waitFor(() => expect(calls.filter((call) => call.method === "POST" && /\/approvals\/[^/]+\/approve$/.test(call.url))).toHaveLength(2));
     expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([api(`/companies/${ids.company}/approvals/${approvalId}/approve`), api(`/companies/${ids.company}/approvals/${second}/approve`)]);
   });
