@@ -425,8 +425,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   async function resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void> {
     const row = await loadCaseRow(companyId, caseId, tx);
     if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
-    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
+    // Before the case update: the answers document takes the company lock, and the company row comes first.
     await recordAnswerWithin(tx, companyId, row, resolution, actor);
+    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
     await record(tx, companyId, caseId, "resolved", { resolution }, actor);
     const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
     if (started) await record(tx, companyId, caseId, "note", { startedFunctionId: row.businessFunctionId }, actor);
@@ -435,11 +436,16 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   /**
    * The answer, into the function's answers document.
    *
-   * A work item under no function, or a function whose pipeline has no such document (made before this),
-   * writes nothing. Nothing here may stop the close.
+   * Only a work item that asked the person something has an answer. A work item that asked nothing, under no
+   * function, or with no answers document (made before this) writes nothing. A close with no actor writes
+   * nothing and logs it, so a future caller cannot drop an answer in silence.
    */
   async function recordAnswerWithin(tx: Executor, companyId: string, row: CaseRow, resolution: string, actor: RequestActor | null): Promise<void> {
-    if (!row.businessFunctionId || !actor) return;
+    if (!row.businessFunctionId || row.asks === null) return;
+    if (!actor) {
+      log.warn("answer not recorded: no actor", { companyId, caseId: row.id });
+      return;
+    }
     const fn = await findFunction(tx, companyId, row.businessFunctionId);
     if (!fn?.pipelineId) return;
     const [doc] = await tx
@@ -1101,10 +1107,15 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (row.status !== "open") throw new ConflictError("That work item is already finished", { status: row.status });
       const { answer, resolution } = answerOf(ask, input);
       await db.transaction(async (tx) => {
+        // Before the case update: the answers document takes the company lock, and the company row comes first.
+        await recordAnswerWithin(tx, companyId, row, resolution, actor);
+        // The check above ran outside the transaction. Under the row lock, a second answer to the same work
+        // item sees the first one's close and is refused, so two answers cannot both land.
+        const [live] = await tx.select({ status: cases.status }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).for("update");
+        if (!live || live.status !== "open") throw new ConflictError("That work item is already finished", { status: live?.status ?? "missing" });
         // P4.3: the answer clears the wait as well. Nobody holds a work item that has its answer.
         // The ask stays: it is what the work item asked, and the screen reads it to say what was answered.
         await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
-        await recordAnswerWithin(tx, companyId, row, resolution, actor);
         const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
         await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(started ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
       });

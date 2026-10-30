@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
-import { agentApiKeys } from "@hindsight-os/db";
-import { isNeedsYou } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import { agentApiKeys, caseTaskLinks, cases, tasks } from "@hindsight-os/db";
+import { CaseAnswer, isNeedsYou } from "@hindsight-os/shared";
 import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -332,6 +332,29 @@ describe("result contract", () => {
     expect(call.systemPrompt).toContain(`You are ${a.name}`);
     expect(call.env).toMatchObject({ HOS_COMPANY_ID: companyId, HOS_AGENT_ID: agentId, HOS_TASK_ID: t.id, HOS_WAKE_REASON: "assigned" });
     expect(call.mcp.args[0]).toMatch(/hos-agent-mcp\.mjs$/);
+  });
+  /**
+   * The run of a function's task reads what the person told the team.
+   *
+   * Before this the answer sat on the closed work item, and the agent asked the person the question again.
+   */
+  it("the prompt of a function's task names the function, its work item, and the person's answer", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const [linked] = await ctx.db.select({ taskId: caseTaskLinks.taskId, caseId: caseTaskLinks.caseId }).from(caseTaskLinks).innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId)).where(eq(tasks.companyId, companyId)).limit(1);
+    expect(linked).toBeDefined();
+    const [workItem] = await ctx.db.select({ identifier: cases.identifier }).from(cases).where(eq(cases.id, linked!.caseId));
+    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
+    const question = open.find((row) => row.asks !== null && (row.asks as { verb: string }).verb === "decide")!;
+    await ctx.services.pipelines.answer(companyId, question.id, CaseAnswer.parse({ note: "Business history, one minute each." }), actor);
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === linked!.taskId);
+    expect(call, "a run on the BEGINS task").toBeDefined();
+    expect(call!.prompt).toContain("## Your business function");
+    expect(call!.prompt).toContain(`work item ${workItem!.identifier}`);
+    expect(workItem!.identifier).toMatch(/^CASE-/);
+    expect(call!.prompt).toContain(`ownerId ${made.pipelineId}`);
+    expect(call!.prompt).toContain("Business history, one minute each.");
   });
   it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
     const asker = await hireAgent(ctx, companyId, { name: "Asker", title: "A", harness: { kind: "fake", config: {} } });
