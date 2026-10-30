@@ -65,6 +65,16 @@ export async function findPendingByAccount(db: Executor, companyId: string, acco
   return row ?? null;
 }
 
+/** The pending ask a connect work item carries, so a decline on the work item can close it. */
+export async function findPendingByCase(db: Executor, companyId: string, caseId: string): Promise<AccessRequestRow | null> {
+  const [row] = await db
+    .select()
+    .from(accessRequests)
+    .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.caseId, caseId), eq(accessRequests.status, "pending")))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function updateAccessRequest(db: Executor, id: string, changes: Partial<NewAccessRequestRow>): Promise<AccessRequestRow | null> {
   const [row] = await db.update(accessRequests).set(changes).where(eq(accessRequests.id, id)).returning();
   return row ?? null;

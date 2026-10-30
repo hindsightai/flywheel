@@ -1,4 +1,4 @@
-import type { BusinessFunction, Case, CaseEventList } from "@hindsight-os/shared";
+import type { AccessRequestView, BusinessFunction, Case, CaseEventList } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -132,6 +132,23 @@ describe("answering a work item", () => {
     expect((await theFunction()).status).toBe("running");
     const events = await json<CaseEventList>("GET", `/cases/${item.id}/events`);
     expect(events.items.at(-1)).toMatchObject({ kind: "resolved", data: { answer: { verb: "do", declined: true } } });
+  });
+
+  /**
+   * The access request the connect item carries closes with it.
+   *
+   * Left pending, the inbox lists the account as owed, the agent door says it is still outstanding, and a new
+   * ask for the same account is refused. The team would believe it is still waiting.
+   */
+  it("declines the access request a connect item carries, so nothing reads the account as still owed", async () => {
+    const item = await doItem("Connect Slack");
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Slack", purpose: "Publish the card where sellers read.", origins: ["https://slack.com"] }, by, item.id);
+    expect(request?.status).toBe("pending");
+
+    await json<Case>("POST", `/cases/${item.id}/answer`, { declined: true });
+    const view = await json<AccessRequestView>("GET", "/access-requests");
+    expect(view.items.find((row) => row.id === request!.id)).toMatchObject({ status: "declined", decidedBy: by });
   });
 
   it("refuses a decline on a decide", async () => {
