@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { approvals, caseTaskLinks, taskApprovals, taskBlockers, tasks, type Database } from "@hindsight-os/db";
 import type { ApprovalStatus, Case, WaitingApprovalStep, WaitingGroup, WaitingQuestion, WaitingQueue } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -20,9 +20,9 @@ export interface WaitingServiceDeps {
  * Waiting on a person.
  *
  * One read of one question: what does a person owe. A work item owes a person when it carries an ask. So the
- * queue is the open work items whose `asks` is set, grouped by the function that owns them. Beside them sit
- * the questions the team asks: a pending interaction, or a task an agent stopped on. Each one is grouped under
- * the function its task works for.
+ * queue is the open work items whose `asks` is set, and those an act waits on at a stop, grouped by the function
+ * that owns them. Beside them sit the questions the team asks: a pending interaction, or a task an agent stopped
+ * on. Each one is grouped under the function its task works for.
  *
  * This does not replace `services/inbox.ts`, which computes a similar list from six sources. P5 looked at the
  * two and kept both. The inbox answers what needs the operator across the whole company, including four
@@ -45,13 +45,21 @@ export function createWaitingService(deps: WaitingServiceDeps) {
   async function chains(companyId: string, caseIds: string[]): Promise<Map<string, WaitingApprovalStep[]>> {
     const byCase = new Map<string, WaitingApprovalStep[]>();
     if (caseIds.length === 0) return byCase;
-    const rows = await db
+    const viaTasks = await db
       .select({ caseId: caseTaskLinks.caseId, approval: approvals })
       .from(caseTaskLinks)
       .innerJoin(taskApprovals, eq(taskApprovals.taskId, caseTaskLinks.taskId))
       .innerJoin(approvals, eq(approvals.id, taskApprovals.approvalId))
-      .where(and(eq(approvals.companyId, companyId), inArray(caseTaskLinks.caseId, caseIds)))
-      .orderBy(asc(approvals.createdAt), asc(approvals.id));
+      .where(and(eq(approvals.companyId, companyId), inArray(caseTaskLinks.caseId, caseIds)));
+    // A stop's approval names its work item in its effect. A work item an agent filed has no task, so this is
+    // the only path from that approval to it.
+    const viaEffect = (
+      await db
+        .select({ approval: approvals })
+        .from(approvals)
+        .where(and(eq(approvals.companyId, companyId), inArray(sql<string>`${approvals.effect}->>'caseId'`, caseIds)))
+    ).map((row) => ({ caseId: row.approval.effect?.caseId ?? "", approval: row.approval }));
+    const rows = [...viaTasks, ...viaEffect].sort((a, b) => a.approval.createdAt.getTime() - b.approval.createdAt.getTime() || a.approval.id.localeCompare(b.approval.id));
     for (const row of rows) {
       const step: WaitingApprovalStep = {
         approvalId: row.approval.id,
@@ -67,6 +75,15 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       byCase.set(row.caseId, held);
     }
     return byCase;
+  }
+
+  /** The work items an act waits on: each pending approval a stop opened names its work item in its effect. */
+  async function heldAtAStop(companyId: string): Promise<Set<string>> {
+    const rows = await db
+      .select({ caseId: sql<string | null>`${approvals.effect}->>'caseId'` })
+      .from(approvals)
+      .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"])));
+    return new Set(rows.flatMap((row) => (row.caseId ? [row.caseId] : [])));
   }
 
   /**
@@ -142,7 +159,14 @@ export function createWaitingService(deps: WaitingServiceDeps) {
      */
     async list(companyId: string): Promise<WaitingQueue> {
       if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
-      const owed = await deps.pipelines.listCases(companyId, { status: "open", owed: true, sort: "waiting" });
+      const asking = await deps.pipelines.listCases(companyId, { status: "open", owed: true, sort: "waiting" });
+      // A work item also owes a person while an act on it waits at a stop. It asks nothing itself: the approval
+      // is the ask. Without this the publish of an agent's deliverable reached no screen.
+      const held = await heldAtAStop(companyId);
+      const owed =
+        held.size === 0
+          ? asking
+          : [...asking, ...(await deps.pipelines.listCases(companyId, { status: "open", sort: "waiting" })).filter((row) => held.has(row.id) && !asking.some((other) => other.id === row.id))];
       const chain = await chains(
         companyId,
         owed.map((item) => item.id),

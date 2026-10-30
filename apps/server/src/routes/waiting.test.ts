@@ -1,5 +1,5 @@
 import type { Case, WaitingQueue } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -76,6 +76,32 @@ describe("waiting on a person", () => {
     expect(chain[0]).toMatchObject({ approvalId: signOff.id, status: "approved", decidedBy: { kind: "user" } });
     expect(chain[0]?.decidedAt).not.toBeNull();
     expect(chain[1]).toMatchObject({ approvalId: publish.id, status: "pending", decidedBy: null, decidedAt: null });
+  });
+
+  /**
+   * The battlecards run on 2026-10-30: an agent filed three cards and resolved them, and the publish stop opened
+   * three approvals. The work items asked nothing and no task did their work, so the queue showed none of them.
+   * The person had no screen to approve on and Published work stayed empty.
+   */
+  it("lists a deliverable an agent's publish waits on, with that approval as its chain", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: ctx.operator.id });
+    const fn = await json<{ deliverableTypes: Array<{ id: string; key: string }> }>("GET", `/business-functions/${made.businessFunctionId}`);
+    const battlecard = fn.deliverableTypes.find((t) => t.key === "battlecard")!;
+    const writer = (await hireAgent(ctx, companyId, { role: "general", name: "Card writer" })) as { id: string; apiKey: { token: string } };
+    const run = await startRun(ctx, companyId, writer.id, null);
+    const card = await json<Case>("POST", "/cases", { title: "Mem0 battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0", "what-changed": "The first card." } });
+    const refused = await ctx.request("POST", `${base()}/cases/${card.id}/resolve`, { resolution: "The Mem0 card is ready." }, boundAgent(writer.apiKey.token, run.id));
+    expect(refused.status).toBe(409);
+    const approvalId = ((await refused.json()) as { error: { details: { approvalId: string } } }).error.details.approvalId;
+
+    const item = (await queue()).groups.flatMap((group) => group.items).find((entry) => entry.case.id === card.id);
+    expect(item?.chain).toMatchObject([{ approvalId, status: "pending" }]);
+
+    // Approved, it leaves the queue: the approval published it.
+    await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, { decisionNote: "" });
+    const after = (await queue()).groups.flatMap((group) => group.items).map((entry) => entry.case.id);
+    expect(after).not.toContain(card.id);
+    expect((await json<Case>("GET", `/cases/${card.id}`)).status).toBe("resolved");
   });
 
   it("puts the work items under no function in a group of their own, last", async () => {
