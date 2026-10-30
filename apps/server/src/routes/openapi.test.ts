@@ -814,6 +814,7 @@ describe("OpenAPI document", () => {
       "FolderPatch",
       "FunctionTraits",
       "HarnessConfigField",
+      "HarnessModel",
       "HealthResponse",
       "HeartbeatPolicy",
       "HeartbeatPolicyPatch",
