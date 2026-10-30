@@ -19,6 +19,7 @@ import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
 import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
+import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
 import { WorkTable } from "@/components/teams/work-table";
 
 const WAITING_ON_THE_DASHBOARD = 4;
@@ -77,7 +78,10 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const waitingItems = team.waiting.flatMap((group) => group.items.map((item) => ({ item, functionName: group.businessFunctionName, fn: functionOf(group.businessFunctionId) })));
   // A function that waits on somebody outside is read longest wait first.
   const ordered = waitingItems.some((row) => waitsOutside(row.fn)) ? byWaitingTime(waitingItems, (row) => row.item.case) : waitingItems;
-  const waitingShown = ordered.slice(0, WAITING_ON_THE_DASHBOARD);
+  // The questions the team's agents ask come first. They take their places out of the four, and the work items fill what is left.
+  const questions = team.waiting.flatMap((group) => group.questions.map((question) => ({ question, functionName: group.businessFunctionName })));
+  const questionsShown = questions.slice(0, WAITING_ON_THE_DASHBOARD);
+  const waitingShown = ordered.slice(0, Math.max(0, WAITING_ON_THE_DASHBOARD - questionsShown.length));
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const teamRoutines = routines.data?.items ?? [];
   const typeLabel = (item: Case) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
@@ -114,9 +118,17 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         >
           {t("waitingForYou")}
         </SectionLabel>
-        {waitingItems.length === 0 ? (
+        {waitingItems.length === 0 && questions.length === 0 ? (
           <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
-        ) : waitingShown.some((row) => listsAsRows(row.fn)) ? (
+        ) : null}
+        {questionsShown.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {questionsShown.map((row) => (
+              <WaitingQuestionCard key={row.question.id} slug={company.slug} question={row.question} functionName={row.functionName} />
+            ))}
+          </div>
+        ) : null}
+        {waitingShown.length === 0 ? null : waitingShown.some((row) => listsAsRows(row.fn)) ? (
           <WorkTable
             atLabel={t("waitingSince")}
             rows={waitingShown.map((row) => ({
@@ -157,7 +169,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                 slug={company.slug}
                 fn={fn}
                 published={team.published.filter((item: Case) => item.businessFunctionId === fn.id).length}
-                waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.items.length, 0)}
+                waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.items.length + group.questions.length, 0)}
                 approver={approver}
               />
             ))}

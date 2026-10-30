@@ -3448,7 +3448,12 @@
     "waitsOn": "Waits on {who}",
     "since": "since",
     "waitingSince": "Waiting since",
-    "verbConnect": "Connect"
+    "verbConnect": "Connect",
+    "verbAsks": "Asks you",
+    "verbStuck": "Stopped",
+    "anAgent": "An agent",
+    "onTask": "On {identifier}, {title}",
+    "answer": "Answer"
   },
   "publishedWork": {
     "title": "Published work",

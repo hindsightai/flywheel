@@ -4,7 +4,7 @@ import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { caseRow } from "@/components/cases/test-fixtures";
-import { businessFunction, caseFunction, functionIds, invoice, invoiceType, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
+import { businessFunction, caseFunction, functionIds, invoice, invoiceType, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
@@ -148,6 +148,39 @@ describe("WaitingPage", () => {
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const card = await screen.findByTestId("waiting-card");
     expect(within(card).getByRole("link", { name: /Invoice 2041/ })).toHaveAttribute("href", `/c/acme/review/${invoice().id}`);
+  });
+
+  /** A question an agent asked counts as much as a work item with an ask, and it opens on the task that holds it. */
+  it("shows a question an agent asked, with the agent's face, and opens the task that holds it", async () => {
+    mockFetch(
+      routes({
+        groups: [
+          waitingGroup({
+            items: [],
+            questions: [
+              {
+                id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01",
+                kind: "questions",
+                title: "The channel registry is empty. 5 answers start the pipeline.",
+                taskId: outputTaskId,
+                taskIdentifier: "ACME-12",
+                taskTitle: "Daily start",
+                agentId: ids.cmo,
+                agentName: "Producer",
+                caseId: null,
+                since: "2026-10-30T03:08:00.000Z",
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("waiting-question");
+    expect(within(card).getByText("The channel registry is empty. 5 answers start the pipeline.")).toBeInTheDocument();
+    expect(within(card).getByRole("img", { name: "Producer" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+    expect(screen.getByRole("heading", { name: "1 work item waits on you" })).toBeInTheDocument();
   });
 
   it("reads the whole company when no team is named", async () => {

@@ -35,7 +35,7 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   const [taskOpen, setTaskOpen] = useState(false);
   // What the person owes, counted from the queue the Needs you row opens. The two can never disagree.
   const queue = useWaiting(company?.id ?? "");
-  const needsYou = (queue.data?.groups ?? []).reduce((total, group) => total + group.items.length, 0);
+  const needsYou = (queue.data?.groups ?? []).reduce((total, group) => total + group.items.length + group.questions.length, 0);
 
   // ⌘⇧N / Ctrl+Shift+N from anywhere in the company opens the quick composer.
   useEffect(() => {

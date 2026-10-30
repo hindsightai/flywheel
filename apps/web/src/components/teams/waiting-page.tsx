@@ -14,6 +14,7 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
+import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
 import { WorkTable } from "@/components/teams/work-table";
 
 /**
@@ -21,7 +22,8 @@ import { WorkTable } from "@/components/teams/work-table";
  *
  * One queue. It holds setup work on day zero and finished deliverables after that, because both are work
  * items with an ask. There is no separate setup table and no separate setup screen. Each row shows which
- * approval step it is at, so a person can tell one step from three.
+ * approval step it is at, so a person can tell one step from three. The questions the team's agents ask sit
+ * in the same queue, under the function each task works for, before that function's work items.
  *
  * `teamSlug` narrows it to one team; without it the queue is the whole company, which is what the Needs you
  * row at the top of the rail opens.
@@ -54,7 +56,8 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   }
 
   const groups: WaitingGroup[] = teams.flatMap((team) => team.waiting);
-  const total = groups.reduce((count, group) => count + group.items.length, 0);
+  const sizeOf = (group: WaitingGroup) => group.items.length + group.questions.length;
+  const total = groups.reduce((count, group) => count + sizeOf(group), 0);
   const shown = functionId === null ? groups : groups.filter((group) => group.businessFunctionId === functionId);
 
   return (
@@ -76,7 +79,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
               active={functionId === group.businessFunctionId}
               onClick={() => setFunctionId(group.businessFunctionId)}
               label={group.businessFunctionName ?? t("noFunction")}
-              count={group.items.length}
+              count={sizeOf(group)}
             />
           ))}
         </div>
@@ -93,8 +96,15 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
 
           return (
             <section key={group.businessFunctionId ?? "none"} className="flex flex-col gap-3">
-              <SectionLabel count={group.items.length}>{group.businessFunctionName ?? t("noFunction")}</SectionLabel>
-              {listsAsRows(fn) ? (
+              <SectionLabel count={sizeOf(group)}>{group.businessFunctionName ?? t("noFunction")}</SectionLabel>
+              {group.questions.length > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {group.questions.map((question) => (
+                    <WaitingQuestionCard key={question.id} slug={company.slug} question={question} functionName={group.businessFunctionName} />
+                  ))}
+                </div>
+              ) : null}
+              {group.items.length === 0 ? null : listsAsRows(fn) ? (
                 <WorkTable
                   atLabel={t("waitingSince")}
                   rows={items.map((item) => ({
