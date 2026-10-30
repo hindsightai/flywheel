@@ -14,7 +14,7 @@ import { useAnswerCase } from "@/lib/api/cases";
 import { useConnectorDefinitions } from "@/lib/api/connectors";
 import { useCompany } from "@/components/company-context";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
-import { Decline, type Send } from "@/components/work/work-item";
+import { Decline, type Send } from "@/components/work/decline";
 
 /**
  * Connect an account.

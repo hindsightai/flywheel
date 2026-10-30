@@ -11,6 +11,7 @@ import { useCompany } from "@/components/company-context";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { askKind } from "@/lib/work-item";
 import { ConnectWorkItem } from "@/components/work/connect-work-item";
+import { Decline, type Send, type T } from "@/components/work/decline";
 
 /**
  * A work item that asks a person something.
@@ -76,9 +77,6 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
   );
 }
 
-export type Send = (body: { optionKey?: string; confirmed?: boolean; declined?: boolean; note?: string }) => void;
-export type T = ReturnType<typeof useTranslations<"workItem">>;
-
 /** The question, a text box and a send button. The options below it are the help, not the answer. */
 function Decide({ ask, note, setNote, send, pending, t }: { ask: Extract<CaseAsk, { verb: "decide" }>; note: string; setNote: (v: string) => void; send: Send; pending: boolean; t: T }) {
   return (
@@ -143,36 +141,6 @@ function Do({ ask, note, setNote, send, pending, t }: { ask: Extract<CaseAsk, { 
       </Card>
       <Decline send={send} pending={pending} t={t} />
     </>
-  );
-}
-
-/** The person will not do it. The team carries on and says what it could not do. */
-export function Decline({ send, pending, t }: { send: Send; pending: boolean; t: T }) {
-  const [open, setOpen] = useState(false);
-  const [why, setWhy] = useState("");
-  if (!open) {
-    return (
-      <Button variant="ghost" className="w-fit text-muted-foreground" onClick={() => setOpen(true)}>
-        {t("carryOnWithoutIt")}
-      </Button>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
-      <p className="text-[13px] text-foreground">{t("carryOnDetail")}</p>
-      <label htmlFor="work-item-decline" className="text-[12px] text-muted-foreground">
-        {t("whyOptional")}
-      </label>
-      <Textarea id="work-item-decline" rows={2} value={why} onChange={(event) => setWhy(event.target.value)} />
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={() => setOpen(false)}>
-          {t("keepIt")}
-        </Button>
-        <Button variant="default" disabled={pending} onClick={() => send({ declined: true, ...(why.trim() ? { note: why.trim() } : {}) })}>
-          {t("skipIt")}
-        </Button>
-      </div>
-    </div>
   );
 }
 
