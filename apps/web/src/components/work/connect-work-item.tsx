@@ -6,12 +6,15 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { connectorIdentity, type AccessRequest, type Case, type CaseAsk } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
+import { useRouter } from "@/i18n/navigation";
 import { useAccessRequests, useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { useSaveBrowserLogin } from "@/lib/api/browser-identities";
 import { useBrowserPage } from "@/lib/api/browsers";
+import { useAnswerCase } from "@/lib/api/cases";
 import { useConnectorDefinitions } from "@/lib/api/connectors";
 import { useCompany } from "@/components/company-context";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
+import { Decline, type Send } from "@/components/work/work-item";
 
 /**
  * Connect an account.
@@ -27,8 +30,12 @@ import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 export function ConnectWorkItem({ work, ask }: { work: Case; ask: Extract<CaseAsk, { verb: "do" }> }) {
   const t = useTranslations("workItem");
   const organization = useCompany();
+  const router = useRouter();
   const requests = useAccessRequests(organization.id);
   const signIn = useSignInForAccessRequest(organization.id);
+  // The decline goes through the same answer route as a confirmation. The queue is where the person lands after it.
+  const answer = useAnswerCase(organization.id);
+  const send: Send = (body) => answer.mutate({ caseId: work.id, body }, { onSuccess: () => router.push(`/c/${organization.slug}/waiting`) });
   // P2.5 links the ask to this work item, so the button needs no id from the screen.
   const request: AccessRequest | null = requests.data?.items.find((item) => item.caseId === work.id && item.status === "pending") ?? null;
   const alternatives = useConnectorDefinitions(organization.id, request ? [request.account] : []);
@@ -90,6 +97,9 @@ export function ConnectWorkItem({ work, ask }: { work: Case; ask: Extract<CaseAs
             </ul>
           </section>
         ) : null}
+
+        {/* The person who does not use this account can still finish setup. A kept login leaves nothing to decline. */}
+        {request || !open ? <Decline send={send} pending={answer.isPending} t={t} /> : null}
       </div>
 
       <div className="flex flex-col gap-3">

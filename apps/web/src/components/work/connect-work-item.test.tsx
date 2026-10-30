@@ -79,9 +79,45 @@ const liveBrowser = {
   updatedAt: at,
 };
 
+/** The work item after a decline: closed, with the skip on record. */
+const skipped: Case = {
+  id: caseId,
+  identifier: "ACME-C1",
+  title: "Connect Google",
+  description: "",
+  fields: {},
+  status: "resolved",
+  priority: 0,
+  pipelineId: null,
+  pipelineKey: null,
+  stageId: null,
+  stageName: null,
+  claimedByAgentId: null,
+  claimedByAgentName: null,
+  claimedAt: null,
+  parentCaseId: null,
+  businessFunctionId: null,
+  deliverableTypeId: null,
+  asks: ask,
+  waitingOn: null,
+  waitingSince: null,
+  enteredStageAt: null,
+  resolvedAt: at,
+  resolution: "Skipped. We do not use Slack.",
+  labels: [],
+  blockers: [],
+  tasks: [],
+  nextStages: [],
+  childCount: 0,
+  createdBy: null,
+  createdAt: at,
+  updatedAt: at,
+};
+
 /** The page reading, which is what the screen watches. A `signedIn` of true is the sign-in landing. */
 const routes = (over: { status?: "pending" | "connected"; signedIn?: boolean } = {}): MockRoute[] => [
   { path: `${base}/access-requests`, body: { items: [accessRequest(over.status ?? "pending")], browserConnectionId: null } },
+  { method: "POST", path: `${base}/cases/${caseId}/answer`, status: 200, body: skipped },
   { method: "POST", path: `${base}/access-requests/${requestId}/sign-in`, status: 200, body: { taskId, taskIdentifier: "ACME-1", browserId, connectionId: ids.company, identityId } },
   { path: `${base}/tasks/${taskId}/browsers/${browserId}/page`, body: { url: "https://myaccount.google.com/", title: "Google Account", signedIn: over.signedIn ?? false, signedInDetail: over.signedIn ? "The page shows an account" : "Landed on a sign-in page: accounts.google.com" } },
   { method: "POST", path: `${base}/tasks/${taskId}/browsers/${browserId}/save-login`, status: 200, body: savedIdentity },
@@ -128,6 +164,15 @@ describe("ConnectWorkItem", () => {
     expect(saved[0]?.body).toEqual({ identityId });
     expect(screen.getByTestId("sign-in-state")).toHaveTextContent("Saved. This work item is done.");
   }, 20000);
+
+  /** The person who does not use the account can still finish setup. The team carries on without it. */
+  it("offers to carry on without the account, and sends the decline", async () => {
+    const { calls } = render();
+    await userEvent.click(await screen.findByRole("button", { name: "Carry on without it" }));
+    await userEvent.type(screen.getByLabelText("Why, in one line (optional)"), "We do not use Slack.");
+    await userEvent.click(screen.getByRole("button", { name: "Skip it" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url.endsWith("/answer"))?.body).toEqual({ declined: true, note: "We do not use Slack." }));
+  });
 
   it("offers no button when nothing on this work item is waiting to be connected", async () => {
     render({ status: "connected" });

@@ -3691,7 +3691,12 @@
     "keptDetail": "The session is in this workspace's vault. The team can use it from now on.",
     "keepFailed": "The login could not be saved. Try the button again.",
     "doneNoNote": "Done.",
-    "backToQueue": "Back to the queue"
+    "backToQueue": "Back to the queue",
+    "carryOnWithoutIt": "Carry on without it",
+    "carryOnDetail": "The team carries on and tells you what it could not do without this.",
+    "whyOptional": "Why, in one line (optional)",
+    "keepIt": "Keep it",
+    "skipIt": "Skip it"
   },
   "taskBoard": {
     "title": "Task Board",

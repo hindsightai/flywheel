@@ -217,7 +217,7 @@ export function useRerunStage(companyId: string) {
  * sends the confirmation.
  */
 export function useAnswerCase(companyId: string) {
-  return useCaseWrite(companyId, ({ caseId, body }: { caseId: string; body: { optionKey?: string; confirmed?: boolean; note?: string } }) =>
+  return useCaseWrite(companyId, ({ caseId, body }: { caseId: string; body: { optionKey?: string; confirmed?: boolean; declined?: boolean; note?: string } }) =>
     apiFetch(`/companies/${companyId}/cases/${caseId}/answer`, { method: "POST", body, schema: Case }),
   );
 }
