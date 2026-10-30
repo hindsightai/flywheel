@@ -73,6 +73,8 @@ export interface PipelineServiceDeps {
   tasks: {
     createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>;
     addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor): Promise<TaskComment>;
+    /** The same comment on the caller's transaction. It wakes the assignee and does not publish or retain. */
+    addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
   };
   /** The function's answers document, written in the same transaction as the close. */
   documents: { appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> };
@@ -504,6 +506,11 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    *
    * It runs on the answering transaction, after the ask is cleared. So the work item just answered is already
    * out of the count.
+   *
+   * Every close that starts the function comes through here, so the wake is here too. The agents on the
+   * function's first tasks blocked before the answers existed. One comment per open task wakes each assignee.
+   * The comment carries no author, because the person did not write it. So it goes to no channel and into no
+   * memory. It is on this transaction: the start and the wakes commit together, or neither does.
    */
   async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
     if (!businessFunctionId) return false;
@@ -517,6 +524,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     if (owed) return false;
     await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
     await catchUpRoutines(tx, companyId, businessFunctionId);
+    for (const task of await openTasksOfFunction(tx, companyId, businessFunctionId)) {
+      await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
+    }
     return true;
   }
 
@@ -1160,14 +1170,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(didStart ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
         return didStart;
       });
-      if (started && actor) {
-        // The agents on this function's first tasks blocked before the answers existed. A comment wakes an
-        // assignee, so one comment per open task tells them the answers are there.
-        for (const task of await openTasksOfFunction(db, companyId, row.businessFunctionId)) {
-          await deps.tasks.addComment(companyId, task.id, { body: SETUP_DONE }, actor);
-        }
-      }
-      log.info("work item answered", { companyId, caseId, businessFunctionId: row.businessFunctionId, verb: ask.verb });
+      log.info("work item answered", { companyId, caseId, businessFunctionId: row.businessFunctionId, verb: ask.verb, started });
       return oneCase(companyId, caseId);
     },
 

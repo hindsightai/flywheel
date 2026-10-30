@@ -1,3 +1,5 @@
+import { and, eq } from "drizzle-orm";
+import { accessRequests, agentWakeupRequests, businessFunctions } from "@hindsight-os/db";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -112,13 +114,20 @@ describe("POST .../solutions/{key}/instantiate", () => {
 describe("an answered setup", () => {
   const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 
-  /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */
-  it("comments on the function's open tasks when the last answer starts the function", async () => {
+  /**
+   * The answer to every question, then the connect item closed one of three ways. The questions go first, so
+   * the connect item is the last thing owed and its close is what starts the function.
+   */
+  type Close = "declined" | "signed-in" | "resolved";
+  const setUpAndClose = async (close: Close) => {
     const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     const actor = { kind: "user" as const, id: ctx.operator.id };
     const items = await Promise.all((made.caseIds as string[]).map((id) => ctx.services.pipelines.getCase(companyId, id)));
-    const asked = items.filter((item) => item.asks);
+    const isConnect = (item: (typeof items)[number]) => item.asks?.verb === "do" && item.asks.confirmLabel === "I connected it";
+    const questions = items.filter((item) => item.asks && !isConnect(item));
+    const connects = items.filter(isConnect);
     const begun = items.filter((item) => !item.asks);
+    expect(connects.length).toBeGreaterThan(0);
     expect(begun.length).toBeGreaterThan(0);
     const workTaskOf = (item: (typeof items)[number]) => item.tasks.find((link) => link.role === "work")!.taskId;
     const countDone = async () => {
@@ -126,12 +135,36 @@ describe("an answered setup", () => {
       for (const item of begun) total += (await listCommentsForTask(ctx.db, companyId, workTaskOf(item))).filter((comment) => comment.body === SETUP_DONE).length;
       return total;
     };
-    for (const [index, item] of asked.entries()) {
-      const ask = item.asks!;
-      const connect = ask.verb === "do" && ask.confirmLabel === "I connected it";
-      await ctx.services.pipelines.answer(companyId, item.id, connect ? { declined: true, note: "" } : { confirmed: true, note: "Mem0, Zep, Letta" }, actor);
-      if (index < asked.length - 1) expect(await countDone()).toBe(0);
+    for (const item of questions) {
+      await ctx.services.pipelines.answer(companyId, item.id, { confirmed: true, note: "Mem0, Zep, Letta" }, actor);
+      expect(await countDone()).toBe(0);
     }
+    for (const [index, item] of connects.entries()) {
+      if (close === "declined") await ctx.services.pipelines.answer(companyId, item.id, { declined: true, note: "" }, actor);
+      if (close === "resolved") await ctx.services.pipelines.resolve(companyId, item.id, "Connected it.", actor);
+      if (close === "signed-in") {
+        const [ask] = await ctx.db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.caseId, item.id)));
+        await ctx.services.accessRequests.decide(companyId, ask!.id, { status: "connected" }, actor);
+      }
+      if (index < connects.length - 1) expect(await countDone()).toBe(0);
+    }
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(fn?.status).toBe("running");
+    // Exactly one comment per task, and it wakes the agent that holds it.
     expect(await countDone()).toBe(begun.length);
-  });
+    for (const item of begun) {
+      const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, workTaskOf(item)), eq(agentWakeupRequests.reason, "commented")));
+      expect(wakes).toHaveLength(1);
+    }
+    // The person did not write the comment, so it carries no author.
+    for (const item of begun) {
+      for (const comment of (await listCommentsForTask(ctx.db, companyId, workTaskOf(item))).filter((row) => row.body === SETUP_DONE)) expect(comment.authorId).toBeNull();
+    }
+  };
+
+  /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */
+  it("comments on the function's open tasks when the last answer starts the function", () => setUpAndClose("declined"));
+  /** A sign-in closes the last connect item. The function starts on that close, so its tasks wake on it too. */
+  it("comments on the function's open tasks when a sign-in closes the last item", () => setUpAndClose("signed-in"));
+  it("comments on the function's open tasks when a resolve closes the last item", () => setUpAndClose("resolved"));
 });
