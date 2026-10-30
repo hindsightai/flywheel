@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { api, company, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -61,6 +62,20 @@ describe("PublishedWorkPage", () => {
     expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/cases/${deliverable().id}`);
     expect(within(table).getByText("Short video")).toBeInTheDocument();
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  /** steady-state.html#deliv: the chips order the gallery. The server's order is not read. */
+  it("puts the newest first, and the oldest first on request", async () => {
+    const older = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f37", identifier: "MEDA-380", title: "Tulip mania", resolvedAt: "2026-10-20T09:00:00.000Z" });
+    render({ cases: [older, deliverable()] });
+    const user = userEvent.setup();
+    let cards = await screen.findAllByTestId("deliverable-card");
+    expect(within(cards[0]!).getByText(/Ford/)).toBeInTheDocument();
+    expect(within(cards[1]!).getByText("Tulip mania")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Oldest" }));
+    cards = screen.getAllByTestId("deliverable-card");
+    expect(within(cards[0]!).getByText("Tulip mania")).toBeInTheDocument();
+    expect(within(cards[1]!).getByText(/Ford/)).toBeInTheDocument();
   });
 
   it("counts only what is finished", async () => {

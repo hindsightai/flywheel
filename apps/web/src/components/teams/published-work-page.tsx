@@ -35,6 +35,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const media = useDeliverableMedia(company.id);
   const [functionId, setFunctionId] = useState<string | null>(null);
+  const [sort, setSort] = useState<Sort>("newest");
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
 
   if (isPending) {
@@ -64,7 +65,8 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   }
 
   const producing = team.functions.filter(showsGallery);
-  const shown = functionId === null ? team.published : team.published.filter((item: Case) => item.businessFunctionId === functionId);
+  const chosen = functionId === null ? team.published : team.published.filter((item: Case) => item.businessFunctionId === functionId);
+  const shown = [...chosen].sort((a, b) => (sort === "newest" ? publishedAt(b) - publishedAt(a) : publishedAt(a) - publishedAt(b)));
   const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
 
   return (
@@ -90,6 +92,16 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
           ))}
         </div>
       ) : null}
+
+      {/*
+       * steady-state.html#deliv has four chips: By views, Newest, By percent watched, Below the bar. A view count
+       * and a percent watched per work item are not on the API yet, so the two that need no reading are here.
+       * The measures work adds the other two.
+       */}
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t("sortBy")}>
+        <SortChip active={sort === "newest"} onClick={() => setSort("newest")} label={t("sortNewest")} />
+        <SortChip active={sort === "oldest"} onClick={() => setSort("oldest")} label={t("sortOldest")} />
+      </div>
 
       {shown.length === 0 ? (
         <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
@@ -117,7 +129,22 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   );
 }
 
+type Sort = "newest" | "oldest";
+
+/** A deliverable is published when its work item resolves. One that never resolved sorts by its last change. */
+function publishedAt(item: Case): number {
+  return Date.parse(item.resolvedAt ?? item.updatedAt);
+}
+
 function FilterChip({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
+  return (
+    <SortChip active={active} onClick={onClick} label={label}>
+      <span className="tabular-nums opacity-70">{count}</span>
+    </SortChip>
+  );
+}
+
+function SortChip({ active, onClick, label, children }: { active: boolean; onClick: () => void; label: string; children?: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -125,7 +152,8 @@ function FilterChip({ active, onClick, label, count }: { active: boolean; onClic
       onClick={onClick}
       className={cn("rounded-full border px-3 py-1 text-[12px] transition-colors", active ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground")}
     >
-      {label} <span className="tabular-nums opacity-70">{count}</span>
+      {label}
+      {children ? <> {children}</> : null}
     </button>
   );
 }

@@ -3487,7 +3487,10 @@
     "nothingToLookAt": "This team has no gallery",
     "nothingToLookAtDetail": "No function here reviews its output and sends it out. Open the board to see the team's work.",
     "publishedColumn": "Published",
-    "untyped": "No type"
+    "untyped": "No type",
+    "sortBy": "Order",
+    "sortNewest": "Newest",
+    "sortOldest": "Oldest"
   },
   "review": {
     "title": "Review",
