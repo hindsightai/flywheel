@@ -1,38 +1,40 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, Check, LayoutGrid } from "lucide-react";
+import { ArrowRight, ChevronRight, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { strategyIsOn, tallySolution, type Solution, type SolutionStrategy } from "@hindsight-os/shared";
 import { Button, cn, Switch } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolution, useStartSolution } from "@/lib/api/solutions";
-import { RunsOn, type RunsOnChoice } from "@/components/catalog/runs-on";
+import { useHarnesses } from "@/lib/api/harnesses";
 import { useBusinessFunctions } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { functionHref, teamHref } from "@/components/nav-items";
+import { catalogHref, functionHref, teamHref } from "@/components/nav-items";
+import { RunsOn, type RunsOnChoice } from "@/components/catalog/runs-on";
+
+/** A colour per role chip, so a team reads as a set of people rather than a list. */
+const ROLE_DOTS = ["bg-chart-1", "bg-chart-3", "bg-chart-5", "bg-chart-2", "bg-chart-4", "bg-chart-6"];
 
 /**
  * One process, before anybody picks it.
  *
- * `specs/mocks/catalog.html` draws this as the discovery screen: the numbers it reports, the strategies with a
- * switch on each and a live count, what it hands over in a month, then what it costs and when the first thing
- * lands.
- *
- * The switches are the point. A person shapes the team here and the pick hires exactly that, so the figure on
- * the button is the figure they get.
+ * The numbers it will report, each with the way to connect what feeds it. Then how it runs: a numbered row per
+ * strategy with its output, its cadence and the agents it needs, and a switch on each. Then what the team runs
+ * on. Then the one button that starts it, under a line saying exactly what is about to be hired.
  */
-export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
+export function SolutionDetail({ organizationSlug, solutionKey }: { organizationSlug: string; solutionKey: string }) {
   const t = useTranslations("catalog");
-  const tn = useTranslations("businessFunction");
   const router = useRouter();
   const solution = useSolution(solutionKey);
   const organizations = useCompanies();
-  const organization = organizations.data?.[0] ?? null;
+  // The organization in the path. Reading "the first one" answered about the wrong organization.
+  const organization = organizations.data?.find((row) => row.slug === organizationSlug) ?? null;
   const functions = useBusinessFunctions(organization?.id ?? "");
+  const harnesses = useHarnesses();
   const pick = useStartSolution();
   /*
    * Which strategies are on, not which were switched off.
@@ -41,8 +43,7 @@ export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
    * turned it on. Null until the person touches a switch, which means each strategy's own default stands.
    */
   const [chosen, setChosen] = useState<string[] | null>(null);
-  const [withoutItems, setWithoutItems] = useState<string[]>([]);
-  // Null until the person touches it, which means the machine's recommendation and each role's own model.
+  // Null until the person touches it, which means the machine's own recommendation.
   const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
 
   if (solution.isPending)
@@ -65,9 +66,15 @@ export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
     );
 
   const entry: Solution = solution.data;
-  const running = functions.data?.items.find((fn) => fn.solutionKey === entry.key) ?? null;
-  const tally = tallySolution(entry, chosen, withoutItems);
+  // Every team this organization already built from this solution. It may build another.
+  const running = functions.data?.items.filter((fn) => fn.solutionKey === entry.key) ?? [];
+  const tally = tallySolution(entry, chosen);
   const on = entry.strategies.filter((strategy) => strategyIsOn(strategy, chosen)).map((strategy) => strategy.key);
+  // The harness by its own name, so the line reads "6 agents on Claude Code" rather than a kind.
+  // Empty until detection answers, and the line says the team without it rather than "6 agents on ".
+  const harnessName = harnesses.data?.items.find((item) => item.kind === runsOn?.kind)?.label ?? "";
+  // The work items this pick will raise for a person: one per question, one per connection still wanted.
+  const needsYou = entry.startingWork.asks.length + tally.connections.length;
 
   // The last one on cannot be switched off: a function with no line of output has nothing to make.
   const toggleStrategy = (key: string) => {
@@ -75,115 +82,135 @@ export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
     if (next.length === 0) return;
     setChosen(next);
   };
-  const toggleItem = (key: string) => setWithoutItems(withoutItems.includes(key) ? withoutItems.filter((item) => item !== key) : [...withoutItems, key]);
-  const start = () => pick.mutate({ key: entry.key, input: { name: "", strategies: on, harness: runsOn } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
+  const start = () =>
+    pick.mutate({ key: entry.key, input: { name: "", strategies: on, harness: runsOn } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
 
   return (
     <Shell>
-      <Link href="/catalog" className="flex w-fit items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-3.5" aria-hidden />
-        {t("backToCatalog")}
-      </Link>
+      <nav aria-label={t("breadcrumb")} className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]">
+        <Link href={catalogHref(organizationSlug)} className="text-muted-foreground hover:text-foreground">
+          {t("solutions")}
+        </Link>
+        <ChevronRight className="size-3 text-muted-foreground" aria-hidden />
+        <Link href={catalogHref(organizationSlug, entry.identity.category)} className="text-primary hover:underline">
+          {t(`category.${entry.identity.category}`)}
+        </Link>
+      </nav>
 
-      <header className="flex flex-wrap items-start gap-4">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          <LayoutGrid className="size-6" aria-hidden />
-        </span>
-        <div className="min-w-[260px] flex-1">
-          <h1 className="text-[30px] font-semibold leading-tight text-foreground text-balance">{entry.identity.name}</h1>
-          <p className="mt-1 max-w-[62ch] text-[14px] text-muted-foreground">{entry.identity.oneLine}</p>
-        </div>
-      </header>
-
-      {/* The numbers it will report. No readings: no function runs it yet. */}
-      {entry.reports.length > 0 ? (
-        <ul className="grid gap-3 sm:grid-cols-3">
-          {entry.reports.map((report) => (
-            <li key={report.name} data-testid="solution-number" className="rounded-lg border border-border bg-card p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("kpi")}</div>
-              <div className="mt-1 text-[15px] font-semibold text-foreground">{report.name}</div>
-              <div className="mt-1 text-[12px] text-muted-foreground">{tn(`neverRead.${report.source}`, { from: report.from })}</div>
+      <header className="mt-5">
+        <h1 className="text-[38px] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground">{entry.identity.name}</h1>
+        <p className="mt-3 max-w-[56ch] text-[14.5px] leading-[1.55] text-muted-foreground">{entry.identity.oneLine}</p>
+        {/* The team, as chips. One per role the solution declares, whatever is switched on. */}
+        <ul className="mt-6 flex flex-wrap gap-2">
+          {entry.roles.map((role, at) => (
+            <li key={role.key} className="flex items-center gap-2 rounded-full border border-border bg-card py-1.5 pl-3 pr-3.5 text-[12.5px] text-foreground shadow-sm">
+              <span className={cn("size-[6px] rounded-full", ROLE_DOTS[at % ROLE_DOTS.length])} aria-hidden />
+              {role.title}
             </li>
           ))}
         </ul>
-      ) : null}
+      </header>
 
-      {entry.strategies.length > 0 ? (
-        <section className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-[17px] font-semibold text-foreground">{t("strategy")}</h2>
-              <p className="text-[13px] text-muted-foreground">{t("strategyHint", { count: entry.strategies.length })}</p>
-            </div>
-            <p data-testid="strategy-tally" className="text-[13px] text-muted-foreground">
-              {t("tally", { on: tally.strategiesOn, total: tally.strategiesTotal, agents: tally.agents })}
-            </p>
-          </div>
-
-          <ul className="flex flex-col gap-3">
-            {entry.strategies.map((strategy) => (
-              <StrategyCard
-                key={strategy.key}
-                strategy={strategy}
-                roleTitles={titlesOf(entry, strategy)}
-                on={on.includes(strategy.key)}
-                lastOn={on.length === 1 && on[0] === strategy.key}
-                itemOn={(label) => !withoutItems.includes(`${strategy.key}:${label}`)}
-                onToggle={() => toggleStrategy(strategy.key)}
-                onToggleItem={(label) => toggleItem(`${strategy.key}:${label}`)}
-                t={t}
-              />
-            ))}
-          </ul>
-
-          {/* The label as written. The mock lower-cases "Web analytics"; a label can be a name, and "google" is wrong. */}
-          {tally.connections.length > 0 ? (
-            <p data-testid="needs-connections" className="text-[13px] text-muted-foreground">
-              {t("needsConnections", { count: tally.connections.length, names: tally.connections.map((slot) => slot.label).join(", ") })}
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-
-      {entry.outputs.length > 0 ? (
-        <section className="rounded-lg border border-border bg-card p-5">
-          <h2 className="text-[15px] font-semibold text-foreground">{t("monthlyOutput")}</h2>
-          <ul className="mt-2 flex flex-col divide-y divide-border">
-            {entry.outputs.map((output) => (
-              <li key={output.label} className="flex items-start gap-2 py-2.5">
-                <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-                <span className="min-w-0">
-                  <span className="text-[13px] text-foreground">{output.countsAssets ? `${tally.assetsPerMonth} ${output.label}` : output.label}</span>
-                  {output.detail ? <span className="block text-[12px] text-muted-foreground">{output.detail}</span> : null}
-                </span>
+      {/*
+       * The numbers it reports back.
+       *
+       * It reads them and tells you. They are not targets: nothing here drives a team to make a number go up,
+       * and a card that read "Volume / Signal 01" said the opposite.
+       */}
+      {entry.reports.length > 0 ? (
+        <section className="mt-10">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t("reportsHeading")}</h2>
+          <ul className="mt-3 grid overflow-hidden rounded-lg border border-border bg-card shadow-sm sm:grid-cols-3">
+            {entry.reports.map((report) => (
+              <li key={report.name} data-testid="solution-number" className="border-b border-border p-5 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0">
+                <div className="text-[17px] font-semibold leading-tight tracking-[-0.015em] text-foreground">{report.name}</div>
+                {/* What the team does about the number. A metric name alone says nothing to somebody deciding. */}
+                {report.does ? <p className="mt-2 text-[13px] leading-[1.55] text-muted-foreground">{report.does}</p> : null}
               </li>
             ))}
           </ul>
         </section>
       ) : null}
 
-      {/* What the team runs on. The install detects it; this says which one, before the pick takes it. */}
-      <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-[15px] font-semibold text-foreground">{t("runsOn.title")}</h2>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">{t("runsOn.detail")}</p>
-        <RunsOn value={runsOn} onChange={setRunsOn} className="mt-3" />
+      {/* How it runs. The switches are the point: the team the pick hires is the team this leaves on. */}
+      {entry.strategies.length > 0 ? (
+        <section className="mt-16 grid gap-10 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{t("operatingEyebrow")}</div>
+            <h2 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground text-balance">{t("operatingHeading")}</h2>
+            <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("operatingDetail")}</p>
+            <p className="mt-7 flex items-baseline gap-2 text-[13px] text-muted-foreground">
+              <span className="text-[34px] font-semibold leading-none tabular-nums text-foreground">{tally.strategiesOn}</span>
+              <span className="text-[34px] font-semibold leading-none tabular-nums text-muted-foreground/40">/{tally.strategiesTotal}</span>
+              {t("strategiesActive")}
+            </p>
+          </div>
+
+          <ul className="flex flex-col">
+            {entry.strategies.map((strategy, at) => (
+              <StrategyRow
+                key={strategy.key}
+                strategy={strategy}
+                number={at + 1}
+                agents={strategy.roles.map((key) => entry.roles.find((role) => role.key === key)?.title ?? key)}
+                on={on.includes(strategy.key)}
+                lastOn={on.length === 1 && on[0] === strategy.key}
+                onToggle={() => toggleStrategy(strategy.key)}
+                t={t}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {/* What the team runs on. The install detects it; this says which one the pick takes. */}
+      <section className="mt-16 grid gap-10 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{t("runsOn.eyebrow")}</div>
+          <h2 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground text-balance">{t("runsOn.title")}</h2>
+          <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("runsOn.detail")}</p>
+        </div>
+        <RunsOn companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} />
       </section>
 
-      {/* What it costs and when the first thing lands, beside the one button that starts it. */}
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-primary/30 bg-primary/10 p-5">
-        <div>
-          <p className="text-[15px] font-semibold text-foreground">{tally.agents === 0 ? t("nothingSelected") : t("costLine", { agents: tally.agents, money: formatMoney(tally.costCents) })}</p>
-          {entry.firstOutputWithin ? <p className="mt-0.5 text-[13px] text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
+      {/*
+       * The end of the page, and it says two different things.
+       *
+       * Running already: this organization has the team, and the only thing left is the way to it.
+       * Not running: what the button is about to build, and what it will still need from a person.
+       */}
+      <section className="mt-16 flex flex-wrap items-center justify-between gap-6 rounded-lg border border-border bg-card p-8 shadow-sm">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{running.length > 0 ? t("alreadyRunning", { count: running.length }) : t("yourTeam")}</div>
+          <p className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+            {tally.agents === 0
+              ? t("nothingSelected")
+              : harnessName
+                ? t("teamLine", { agents: tally.agents, harness: harnessName })
+                : t("teamLinePlain", { agents: tally.agents })}
+          </p>
+          {/* What the person still owes it, and what it hands back. Both are read from the solution. */}
+          <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">
+            {t("needsYou", { count: needsYou })}
+          </p>
         </div>
-        {running ? (
-          <Link href={functionHref(organization?.slug ?? "", running.slug)} className="text-[13px] text-primary hover:underline">
-            {t("openRunning", { name: running.name })}
-          </Link>
-        ) : (
-          <Button variant="gradient" disabled={tally.agents === 0 || pick.isPending} onClick={start}>
+        <div className="flex shrink-0 flex-col items-stretch gap-2">
+          <Button variant="gradient" size="lg" disabled={tally.agents === 0 || pick.isPending} onClick={start}>
             {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
+            <ArrowRight aria-hidden />
           </Button>
-        )}
+          {/*
+           * A way to what exists already, under the button rather than in place of it.
+           *
+           * The link names the act. A team's name is whatever the pick was given, so a control reading "Go to
+           * Generated Genius AI" tells a person nothing about where it goes.
+           */}
+          {running.length > 0 ? (
+            <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="text-center text-[12.5px] text-muted-foreground hover:text-foreground">
+              {t("goToExisting", { count: running.length })}
+            </Link>
+          ) : null}
+        </div>
       </section>
     </Shell>
   );
@@ -193,80 +220,56 @@ export function SolutionDetail({ solutionKey }: { solutionKey: string }) {
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-background">
-      <div className="mx-auto flex w-full max-w-[1024px] flex-col gap-6 px-6 py-10">{children}</div>
+      <div className="mx-auto w-full max-w-[1180px] px-6 py-12">{children}</div>
     </div>
   );
 }
 
-/** The role titles a strategy hires, in the solution's own words. */
-function titlesOf(solution: Solution, strategy: SolutionStrategy): string {
-  return strategy.roles.map((key) => solution.roles.find((role) => role.key === key)?.title ?? key).join(" · ");
-}
 
-const formatMoney = (cents: number): string => `$${(cents / 100).toFixed(0)}`;
-
-function StrategyCard({
+function StrategyRow({
   strategy,
-  roleTitles,
+  number,
+  agents,
   on,
   lastOn,
-  itemOn,
   onToggle,
-  onToggleItem,
   t,
 }: {
   strategy: SolutionStrategy;
-  roleTitles: string;
+  number: number;
+  /** The roles this line of work needs, by title. Which agents do which part is why somebody reads this. */
+  agents: readonly string[];
   on: boolean;
   /** The only one left on. Its switch stays on, because a function with no line of output has nothing to make. */
   lastOn: boolean;
-  itemOn: (label: string) => boolean;
   onToggle: () => void;
-  onToggleItem: (label: string) => void;
   t: ReturnType<typeof useTranslations<"catalog">>;
 }) {
   return (
-    <li data-testid="strategy" data-on={on} className={cn("rounded-lg border border-border bg-card p-4 transition-opacity", on ? null : "opacity-55")}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold text-foreground">{strategy.name}</h3>
-          <p className="mt-0.5 text-[12px] text-muted-foreground">{strategy.description}</p>
+    <li data-testid="strategy" data-on={on} className={cn("flex gap-6 border-t border-border py-7 transition-opacity last:border-b", on ? null : "opacity-50")}>
+      <span className="font-mono text-[26px] font-semibold leading-none tabular-nums text-primary">{String(number).padStart(2, "0")}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{strategy.name}</h3>
+            <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{strategy.description}</p>
+            {/* Who does this part. The chips at the top are the whole team; these are the ones this line needs. */}
+            <ul className="mt-3.5 flex flex-wrap gap-1.5">
+              {agents.map((title) => (
+                <li key={title} className="rounded-full bg-muted px-2.5 py-1 text-[11.5px] text-muted-foreground">
+                  {title}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <Switch checked={on} disabled={lastOn} onCheckedChange={onToggle} aria-label={t("includeStrategy", { name: strategy.name })} />
+            {lastOn ? <span className="text-[11px] text-muted-foreground">{t("keepOne")}</span> : null}
+          </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
-          <Switch checked={on} disabled={lastOn} onCheckedChange={onToggle} aria-label={t("includeStrategy", { name: strategy.name })} />
-          {lastOn ? <span className="text-[11px] text-muted-foreground">{t("keepOne")}</span> : null}
-        </div>
-      </div>
 
-      {strategy.items.length > 0 ? (
-        <ul className="mt-3 flex flex-wrap gap-2">
-          {strategy.items.map((item) => (
-            <li key={item.label}>
-              <button
-                type="button"
-                disabled={!on}
-                aria-pressed={on && itemOn(item.label)}
-                onClick={() => onToggleItem(item.label)}
-                className={cn(
-                  "flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] transition-colors disabled:opacity-50",
-                  on && itemOn(item.label) ? "border-primary/40 bg-primary/10 text-foreground" : "border-border text-muted-foreground",
-                )}
-              >
-                <span className={cn("size-2 rounded-full", on && itemOn(item.label) ? "bg-primary" : "bg-muted-foreground/40")} aria-hidden />
-                {item.label}
-                <span className="text-muted-foreground">{item.output}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-[12px]">
-        <span className="text-muted-foreground">
-          {t("output")}: <b className="font-medium text-foreground">{strategy.output}</b>
-        </span>
-        <span className="text-muted-foreground">{roleTitles}</span>
       </div>
     </li>
   );
 }
+

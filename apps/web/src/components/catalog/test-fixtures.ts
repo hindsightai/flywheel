@@ -30,7 +30,7 @@ export const summary = (overrides: Partial<SolutionSummary> = {}): SolutionSumma
 export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "publish-a-daily-video",
-    identity: { name: "Publish a daily video", oneLine: "Makes a short video every day and reports how it did.", forWho: "A company with a channel", category: "marketing", variables: [] },
+    identity: { name: "Publish a daily video", oneLine: "Makes a short video every day and reports how it did.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null },
     produces: [{ key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null }],
     behavesLike: "artifact",
@@ -40,8 +40,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     ],
     promises: { kind: "clock_slot", times: ["08:00", "18:00"], timezone: "America/Chicago", count: null, periodMinutes: null, withinMinutes: null, wipCap: 4 },
     reports: [
-      { name: "Video views", source: "browser", from: "the studio", origin: "https://example.test/studio", readAt: "07:00", unit: "count" },
-      { name: "Engaged views", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
+      { name: "Video views", does: "", source: "browser", from: "the studio", origin: "https://example.test/studio", readAt: "07:00", unit: "count" },
+      { name: "Engaged views", does: "", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
     ],
     stopsAt: [{ key: "publish", act: "Publish the video", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] }],
     roles: [
@@ -71,12 +71,12 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     ...videoSolution(),
     key: "collect-the-money",
-    identity: { name: "Collect the money", oneLine: "Chases every closed deal until the money arrives.", forWho: "A company paid late", category: "finance", variables: [] },
+    identity: { name: "Collect the money", oneLine: "Chases every closed deal until the money arrives.", forWho: "A company paid late", category: "finance", icon: "", variables: [] },
     tracks: { key: "deal", label: "Deal", fields: [], completedBy: null, maxBytes: null },
     produces: [],
     behavesLike: "case",
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
-    reports: [{ name: "Days from close to cash", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count" }],
+    reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count" }],
     startingWork: { asks: [], connections: [{ key: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived.", needs: null, options: [{ provider: "bank", label: "Your bank", signInUrl: "" }] }], begins: [] },
     ...overrides,
   });
@@ -145,8 +145,8 @@ export const detectedHarness = (over: Record<string, unknown> = {}) => ({
   adapter: true,
   install: null,
   apiKeyEnv: "ANTHROPIC_API_KEY",
-  models: ["opus", "sonnet", "haiku"],
-  defaultModel: "sonnet",
+  models: [{ id: "opus", detail: "" }, { id: "sonnet", detail: "" }, { id: "haiku", detail: "" }],
+  defaultModel: "opus",
   fields: [],
   ...over,
 });

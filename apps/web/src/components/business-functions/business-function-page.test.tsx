@@ -43,7 +43,7 @@ describe("BusinessFunctionPage", () => {
     const products = await screen.findByTestId("work-products");
     expect(within(products).getByText("Fact sheet")).toBeInTheDocument();
     expect(within(products).getByText("2")).toBeInTheDocument();
-    expect(within(products).getByRole("link", { name: "Open the board" })).toHaveAttribute("href", "/c/acme/cases");
+    expect(within(products).getByRole("link", { name: "Open the board" })).toHaveAttribute("href", "/c/acme/teams/video-production/board");
     // One card, and it is the deliverable.
     expect(screen.getAllByTestId("deliverable-card")).toHaveLength(1);
   });

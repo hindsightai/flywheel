@@ -82,6 +82,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const approver = me.data?.user?.displayName ?? t("you");
   const platform = platformOf(solution.data);
   const teamAgents = (agents.data ?? []).filter((agent: Agent) => team?.team.agentIds.includes(agent.id));
+  // The board belongs to the team, so a function with no team to read has no board to open.
+  const teamPath = team ? teamHref(company.slug, team.team.slug) : `/c/${company.slug}`;
+  const boardHref = team ? teamHref(company.slug, team.team.slug, "board") : null;
 
   return (
     <PageContainer>
@@ -129,7 +132,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       ) : null}
 
       <section className="flex flex-col gap-3">
-        <SectionLabel action={<Link href={`/c/${company.slug}/cases`} className="text-primary hover:underline">{t("openTheBoard")}</Link>}>{t("pipeline")}</SectionLabel>
+        <SectionLabel action={boardHref ? <Link href={boardHref} className="text-primary hover:underline">{t("openTheBoard")}</Link> : null}>{t("pipeline")}</SectionLabel>
         {pipeline.data && pipeline.data.stages.length > 0 ? (
           <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 xl:grid-cols-5" data-testid="pipeline-stages">
             {pipeline.data.stages.map((stage) => (
@@ -208,7 +211,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
                   </li>
                 ))}
               </ul>
-              <Link href={`/c/${company.slug}/cases`} className="mt-3 inline-block text-[12px] text-primary hover:underline">
+              <Link href={boardHref ?? teamPath} className="mt-3 inline-block text-[12px] text-primary hover:underline">
                 {t("openTheBoard")}
               </Link>
             </div>

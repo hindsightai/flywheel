@@ -121,7 +121,7 @@ export interface TeamNavItem {
   id: TeamNavId;
   /** Appended to the team's path, or used as the company path when `teamScoped` is false. */
   segment: string;
-  /** False for a row that opens a company-wide page. The board is the company's one board. */
+  /** False for a row that opens a company-wide page. Every row is a team's own page today. */
   teamScoped: boolean;
   count: TeamNavCount | null;
   /** True for a row the rail drops when no function in the team draws a gallery. */
@@ -131,7 +131,7 @@ export interface TeamNavItem {
 export const TEAM_ITEMS: readonly TeamNavItem[] = [
   { id: "teamDashboard", segment: "", teamScoped: true, count: null, needsGallery: false },
   { id: "teamWaiting", segment: "waiting", teamScoped: true, count: "waiting", needsGallery: false },
-  { id: "teamBoard", segment: "cases", teamScoped: false, count: "board", needsGallery: false },
+  { id: "teamBoard", segment: "board", teamScoped: true, count: "board", needsGallery: false },
   { id: "teamPublished", segment: "published", teamScoped: true, count: "published", needsGallery: true },
 ];
 
@@ -189,7 +189,8 @@ export const teamNavHref = (slug: string, teamSlug: string, item: TeamNavItem): 
 export const functionHref = (slug: string, functionSlug: string): string => `/c/${slug}/f/${functionSlug}`;
 
 /** The catalog, and one category of it. Picking a solution is how a person adds a team. */
-export const catalogHref = (category?: string): string => (category ? `/catalog?category=${category}` : "/catalog");
+export const catalogHref = (organizationSlug: string, category?: string): string =>
+  category ? `/catalog/${organizationSlug}?category=${category}` : `/catalog/${organizationSlug}`;
 
 /** One deliverable, open for review. */
 export const reviewHref = (slug: string, caseId: string): string => `/c/${slug}/review/${caseId}`;

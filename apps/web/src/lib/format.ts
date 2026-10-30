@@ -15,6 +15,13 @@ export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso));
 }
 
+/** The clock time alone, for a list of things that all happened today. "10:01 AM". */
+const timeOnly = new Intl.DateTimeFormat("en-US", { timeStyle: "short" });
+
+export function formatTime(iso: string): string {
+  return timeOnly.format(new Date(iso));
+}
+
 // The one money formatter. The API carries cents and never a formatted amount, so every "$10.00" in the product
 // comes from here and the locale is pinned in exactly one place, as the date formats above are.
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

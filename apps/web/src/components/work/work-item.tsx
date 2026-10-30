@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Case, CaseAsk } from "@hindsight-os/shared";
+import { Check } from "lucide-react";
 import { Button, Card, CardContent, Textarea } from "@hindsight-os/ui";
-import { useRouter } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useAnswerCase } from "@/lib/api/cases";
 import { useCompany } from "@/components/company-context";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -46,14 +47,25 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
        */}
       <header className="flex flex-col gap-2">
         {kind ? (
-          <span data-testid="ask-kind" className="w-fit rounded-md bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+          <span data-testid="ask-kind" className="w-fit rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             {t(`kind.${kind}`)}
           </span>
         ) : null}
         <h2 className="text-[26px] font-semibold leading-tight text-foreground text-balance">{work.title}</h2>
         {work.description ? <p className="max-w-[62ch] text-[13px] text-muted-foreground">{work.description}</p> : null}
       </header>
-      {ask.verb === "decide" ? (
+      {/* Done. The work item keeps its ask, so the screen says what was asked and what came back. */}
+      {work.status === "resolved" ? (
+        <Card>
+          <CardContent className="flex flex-wrap items-center gap-3 p-[21px]">
+            <Check className="size-4 shrink-0 text-success" aria-hidden />
+            <span className="min-w-0 flex-1 text-[14px] text-foreground">{work.resolution || t("doneNoNote")}</span>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/c/${organization.slug}/waiting`}>{t("backToQueue")}</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : ask.verb === "decide" ? (
         <Decide ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
       ) : kind === "connect" ? (
         <ConnectWorkItem work={work} ask={ask} />

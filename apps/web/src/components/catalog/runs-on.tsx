@@ -1,96 +1,146 @@
 "use client";
 
-import { Cpu } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import type { DetectedHarness, DetectedHarnessKind } from "@hindsight-os/shared";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsight-os/ui";
+import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessStatus } from "@hindsight-os/shared";
+import { Button, cn } from "@hindsight-os/ui";
 import { useHarnesses } from "@/lib/api/harnesses";
+import { ErrorState } from "@/components/error-state";
+import { CardSkeleton } from "@/components/page-skeleton";
+import { HarnessTile } from "@/components/harness/harness-tile";
+import { ClaudeSignIn } from "@/components/harness/claude-sign-in";
+import { ApiKeyForm } from "@/components/harness/api-key-form";
 
-/** Radix Select items cannot hold an empty value, so "the model each role asks for" is this sentinel. */
-const PER_ROLE = "per-role";
+/**
+ * The coding agents a team can be run on.
+ *
+ * The endpoint also reports the plain command and HTTP harnesses, and coding agents nothing can run yet.
+ * Neither belongs here: one is not a model, and the other is a choice the person cannot act on. The
+ * instance's own recommendation is admitted too, so a test instance's harness is selectable.
+ */
+export const CODING_AGENTS: readonly DetectedHarnessKind[] = ["claude_local", "codex_local"];
+
+/** The endpoint answers in registry order; this screen wants the usable ones first. */
+const RANK: Record<DetectedHarnessStatus, number> = { ready: 0, needs_login: 1, unknown: 2, missing: 3 };
 
 export interface RunsOnChoice {
   kind: DetectedHarnessKind;
-  /** Null keeps the model the solution gives each role. A name here overrides every hire. */
+  /** The model every agent on the team runs. Null keeps the model the solution gives each role. */
   model: string | null;
 }
 
 /**
- * What the team will run on, before anybody picks the process.
+ * What the team runs on, before anybody picks the process.
  *
- * The install already detects every harness on the machine. The pick used to take the recommendation without
- * saying so, so a person who had two installed never learned there was a choice and never saw which one the
- * team got.
+ * Two decisions, in the order a person makes them. First the default for the whole team, on the detection the
+ * install already does: the tile says what is on the machine, whether it is signed in, and offers the sign-in
+ * or an API key where it is not. Then the roster, where any one hire can differ.
  *
- * The model stays per role by default. A solution that asks for opus on the producer and sonnet on the second
- * editor means it, so one model for the whole team is a choice somebody makes here, never a default. Each hire
- * can be changed afterwards on its own Harness page.
+ * `onboarding/step-connect.tsx` drew the tiles and the sign-in until 28 October 2026, when the wizard was
+ * removed and took them with it. They are the same components.
  */
-export function RunsOn({ value, onChange, className }: { value: RunsOnChoice | null; onChange: (next: RunsOnChoice | null) => void; className?: string }) {
+export function RunsOn({ companyId, value, onChange, className }: { companyId: string; value: RunsOnChoice | null; onChange: (next: RunsOnChoice) => void; className?: string }) {
   const t = useTranslations("catalog.runsOn");
-  const harnesses = useHarnesses();
-  const all = harnesses.data?.items ?? [];
-  // Only what can run now. A harness that is missing or signed out would hire a team that cannot work.
-  const usable = all.filter((item) => item.status === "ready" && item.adapter);
-  const chosen: DetectedHarness | undefined = usable.find((item) => item.kind === value?.kind) ?? usable.find((item) => item.kind === harnesses.data?.recommended) ?? usable[0];
+  const tc = useTranslations("onboarding.connect");
+  const harnesses = useHarnesses(companyId || null);
+  const [keyMode, setKeyMode] = useState(false);
+  const recommended = harnesses.data?.recommended ?? null;
 
-  if (harnesses.isPending) return null;
+  const tiles = useMemo(
+    () => (harnesses.data?.items ?? []).filter((item) => item.adapter && (CODING_AGENTS.includes(item.kind) || item.kind === recommended)).sort((left, right) => RANK[left.status] - RANK[right.status]),
+    [harnesses.data, recommended],
+  );
+  const kind = value?.kind ?? null;
+  const current: DetectedHarness | undefined = tiles.find((item) => item.kind === kind);
 
-  // Nothing on this machine can run an agent. Say so, rather than offer an empty menu.
-  if (usable.length === 0) {
-    const blocked = all.find((item) => item.status === "needs_login");
+  // Nothing to choose until the list arrives. The recommendation, else the best tile, is taken as the default.
+  useEffect(() => {
+    if (kind !== null || tiles.length === 0) return;
+    onChange({ kind: (tiles.find((item) => item.kind === recommended) ?? tiles[0]!).kind, model: null });
+  }, [kind, tiles, recommended, onChange]);
+
+  const set = (next: Partial<RunsOnChoice>) => onChange({ kind: value?.kind ?? tiles[0]?.kind ?? "claude_local", model: value?.model ?? null, ...next });
+
+  if (harnesses.isPending)
     return (
-      <p data-testid="runs-on-none" className={cn("text-[13px] text-warning", className)}>
-        {blocked ? t("needsLogin", { name: blocked.label }) : t("noneReady")}
-      </p>
+      <div className={cn("flex flex-col gap-3", className)}>
+        <p role="status" className="text-[13px] text-muted-foreground">
+          {tc("detecting")}
+        </p>
+        <CardSkeleton />
+      </div>
     );
-  }
-
-  const pick = (kind: string, model: string | null) => onChange({ kind: kind as DetectedHarnessKind, model });
+  if (harnesses.error) return <ErrorState error={harnesses.error} onRetry={() => void harnesses.refetch()} />;
 
   return (
-    <section data-testid="runs-on" className={cn("flex flex-wrap items-end gap-3", className)}>
-      <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-        <label htmlFor="runs-on-harness" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          <Cpu className="size-3.5" aria-hidden />
-          {t("harness")}
-        </label>
-        <Select value={chosen?.kind ?? ""} onValueChange={(kind) => pick(kind, null)}>
-          <SelectTrigger id="runs-on-harness" aria-label={t("harness")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {usable.map((item) => (
-              <SelectItem key={item.kind} value={item.kind}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {chosen?.version ? <p className="text-[12px] text-muted-foreground">{chosen.account ? t("signedIn", { version: chosen.version, account: chosen.account }) : chosen.version}</p> : null}
+    <div className={cn("flex flex-col gap-4", className)} data-testid="runs-on">
+      {tiles.every((item) => item.status === "missing") ? <p className="text-[13px] text-muted-foreground">{tc("noHarness")}</p> : null}
+
+      <div role="radiogroup" aria-label={t("harness")} className="grid gap-3 sm:grid-cols-2">
+        {tiles.map((item) => (
+          <HarnessTile key={item.kind} harness={item} selected={item.kind === kind} onSelect={() => { set({ kind: item.kind, model: null }); setKeyMode(false); }} />
+        ))}
       </div>
 
-      {chosen && chosen.models.length > 0 ? (
-        <div className="flex min-w-[200px] flex-1 flex-col gap-1">
-          <label htmlFor="runs-on-model" className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("model")}
-          </label>
-          <Select value={value?.model ?? PER_ROLE} onValueChange={(model) => pick(chosen.kind, model === PER_ROLE ? null : model)}>
-            <SelectTrigger id="runs-on-model" aria-label={t("model")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={PER_ROLE}>{t("perRole")}</SelectItem>
-              {chosen.models.map((model) => (
-                <SelectItem key={model} value={model}>
-                  {model}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-[12px] text-muted-foreground">{value?.model ? t("oneModel") : t("perRoleDetail")}</p>
+      {/* Not ready: the way to make it ready, rather than a tile the person cannot act on. */}
+      {current && current.status !== "ready" ? (
+        <div className="flex flex-col gap-4 rounded-lg border border-border bg-card p-[21px]">
+          {current.status === "needs_login" && !keyMode ? (
+            current.kind === "claude_local" ? (
+              <ClaudeSignIn companyId={companyId} onSignedIn={() => void harnesses.refetch()} />
+            ) : (
+              <p className="text-[13px] text-muted-foreground">{tc("orTerminal", { command: `${current.binary ?? current.kind} login` })}</p>
+            )
+          ) : null}
+          {keyMode && current.apiKeyEnv ? <ApiKeyForm companyId={companyId} envKey={current.apiKeyEnv} harnessMissing={current.status === "missing"} onSaved={() => void harnesses.refetch()} /> : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => void harnesses.refetch()}>
+              {tc("checkAgain")}
+            </Button>
+            {!keyMode && current.apiKeyEnv ? (
+              <Button variant="ghost" onClick={() => setKeyMode(true)}>
+                {tc("useApiKey")}
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
-    </section>
+
+      {/* The model, as a list rather than a menu: three choices with a reason each is a thing to read. */}
+      {current && current.models.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t("modelFor", { name: current.label })}</span>
+            <span className="text-[12.5px] text-muted-foreground">{value?.model ? t("appliesToEveryone") : t("perRoleDefault")}</span>
+          </div>
+          <div role="radiogroup" aria-label={t("model")} className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+            {current.models.map((model) => {
+              const picked = value?.model === model.id;
+              return (
+                <button
+                  key={model.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={picked}
+                  onClick={() => set({ model: model.id })}
+                  className={cn("flex w-full items-center gap-3 border-b border-border px-4 py-3.5 text-left transition-colors last:border-b-0", picked ? "bg-muted/60" : "hover:bg-muted/30")}
+                >
+                  <span className={cn("flex size-4 shrink-0 items-center justify-center rounded-full border", picked ? "border-primary" : "border-border")} aria-hidden>
+                    {picked ? <span className="size-2 rounded-full bg-primary" /> : null}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-mono text-[13px] text-foreground">{model.id}</span>
+                    {/* The adapter's own words. Empty where nobody has written one, rather than a guess. */}
+                    {model.detail ? <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{model.detail}</span> : null}
+                  </span>
+                  {/* The harness's own default, named by its adapter rather than taken from the list's order. */}
+                  {model.id === current.defaultModel ? <span className="shrink-0 text-[12px] text-muted-foreground">{t("harnessDefault")}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }

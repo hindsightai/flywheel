@@ -565,8 +565,8 @@ export function harness(overrides: Partial<DetectedHarness> = {}): DetectedHarne
     account: "a@b.c \u00b7 max",
     install: "npm install -g @anthropic-ai/claude-code",
     apiKeyEnv: "ANTHROPIC_API_KEY",
-    models: ["sonnet", "opus"],
-    defaultModel: "sonnet",
+    models: [{ id: "sonnet", detail: "" }, { id: "opus", detail: "" }],
+    defaultModel: "opus",
     fields: [{ key: "model", label: "Model", type: "select", options: [{ label: "Default", value: "" }, { label: "Opus", value: "opus" }] }, { key: "cwd", label: "Working directory", type: "text" }],
     ...overrides,
   });

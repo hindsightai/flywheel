@@ -49,7 +49,7 @@ export function TeamRail({ slug, companyId, collapsed }: { slug: string; company
        */}
       <ul className="flex flex-col gap-0.5">
         <li>
-          <Link href={catalogHref()} aria-current={pathname === catalogHref() ? "page" : undefined} className={navRowClass(pathname === catalogHref(), false)}>
+          <Link href={catalogHref(slug)} aria-current={pathname === catalogHref(slug) ? "page" : undefined} className={navRowClass(pathname === catalogHref(slug), false)}>
             <span className="min-w-0 flex-1 truncate">{t("addTeam")}</span>
           </Link>
         </li>

@@ -1,7 +1,7 @@
-import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
 import { api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
-import { caseRow } from "@/components/cases/test-fixtures";
+import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
 
 export const teamIds = {
   video: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01",
@@ -94,6 +94,53 @@ export const businessFunction = (overrides: Partial<BusinessFunction> = {}): Bus
   },
   createdAt: at,
   updatedAt: at,
+  ...overrides,
+});
+
+/** The same function with its stages drawn. The Task Board reads the pipeline, so a function without one has no board. */
+export const stagedFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction => businessFunction({ pipelineId, ...overrides });
+
+export const routineIds = {
+  dailyStart: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc1",
+  studioReading: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc2",
+};
+
+export const routine = (overrides: Partial<Routine> = {}): Routine => ({
+  id: routineIds.dailyStart,
+  name: "Daily start",
+  description: "The Producer plans the day.",
+  instructions: "Plan the day.",
+  taskTitle: "Plan {date}",
+  agentId: ids.cmo,
+  agentName: "Producer",
+  projectId: null,
+  projectName: null,
+  businessFunctionId: functionIds.shorts,
+  priority: 0,
+  enabled: true,
+  skipWhenOpen: true,
+  triggers: [],
+  lastRun: null,
+  nextDueAt: null,
+  revisionCount: 1,
+  createdBy: null,
+  createdAt: at,
+  updatedAt: at,
+  ...overrides,
+});
+
+export const routineRun = (overrides: Partial<RoutineRun> = {}): RoutineRun => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fd1",
+  routineId: routineIds.dailyStart,
+  routineName: "Daily start",
+  triggerId: null,
+  trigger: "schedule",
+  outcome: "materialised",
+  taskId: null,
+  taskIdentifier: null,
+  detail: "Started one video.",
+  startedBy: null,
+  createdAt: at,
   ...overrides,
 });
 
@@ -202,16 +249,16 @@ export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
 export const solution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "run-a-youtube-channel",
-    identity: { name: "Run a YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", variables: [] },
+    identity: { name: "Run a YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null },
     produces: [],
     behavesLike: "artifact",
     steps: [{ key: "build", name: "Build", description: "", ownerRole: "editor", next: [] }],
     promises: null,
     reports: [
-      { name: "Video views", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "count" },
-      { name: "Average percent watched", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "percent" },
-      { name: "Engaged views", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
+      { name: "Video views", does: "", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "count" },
+      { name: "Average percent watched", does: "", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "percent" },
+      { name: "Engaged views", does: "", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
     ],
     stopsAt: [{ key: "publish", act: "publish to YouTube", startsAt: "every_one", canLoosenTo: [] }],
     roles: [{ key: "editor", name: "Editor", title: "Editor", role: "general", count: 1, models: ["opus"], effort: "medium", lead: true, job: "Build the video", charter: "Build it.", toolsDenied: [] }],
@@ -235,7 +282,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
 
 /** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
 export const otherSolution = (key: string): Solution =>
-  solution({ key, identity: { name: key, oneLine: "", forWho: "", category: "marketing", variables: [] }, reports: [], stopsAt: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
+  solution({ key, identity: { name: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], stopsAt: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
 
 /**
  * One stop, as the server answers it: the act, the setting now, the record, and what it offers.
@@ -345,6 +392,10 @@ export function teamRoutes(
     measures?: Record<string, Measure[]>;
     /** The stored stops of each function, by function id. A function left out waits on a person for nothing. */
     stops?: Record<string, Stop[]>;
+    /** The company's pipelines. The Task Board draws one column per stage of the chosen function's pipeline. */
+    pipelines?: Pipeline[];
+    routines?: Routine[];
+    runs?: RoutineRun[];
   } = {},
 ): MockRoute[] {
   const items = options.cases ?? [deliverable(), workProduct()];
@@ -359,6 +410,9 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/cases?status=all`), body: { items } },
     { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()] } },
     { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
+    { path: api(`/companies/${ids.company}/pipelines`), body: { items: options.pipelines ?? [pipeline()] } },
+    { path: api(`/companies/${ids.company}/routines`), body: { items: options.routines ?? [routine()] } },
+    { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution() : otherSolution(key) })),
     // Three routes per function: the numbers of one function, and the acts it waits on a person for. One

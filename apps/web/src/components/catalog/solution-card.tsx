@@ -1,85 +1,118 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, SolutionSummary } from "@hindsight-os/shared";
-import { Badge } from "@hindsight-os/ui";
+import {
+  ArrowRight,
+  BarChart3,
+  Book,
+  CalendarDays,
+  ClipboardList,
+  Eye,
+  LifeBuoy,
+  Mail,
+  Megaphone,
+  Receipt,
+  Search,
+  Share2,
+  UserCheck,
+  Users,
+  Video,
+  Wallet,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+import type { BusinessFunction, SolutionCategory, SolutionSummary } from "@hindsight-os/shared";
+import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useSolution } from "@/lib/api/solutions";
-import { functionHref } from "@/components/nav-items";
-import { cadenceLine, deliverableLabels, reportNames } from "@/components/catalog/solution-lines";
 
-/** Where one entry of the catalog opens. */
-/** The catalog is a page of its own, so a solution is addressed without an organization in the path. */
-export const solutionHref = (key: string): string => `/catalog/${key}`;
+/** One solution, inside the organization that would build it. */
+export const solutionHref = (organizationSlug: string, key: string): string => `/catalog/${organizationSlug}/${key}`;
+
+/**
+ * The colour that stands for a part of the company.
+ *
+ * One identity colour per category, from the chart tokens: the colour is the category's identity, which is the
+ * one use `DESIGN.md` admits beyond the semantic set. It washes the card's top corner and tints the mark.
+ */
+const LOOK: Record<SolutionCategory, { wash: string; tint: string; ink: string; icon: LucideIcon }> = {
+  marketing: { wash: "bg-chart-1/[0.07]", tint: "bg-chart-1/10", ink: "text-chart-1", icon: Megaphone },
+  sales: { wash: "bg-chart-4/[0.07]", tint: "bg-chart-4/10", ink: "text-chart-4", icon: BarChart3 },
+  support: { wash: "bg-chart-2/[0.07]", tint: "bg-chart-2/10", ink: "text-chart-2", icon: LifeBuoy },
+  finance: { wash: "bg-chart-3/[0.07]", tint: "bg-chart-3/10", ink: "text-chart-3", icon: Wallet },
+  people: { wash: "bg-chart-5/[0.07]", tint: "bg-chart-5/10", ink: "text-chart-5", icon: Users },
+  research: { wash: "bg-chart-6/[0.07]", tint: "bg-chart-6/10", ink: "text-chart-6", icon: Search },
+};
+
+/** The mark a solution names. One per solution, so six marketing cards are six different cards. */
+const MARKS: Record<string, LucideIcon> = {
+  video: Video,
+  search: Search,
+  zap: Zap,
+  calendar: CalendarDays,
+  share: Share2,
+  mail: Mail,
+  "life-buoy": LifeBuoy,
+  book: Book,
+  receipt: Receipt,
+  wallet: Wallet,
+  clipboard: ClipboardList,
+  "user-check": UserCheck,
+  "bar-chart": BarChart3,
+  eye: Eye,
+};
 
 /**
  * One card in the catalog.
  *
- * The list route carries the name, the one line and the agent count. The numbers, the stages, the cadence and
- * the deliverable are in the solution itself, so the card reads it. The answer never changes, so one read
- * serves the card and the detail view the person opens next.
- *
- * `running` is the business function this company already made from the solution. The server refuses a second
- * pick of it, so the card names that function and links to it instead of offering the pick.
+ * The category washes the top corner behind the mark. Then the name, the one line, and what it takes to run:
+ * how many agents and on what cadence.
  */
-export function SolutionCard({ summary, running, organizationSlug }: { summary: SolutionSummary; running: BusinessFunction | null; organizationSlug: string | null }) {
+export function SolutionCard({ summary, organizationSlug }: { summary: SolutionSummary; organizationSlug: string }) {
   const t = useTranslations("catalog");
   const solution = useSolution(summary.key).data;
-  const numbers = solution ? reportNames(solution) : [];
-  const stages = solution ? solution.steps.map((step) => step.name) : [];
-  const facts = [solution ? cadenceLine(t, solution.promises) : null, t("agents", { count: summary.roleCount }), ...(solution ? deliverableLabels(solution) : [])].filter(
-    (part): part is string => part !== null,
-  );
+  const look = LOOK[summary.category];
+  // The solution's own mark, else the category's. A name nothing draws falls back rather than drawing nothing.
+  const Mark = (solution?.identity.icon ? MARKS[solution.identity.icon] : undefined) ?? look.icon;
 
   return (
-    <article data-testid="solution-card" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 text-[15px] font-semibold text-foreground">
-          <Link href={solutionHref(summary.key)} className="hover:underline">
+    <article
+      data-testid="solution-card"
+      className="group relative flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md"
+    >
+      {/* The category, washed into the corner behind the mark. */}
+      <span className={cn("pointer-events-none absolute -left-10 -top-16 size-44 rounded-full", look.wash)} aria-hidden />
+
+      <div className="relative flex flex-1 flex-col p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-[10px]", look.tint, look.ink)}>
+              <Mark className="size-[19px]" aria-hidden />
+            </span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{t(`category.${summary.category}`)}</span>
+          </div>
+          {/* The way in. It fills on hover, so the whole card reads as one control. */}
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground">
+            <ArrowRight className="size-4" aria-hidden />
+          </span>
+        </div>
+
+        <h3 className="mt-7 text-[19px] font-semibold leading-[1.25] tracking-[-0.02em] text-foreground">
+          <Link href={solutionHref(organizationSlug, summary.key)} className="after:absolute after:inset-0 focus-visible:outline-none">
             {summary.name}
           </Link>
         </h3>
-        {running ? <Badge variant="neutral">{t("running")}</Badge> : null}
-      </div>
+        <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">{summary.oneLine}</p>
 
-      <p className="text-[13px] leading-[19px] text-muted-foreground">{summary.oneLine}</p>
-
-      {stages.length > 0 ? (
-        <div>
-          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t("stages")}</div>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {stages.map((stage) => (
-              <Badge key={stage} variant="outline">
-                {stage}
-              </Badge>
-            ))}
-          </div>
+        <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-6 text-[12.5px] text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <Users className="size-3.5" aria-hidden />
+            {t("agents", { count: summary.roleCount })}
+          </span>
         </div>
-      ) : null}
 
-      <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3 text-[12px]">
-        {/* The names of the numbers and no value: no function runs this solution yet, so nothing has read one. */}
-        <p className="text-muted-foreground">
-          {numbers.length === 0 ? (
-            t("reportsNothing")
-          ) : (
-            <>
-              {t("optimizesFor")} <span className="text-foreground">{numbers.join(", ")}</span>
-            </>
-          )}
-        </p>
-        {numbers.length === 0 ? null : <p className="text-muted-foreground">{t("noNumbersYet")}</p>}
-        {facts.length > 0 ? <p className="text-muted-foreground">{facts.join(" · ")}</p> : null}
       </div>
-
-      {running ? (
-        <p className="text-[12px] text-muted-foreground">
-          {t("alreadyRunning", { name: running.name })}{" "}
-          <Link href={functionHref(organizationSlug ?? "", running.slug)} className="text-primary hover:underline">
-            {t("openFunction", { name: running.name })}
-          </Link>
-        </p>
-      ) : null}
     </article>
   );
 }
+

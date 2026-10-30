@@ -84,7 +84,7 @@ export function ConnectWorkItem({ work, ask }: { work: Case; ask: Extract<CaseAs
                 <li key={method.key} className="rounded-lg border border-border bg-card p-[13px] shadow-sm">
                   <div className="text-[13px] font-semibold text-foreground">{method.label}</div>
                   {method.whenToUse ? <p className="mt-[3px] text-[11.5px] leading-[1.4] text-muted-foreground">{method.whenToUse}</p> : null}
-                  <span className="mt-2 block text-[9.5px] font-bold uppercase tracking-[0.06em] text-muted-foreground">{t(`auth.${method.auth}`)}</span>
+                  <span className="mt-2 block text-[9.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">{t(`auth.${method.auth}`)}</span>
                 </li>
               ))}
             </ul>
@@ -110,7 +110,7 @@ export function ConnectWorkItem({ work, ask }: { work: Case; ask: Extract<CaseAs
 function Pane({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border border-border bg-card p-4">
-      <h3 className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-muted-foreground">{title}</h3>
+      <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">{title}</h3>
       <div className="mt-2.5">{children}</div>
     </section>
   );

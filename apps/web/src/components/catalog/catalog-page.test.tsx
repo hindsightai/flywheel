@@ -7,7 +7,7 @@ import { CatalogPage } from "./catalog-page";
 
 const render = (extra: Parameters<typeof catalogRoutes>[0] = {}) => {
   mockFetch(catalogRoutes(extra));
-  return renderWithProviders(<CatalogPage />, { company: company() });
+  return renderWithProviders(<CatalogPage organizationSlug="acme" />, { company: company() });
 };
 
 const cardNamed = async (name: string) => {
@@ -35,24 +35,31 @@ describe("CatalogPage", () => {
     expect(screen.getAllByTestId("solution-card")).toHaveLength(1);
   });
 
-  it("names the numbers a solution reports and shows no value for one", async () => {
+  /**
+   * The card says what the solution is and how many agents run it. Nothing else.
+   *
+   * It used to carry a cadence, a monthly output and a deliverable name. Nobody had chosen any of those: how
+   * often the team publishes is the person's call after they build it, so the card no longer asserts it.
+   */
+  it("gives the name, the one line, the category and the agent count", async () => {
     render();
     const card = await cardNamed("Publish a daily video");
-    expect(await within(card).findByText("Video views, Engaged views")).toBeInTheDocument();
-    expect(within(card).getByText("No function runs this yet, so these numbers have no reading.")).toBeInTheDocument();
+    expect(within(card).getByText("Makes a short video every day and reports how it did.")).toBeInTheDocument();
+    expect(within(card).getByText("Marketing")).toBeInTheDocument();
+    expect(within(card).getByText("3 agents")).toBeInTheDocument();
   });
 
-  it("gives the cadence, the agent count and the deliverable in one line", async () => {
+  it("claims no cadence and no monthly output", async () => {
     render();
     const card = await cardNamed("Publish a daily video");
-    expect(await within(card).findByText("2 slots a day · 3 agents · Short video")).toBeInTheDocument();
+    expect(within(card).queryByText(/slots a day/)).toBeNull();
+    expect(within(card).queryByText(/a month/)).toBeNull();
   });
 
-  /** A solution that produces nothing has no deliverable to name, so the line ends at the agent count. */
-  it("leaves the deliverable out of the line for a solution that produces nothing", async () => {
+  it("opens the solution inside the organization in the path", async () => {
     render();
-    const card = await cardNamed("Collect the money");
-    expect(await within(card).findByText("An answer within 2 days · 2 agents")).toBeInTheDocument();
+    const card = await cardNamed("Publish a daily video");
+    expect(within(card).getByRole("link", { name: "Publish a daily video" })).toHaveAttribute("href", "/catalog/acme/publish-a-daily-video");
   });
 
   it("filters on the category in the URL", async () => {
@@ -71,17 +78,21 @@ describe("CatalogPage", () => {
 
   it("gives each chip a link, so a person can send one category", async () => {
     render();
-    expect(await screen.findByRole("link", { name: /Finance/ })).toHaveAttribute("href", "/catalog?category=finance");
-    expect(screen.getByRole("link", { name: /All/ })).toHaveAttribute("href", "/catalog");
+    expect(await screen.findByRole("link", { name: /Finance/ })).toHaveAttribute("href", "/catalog/acme?category=finance");
+    expect(screen.getByRole("link", { name: /All/ })).toHaveAttribute("href", "/catalog/acme");
   });
 
-  /** A second pick is refused with 409. A card that offered one would offer a call that always fails. */
-  it("says the company already runs a solution and links to that function", async () => {
+  /**
+   * A second team from the same solution is allowed, so the card offers the same way in either way.
+   *
+   * It used to say "This company already runs it" and refuse. A person who runs two YouTube channels needs two
+   * teams, and the slug is made free on the server rather than banned here.
+   */
+  it("offers the same card for a solution the company already runs", async () => {
     render({ functions: [runningFunction()] });
     const card = await cardNamed("Publish a daily video");
-    expect(within(card).getByText("This company already runs it, as Generated Genius AI.")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Open Generated Genius AI" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
-    expect(within(await cardNamed("Collect the money")).queryByText(/already runs/)).not.toBeInTheDocument();
+    expect(within(card).queryByText(/already runs/)).toBeNull();
+    expect(within(card).getByRole("link", { name: "Publish a daily video" })).toHaveAttribute("href", "/catalog/acme/publish-a-daily-video");
   });
 
   it("says the catalog is empty when the route returns nothing", async () => {
