@@ -51,6 +51,15 @@ describe("WaitingPage", () => {
     expect(within(cards[1]!).queryByText("Nobody has sent this for approval.")).toBeNull();
   });
 
+  it("shows the opening of a text deliverable in the card, once", async () => {
+    const card = waitingItem({ case: deliverable({ status: "open", resolvedAt: null, tasks: [], description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." }) });
+    mockFetch(routes({ artifacts: [], groups: [waitingGroup({ items: [card] })] }));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const shown = await screen.findByTestId("waiting-card");
+    expect(within(shown).getAllByText(/drop-in memory/)).toHaveLength(1);
+    expect(within(shown).queryByText("Nothing is attached yet.")).toBeNull();
+  });
+
   it("opens a deliverable in the review screen and a decision on its own work item", async () => {
     mockFetch(routes({ groups: [waitingGroup({ items: [waitingItem(), decision] })] }));
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });

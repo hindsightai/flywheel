@@ -34,6 +34,18 @@ describe("ReviewDeliverablePage", () => {
     expect(player).toHaveAttribute("preload", "metadata");
   });
 
+  it("shows the work item's own text when the deliverable is text and has no file", async () => {
+    const card = deliverable({ status: "open", resolvedAt: null, tasks: [], description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." });
+    mockFetch([
+      ...routes({ artifacts: [], cases: [card], groups: [waitingGroup({ items: [waitingItem({ case: card })] })] }).filter((r) => r.path !== api(`/companies/${ids.company}/cases/${deliverableCaseId}`)),
+      { path: api(`/companies/${ids.company}/cases/${deliverableCaseId}`), body: card },
+    ]);
+    renderWithProviders(<ReviewDeliverablePage caseId={deliverableCaseId} />, { company: company() });
+    const text = await screen.findByTestId("deliverable-text");
+    expect(within(text).getByText(/drop-in memory/)).toBeInTheDocument();
+    expect(screen.queryByText(/has no file to play/)).toBeNull();
+  });
+
   it("says what it is, who signed it off, what changed, which slot it takes and the numbers it moves", async () => {
     render();
     expect(await screen.findByText("Short video, made by the Generated Genius AI function.")).toBeInTheDocument();

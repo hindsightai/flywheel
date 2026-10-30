@@ -20,6 +20,7 @@ import { functionHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { DeliverableMedia, useDeliverableMedia } from "@/components/teams/deliverable-media";
+import { Markdown } from "@/components/markdown";
 import { CommitmentLine } from "@/components/teams/function-card";
 import { StopOffer } from "@/components/stops/stop-offer";
 
@@ -118,6 +119,11 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
         <div className="flex flex-col gap-3">
           {artifact ? (
             <DeliverableMedia artifact={artifact} className="aspect-[9/16] max-h-[70vh]" />
+          ) : work.description.trim() ? (
+            // A text deliverable, read in full: this is what the person approves.
+            <div data-testid="deliverable-text" className="max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-card p-4">
+              <Markdown slug={company.slug}>{work.description}</Markdown>
+            </div>
           ) : (
             <EmptyState icon={FileVideo} title={t("nothingToPlay")} description={t("nothingToPlayDetail", { title: work.title })} />
           )}

@@ -51,11 +51,13 @@ export function WaitingCard({
 }) {
   const t = useTranslations("waiting");
   const href = waitingHref(slug, item, reviewable);
+  // A text deliverable shows its own words in the media slot. The line under the title would repeat them.
+  const textInSlot = reviewable && artifact === null && item.case.description.trim().length > 0;
 
   return (
     // The title link covers the card, so the whole card opens the item. The title alone was a small target.
     <article data-testid="waiting-card" className="relative flex flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/30">
-      {reviewable ? <DeliverableMedia artifact={artifact} autoPlayable={false} className="aspect-video" /> : null}
+      {reviewable ? <DeliverableMedia artifact={artifact} text={item.case.description} autoPlayable={false} className="aspect-video" /> : null}
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 text-[13px] font-medium text-foreground">
           <Link href={href} className="after:absolute after:inset-0 hover:underline">
@@ -65,7 +67,7 @@ export function WaitingCard({
         <Badge variant={reviewable ? "default" : "warning"}>{askLabel(item, t)}</Badge>
       </div>
       {/* What the item is for. The mock's cards carry it, and at day zero it is the whole reason to press one. */}
-      {item.case.description ? <p className="line-clamp-3 text-[12px] text-muted-foreground">{item.case.description}</p> : null}
+      {item.case.description && !textInSlot ? <p className="line-clamp-3 text-[12px] text-muted-foreground">{item.case.description}</p> : null}
       <p className="truncate text-[12px] text-muted-foreground">
         {functionName ?? t("noFunction")} · <RelativeTime at={item.case.updatedAt} />
       </p>

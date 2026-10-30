@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import type { Artifact, Case } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
+import { Markdown } from "@/components/markdown";
 
 /**
  * The thing a work item produced, found through the task that produced it.
@@ -39,11 +40,20 @@ export function useDeliverableMedia(companyId: string) {
  * The deliverable itself, as the object on the screen.
  *
  * A video plays. An image renders. Anything else shows its own opening lines, because a card with a grey
- * glyph on it says nothing about which deliverable it is.
+ * glyph on it says nothing about which deliverable it is. A deliverable with no file shows `text`, the work
+ * item's own words.
  */
-export function DeliverableMedia({ artifact, className, autoPlayable = true }: { artifact: Artifact | null; className?: string; autoPlayable?: boolean }) {
+export function DeliverableMedia({ artifact, text = "", className, autoPlayable = true }: { artifact: Artifact | null; text?: string; className?: string; autoPlayable?: boolean }) {
   const t = useTranslations("deliverables");
   const box = cn("flex w-full items-center justify-center overflow-hidden rounded-lg border border-border bg-muted", className);
+  if (!artifact && text.trim()) {
+    // A text deliverable, such as a card, is its own words. The work item carries them, and no file ever will.
+    return (
+      <div data-testid="deliverable-text" className={cn(box, "items-start justify-start bg-card p-3")}>
+        <Markdown className="gap-1.5 text-[12px] leading-5">{text}</Markdown>
+      </div>
+    );
+  }
   if (!artifact) {
     return (
       <div className={box}>
@@ -64,11 +74,11 @@ export function DeliverableMedia({ artifact, className, autoPlayable = true }: {
     /* A plain img: the bytes come from our own asset route, which Next cannot optimise. */
     return <img data-testid="deliverable-image" className={box} alt={artifact.title} src={artifact.asset.url} />;
   }
-  const text = artifact.body ?? artifact.preview ?? "";
+  const opening = artifact.body ?? artifact.preview ?? "";
   return (
     <div className={cn(box, "items-start justify-start p-3")}>
-      {text ? (
-        <p className="line-clamp-6 whitespace-pre-wrap text-[12px] leading-5 text-foreground">{text}</p>
+      {opening ? (
+        <p className="line-clamp-6 whitespace-pre-wrap text-[12px] leading-5 text-foreground">{opening}</p>
       ) : (
         <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
           <FileText className="size-4" aria-hidden />

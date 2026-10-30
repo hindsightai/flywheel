@@ -34,6 +34,13 @@ describe("PublishedWorkPage", () => {
     expect(screen.getByTestId("deliverable-video")).toHaveAttribute("src", `/api/v1/assets/${assetId}/content`);
   });
 
+  it("shows the opening of a text deliverable when nothing is attached", async () => {
+    render({ artifacts: [], cases: [deliverable({ tasks: [], description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." })] });
+    const card = await screen.findByTestId("deliverable-card");
+    expect(within(card).getByText(/drop-in memory/)).toBeInTheDocument();
+    expect(within(card).queryByText("Nothing is attached yet.")).toBeNull();
+  });
+
   /** Spec section 3: do not render an empty gallery for a team that was never going to fill one. */
   it("says the team has no gallery rather than drawing an empty grid", async () => {
     render({ functions: [sreFunction()], cases: [] });
