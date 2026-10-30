@@ -73,10 +73,10 @@ const definition: SolutionInput = {
    * added, and a recount of it is refused with a sentence. That is the honest answer.
    */
   reports: [
-    { name: "Issues sent", source: "count", from: "issue rows", unit: "count" },
-    { name: "Issues sent with no human touch", source: "count", from: "issue rows", unit: "percent" },
-    { name: "Days from plan to sent", source: "count", from: "issue rows", unit: "count" },
-    { name: "Open rate", source: "count", from: "issue rows", unit: "percent" },
+    { name: "Issues sent", does: "Agents will write and send one issue every week.", source: "count", from: "issue rows", unit: "count" },
+    { name: "Issues sent with no human touch", does: "Agents will write issues that pass review without a correction.", source: "count", from: "issue rows", unit: "percent" },
+    { name: "Days from plan to sent", does: "Agents will take each issue from plan to inbox in the same week.", source: "count", from: "issue rows", unit: "count" },
+    { name: "Open rate", does: "Agents will write subject lines readers open and test each one.", source: "count", from: "issue rows", unit: "percent" },
   ],
   /**
    * Two stops.

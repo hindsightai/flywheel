@@ -68,9 +68,9 @@ const definition: SolutionInput = {
    * change took to reach a seller. `COUNTS` in `apps/server/src/services/facts.ts` holds all three counts.
    */
   reports: [
-    { name: "Battlecards published", source: "count", from: "battlecard rows", unit: "count" },
-    { name: "Battlecards published with no human touch", source: "count", from: "battlecard rows", unit: "percent" },
-    { name: "Days from a change to a published card", source: "count", from: "battlecard rows", unit: "count" },
+    { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", source: "count", from: "battlecard rows", unit: "count" },
+    { name: "Battlecards published with no human touch", does: "Agents will write cards that pass review without a correction.", source: "count", from: "battlecard rows", unit: "percent" },
+    { name: "Days from a change to a published card", does: "Agents will read each competitor daily and publish the change the same day.", source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**
    * Two stops.

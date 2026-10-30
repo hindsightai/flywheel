@@ -86,10 +86,10 @@ const definition: SolutionInput = {
    * the measure is declared, no count is added, and a recount of it is refused with a sentence.
    */
   reports: [
-    { name: "Bills awaiting payment", source: "connector", from: "Xero", unit: "count" },
-    { name: "Invoices approved with no human touch", source: "count", from: "invoice rows", unit: "percent" },
-    { name: "Days from receipt to approval", source: "count", from: "invoice rows", unit: "count" },
-    { name: "Amount approved this month", source: "count", from: "invoice rows", unit: "money_cents" },
+    { name: "Bills awaiting payment", does: "Agents will file each invoice the day it arrives and get it approved before it is due.", source: "connector", from: "Xero", unit: "count" },
+    { name: "Invoices approved with no human touch", does: "Agents will match each invoice to its order and approve the ones that match.", source: "count", from: "invoice rows", unit: "percent" },
+    { name: "Days from receipt to approval", does: "Agents will get each invoice approved the week it arrives.", source: "count", from: "invoice rows", unit: "count" },
+    { name: "Amount approved this month", does: "Agents will approve what matches an order and flag what does not.", source: "count", from: "invoice rows", unit: "money_cents" },
   ],
   /**
    * Four stops, every one at an act that spends money, reaches a vendor, or cannot be undone.

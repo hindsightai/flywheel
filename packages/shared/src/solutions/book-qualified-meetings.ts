@@ -76,9 +76,9 @@ const definition: SolutionInput = {
    * and `COUNTS` in `apps/server/src/services/facts.ts` holds both counts.
    */
   reports: [
-    { name: "Meetings booked", source: "connector", from: "Calendly", unit: "count" },
-    { name: "Leads worked with no human touch", source: "count", from: "lead rows", unit: "percent" },
-    { name: "Days from first contact to a meeting", source: "count", from: "lead rows", unit: "count" },
+    { name: "Meetings booked", does: "Agents will find the people worth talking to and write to them until one is booked.", source: "connector", from: "Calendly", unit: "count" },
+    { name: "Leads worked with no human touch", does: "Agents will qualify each lead and write to it without a person's help.", source: "count", from: "lead rows", unit: "percent" },
+    { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until a meeting is booked.", source: "count", from: "lead rows", unit: "count" },
   ],
   /**
    * Two stops, and they are the storage spec's two starting defaults.

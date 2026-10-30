@@ -75,10 +75,10 @@ const definition: SolutionInput = {
    * and `COUNTS` in `apps/server/src/services/facts.ts` holds all three.
    */
   reports: [
-    { name: "Tickets opened", source: "connector", from: "Intercom", unit: "count" },
-    { name: "Tickets resolved", source: "count", from: "ticket rows", unit: "count" },
-    { name: "Tickets resolved with no human touch", source: "count", from: "ticket rows", unit: "percent" },
-    { name: "Days to resolve a ticket", source: "count", from: "ticket rows", unit: "count" },
+    { name: "Tickets opened", does: "Agents will read every new ticket the hour it opens.", source: "connector", from: "Intercom", unit: "count" },
+    { name: "Tickets resolved", does: "Agents will answer every ticket within the hour and close it when the person is helped.", source: "count", from: "ticket rows", unit: "count" },
+    { name: "Tickets resolved with no human touch", does: "Agents will close what they can and hand the rest to you with the answer drafted.", source: "count", from: "ticket rows", unit: "percent" },
+    { name: "Days to resolve a ticket", does: "Agents will answer every ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count" },
   ],
   /**
    * Three stops.

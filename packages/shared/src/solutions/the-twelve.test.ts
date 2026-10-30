@@ -113,6 +113,13 @@ describe("the twelve solutions", () => {
     }
   });
 
+  /** A metric name alone tells a person nothing. Every REPORTS line says what the team does about it. */
+  it("says what the team does about every number it reports", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const report of solution.reports) expect(report.does, `${solution.key}/${report.name}`).toMatch(/^Agents will /);
+    }
+  });
+
   /**
    * Rule: only the four numbers named here have no count behind them.
    *

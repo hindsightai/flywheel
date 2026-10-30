@@ -101,9 +101,9 @@ const definition: SolutionInput = {
    * declared, no count is added, and a recount of it is refused with a sentence.
    */
   reports: [
-    { name: "Opportunities screened", source: "count", from: "opportunity rows", unit: "count" },
-    { name: "Days from found to decided", source: "count", from: "opportunity rows", unit: "count" },
-    { name: "Amount committed", source: "count", from: "opportunity rows", unit: "money_cents" },
+    { name: "Opportunities screened", does: "Agents will read the sources weekly and write a memo on each business worth one.", source: "count", from: "opportunity rows", unit: "count" },
+    { name: "Days from found to decided", does: "Agents will bring you each memo with a recommendation, so you decide fast.", source: "count", from: "opportunity rows", unit: "count" },
+    { name: "Amount committed", does: "Agents will find the deals worth the money and bring each one to you.", source: "count", from: "opportunity rows", unit: "money_cents" },
   ],
   /**
    * Three stops.

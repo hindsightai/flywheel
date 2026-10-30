@@ -88,9 +88,9 @@ const definition: SolutionInput = {
    * posting as the agent's word, and no count may rest on that.
    */
   reports: [
-    { name: "Invoices paid with no human touch", source: "count", from: "deal rows", unit: "percent" },
-    { name: "Days from close to cash", source: "count", from: "deal rows", unit: "count" },
-    { name: "Amount outstanding", source: "count", from: "deal rows", unit: "money_cents" },
+    { name: "Invoices paid with no human touch", does: "Agents will send and chase each invoice without a person's help.", source: "count", from: "deal rows", unit: "percent" },
+    { name: "Days from close to cash", does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", source: "count", from: "deal rows", unit: "count" },
+    { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents" },
   ],
   /**
    * Three stops, every one at an act that reaches a customer or cannot be undone.

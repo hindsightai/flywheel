@@ -71,9 +71,9 @@ const definition: SolutionInput = {
    * function, and `COUNTS` in `apps/server/src/services/facts.ts` holds all three counts.
    */
   reports: [
-    { name: "New hires ready on day one", source: "count", from: "new hire rows", unit: "count" },
-    { name: "Days from accepted offer to ready", source: "count", from: "new hire rows", unit: "count" },
-    { name: "Steps done with no human touch", source: "count", from: "new hire rows", unit: "percent" },
+    { name: "New hires ready on day one", does: "Agents will have the accounts, the meetings and the reading ready before the first day.", source: "count", from: "new hire rows", unit: "count" },
+    { name: "Days from accepted offer to ready", does: "Agents will start the setup the day the offer is accepted.", source: "count", from: "new hire rows", unit: "count" },
+    { name: "Steps done with no human touch", does: "Agents will do every step they can and ask you only for the ones they cannot.", source: "count", from: "new hire rows", unit: "percent" },
   ],
   /**
    * Three stops.

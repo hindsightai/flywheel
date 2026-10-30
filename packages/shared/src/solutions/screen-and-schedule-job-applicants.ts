@@ -75,9 +75,9 @@ const definition: SolutionInput = {
    * method, so a connector line for one would be a tile that never reads.
    */
   reports: [
-    { name: "Interviews on the calendar", source: "connector", from: "Google Calendar", unit: "count" },
-    { name: "Applicants screened", source: "count", from: "applicant rows", unit: "count" },
-    { name: "Days from application to a scheduled interview", source: "count", from: "applicant rows", unit: "count" },
+    { name: "Interviews on the calendar", does: "Agents will book the interview the week the application arrives.", source: "connector", from: "Google Calendar", unit: "count" },
+    { name: "Applicants screened", does: "Agents will read each application the day it arrives.", source: "count", from: "applicant rows", unit: "count" },
+    { name: "Days from application to a scheduled interview", does: "Agents will read each application the day it arrives and book the interview the same week.", source: "count", from: "applicant rows", unit: "count" },
   ],
   /**
    * Three stops, every one at an act a person cannot take back.
