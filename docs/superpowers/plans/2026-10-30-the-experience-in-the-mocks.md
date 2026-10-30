@@ -734,7 +734,8 @@ export const WaitingQuestion = z
   .object({
     /** The interaction id, or the task id for a stopped task. */
     id: Id,
-    kind: z.enum(["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "blocked"]),
+    /** The interaction's kind, or `blocked` for a task the agent stopped on. Built from `InteractionKind` so a new kind cannot drift. */
+    kind: z.enum([...InteractionKind.options, "blocked"]),
     title: z.string(),
     taskId: Id,
     taskIdentifier: z.string(),
@@ -821,10 +822,9 @@ it("shows a question an agent asked, with the agent's face, and opens the task t
     groups: [waitingGroup({ items: [], questions: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01", kind: "questions", title: "The channel registry is empty. 5 answers start the pipeline.", taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Daily start", agentId: ids.cmo, agentName: "Producer", caseId: null, since: "2026-10-30T03:08:00.000Z" }] })],
   });
   const card = await screen.findByTestId("waiting-question");
-  expect(within(card).getByText("The channel registry is empty. 5 answers start the pipeline.")).toBeInTheDocument();
+  expect(within(card).getByRole("link", { name: "The channel registry is empty. 5 answers start the pipeline." })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   expect(within(card).getByRole("img", { name: "Producer" })).toBeInTheDocument();
-  expect(within(card).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
-  expect(screen.getByRole("heading", { name: "1 work item waits on you" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
 });
 ```
 
@@ -840,7 +840,7 @@ Expected: FAIL.
 
 import { useTranslations } from "next-intl";
 import type { WaitingQuestion } from "@hindsight-os/shared";
-import { Badge, Button, Identity, RelativeTime } from "@hindsight-os/ui";
+import { Badge, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 
 /**
@@ -858,22 +858,20 @@ export function WaitingQuestionCard({ slug, question, functionName }: { slug: st
         <h3 className="min-w-0 text-[13px] font-medium text-foreground">
           <Link href={href} className="after:absolute after:inset-0 hover:underline">{question.title}</Link>
         </h3>
-        <Badge variant="warning">{question.kind === "blocked" ? t("verbStuck") : t("verbAsks")}</Badge>
+        {/* The queue's own verbs. A question is decided; a stopped task is stopped. */}
+        <Badge variant="warning">{question.kind === "blocked" ? t("verbStuck") : t("verbDecide")}</Badge>
       </div>
       <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
         {question.agentId && question.agentName ? <Identity id={question.agentId} name={question.agentName} size="xs" /> : null}
         <span className="truncate">{question.agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · <RelativeTime at={question.since} /></span>
       </p>
       <p className="text-[12px] text-muted-foreground">{t("onTask", { identifier: question.taskIdentifier, title: question.taskTitle })}</p>
-      <Button asChild variant="gradient" size="sm" className="relative w-fit">
-        <Link href={href}>{t("answer")}</Link>
-      </Button>
     </article>
   );
 }
 ```
 
-Wrap the article in `relative` so the stretched link covers the card (D13 fix for this card).
+The article is `relative` and the title link is stretched over it, so the whole card is one tab stop to one place (D13 fix for this card). No second button: two links to one href doubles the tab count on a queue of ten.
 
 - [ ] **Step 4: The queue and the dashboard**
 
@@ -887,13 +885,13 @@ Wrap the article in `relative` so the stretched link covers the card (D13 fix fo
 ) : null}
 ```
 
-`team-work.ts`: `waitingCount: groups.reduce((total, group) => total + group.items.length + group.questions.length, 0)`. Add `questions: groups.flatMap((g) => g.questions)` to `TeamWork` so the dashboard can show them.
+`team-work.ts`: `waitingCount: groups.reduce((total, group) => total + group.items.length + group.questions.length, 0)`. Do not add a flat `questions` list to `TeamWork`: the dashboard reads `team.waiting` so each card gets its function's name, and a second copy of the rows is dead code.
 
-`team-dashboard.tsx`: in the "Waiting for you" section, render `team.questions` with `WaitingQuestionCard` first, then the items, and count both against `WAITING_ON_THE_DASHBOARD`.
+`team-dashboard.tsx`: in the "Waiting for you" section, render each group's `questions` with `WaitingQuestionCard` first, then the items, and count both against `WAITING_ON_THE_DASHBOARD`. Add a dashboard test: one question and four work items render one `waiting-question` card and three `waiting-card` cards.
 
 `sidebar.tsx:38`: `const needsYou = (queue.data?.groups ?? []).reduce((total, group) => total + group.items.length + group.questions.length, 0);`
 
-`en.json` `waiting`: add `"verbAsks": "Asks you"`, `"verbStuck": "Stopped"`, `"anAgent": "An agent"`, `"onTask": "On {identifier}, {title}"`, `"answer": "Answer"`.
+`en.json` `waiting`: change `heading` to `"{count, plural, =0 {Nothing waits on you} one {1 thing waits on you} other {# things wait on you}}"` (a question is not a work item, and "thing" is the mocks' word); add `"verbStuck": "Stopped"`, `"anAgent": "An agent"`, `"onTask": "On {identifier}, {title}"`. `verbDecide` already exists.
 
 - [ ] **Step 5: Run, typecheck, lint, commit**
 
