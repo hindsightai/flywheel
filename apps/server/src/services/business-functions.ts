@@ -46,7 +46,7 @@ export function validateCommitment(input: CommitmentUpsert): void {
  * The calendar day an instant falls on in a timezone, as `2026-10-28`.
  *
  * A slot at 18:00 Chicago is 23:00 UTC, and a slot at 23:00 Chicago is 04:00 UTC the next day. The day the
- * person sees is the Chicago one, so the day is read through the zone rather than from the ISO string.
+ * person sees is the Chicago one, so the day is read through the zone.
  */
 export function dayIn(timezone: string, at: Date): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);

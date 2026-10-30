@@ -63,7 +63,7 @@ function clockIn(timezone: string, iso: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
-/** A calendar day as "Wednesday 28 October". It is a day and not an instant, so it is read as UTC. */
+/** A calendar day as "Wednesday 28 October". It has no zone, so it is read as UTC. */
 function formatDay(day: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T00:00:00Z`));
 }

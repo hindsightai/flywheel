@@ -150,9 +150,9 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
 /**
  * The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation.
  *
- * A chain step carries only the approval's id, and the decision needs the approval's kind and subject to pick
- * its door. So each step is read before it is decided. The loop stops at the first failure, and the queue
- * refreshes either way, so the ones already approved leave it.
+ * A chain step carries only the approval's id. The decision needs its kind and subject to pick its door. So
+ * each step is read before it is decided. The loop stops at the first failure. The queue refreshes either way,
+ * so the ones already approved leave it.
  */
 function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApprovalStep[] }) {
   const t = useTranslations("waiting");
