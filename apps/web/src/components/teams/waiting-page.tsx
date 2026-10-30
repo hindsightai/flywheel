@@ -152,18 +152,22 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
  *
  * A chain step carries only the approval's id. The decision needs its kind and subject to pick its door. So
  * each step is read before it is decided. The loop stops at the first failure. The queue refreshes either way,
- * so the ones already approved leave it.
+ * so the ones already approved leave it. The count takes every pending step as the person's own, which is the
+ * rule today: the queue (`services/waiting.ts`) names no approver on a step.
  */
 function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApprovalStep[] }) {
   const t = useTranslations("waiting");
   const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(0);
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   const approveAll = useMutation({
     mutationFn: async () => {
+      setDone(0);
       for (const step of steps) {
         const approval = await fetchApproval(companyId, step.approvalId);
         await decideApproval(companyId, approval, "approve", "");
+        setDone((n) => n + 1);
       }
     },
     onSuccess: () => setOpen(false),
@@ -177,7 +181,12 @@ function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApp
       <Button type="button" onClick={() => setOpen(true)}>
         {t("approveAll", { count })}
       </Button>
-      <Dialog open={open} onOpenChange={(next) => (approveAll.isPending ? undefined : setOpen(next))}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!approveAll.isPending) setOpen(next);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("approveAll", { count })}</DialogTitle>
@@ -188,7 +197,7 @@ function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApp
               {t("approveAllCancel")}
             </Button>
             <Button type="button" disabled={approveAll.isPending} onClick={() => approveAll.mutate()}>
-              {t("approveAllConfirm", { count })}
+              {approveAll.isPending ? t("approveAllProgress", { done, count }) : t("approveAllConfirm", { count })}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -193,7 +193,8 @@ describe("WaitingPage", () => {
     const calls = mockFetch([
       // Each read answers the approval the URL names, so the decision that follows posts to the same id.
       { path: new RegExp(`/approvals/(${approvalId}|${second})$`), body: (_: unknown, url: string) => approvalDetail({ id: url.slice(url.lastIndexOf("/") + 1) }) },
-      { method: "POST", path: /\/approvals\/[^/]+\/approve$/, body: approvalDetail() },
+      // Each approve takes 100 ms, so the confirm button is read while the loop is between the two.
+      { method: "POST", path: /\/approvals\/[^/]+\/approve$/, body: () => new Promise((resolve) => setTimeout(() => resolve(approvalDetail()), 100)) },
       ...routes({ groups: [waitingGroup({ items: [waitingItem(), another, decision] })] }),
     ]);
     const user = userEvent.setup();
@@ -201,6 +202,8 @@ describe("WaitingPage", () => {
     await user.click(await screen.findByRole("button", { name: "Approve all 2 of yours" }));
     expect(screen.getByText("Each one goes out as its agent reviewer signed it off. You can ask for a change on any of them first.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Approve 2" }));
+    // The confirm button counts up while the loop runs, so a person sees how far it got.
+    await screen.findByRole("button", { name: "Approving 1 of 2" });
     await waitFor(() => expect(calls.filter((call) => call.method === "POST" && /\/approvals\/[^/]+\/approve$/.test(call.url))).toHaveLength(2));
     expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([api(`/companies/${ids.company}/approvals/${approvalId}/approve`), api(`/companies/${ids.company}/approvals/${second}/approve`)]);
   });

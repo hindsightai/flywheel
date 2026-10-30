@@ -3447,7 +3447,7 @@
     "openConnectors": "Connectors",
     "you": "You",
     "publishedColumn": "Published",
-    "slotsHeading": "Publish slots: {day}",
+    "slotsHeading": "Publish slots: {day}, {zone}",
     "slotsSince": "Since {since}, {skipped} of {total} slots were skipped.",
     "slot": {
       "filled": "Filled",
@@ -3477,6 +3477,7 @@
     "onTask": "On {identifier}, {title}",
     "approveAll": "Approve all {count} of yours",
     "approveAllConfirm": "Approve {count}",
+    "approveAllProgress": "Approving {done} of {count}",
     "approveAllDetail": "Each one goes out as its agent reviewer signed it off. You can ask for a change on any of them first.",
     "approveAllCancel": "Cancel"
   },

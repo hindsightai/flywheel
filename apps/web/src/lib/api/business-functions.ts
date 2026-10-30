@@ -10,10 +10,10 @@ import { queryKeys } from "./keys";
  *
  * The server picks the day, so a person in another zone reads the function's own day.
  */
-export function useSlots(companyId: string, functionId: string, enabled = true) {
+export function useSlots(companyId: string, functionId: string) {
   return useQuery({
     queryKey: queryKeys.slots(companyId, functionId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/slots`, { schema: CommitmentSlotDay, signal }),
-    enabled: enabled && companyId !== "" && functionId !== "",
+    enabled: companyId !== "" && functionId !== "",
   });
 }

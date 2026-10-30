@@ -1,44 +1,21 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Approval } from "@hindsight-os/shared";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalId, assetId, businessFunction, deliverable, deliverableCaseId, functionIds, stop, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
+import { approvalDetail, approvalId, assetId, businessFunction, deliverable, deliverableCaseId, functionIds, stop, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { ReviewDeliverablePage } from "./review-deliverable-page";
 
 const at = "2026-10-28T09:00:00.000Z";
-
-const approval = (): Approval & { tasks: unknown[]; comments: unknown[] } => ({
-  id: approvalId,
-  companyId: ids.company,
-  kind: "generic",
-  status: "pending",
-  title: "Publish the Ford video",
-  rationale: "",
-  payload: {},
-  subject: { kind: "unrenderable" },
-  effect: { kind: "publish_deliverable", caseId: deliverableCaseId },
-  effectState: "pending",
-  effectError: null,
-  requestedBy: null,
-  decisionNote: null,
-  decidedBy: null,
-  decidedAt: null,
-  createdAt: at,
-  updatedAt: at,
-  tasks: [],
-  comments: [],
-});
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api("/me"), body: me() },
   { path: api(`/companies/${ids.company}/cases/${deliverableCaseId}`), body: deliverable({ status: "open", resolvedAt: null }) },
   { path: api(`/companies/${ids.company}/cases/${deliverableCaseId}/events`), body: { items: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa1", kind: "note", data: { body: "The closing line names 1913 on screen." }, actor: null, createdAt: at }] } },
-  { path: api(`/companies/${ids.company}/approvals/detail/${approvalId}`), body: approval() },
-  { path: api(`/companies/${ids.company}/approvals/${approvalId}`), body: approval() },
-  { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/approve`), body: approval() },
-  { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/request-revision`), body: approval() },
+  { path: api(`/companies/${ids.company}/approvals/detail/${approvalId}`), body: approvalDetail() },
+  { path: api(`/companies/${ids.company}/approvals/${approvalId}`), body: approvalDetail() },
+  { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/approve`), body: approvalDetail() },
+  { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/request-revision`), body: approvalDetail() },
   ...teamRoutes({ groups: [waitingGroup({ items: [waitingItem({ case: deliverable({ status: "open", resolvedAt: null }) })] })], ...extra }),
 ];
 

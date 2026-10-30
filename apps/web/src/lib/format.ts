@@ -63,3 +63,29 @@ const dateOnly = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZon
 export function formatDate(calendarDate: string): string {
   return dateOnly.format(new Date(`${calendarDate}T00:00:00Z`));
 }
+
+/*
+ * The four formats of a function's publish slots. The mock (`steady-state.html#bf`) writes the day first,
+ * "Wednesday 28 October" and "Since 19 October", so these are `en-GB` on purpose while the rest stay `en-US`.
+ * Each one reads the instant in the promise's own zone, because a slot at 18:00 Chicago is the Chicago day's.
+ */
+
+/** A calendar day as "Wednesday 28 October". It has no zone, so it is read as UTC. */
+export function formatSlotDay(day: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T00:00:00Z`));
+}
+
+/** The time of day an instant falls on in a timezone, as `18:00`. */
+export function formatSlotClock(timezone: string, iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+}
+
+/** An instant as the day it fell on in a timezone: "19 October". */
+export function formatSlotSince(timezone: string, iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, day: "numeric", month: "long" }).format(new Date(iso));
+}
+
+/** A timezone as its short name with no summer or winter in it: "CT" for America/Chicago. */
+export function formatZone(timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "shortGeneric" }).formatToParts(new Date()).find((part) => part.type === "timeZoneName")?.value ?? timezone;
+}

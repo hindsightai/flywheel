@@ -118,7 +118,7 @@ describe("BusinessFunctionPage", () => {
     expect(strips[2]).toHaveTextContent("Madam C.J. Walker");
     expect(strips[3]).toHaveTextContent("18:00");
     expect(strips[3]).toHaveTextContent("Open");
-    expect(screen.getByRole("heading", { name: "Publish slots: Wednesday 28 October" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Publish slots: Wednesday 28 October, CT" })).toBeInTheDocument();
     expect(screen.getByText("Since 19 October, 25 of 37 slots were skipped.")).toBeInTheDocument();
   });
 

@@ -156,7 +156,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
         </p>
       </section>
 
-      {/* Only a clock slot promise has slots to show. A rate or a response window is judged by its numbers above. */}
+      {/* Only a clock slot promise has slots to show. Its numbers above judge a rate or a response window. */}
       {fn.commitment?.kind === "clock_slot" ? <PublishSlots companyId={company.id} functionId={fn.id} commitment={fn.commitment} /> : null}
 
       <div className="grid gap-4 xl:grid-cols-2">

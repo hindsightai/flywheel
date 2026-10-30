@@ -98,9 +98,9 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
        * and a percent watched per work item are not on the API yet, so the two that need no reading are here.
        * The measures work adds the other two.
        */}
-      <div className="flex flex-wrap gap-2" role="group" aria-label={t("sortBy")}>
-        <SortChip active={sort === "newest"} onClick={() => setSort("newest")} label={t("sortNewest")} />
-        <SortChip active={sort === "oldest"} onClick={() => setSort("oldest")} label={t("sortOldest")} />
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("sortBy")}>
+        <SortChip checked={sort === "newest"} onClick={() => setSort("newest")} label={t("sortNewest")} />
+        <SortChip checked={sort === "oldest"} onClick={() => setSort("oldest")} label={t("sortOldest")} />
       </div>
 
       {shown.length === 0 ? (
@@ -131,29 +131,26 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
 
 type Sort = "newest" | "oldest";
 
-/** A deliverable is published when its work item resolves. One that never resolved sorts by its last change. */
+/** A resolved work item with no finish time sorts by its last change. */
 function publishedAt(item: Case): number {
   return Date.parse(item.resolvedAt ?? item.updatedAt);
 }
 
+const chipClass = (on: boolean) => cn("rounded-full border px-3 py-1 text-[12px] transition-colors", on ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground");
+
 function FilterChip({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
   return (
-    <SortChip active={active} onClick={onClick} label={label}>
-      <span className="tabular-nums opacity-70">{count}</span>
-    </SortChip>
+    <button type="button" aria-pressed={active} onClick={onClick} className={chipClass(active)}>
+      {label} <span className="tabular-nums opacity-70">{count}</span>
+    </button>
   );
 }
 
-function SortChip({ active, onClick, label, children }: { active: boolean; onClick: () => void; label: string; children?: React.ReactNode }) {
+/** One of two orders. A radio, because picking one unpicks the other. */
+function SortChip({ checked, onClick, label }: { checked: boolean; onClick: () => void; label: string }) {
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn("rounded-full border px-3 py-1 text-[12px] transition-colors", active ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground")}
-    >
+    <button type="button" role="radio" aria-checked={checked} onClick={onClick} className={chipClass(checked)}>
       {label}
-      {children ? <> {children}</> : null}
     </button>
   );
 }

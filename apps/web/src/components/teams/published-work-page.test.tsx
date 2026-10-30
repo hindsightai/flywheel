@@ -72,7 +72,7 @@ describe("PublishedWorkPage", () => {
     let cards = await screen.findAllByTestId("deliverable-card");
     expect(within(cards[0]!).getByText(/Ford/)).toBeInTheDocument();
     expect(within(cards[1]!).getByText("Tulip mania")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Oldest" }));
+    await user.click(screen.getByRole("radio", { name: "Oldest" }));
     cards = screen.getAllByTestId("deliverable-card");
     expect(within(cards[0]!).getByText("Tulip mania")).toBeInTheDocument();
     expect(within(cards[1]!).getByText(/Ford/)).toBeInTheDocument();
