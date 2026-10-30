@@ -1158,19 +1158,23 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     /**
      * A note on a work item reaches the agent on it.
      *
-     * The timeline row is the record. The comment on the work task is what wakes the agent, because the task
-     * service wakes the assignee for a comment and nothing reads the case timeline. A note by nobody, or on a
+     * The comment on the work task is what wakes the agent, because the task service wakes the assignee for a
+     * comment and nothing reads the case timeline. The timeline row is the record. A note by nobody, or on a
      * work item with no work task, stays on the timeline alone.
+     *
+     * The two writes are two transactions. `addComment` publishes to the channels after its own commit, so it
+     * cannot run inside ours. The comment goes first: a comment that fails leaves nothing behind, and a retry
+     * writes one note row. The other order left the row on the timeline and a retry wrote it twice.
      */
     async note(companyId: string, caseId: string, body: string, actor: RequestActor | null): Promise<CaseEvent[]> {
       await loadCaseRow(companyId, caseId);
-      await db.transaction((tx) => record(tx, companyId, caseId, "note", { body }, actor));
       const [work] = await db
         .select({ taskId: caseTaskLinks.taskId })
         .from(caseTaskLinks)
         .where(and(eq(caseTaskLinks.caseId, caseId), eq(caseTaskLinks.role, "work")))
         .limit(1);
       if (work && actor) await deps.tasks.addComment(companyId, work.taskId, { body }, actor);
+      await db.transaction((tx) => record(tx, companyId, caseId, "note", { body }, actor));
       return service.events(companyId, caseId);
     },
 
