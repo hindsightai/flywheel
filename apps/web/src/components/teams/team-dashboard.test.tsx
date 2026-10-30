@@ -227,6 +227,15 @@ describe("TeamDashboard", () => {
       expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 agent stopped");
     });
 
+    /** The live run showed "3 agents stopped" for three agents that had only checked in and found nothing to do. */
+    it("does not call an agent stopped when its sentence asks nothing of the person", async () => {
+      const idle = agent({ name: "Wren Ito", runtime: { ...agent().runtime, blockedReason: blocked("nothing_actionable", { agent: "Wren Ito" }) } });
+      render({ functions: [businessFunction()], groups: [], agents: [idle] });
+      expect(await screen.findByText("Functions running")).toBeInTheDocument();
+      expect(screen.getByText("Functions running").parentElement).not.toHaveTextContent("stopped");
+      expect(screen.queryByText(/is stopped/)).toBeNull();
+    });
+
     it("says every agent on the team is paused, and links to the agents", async () => {
       render({ functions: [businessFunction()], groups: [], agents: [agent({ status: "paused" })] });
       const why = await screen.findByTestId("why-nothing-runs");

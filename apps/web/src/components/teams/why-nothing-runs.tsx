@@ -2,7 +2,7 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, Routine } from "@hindsight-os/shared";
+import { isNeedsYou, type Agent, type Routine } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import type { TeamWork } from "@/lib/team-work";
@@ -41,9 +41,14 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
   return null;
 }
 
-/** The agents on this team that a blocker stops. The tile's sub-line counts them. */
+/**
+ * The agents on this team that a blocker stops. The tile's sub-line counts them.
+ *
+ * Only a blocker a person must clear stops an agent. "Checked in and found nothing to do" is a blocker too, and
+ * counting it called three idle agents stopped.
+ */
 export function stoppedAgents(work: TeamWork, agents: readonly Agent[]): Agent[] {
-  return agents.filter((agent) => work.team.agentIds.includes(agent.id) && agent.runtime.blockedReason !== null && agent.status !== "paused");
+  return agents.filter((agent) => work.team.agentIds.includes(agent.id) && agent.runtime.blockedReason !== null && isNeedsYou(agent.runtime.blockedReason) && agent.status !== "paused");
 }
 
 /** Enabled routines in this team's functions. */
