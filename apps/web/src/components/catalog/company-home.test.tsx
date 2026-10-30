@@ -17,9 +17,9 @@ const team = { id: teamId, companyId: company().id, name: "Media Network", slug:
  * The organization root. What it runs decides where a person lands, so nothing stores a setup stage.
  */
 describe("CompanyHome", () => {
-  it("sends an organization that runs nothing to the catalog", async () => {
+  it("sends an organization that runs nothing to its own catalog", async () => {
     render();
-    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith("/catalog"));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith("/catalog/acme"));
   });
 
   it("sends an organization that runs something to the team that runs it", async () => {
@@ -30,6 +30,6 @@ describe("CompanyHome", () => {
   /** A function whose team cannot be named leaves nowhere to send the person, so the catalog is the safe screen. */
   it("sends them to the catalog when a function names a team the teams route does not return", async () => {
     render({ functions: [runningFunction()], teams: [] });
-    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith("/catalog"));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith("/catalog/acme"));
   });
 });

@@ -30,7 +30,8 @@ export function CompanyHome() {
     if (!settled) return;
     if (firstTeamSlug) router.replace(`/c/${organization.slug}/teams/${firstTeamSlug}`);
     // Nothing running, or a function whose team cannot be named: the catalog is the screen that gets a person moving.
-    else router.replace("/catalog");
+    // The catalog carries the slug. The bare route lands in the install's first organization, which is the wrong one here.
+    else router.replace(`/catalog/${organization.slug}`);
   }, [settled, firstTeamSlug, organization.slug, router]);
 
   return <div className="p-6 text-sm text-muted" aria-busy="true" />;
