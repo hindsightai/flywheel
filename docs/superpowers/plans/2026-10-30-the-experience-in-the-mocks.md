@@ -71,7 +71,7 @@ The switcher says COMPANIES, the rail says ORGANIZATION, the dialog says New com
 - Create: `scripts/check-words.test.mjs`
 - Modify: `package.json` (scripts `lint:words`, and `check`)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```js
 // scripts/check-words.test.mjs
@@ -99,12 +99,12 @@ test("is case-insensitive and matches whole words only", () => {
 });
 ```
 
-- [ ] **Step 2: Run it to see it fail**
+- [x] **Step 2: Run it to see it fail**
 
 Run: `node --test scripts/check-words.test.mjs`
 Expected: FAIL, `Cannot find module './check-words.mjs'`
 
-- [ ] **Step 3: Write the lint**
+- [x] **Step 3: Write the lint**
 
 ```js
 #!/usr/bin/env node
@@ -156,19 +156,19 @@ if (import.meta.url === entry) {
 }
 ```
 
-- [ ] **Step 4: Run the test**
+- [x] **Step 4: Run the test**
 
 Run: `node --test scripts/check-words.test.mjs`
 Expected: 4 passing.
 
-- [ ] **Step 5: Wire the script**
+- [x] **Step 5: Wire the script**
 
 In `package.json`, add `"lint:words": "node scripts/check-words.mjs"` and change `check` to `pnpm typecheck && pnpm lint && pnpm lint:tokens && pnpm lint:words && pnpm test && pnpm test:scripts && pnpm build`.
 
 Run: `pnpm lint:words`
 Expected: exit 1 with about 97 lines (87 of them `company`). That is Task 1.2's work list.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add scripts/check-words.mjs scripts/check-words.test.mjs package.json
@@ -181,7 +181,7 @@ git commit -m "chore: a lint that keeps one word for one thing"
 - Modify: `apps/web/src/messages/en.json`
 - Modify: every test that asserts one of the old strings (the jest run names them)
 
-- [ ] **Step 1: Make the replacements**
+- [x] **Step 1: Make the replacements**
 
 Run `pnpm lint:words` and work the list. The rule for each string:
 
@@ -221,17 +221,17 @@ The named strings, exactly:
 
 Delete these keys. They belong to the removed wizard and name the Chief of Staff: `onboarding.title`, `onboarding.steps`, `onboarding.stepOf`, `onboarding.organization`, `onboarding.connect.heading`, `onboarding.connect.hint`, `onboarding.review`, `onboarding.back`, `onboarding.backHome`. Before deleting each one, run `grep -rn "onboarding\.<key>\|\"<key>\"" apps/web/src --include=*.tsx` and keep any key a component still reads. `onboarding.connect.detecting`, `status.*`, `checkAgain`, `signIn*`, `apiKey*`, `noHarness`, `orTerminal`, `useApiKey`, `install`, `probeTimeoutNext` are read by `apps/web/src/components/harness/` and `catalog/runs-on.tsx`; keep them.
 
-- [ ] **Step 2: Run the lint**
+- [x] **Step 2: Run the lint**
 
 Run: `pnpm lint:words`
 Expected: `words lint: ok`.
 
-- [ ] **Step 3: Run the web suite and fix the strings the tests assert**
+- [x] **Step 3: Run the web suite and fix the strings the tests assert**
 
 Run: `cd apps/web && pnpm jest`
 Expected: failures only in tests that assert an old string (`create-company-dialog.test.tsx`, `sidebar-company.test.tsx`, `shell/sidebar.test.tsx`, `company-context.test.tsx` and any other the run names). Change each expected string to the new one. Rerun until green.
 
-- [ ] **Step 4: Typecheck and commit**
+- [x] **Step 4: Typecheck and commit**
 
 Run: `pnpm typecheck; echo EXIT=$?`
 Expected: `EXIT=0`.
@@ -257,7 +257,7 @@ The fix is one document per function, `answers`, that every answer is appended t
 - Modify: `apps/server/src/services/pipelines.ts:144-146`
 - Test: `apps/server/src/routes/case-answer.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add to `describe("answering a work item")`:
 
@@ -274,12 +274,12 @@ it("keeps the person's words as the answer to a do, and the label only when they
 });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd apps/server && pnpm vitest run src/routes/case-answer.test.ts`
 Expected: FAIL, resolution reads `I verified it. Track Hindsight...`
 
-- [ ] **Step 3: Change `answerOf`**
+- [x] **Step 3: Change `answerOf`**
 
 Replace line 145 of `apps/server/src/services/pipelines.ts`:
 
@@ -289,12 +289,12 @@ Replace line 145 of `apps/server/src/services/pipelines.ts`:
   return { answer: { verb: "do", confirmed: true, note }, resolution: note || ask.confirmLabel };
 ```
 
-- [ ] **Step 4: Run it**
+- [x] **Step 4: Run it**
 
 Run: `cd apps/server && pnpm vitest run src/routes/case-answer.test.ts`
 Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/server/src/services/pipelines.ts apps/server/src/routes/case-answer.test.ts
@@ -307,7 +307,7 @@ git commit -m "fix: the answer to a do is what the person said"
 - Modify: `apps/server/src/services/documents.ts` (add `appendWithin`)
 - Test: `apps/server/src/services/documents.test.ts` (create if absent; the harness is `createTestContext` from `../test/harness`)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { createCompany } from "../test/fixtures";
@@ -332,12 +332,12 @@ describe("appending to a document", () => {
 });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd apps/server && pnpm vitest run src/services/documents.test.ts`
 Expected: FAIL, `appendWithin is not a function`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `apps/server/src/services/documents.ts`, beside `revise` (line 174), add a method on the returned service. Read `revise` first and reuse its revision write: `maxRevisionNumber(tx, id)`, `insertRevision(tx, {...})`, `setCurrentRevision(tx, id, revisionId)` from `../repos/documents`.
 
@@ -361,7 +361,7 @@ In `apps/server/src/services/documents.ts`, beside `revise` (line 174), add a me
 
 Match the `insertRevision` row shape to `NewRevisionRow` in `repos/documents.ts` (open it; the column names there win over the ones written here). The service imports the repo as `import * as repo`, so the calls are `repo.lockDocument`, `repo.findRevisionById`, `repo.maxRevisionNumber`, `repo.insertRevision` and `repo.setCurrentRevision`.
 
-- [ ] **Step 4: Run it, typecheck, commit**
+- [x] **Step 4: Run it, typecheck, commit**
 
 Run: `cd apps/server && pnpm vitest run src/services/documents.test.ts` then `pnpm typecheck; echo EXIT=$?`
 Expected: pass, `EXIT=0`.
@@ -379,7 +379,7 @@ git commit -m "feat: append to a document on the caller's transaction"
 - Modify: `apps/server/src/app.ts:521` (pass `documents` to the pipeline service; `documents` is built before line 521: confirm by reading app.ts, and move `createPipelineService` below it if not)
 - Test: `apps/server/src/services/solutions.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 In `describe("the team starts working")`:
 
@@ -404,12 +404,12 @@ it("writes each answer into the answers document, under the question it answers"
 
 If `CaseAnswer` parsing refuses `undefined` keys, pass `{ note: "..." }` and type it through `CaseAnswer.parse`.
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Run: `cd apps/server && pnpm vitest run src/services/solutions.test.ts -t "answers document"`
 Expected: FAIL on both.
 
-- [ ] **Step 3: Create the document at the pick**
+- [x] **Step 3: Create the document at the pick**
 
 In `solutions.ts`, after the `for (const document of solution.documents)` loop, add:
 
@@ -431,7 +431,7 @@ In `solutions.ts`, after the `for (const document of solution.documents)` loop, 
 
 Update the counts the tests assert (`documentIds` is now 5 for YouTube; search the test file for `toHaveLength(4)` on documents and change it).
 
-- [ ] **Step 4: Append on every answer**
+- [x] **Step 4: Append on every answer**
 
 In `pipelines.ts`:
 
@@ -466,7 +466,7 @@ Call it in `answer` BEFORE the `tx.update(cases)` (line 1082): `await recordAnsw
 
 In `app.ts:521`: `createPipelineService({ db: deps.db, log: deps.log, tasks, documents })`. If `documents` is declared after line 521, move the `const documents = createDocumentService(...)` line above it; nothing it depends on is built later (check its deps list).
 
-- [ ] **Step 5: Run, typecheck, commit**
+- [x] **Step 5: Run, typecheck, commit**
 
 Run: `cd apps/server && pnpm vitest run src/services/solutions.test.ts src/routes/case-answer.test.ts` then `pnpm typecheck; echo EXIT=$?`
 Expected: pass, `EXIT=0`.
@@ -482,7 +482,7 @@ git commit -m "feat: every answer lands in the function's answers document"
 - Create: `apps/server/src/repos/function-of-task.ts`
 - Test: `apps/server/src/repos/function-of-task.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { eq } from "drizzle-orm";
@@ -525,11 +525,11 @@ describe("the function a task works for", () => {
 
 Import `businessFunctions` from `@hindsight-os/db`. `runNow(companyId, routineId, actor)` is the public method (`services/routines.ts:537`); `fire` is internal.
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Expected: FAIL, module not found.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```ts
 import { and, eq } from "drizzle-orm";
@@ -574,7 +574,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
 }
 ```
 
-- [ ] **Step 4: Run, typecheck, commit**
+- [x] **Step 4: Run, typecheck, commit**
 
 ```bash
 git add apps/server/src/repos/function-of-task.ts apps/server/src/repos/function-of-task.test.ts
@@ -589,7 +589,7 @@ git commit -m "feat: which function a task works for"
 - Modify: `packages/agent-mcp/src/catalog.ts:63` (`list_documents` ownerKind)
 - Test: `apps/server/src/runtime/prompt.test.ts` (exists; add a case)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Find the existing minimal `PromptInput` fixture in `prompt.test.ts` and add:
 
@@ -603,12 +603,12 @@ it("names the business function, its work item, and where its documents are", ()
 });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd apps/server && pnpm vitest run src/runtime/prompt.test.ts`
 Expected: FAIL, type error on `businessFunction`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `prompt.ts`, in `PromptInput`:
 ```ts
@@ -653,7 +653,7 @@ and pass `businessFunction: fn ? { name: fn.functionName, pipelineId: fn.pipelin
 
 `catalog.ts:63`: change the enum to `z.enum(["task", "agent", "company", "pipeline"])` and the description to `"Documents on a task, agent, the company, or a business function's pipeline."`. The `ownerId` branch already passes `a.ownerId` through for any other kind.
 
-- [ ] **Step 4: Run, typecheck, commit**
+- [x] **Step 4: Run, typecheck, commit**
 
 Run: `cd apps/server && pnpm vitest run src/runtime/prompt.test.ts src/runtime/executor.test.ts` then `pnpm typecheck; echo EXIT=$?`
 
@@ -681,7 +681,7 @@ The Producer raised a `questions` interaction. The Watcher wrote an `agent_block
 - Modify: `apps/server/src/services/waiting.ts`
 - Test: `apps/server/src/routes/waiting.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `waiting.test.ts`, find how it builds a function and a task (it uses `createBusinessFunction` from `../test/fixtures`). Add:
 
@@ -715,11 +715,11 @@ it("lists a task an agent stopped on, with the sentence it wrote", async () => {
 
 `hireAgent` is in `../test/fixtures` (line 19). It posts to `/agents` and the body above is the one `activity.test.ts` uses.
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Expected: FAIL, `questions` undefined.
 
-- [ ] **Step 3: The contract**
+- [x] **Step 3: The contract**
 
 `packages/shared/src/api/waiting.ts`, before `WaitingGroup`:
 
@@ -752,7 +752,7 @@ export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
 
 Add to `WaitingGroup`: `questions: z.array(WaitingQuestion),` after `items`.
 
-- [ ] **Step 4: The service**
+- [x] **Step 4: The service**
 
 In `waiting.ts`, add a function `questions(companyId): Promise<Map<string | null, WaitingQuestion[]>>` keyed by function id:
 
@@ -794,7 +794,7 @@ In `list`, call `const asked = await questions(companyId);` and set `questions: 
 
 Imports: `listPendingInteractions` from `../repos/interactions`, `listAgents` from `../repos/agents`, `functionOfTask` from `../repos/function-of-task`, `taskBlockers, tasks` from `@hindsight-os/db`, `isNull` from `drizzle-orm`.
 
-- [ ] **Step 5: Run, typecheck, commit**
+- [x] **Step 5: Run, typecheck, commit**
 
 Run: `cd apps/server && pnpm vitest run src/routes/waiting.test.ts` then `pnpm typecheck; echo EXIT=$?`. The web fixtures in `apps/web/src/components/teams/test-fixtures.ts` (`waitingGroup`) need `questions: []` now; add it.
 
@@ -814,7 +814,7 @@ git commit -m "feat: the queue carries the questions the team asks"
 - Modify: `apps/web/src/messages/en.json` (`waiting` namespace)
 - Test: `apps/web/src/components/teams/waiting-page.test.tsx`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 it("shows a question an agent asked, with the agent's face, and opens the task that holds it", async () => {
@@ -828,12 +828,12 @@ it("shows a question an agent asked, with the agent's face, and opens the task t
 });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Run: `cd apps/web && pnpm jest src/components/teams/waiting-page.test.tsx`
 Expected: FAIL.
 
-- [ ] **Step 3: The card**
+- [x] **Step 3: The card**
 
 ```tsx
 "use client";
@@ -873,7 +873,7 @@ export function WaitingQuestionCard({ slug, question, functionName }: { slug: st
 
 The article is `relative` and the title link is stretched over it, so the whole card is one tab stop to one place (D13 fix for this card). No second button: two links to one href doubles the tab count on a queue of ten.
 
-- [ ] **Step 4: The queue and the dashboard**
+- [x] **Step 4: The queue and the dashboard**
 
 `waiting-page.tsx`: `total` becomes `groups.reduce((n, g) => n + g.items.length + g.questions.length, 0)`. Inside each group's section, before the items grid, render:
 
@@ -893,7 +893,7 @@ The article is `relative` and the title link is stretched over it, so the whole 
 
 `en.json` `waiting`: change `heading` to `"{count, plural, =0 {Nothing waits on you} one {1 thing waits on you} other {# things wait on you}}"` (a question is not a work item, and "thing" is the mocks' word); add `"verbStuck": "Stopped"`, `"anAgent": "An agent"`, `"onTask": "On {identifier}, {title}"`. `verbDecide` already exists.
 
-- [ ] **Step 5: Run, typecheck, lint, commit**
+- [x] **Step 5: Run, typecheck, lint, commit**
 
 Run: `cd apps/web && pnpm jest src/components/teams src/components/shell` then `pnpm typecheck; echo EXIT=$?` then `pnpm lint:tokens`.
 
@@ -927,7 +927,7 @@ A connect work item has one control: sign in. The function stays `setting_up` fo
 - Modify: `apps/server/src/services/pipelines.ts` (`answerOf`)
 - Test: `apps/server/src/routes/case-answer.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 /** The team carries on without it. The answer says so, and the function starts. */
@@ -946,11 +946,11 @@ it("refuses a decline on a decide", async () => {
 });
 ```
 
-- [ ] **Step 2: Run it**
+- [x] **Step 2: Run it**
 
 Expected: FAIL, 400 on the first.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `cases.ts` `CaseAnswer`: add
 ```ts
@@ -969,7 +969,7 @@ and at the top of the `decide` branch: `if (input.declined) throw new Validation
 
 The `answers` document (Task 2.3) records the skip too, because `recordAnswerWithin` writes whatever the resolution is. That is what tells the team.
 
-- [ ] **Step 4: Run, typecheck, commit**
+- [x] **Step 4: Run, typecheck, commit**
 
 ```bash
 git add packages/shared/src/api/cases.ts apps/server/src/services/pipelines.ts apps/server/src/routes/case-answer.test.ts
@@ -984,7 +984,7 @@ git commit -m "feat: the person can decline a job, and the team carries on"
 - Modify: `apps/web/src/messages/en.json` (`workItem`)
 - Test: `apps/web/src/components/work/connect-work-item.test.tsx`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 it("offers to carry on without the account, and sends the decline", async () => {
@@ -998,7 +998,7 @@ it("offers to carry on without the account, and sends the decline", async () => 
 
 Follow the file's existing `render` helper and mock routes; add a `POST .../cases/<id>/answer` route returning the resolved case.
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 In `ConnectWorkItem`, under the "Or connect through a provider" section, add a `Decline` block; in `Do`, add the same under the confirm button. One shared component inside `work-item.tsx`:
 
@@ -1026,7 +1026,7 @@ Widen `Send` to accept `declined?: boolean`. Export `Decline` and use it in `Con
 
 `en.json` `workItem`: `"carryOnWithoutIt": "Carry on without it"`, `"carryOnDetail": "The team carries on and tells you what it could not do without this."`, `"whyOptional": "Why, in one line (optional)"`, `"keepIt": "Keep it"`, `"skipIt": "Skip it"`.
 
-- [ ] **Step 3: Run, typecheck, lint, commit**
+- [x] **Step 3: Run, typecheck, lint, commit**
 
 ```bash
 git add apps/web/src/components/work/connect-work-item.tsx apps/web/src/components/work/work-item.tsx apps/web/src/messages/en.json apps/web/src/components/work/connect-work-item.test.tsx
@@ -1040,7 +1040,7 @@ git commit -m "feat(web): carry on without an account the person will not connec
 - Modify: 10 solution files under `packages/shared/src/solutions/`
 - Test: `apps/server/src/services/solutions.test.ts`, `packages/shared/src/solutions/the-twelve.test.ts`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Shared, in `the-twelve.test.ts`:
 ```ts
@@ -1060,11 +1060,11 @@ it("names the product on every slot that has a sign-in page", () => {
 
 Server, in `solutions.test.ts` "owes both work items": add `expect(owed).toContain("Connect Google")` (already true) and in the two-solution describe, for `order-to-cash`, expect a title `Pick your CRM` for the slot with no sign-in page.
 
-- [ ] **Step 2: Run them**
+- [x] **Step 2: Run them**
 
 Expected: FAIL on `watch-competitors/where-sellers-read` and others.
 
-- [ ] **Step 3: Rename the labels**
+- [x] **Step 3: Rename the labels**
 
 | File | Slot | Old label | New label (slot and option) |
 | --- | --- | --- | --- |
@@ -1086,7 +1086,7 @@ Slots whose option has no `signInUrl` (`Your CRM`, `Your bank`, `Your site`, `Yo
 
 The test in Step 1 fails today on exactly eight slots: `help-desk`, `documents`, `memo-store`, `accounting` (process-vendor-invoices), `invoice-inbox`, `file-store`, `where-sellers-read`, `card-store`. The `Email` to `Gmail` rows in the table are for one word for one thing, and the test does not need them. Twelve solution files carry a single-option slot with a sign-in page, so the test reads all twelve; `grow-organic-traffic`, `keep-documentation-up-to-date`, `turn-visitors-into-customers` and `run-a-youtube-channel` already pass.
 
-- [ ] **Step 4: The title follows the kind of slot**
+- [x] **Step 4: The title follows the kind of slot**
 
 In `solutions.ts` `startingWork`, the connections loop:
 ```ts
@@ -1097,7 +1097,7 @@ In `solutions.ts` `startingWork`, the connections loop:
       items.push({ item: { title, description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`, ... }, connection, ownerRole: null });
 ```
 
-- [ ] **Step 5: Run, typecheck, commit**
+- [x] **Step 5: Run, typecheck, commit**
 
 Run: `cd packages/shared && pnpm vitest run src/solutions` and `cd apps/server && pnpm vitest run src/services/solutions.test.ts`.
 
@@ -1115,15 +1115,15 @@ Added during execution. The spec reviewer found the gap on 2026-10-30. After Tas
 - Modify: `apps/server/src/repos/access-requests.ts` (add `findPendingByCase`)
 - Test: `apps/server/src/routes/case-answer.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create an access request through the service with `caseId` set to a `do` item (see how `access-requests.test.ts` creates one). Answer the item with `{ declined: true }`. Expect `GET /api/v1/companies/{companyId}/access-requests` to show that request with `status: "declined"`, `decidedByKind: "user"`. A decline on an item with no access request still works.
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
-In `access-requests.ts` repo: `findPendingByCase(db, companyId, caseId)` returns the pending row whose `case_id` is the case, or null. In `pipelines.ts` `answer`, on the decline branch and inside the same transaction, after `resolveCaseWithin`: look the request up, and if found call `updateAccessRequest(tx, row.id, { status: "declined", connectionId: null, decidedByKind, decidedById, decidedAt })`. Use the repo directly from `pipelines.ts`; the access-request service already depends on the pipeline service, so the pipeline service must not depend on it back. The comment at `access-requests.ts:421-427` ("A decline leaves the work item open") describes the other direction and stays true.
+In `access-requests.ts` repo: `findPendingByCase(db, companyId, caseId)` returns the pending row whose `case_id` is the case, or null. In `pipelines.ts` `answer`, on the decline branch and inside the same transaction, after `resolveCaseWithin`: look the request up, and if found call `updateAccessRequest(tx, row.id, { status: "declined", connectionId: null, decidedByKind, decidedById, decidedAt })`. Use the repo directly from `pipelines.ts`; the access-request service already depends on the pipeline service, so the pipeline service must not depend on it back. The other direction, a decline on the access request itself, closes the work item as "Skipped. {account} is not connected." (ca47041): a work item left open kept the function setting up for ever.
 
-- [ ] **Step 3: Run, typecheck, commit**
+- [x] **Step 3: Run, typecheck, commit**
 
 ```bash
 git add apps/server/src/services/pipelines.ts apps/server/src/repos/access-requests.ts apps/server/src/routes/case-answer.test.ts
@@ -1145,7 +1145,7 @@ Paperclip shows "Working for 2 minutes · called 13 tools" on the task and lets 
 - Modify: `apps/web/src/messages/en.json` (`workItem`)
 - Test: `apps/web/src/components/work/agent-on-it.test.tsx`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```tsx
 import { screen } from "@testing-library/react";
@@ -1173,7 +1173,7 @@ it("shows the live run of the work item's task, and a box to message the agent",
 
 Use the `taskDetail`, `run` and `agent` fixture builders in `apps/web/src/test/fixtures.ts` (open it for their names; `LiveRunBlock`'s own test shows the shapes it needs).
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 ```tsx
 "use client";
@@ -1223,7 +1223,7 @@ In `case-page.tsx`, replace the `Work` list (line ~237) with `AgentOnIt` for the
 
 `en.json` `workItem`: `"agentIsOnIt": "{agent} is on it"`, `"whatTheAgentDid": "What the agent did"`, `"anAgent": "An agent"`.
 
-- [ ] **Step 3: Run, typecheck, lint, commit**
+- [x] **Step 3: Run, typecheck, lint, commit**
 
 ```bash
 git add apps/web/src/components/work/agent-on-it.tsx apps/web/src/components/work/agent-on-it.test.tsx apps/web/src/components/work/work-item.tsx apps/web/src/components/cases/case-page.tsx apps/web/src/messages/en.json
@@ -1237,7 +1237,7 @@ git commit -m "feat(web): the work item shows the agent on it, and takes a messa
 - Modify: `apps/server/src/app.ts:521`
 - Test: `apps/server/src/routes/case-work-items.test.ts` (or `pipelines.test.ts`; whichever already files a case and links a task)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 /** A note on a work item is a comment on its work task, so the agent is woken for it. A timeline row wakes nobody. */
@@ -1256,11 +1256,11 @@ it("posts a note to the work task's thread, and queues a wake for its agent", as
 
 Read `services/tasks.ts:625` for `addComment`'s input shape (`TaskCommentCreate`) and the thread reader's name.
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 `PipelineServiceDeps.tasks` gains `addComment(companyId, taskId, input: TaskCommentCreate, actor: RequestActor, options?): Promise<TaskComment>`. In `note`: after `record(...)`, find the first `work` link (`caseTaskLinks` where `caseId`, role `work`) and, if present and `actor`, call `deps.tasks.addComment(companyId, link.taskId, { body }, actor)`. The timeline row stays; the comment is what wakes the agent.
 
-- [ ] **Step 3: Run, typecheck, commit**
+- [x] **Step 3: Run, typecheck, commit**
 
 ```bash
 git add apps/server/src/services/pipelines.ts apps/server/src/app.ts apps/server/src/routes/case-work-items.test.ts
@@ -1285,7 +1285,7 @@ Paperclip: "All agents in this organization are paused: nothing will run. Resume
 | a function is `paused` | "{function} is paused." | Open the function |
 | something waits on the person (existing `CauseBar`) | unchanged | Open the queue |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 it("says the function is still setting up, and counts what waits on the person", async () => {
@@ -1301,7 +1301,7 @@ it("says every agent is paused", async () => {
 
 `teamRoutes` needs an `agents` option (`/companies/:id/agents`), add it in `test-fixtures.ts`.
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 ```tsx
 "use client";
@@ -1352,7 +1352,7 @@ The component renders the sentence from `teams.whyNothingRuns.<key>` with `{fn}`
 "whyNothingRunsAction": { "settingUp": "Open the queue", "allPaused": "Open the agents", "paused": "Open the function", "nothingToDo": "Open the routines" }
 ```
 
-- [ ] **Step 3: Run, typecheck, lint, commit**
+- [x] **Step 3: Run, typecheck, lint, commit**
 
 ```bash
 git add apps/web/src/components/teams/why-nothing-runs.tsx apps/web/src/components/teams/team-dashboard.tsx apps/web/src/lib/team-work.ts apps/web/src/components/teams/test-fixtures.ts apps/web/src/components/teams/team-dashboard.test.tsx apps/web/src/messages/en.json
@@ -1378,7 +1378,7 @@ The four states of a setup work item, from the case view (`Case.status`, `Case.a
 | an agent is on it | `status === "open" && asks === null && tasks.some(t => t.taskStatus === "in_progress" \|\| t.taskStatus === "todo")` |
 | blocked | `status === "open" && asks === null && tasks.some(t => t.taskStatus === "blocked")` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 it("counts the four states of setup while a function is still setting up", async () => {
@@ -1399,13 +1399,13 @@ it("counts the four states of setup while a function is still setting up", async
 });
 ```
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 A pure `setupCounts(items: Case[])` in `setup-progress.tsx` returning `{ settled, waitsOnYou, agentOnIt, blocked, total }`, and the panel: a heading `teams.settingUp` with `{fn}`, a bar `settled/total`, the four counts as a row, and the sentence `teams.startsWhen` ("The team starts producing on its own as soon as everything that waits on you is settled."). Render it on the dashboard above the three counts when any function is `setting_up`, once per such function.
 
 `en.json` `teams`: `"settingUp": "Setting up {fn}"`, `"settledOf": "{settled} of {total} settled"`, `"stateSettled": "{count} settled"`, `"stateWaits": "{count, plural, one {# waits} other {# wait}} on you"`, `"stateAgent": "{count} an agent is doing now"`, `"stateBlocked": "{count} blocked"`, `"startsWhen": "The team starts producing on its own as soon as everything that waits on you is settled."`.
 
-- [ ] **Step 3: Run, typecheck, lint, commit**
+- [x] **Step 3: Run, typecheck, lint, commit**
 
 ```bash
 git add apps/web/src/components/teams/setup-progress.tsx apps/web/src/components/teams/team-dashboard.tsx apps/web/src/components/teams/team-dashboard.test.tsx apps/web/src/messages/en.json
@@ -1432,7 +1432,7 @@ The team's board, per `day-zero.html#board` and `steady-state.html#board`:
 - Modify: `apps/server/src/services/pipelines.ts:306` (the task-link join)
 - Test: `apps/server/src/routes/case-work-items.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 it("says who has each linked task, and why it is stopped", async () => {
@@ -1446,11 +1446,11 @@ it("says who has each linked task, and why it is stopped", async () => {
 });
 ```
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 `CaseTaskLink` gains `assignee: Actor.nullable()` and `blocked: z.object({ code: z.string(), params: z.record(z.string(), z.unknown()) }).nullable()`. The join at `pipelines.ts:306` selects `tasks.assigneeKind, tasks.assigneeId, tasks.blockedReasonCode, tasks.blockedReasonParams` too and maps them. Fix the web fixtures (`caseRow` tasks in `cases/test-fixtures.ts` and `teams/test-fixtures.ts`) with `assignee: null, blocked: null`.
 
-- [ ] **Step 3: Run, typecheck, commit**
+- [x] **Step 3: Run, typecheck, commit**
 
 ```bash
 git add packages/shared/src/api/cases.ts apps/server/src/services/pipelines.ts apps/server/src/routes/case-work-items.test.ts apps/web/src/components/cases/test-fixtures.ts apps/web/src/components/teams/test-fixtures.ts
@@ -1463,7 +1463,7 @@ git commit -m "feat: a work item's task link says who has it and why it stopped"
 - Create: `apps/web/src/components/teams/board-lanes.ts`
 - Test: `apps/web/src/components/teams/board-lanes.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { pipeline, stage, stageIds } from "@/components/cases/test-fixtures";
@@ -1490,7 +1490,7 @@ describe("the board's lanes", () => {
 });
 ```
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 ```ts
 import type { BusinessFunctionStatus, Case, PipelineStage } from "@hindsight-os/shared";
@@ -1574,7 +1574,7 @@ export function boardLanes(input: { status: BusinessFunctionStatus; stages: read
 }
 ```
 
-- [ ] **Step 3: Run, commit**
+- [x] **Step 3: Run, commit**
 
 ```bash
 git add apps/web/src/components/teams/board-lanes.ts apps/web/src/components/teams/board-lanes.test.ts
@@ -1588,7 +1588,7 @@ git commit -m "feat(web): the board's lanes, from the function's state"
 - Modify: `apps/web/src/messages/en.json` (`taskBoard`)
 - Test: `apps/web/src/components/teams/task-board-page.test.tsx`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Replace the column tests with:
 
@@ -1619,7 +1619,7 @@ it("moves a card to the next stage on drop, through the transition the pipeline 
 
 The transition route path: read `apps/web/src/lib/api/cases.ts` `useTransitionCase` for the exact URL and body, and add a `POST` mock route for it in the test. The `agents` route must return `Producer` for `ids.cmo` (`teamRoutes` option from Task 5.3).
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 Rewrite `Board` to call `boardLanes({ status: fn.status, stages, items: open })` and render one `Column` per lane, with lane names from `taskBoard.lane.<key>` for the setup keys and `waiting` / `no-stage`, else the stage name. `Column` takes `lane` and `onDrop(cardId, stageId)`; it accepts a drop only when `lane.stageId` is non-null and the dragged card's `item.nextStages` names it. Copy the drag handlers from `components/tasks/task-board.tsx:69-85` with the type `application/x-hos-case`. On drop call `useTransitionCase(company.id).mutate({ caseId, toStageId: stageId })`. The input is `{ caseId, toStageId, note? }` (`apps/web/src/lib/api/cases.ts:168`); `stageId` is refused by typecheck.
 
@@ -1631,7 +1631,7 @@ Keep the horizontal scroll, and add `scroll-pl-6` plus a right fade so the cut-o
 
 `en.json` `taskBoard`: `"lane": { "blocked": "Blocked", "waiting": "Waiting on you", "agent": "An agent is on it", "settled": "Settled", "no-stage": "Not started" }`, `"groupByAgent": "Group by agent"`, `"nobody": "Nobody"`.
 
-- [ ] **Step 3: Run, typecheck, lint, commit**
+- [x] **Step 3: Run, typecheck, lint, commit**
 
 ```bash
 git add apps/web/src/components/teams/task-board-page.tsx apps/web/src/components/teams/task-board-page.test.tsx apps/web/src/messages/en.json
@@ -1649,17 +1649,17 @@ git commit -m "feat(web): the Task Board draws the lanes, the faces and the stal
 
 The mock: "Daily shorts start: Producer planned the day and started nothing. The bank is over its cap. 13:17 Done". The sentence is the run's `summary` (`runs.summary`, written by the executor when the agent finishes). The state is the task's status.
 
-- [ ] **Step 1: Write the failing test (server)**
+- [x] **Step 1: Write the failing test (server)**
 
 In `routines.test.ts`, after a fire that materialises a task: set `runs.summary` on a run for that task (insert one through `ctx.services.runs` or the repo), then `GET .../routine-runs` and expect `items[0]` to match `{ taskStatus: "todo", summary: "<the summary>" }`.
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 `RoutineRun` gains `taskStatus: TaskStatus.nullable()` and `summary: z.string().nullable()`. In `routines.ts`, every select that feeds `toRun` joins `tasks.status` and a lateral/newest `runs.summary` for `tasks.id` (`select ... from runs where task_id = ? order by created_at desc limit 1`). `toRun` takes them.
 
 Web: the row's detail line is `run.summary ?? run.detail`; the right-hand state is `taskStatus` mapped through `tasks.status.<status>` (exists), else the outcome word.
 
-- [ ] **Step 3: Run, typecheck, commit**
+- [x] **Step 3: Run, typecheck, commit**
 
 ```bash
 git add packages/shared/src/api/routines.ts apps/server/src/services/routines.ts apps/server/src/routes/routines.test.ts apps/web/src/components/teams/task-board-page.tsx apps/web/src/components/teams/task-board-page.test.tsx apps/web/src/components/teams/test-fixtures.ts apps/web/src/components/routines/routine-page.test.tsx apps/web/src/components/routines/routines-page.test.tsx
@@ -1679,7 +1679,7 @@ git commit -m "feat: a routine run says what the agent did"
 
 `steady-state.html#review`: "Approve all 12 of yours". A deliverable in the queue carries a chain whose last step is a pending approval the person decides (`WaitingItem.chain`, `approvalId`). The button decides every pending one, in order, through `decideApproval` from `@/lib/api/approvals`, with a confirm dialog that names the count.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 it("approves every deliverable that waits on the person, after a confirmation that names the count", async () => {
@@ -1699,7 +1699,7 @@ it("approves every deliverable that waits on the person, after a confirmation th
 
 The builder is the local `approval()` in `apps/web/src/components/review/review-deliverable-page.test.tsx:12`; it is not exported. Copy its shape into `teams/test-fixtures.ts` as `approvalDetail()` and use it in both tests. The route is `POST /companies/{id}/approvals/{approvalId}/approve` with body `{ decisionNote }` (`apps/web/src/lib/api/approvals.ts:43`).
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 Count the pending approvals the person holds: `groups.flatMap(g => g.items).flatMap(i => i.chain).filter(s => s.status === "pending")`. Render the button only when the count is above zero. The confirm is the existing `Dialog` from `@hindsight-os/ui`.
 
@@ -1707,7 +1707,7 @@ Count the pending approvals the person holds: `groups.flatMap(g => g.items).flat
 
 `en.json` `waiting`: `"approveAll": "Approve all {count} of yours"`, `"approveAllConfirm": "Approve {count}"`, `"approveAllDetail": "Each one goes out as its agent reviewer signed it off. You can ask for a change on any of them first."`.
 
-- [ ] **Step 3: Run, typecheck, lint, commit**
+- [x] **Step 3: Run, typecheck, lint, commit**
 
 ```bash
 git add apps/web/src/components/teams/waiting-page.tsx apps/web/src/components/teams/waiting-page.test.tsx apps/web/src/messages/en.json
@@ -1723,9 +1723,9 @@ git commit -m "feat(web): approve all of yours"
 
 `steady-state.html#deliv`: chips "By views / Newest / By percent watched / Below the bar". Facts per deliverable exist (`facts.case_id`); a reading per work item is not yet on the API. Do the two that need no new data: **Newest** (default, `resolvedAt` desc) and **Oldest**. Leave "By views" and "Below the bar" to the measures work and say so in a code comment with the mock's id.
 
-- [ ] **Step 1: Test**: two chips, the order flips.
-- [ ] **Step 2: Implement**: a `sort` state and two `FilterChip`s.
-- [ ] **Step 3: Commit**: `feat(web): published work, newest first or oldest first`.
+- [x] **Step 1: Test**: two chips, the order flips.
+- [x] **Step 2: Implement**: a `sort` state and two `FilterChip`s.
+- [x] **Step 3: Commit**: `feat(web): published work, newest first or oldest first`.
 
 ### Task 7.3: Publish slots on the function page
 
@@ -1740,9 +1740,9 @@ git commit -m "feat(web): approve all of yours"
 
 `commitment_slots` (`slotAt`, `status`, `caseId`, `reason`) and `listCommitmentSlots` in `repos/business-functions.ts:181` already hold this.
 
-- [ ] **Step 1: Contract and route**: `CommitmentSlot = { id, slotAt, status, caseId, caseTitle, reason }`; the route lists the function's slots for a day in the commitment's timezone, and the totals `{ skipped, filled }` since the function started.
-- [ ] **Step 2: Component**: one strip per slot time: the clock, the state word, the title or the reason. Under it, the sentence `businessFunction.slotsSince` with the two counts. Rendered only when `fn.commitment?.kind === "clock_slot"`.
-- [ ] **Step 3: Tests, typecheck, commit**: `feat: today's publish slots on the function page`.
+- [x] **Step 1: Contract and route**: `CommitmentSlot = { id, slotAt, status, caseId, caseTitle, reason }`; the route lists the function's slots for a day in the commitment's timezone, and the totals `{ skipped, filled }` since the function started.
+- [x] **Step 2: Component**: one strip per slot time: the clock, the state word, the title or the reason. Under it, the sentence `businessFunction.slotsSince` with the two counts. Rendered only when `fn.commitment?.kind === "clock_slot"`.
+- [x] **Step 3: Tests, typecheck, commit**: `feat: today's publish slots on the function page`.
 
 ---
 
@@ -1754,7 +1754,7 @@ git commit -m "feat(web): approve all of yours"
 - Modify: 14 files under `packages/shared/src/solutions/`
 - Test: `packages/shared/src/solutions/the-twelve.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 /** A metric name alone tells a person nothing. Every REPORTS line says what the team does about it. */
@@ -1765,7 +1765,7 @@ it("says what the team does about every number it reports", () => {
 });
 ```
 
-- [ ] **Step 2: Write the sentences**
+- [x] **Step 2: Write the sentences**
 
 One per report, in the voice the Boss set for YouTube ("Agents will build a content strategy to get more views."). Drafts; the Boss reads them before they ship:
 
@@ -1797,7 +1797,7 @@ One per report, in the voice the Boss set for YouTube ("Agents will build a cont
 
 Where a report name in a file differs from this table, write the sentence for the report that is there; where a solution has a report the table does not name, write one in the same shape. The name of the report must not change.
 
-- [ ] **Step 3: Run, commit**
+- [x] **Step 3: Run, commit**
 
 ```bash
 git add packages/shared/src/solutions packages/shared/src/solutions/the-twelve.test.ts
@@ -1812,7 +1812,7 @@ git commit -m "feat: every solution says what the team does about each number"
 - Modify: `apps/web/src/messages/en.json` (`catalog`)
 - Test: `apps/web/src/components/catalog/solution-detail.test.tsx`, `catalog-page.test.tsx`
 
-- [ ] **Step 1: Tests**
+- [x] **Step 1: Tests**
 
 ```ts
 it("names the organization the team is built into, and the way back to it", async () => {
@@ -1829,11 +1829,11 @@ it("lists what setup needs from the person, by kind", async () => {
 
 (`company()` in `apps/web/src/test/fixtures.ts:145` is named "Acme Video" with slug `acme`, so the texts are "Building in Acme Video" and "Back to Acme Video".)
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 Both pages: a top bar above the breadcrumb, `text-[12px] text-muted-foreground`: `catalog.buildingIn` ("Building in {name}") and a `Link` to `/c/${slug}` with `catalog.backTo` ("Back to {name}"). The detail page's CTA line replaces `needsYou` with `catalog.setupNeeds`: `"{asks, plural, =0 {} one {1 question to answer} other {# questions to answer}}{both, select, yes { and } other {}}{connections, plural, =0 {} one {1 account to connect} other {# accounts to connect}}."` computed from `entry.startingWork.asks.length` and `tally.connections.length`.
 
-- [ ] **Step 3: Run, typecheck, lint, commit**: `feat(web): the catalog names the organization and what setup needs`.
+- [x] **Step 3: Run, typecheck, lint, commit**: `feat(web): the catalog names the organization and what setup needs`.
 
 ### Task 8.3: Search finds competitor from competitive, and a miss offers a way out
 
@@ -1843,7 +1843,7 @@ Both pages: a top bar above the breadcrumb, `text-[12px] text-muted-foreground`:
 - Modify: `apps/web/src/messages/en.json` (`catalog`)
 - Test: `apps/web/src/components/catalog/search.test.ts`, `catalog-page.test.tsx`
 
-- [ ] **Step 1: Tests**
+- [x] **Step 1: Tests**
 
 ```ts
 import { matches, stem } from "./search";
@@ -1863,7 +1863,7 @@ it("matches on any stemmed word of the name, the one line or the category", () =
 });
 ```
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 ```ts
 import type { SolutionCategory } from "@hindsight-os/shared";
@@ -1892,7 +1892,7 @@ export function matches(needle: string, item: { name: string; oneLine: string; c
 
 `catalog-page.tsx`: replace the `.includes(needle)` filter with `matches(query, item)`. The no-match state becomes a card: `catalog.nothingMatches` plus two buttons, `catalog.clearSearch` (clears the box) and `catalog.seeEvery` (clears both the box and the category).
 
-- [ ] **Step 3: Run, typecheck, lint, commit**: `feat(web): the catalog search finds the word a person meant`.
+- [x] **Step 3: Run, typecheck, lint, commit**: `feat(web): the catalog search finds the word a person meant`.
 
 ### Task 8.4: Small copy and layout defects (D6, D7, D8, D9, D13, D14, D15)
 
@@ -1900,13 +1900,13 @@ export function matches(needle: string, item: { name: string; oneLine: string; c
 
 One commit per line. Each gets a test where the file already has a test.
 
-- [ ] D6: `WaitingCard` renders `ApprovalChain` only when `item.chain.length > 0`; the "Nobody has sent this for approval" sentence goes.
-- [ ] D7: `Decide`: the placeholder is `workItem.answerPlaceholder` ("What do you want? One line is enough."); the `Do` note placeholder stays optional. `Decide`'s button is already disabled while empty; `Do`'s confirm stays enabled (a confirmation needs no words).
-- [ ] D8: after `send` succeeds, `toast.success(t("answered"))` with `"answered": "Answered. The team has it."`, then navigate.
-- [ ] D9: `WorkItem`'s one-column width becomes `max-w-[960px]`; the `Decide` screen gains the right column from `day-zero.html#ask` ("How this got here": the work item's events, and "What your answer starts": `ask.options`' detail, from `useCaseEvents`).
-- [ ] D13: `WaitingCard`: the article is `relative`, the title link gets `after:absolute after:inset-0`.
-- [ ] D14: `team-rail.tsx`: the team row gets `title={work.team.name}`; the function rows drop the team's words when the function name starts with them (`fn.name.startsWith(work.team.name) ? fn.name.slice(work.team.name.length).trim() || fn.name : fn.name`).
-- [ ] D15: the page title for `cases/[id]` becomes `workItem.title` ("Work item"); the route segment stays.
+- [x] D6: `WaitingCard` renders `ApprovalChain` only when `item.chain.length > 0`; the "Nobody has sent this for approval" sentence goes.
+- [x] D7: `Decide`: the placeholder is `workItem.answerPlaceholder` ("What do you want? One line is enough."); the `Do` note placeholder stays optional. `Decide`'s button is already disabled while empty; `Do`'s confirm stays enabled (a confirmation needs no words).
+- [x] D8: after `send` succeeds, `toast.success(t("answered"))` with `"answered": "Answered. The team has it."`, then navigate.
+- [x] D9: `WorkItem`'s one-column width becomes `max-w-[960px]`; the `Decide` screen gains the right column from `day-zero.html#ask` ("How this got here": the work item's events, and "What your answer starts": `ask.options`' detail, from `useCaseEvents`).
+- [x] D13: `WaitingCard`: the article is `relative`, the title link gets `after:absolute after:inset-0`.
+- [x] D14: `team-rail.tsx`: the team row gets `title={work.team.name}`; the function rows drop the team's words when the function name starts with them (`fn.name.startsWith(work.team.name) ? fn.name.slice(work.team.name.length).trim() || fn.name : fn.name`).
+- [x] D15: the page title for `cases/[id]` becomes `workItem.title` ("Work item"); the route segment stays.
 
 ```bash
 git commit -m "fix(web): the small things the walk found"
