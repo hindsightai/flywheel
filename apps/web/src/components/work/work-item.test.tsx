@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Case, CaseAsk } from "@hindsight-os/shared";
@@ -64,8 +64,17 @@ const decideAsk: Extract<CaseAsk, { verb: "decide" }> = {
   options: [{ key: "research-it", label: "Research it for me", detail: "The Researcher reads comparable channels and comes back with three directions." }],
 };
 
+/** Two events, served newest first. The screen reads them oldest first, as a trail. */
+const events = [
+  { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eb202", kind: "claimed", data: {}, actor: null, createdAt: "2026-10-29T09:12:00.000Z" },
+  { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eb201", kind: "created", data: {}, actor: null, createdAt: "2026-10-28T09:10:00.000Z" },
+];
+
 const render = (subject: Case = work, asked: CaseAsk = ask) => {
-  const calls = mockFetch([{ method: "POST", path: `${base}/cases/${caseId}/answer`, status: 200, body: skipped }]);
+  const calls = mockFetch([
+    { method: "POST", path: `${base}/cases/${caseId}/answer`, status: 200, body: skipped },
+    { path: `${base}/cases/${caseId}/events`, body: { items: events } },
+  ]);
   return { calls, ...renderWithProviders(<WorkItem work={subject} ask={asked} />, { company: company() }) };
 };
 
@@ -79,6 +88,21 @@ describe("WorkItem, a question the person answers", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Your answer"), "Business stories");
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  /** D9: the right column of `day-zero.html#ask`. The trail, oldest first, and what the answer starts. */
+  it("says how the question got here and what the answer starts", async () => {
+    render({ ...work, title: "What should this channel be about?", asks: decideAsk }, decideAsk);
+    const trail = await screen.findByRole("list", { name: "How this got here" });
+    expect(within(trail).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("Filed"), expect.stringContaining("Taken")]);
+    const starts = screen.getByRole("list", { name: "What your answer starts" });
+    expect(within(starts).getByText("The Researcher reads comparable channels and comes back with three directions.")).toBeInTheDocument();
+  });
+
+  it("leaves out what the answer starts when no option says", () => {
+    const bare: Extract<CaseAsk, { verb: "decide" }> = { verb: "decide", options: [{ key: "devrel", label: "Give the slot to DevRel", detail: "" }] };
+    render({ ...work, asks: bare }, bare);
+    expect(screen.queryByRole("list", { name: "What your answer starts" })).toBeNull();
   });
 });
 

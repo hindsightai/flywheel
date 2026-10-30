@@ -3727,6 +3727,8 @@
     "keepFailed": "The login could not be saved. Try the button again.",
     "doneNoNote": "Done.",
     "answered": "Answered. The team has it.",
+    "howThisGotHere": "How this got here",
+    "whatYourAnswerStarts": "What your answer starts",
     "backToQueue": "Back to the queue",
     "carryOnWithoutIt": "Carry on without it",
     "carryOnDetail": "The team carries on and tells you what it could not do without this.",

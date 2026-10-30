@@ -7,7 +7,8 @@ import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Card, CardContent, Textarea } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
-import { useAnswerCase } from "@/lib/api/cases";
+import { useAnswerCase, useCaseEvents } from "@/lib/api/cases";
+import { formatDateTime } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { askKind } from "@/lib/work-item";
@@ -43,8 +44,8 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
   const workTask = work.tasks.find((link) => link.role === "work") ?? null;
 
   return (
-    // `day-zero.html#connect` is two columns, and so is a conversation. The one-column reading width is for a bare ask.
-    <PageContainer className={kind === "connect" || workTask ? "max-w-[1120px] xl:max-w-[1120px] 2xl:max-w-[1120px]" : "max-w-[760px] xl:max-w-[760px] 2xl:max-w-[760px]"}>
+    // `day-zero.html#connect` is two columns, and so is a conversation. The narrower width is for a bare ask.
+    <PageContainer className={kind === "connect" || workTask ? "max-w-[1120px] xl:max-w-[1120px] 2xl:max-w-[1120px]" : "max-w-[960px] xl:max-w-[960px] 2xl:max-w-[960px]"}>
       {/* The sticky breadcrumb bar. It pulls itself out of the container's padding, so nothing may wrap it. */}
       <PageHeader title={work.title} />
 
@@ -75,7 +76,7 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
           </CardContent>
         </Card>
       ) : ask.verb === "decide" ? (
-        <Decide ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
+        <Decide work={work} ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
       ) : kind === "connect" ? (
         <ConnectWorkItem work={work} ask={ask} send={send} pending={answer.isPending} />
       ) : (
@@ -86,45 +87,107 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
   );
 }
 
-/** The question, a text box and a send button. The options below it are the help, not the answer. */
-function Decide({ ask, note, setNote, send, pending, t }: { ask: Extract<CaseAsk, { verb: "decide" }>; note: string; setNote: (v: string) => void; send: Send; pending: boolean; t: T }) {
+/**
+ * The question, a text box and a send button. The options below it are the help, and the answer is the box.
+ *
+ * `day-zero.html#ask` is two columns. The right one says how the question got here and what the answer starts,
+ * so the person reads the stakes beside the box.
+ */
+function Decide({ work, ask, note, setNote, send, pending, t }: { work: Case; ask: Extract<CaseAsk, { verb: "decide" }>; note: string; setNote: (v: string) => void; send: Send; pending: boolean; t: T }) {
+  const starts = ask.options.filter((option) => option.detail);
   return (
-    <>
-      <Card>
-        <CardContent className="flex flex-col gap-3 p-[21px]">
-          <label htmlFor="work-item-answer" className="text-[13px] font-medium text-foreground">
-            {t("yourAnswer")}
-          </label>
-          <Textarea id="work-item-answer" value={note} onChange={(event) => setNote(event.target.value)} rows={4} placeholder={t("answerPlaceholder")} />
-          <div className="flex justify-end">
-            <Button variant="gradient" disabled={note.trim().length === 0 || pending} onClick={() => send({ note: note.trim() })}>
-              {pending ? t("sending") : t("send")}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="flex flex-col gap-6">
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-[21px]">
+            <label htmlFor="work-item-answer" className="text-[13px] font-medium text-foreground">
+              {t("yourAnswer")}
+            </label>
+            <Textarea id="work-item-answer" value={note} onChange={(event) => setNote(event.target.value)} rows={4} placeholder={t("answerPlaceholder")} />
+            <div className="flex justify-end">
+              <Button variant="gradient" disabled={note.trim().length === 0 || pending} onClick={() => send({ note: note.trim() })}>
+                {pending ? t("sending") : t("send")}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
-      {/* The team has researched nothing and guessed nothing. These are the ways to be helped, if the person wants one. */}
-      <section className="flex flex-col gap-2">
-        <h2 className="text-[13px] font-semibold text-foreground">{t("notSure")}</h2>
-        <p className="text-[12px] text-muted-foreground">{t("nothingResearched")}</p>
-        <ul className="flex flex-col gap-2">
-          {ask.options.map((option) => (
-            <li key={option.key}>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => send({ optionKey: option.key, ...(note.trim() ? { note: note.trim() } : {}) })}
-                className="w-full rounded-lg border border-border bg-card p-4 text-left transition-colors hover:border-foreground/30 disabled:opacity-60"
-              >
-                <div className="text-[13px] font-medium text-foreground">{option.label}</div>
-                {option.detail ? <p className="mt-1 text-[12px] text-muted-foreground">{option.detail}</p> : null}
-              </button>
+        {/* The team has researched nothing and guessed nothing. These are the ways to be helped, if the person wants one. */}
+        <section className="flex flex-col gap-2">
+          <h2 className="text-[13px] font-semibold text-foreground">{t("notSure")}</h2>
+          <p className="text-[12px] text-muted-foreground">{t("nothingResearched")}</p>
+          <ul className="flex flex-col gap-2">
+            {ask.options.map((option) => (
+              <li key={option.key}>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => send({ optionKey: option.key, ...(note.trim() ? { note: note.trim() } : {}) })}
+                  className="w-full rounded-lg border border-border bg-card p-4 text-left transition-colors hover:border-foreground/30 disabled:opacity-60"
+                >
+                  <div className="text-[13px] font-medium text-foreground">{option.label}</div>
+                  {option.detail ? <p className="mt-1 text-[12px] text-muted-foreground">{option.detail}</p> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <aside className="flex flex-col gap-4">
+        <HowThisGotHere work={work} t={t} />
+        {starts.length > 0 ? (
+          <Card>
+            <CardContent className="flex flex-col gap-3 p-[21px]">
+              <h2 id="what-your-answer-starts" className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                {t("whatYourAnswerStarts")}
+              </h2>
+              <ul aria-labelledby="what-your-answer-starts" className="flex flex-col gap-2">
+                {starts.map((option) => (
+                  <li key={option.key} className="flex items-start gap-2 text-[12.5px] text-foreground">
+                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
+                    {option.detail}
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : null}
+      </aside>
+    </div>
+  );
+}
+
+/** The work item's events, oldest first, each as one line with its time. The same sentences the case page uses. */
+function HowThisGotHere({ work, t }: { work: Case; t: T }) {
+  const organization = useCompany();
+  const tc = useTranslations("cases");
+  const events = useCaseEvents(organization.id, work.id);
+  const trail = [...(events.data?.items ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (trail.length === 0) return null;
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3 p-[21px]">
+        <h2 id="how-this-got-here" className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          {t("howThisGotHere")}
+        </h2>
+        <ol aria-labelledby="how-this-got-here" className="flex flex-col gap-2">
+          {trail.map((event) => (
+            <li key={event.id} className="flex flex-col gap-0.5 text-[12.5px]">
+              <span className="text-foreground">
+                {event.kind === "transitioned"
+                  ? tc("event.transitioned", { fromStage: String(event.data.fromStage ?? ""), toStage: String(event.data.toStage ?? "") })
+                  : event.kind === "blocked" || event.kind === "unblocked"
+                    ? tc(`event.${event.kind}`, { cause: String(event.data.cause ?? "") })
+                    : tc(`event.${event.kind}`)}
+                {event.kind === "note" ? <span className="text-muted-foreground"> {String(event.data.body ?? "")}</span> : null}
+              </span>
+              <span className="text-[11.5px] text-muted-foreground">{formatDateTime(event.createdAt)}</span>
             </li>
           ))}
-        </ul>
-      </section>
-    </>
+        </ol>
+      </CardContent>
+    </Card>
   );
 }
 
