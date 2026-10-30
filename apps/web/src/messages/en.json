@@ -877,6 +877,8 @@
     }
   },
   "task": {
+    "handedOver": "{agent} handed over",
+    "handedOverBySomeone": "Handed over",
     "editTitle": "Edit title",
     "saveTitle": "Save title",
     "cancel": "Cancel",

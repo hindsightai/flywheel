@@ -16,6 +16,7 @@ const routes = (runs: ReturnType<typeof liveRun>[]): MockRoute[] => [
   { path: `${base}/agents`, body: { items: [agent({ name: "Watcher" })] } },
   { path: `${base}/projects`, body: { items: [] } },
   { path: api("/me"), body: me() },
+  { path: new RegExp(`${base}/artifacts\\?taskId=${taskId}$`), body: { items: [], groups: [], total: 0 } },
 ];
 
 describe("AgentOnIt", () => {

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Run, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
+import type { Artifact, Run, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,6 +24,7 @@ import {
   RunStatusGlyph,
   Textarea,
 } from "@hindsight-os/ui";
+import { useArtifacts } from "@/lib/api/artifacts";
 import { useMe } from "@/lib/api/me";
 import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteComment, usePatchComment, usePatchTask, useReactToComment, useThread } from "@/lib/api/tasks";
@@ -36,11 +37,12 @@ import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { LiveRunBlock, useElapsed } from "@/components/runs/live-run-block";
+import { ArtifactEntry } from "@/components/tasks/artifact-entry";
 import { CommentComposer } from "@/components/tasks/comment-composer";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 
-type Entry = { at: string; item: ThreadItem } | { at: string; run: Run };
+type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; artifact: Artifact };
 
 /** When a thread item happened. An interaction is timed by the moment the agent asked. */
 function threadItemAt(item: ThreadItem): string {
@@ -49,13 +51,14 @@ function threadItemAt(item: ThreadItem): string {
   return item.interaction.createdAt;
 }
 
-/** Runs slot into the thread at their creation time; the `run_started`/`run_finished` rows are dropped because the block carries the same facts. */
-export function mergeRuns(items: ThreadItem[], runs: Run[]): Entry[] {
+/** Runs and handed-over documents slot into the thread at their creation time; the `run_started`/`run_finished` rows are dropped because the block carries the same facts. */
+export function mergeEntries(items: ThreadItem[], runs: Run[], artifacts: Artifact[]): Entry[] {
   const shown = new Set(runs.map((run) => run.id));
   const entries: Entry[] = items
     .filter((item) => item.type !== "activity" || !((item.activity.kind === "run_started" || item.activity.kind === "run_finished") && shown.has(String(item.activity.data.runId ?? ""))))
     .map((item) => ({ at: threadItemAt(item), item }));
   for (const run of runs) entries.push({ at: run.createdAt, run });
+  for (const artifact of artifacts) entries.push({ at: artifact.createdAt, artifact });
   return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
@@ -107,6 +110,7 @@ export function TaskConversation({ companyId, task, slug }: { companyId: string;
   const t = useTranslations("task");
   const thread = useThread(companyId, task.id);
   const runs = useTaskRuns(companyId, task.id);
+  const artifacts = useArtifacts(companyId, { taskId: task.id });
   const me = useMe();
   const projectKeys = useProjectKeys(companyId);
   const label = useActorLabel(companyId);
@@ -116,7 +120,7 @@ export function TaskConversation({ companyId, task, slug }: { companyId: string;
   if (thread.isPending) return <CardSkeleton className="h-40" />;
   if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
   const runItems = runs.data?.items ?? [];
-  const entries = mergeRuns(thread.data.items, runItems);
+  const entries = mergeEntries(thread.data.items, runItems, artifacts.data?.items ?? []);
   const liveRun = runItems.some((run) => isLiveStatus(run.status));
   const own = (comment: TaskComment) => comment.author?.kind === "user" && comment.author.id === me.data?.user.id;
   const assigneeName = task.assignee ? label(task.assignee) : null;
@@ -132,6 +136,10 @@ export function TaskConversation({ companyId, task, slug }: { companyId: string;
             "run" in entry ? (
               <li key={`run-${entry.run.id}`}>
                 <RunEntry run={entry.run} task={task} companyId={companyId} />
+              </li>
+            ) : "artifact" in entry ? (
+              <li key={`artifact-${entry.artifact.id}`}>
+                <ArtifactEntry artifact={entry.artifact} slug={slug} />
               </li>
             ) : entry.item.type === "comment" ? (
               <li key={`comment-${entry.item.comment.id}`}>

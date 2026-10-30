@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { agent, api, blocked, cmo, comment, company, ids, liveRun, me, project, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
+import { agent, api, artifact, blocked, cmo, comment, company, ids, liveRun, me, project, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -35,6 +35,7 @@ const shared = (): MockRoute[] => [
   { path: api("/me"), body: me() },
   { method: "PUT", path: `${base}/tasks/${ids.task1}/read`, status: 204 },
   { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [], nextCursor: null } },
+  { path: new RegExp(`${base}/artifacts\\?taskId=${ids.task1}$`), body: { items: [], groups: [], total: 0 } },
 ];
 
 const open = () => renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
@@ -70,6 +71,20 @@ describe("TaskPage", () => {
     expect(row(rows, 2)).toHaveTextContent("changed the assignee");
     expect(row(rows, 2)).toHaveTextContent("Unassigned");
     expect(row(rows, 2)).toHaveTextContent("Wren Ito");
+  });
+
+  /** The cards an agent hands over sat behind an icon nobody sees. They belong in the thread, where they happened. */
+  it("draws a handed-over document in the thread", async () => {
+    const handed = artifact({ title: "Battlecard: Mem0", kind: "document", documentId: ids.document });
+    mockFetch([
+      { path: new RegExp(`${base}/artifacts\\?taskId=${ids.task1}$`), body: { items: [handed], groups: [], total: 1 } },
+      ...shared(),
+      ...liveTask(),
+    ]);
+    open();
+    const link = await screen.findByRole("link", { name: "Battlecard: Mem0" });
+    expect(link).toHaveAttribute("href", expect.stringContaining(`document=${ids.document}`));
+    expect(link.closest("li")).toHaveTextContent("Wren Ito handed over");
   });
 
   it("posts a comment and clears the composer", async () => {
