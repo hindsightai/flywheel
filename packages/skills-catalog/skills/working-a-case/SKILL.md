@@ -16,7 +16,9 @@ Six tools work a case, and this skill teaches nothing else.
 
 Some work is a type your function sends out. Your prompt names each such type, its id, its fields and your function's id. When you finish one piece of that work, file it with `file_case`. Give the function id, the type id and every required field.
 
-A document you wrote is not a case. Nobody outside the team sees a document until a case of the type carries it out. File one case per finished piece. File it once: read what your function already holds before you file.
+A document you wrote is not a case. Nobody outside the team sees a document until a case of the type carries it out. Put the whole deliverable in the case description, as the reader receives it. The person approves what the description says. A note about the work is not a deliverable.
+
+File one case per finished piece. File it once: read what your function already holds before you file. A check that found no change files nothing. Say so on your task.
 
 ## Picking it up
 
