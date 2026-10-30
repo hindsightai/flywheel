@@ -188,14 +188,20 @@ describe("the twelve solutions", () => {
     }
   });
 
+  it("watch-competitors makes the first card for each competitor on day one", () => {
+    const entry = findSolution("watch-competitors")!;
+    expect(entry.startingWork.begins.map((begin) => begin.key)).toEqual(["read-the-competitor-pages", "write-the-first-cards"]);
+    expect(entry.firstOutputWithin).toBe("the same day");
+  });
+
   it("each ask a person at least one question, and one of them blocks everything", () => {
     for (const solution of twelve()) {
       const { asks, connections, begins } = solution.startingWork;
       expect(asks.length, solution.key).toBeGreaterThan(0);
       expect(asks.filter((ask) => ask.blocks).length, solution.key).toBe(1);
       expect(connections.length, solution.key).toBeGreaterThan(0);
-      // One piece of work that needs nobody's answer, so the team has something to do on day one.
-      expect(begins.length, solution.key).toBe(1);
+      // Work that needs nobody's answer, so the team has something to do on day one.
+      expect(begins.length, solution.key).toBeGreaterThan(0);
     }
   });
 

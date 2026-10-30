@@ -519,7 +519,7 @@ const TWELVE: [key: string, left: { agents: number; routines: number; cases: num
   ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, stops: 4, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
   ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
   ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, stops: 3, stages: 6, types: 2 }],
 ];
 

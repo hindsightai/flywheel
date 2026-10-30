@@ -36,6 +36,7 @@ const definition: SolutionInput = {
     icon: "eye",
     variables: ["function_name", "team_name", "competitors"],
   },
+  firstOutputWithin: "the same day",
   tracks: {
     key: "battlecard",
     label: "Battlecard",
@@ -247,7 +248,14 @@ const definition: SolutionInput = {
         key: "read-the-competitor-pages",
         title: "Read each competitor's pages as they are today",
         ownerRole: "watcher",
-        instruction: "Read the product, pricing and customer pages of each competitor and write down what each says today. The first card for each competitor starts from this, and the next change is read against it.",
+        instruction: "Read \"What the person told the team\" for the competitors. Then read the product, pricing and customer pages of each competitor and write down what each says today. The first card for each competitor starts from this, and the next change is read against it.",
+      },
+      {
+        key: "write-the-first-cards",
+        title: "Write the first card for each competitor",
+        ownerRole: "writer",
+        instruction:
+          "Read \"What the person told the team\" for the competitors and for what a seller may say. Read the Watcher's baseline when it exists. Write one card per competitor: who they are, where they are strong, where we win, the objections a seller will hear, and their pricing posture. Every claim carries the page and the date you read it. Hand each card over when it is done and ask the Analyst to review it.",
       },
     ],
   },
