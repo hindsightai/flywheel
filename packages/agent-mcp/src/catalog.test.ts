@@ -49,6 +49,19 @@ describe("tool catalog", () => {
     expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/decisions", body: undefined }]);
   });
 
+  /** The prompt names the team's documents as pipeline-owned. A tool that refused the kind sent the Watcher to block_task. */
+  it("upsert_document writes a pipeline document when the agent names the pipeline", async () => {
+    const upsert = CATALOG.find((t) => t.name === "upsert_document")!;
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof upsert.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
+  });
+
   it("keeps the generic request last", () => {
     expect(liveTools()).toHaveLength(CATALOG.length);
     expect(liveTools().at(-1)?.name).toBe("api_request");
