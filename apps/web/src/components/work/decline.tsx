@@ -2,19 +2,29 @@
 
 import { useState } from "react";
 import type { useTranslations } from "next-intl";
+import type { CaseAnswerInput } from "@hindsight-os/shared";
 import { Button, Textarea } from "@hindsight-os/ui";
 
 /** What a work item screen sends to the answer route. */
-export type Send = (body: { optionKey?: string; confirmed?: boolean; declined?: boolean; note?: string }) => void;
+export type Send = (body: CaseAnswerInput) => void;
 export type T = ReturnType<typeof useTranslations<"workItem">>;
 
-/** The person will not do it. The team carries on and says what it could not do. */
-export function Decline({ send, pending, t }: { send: Send; pending: boolean; t: T }) {
+/**
+ * The person will not do it. The team carries on and says what it could not do.
+ *
+ * `initialWhy` is the note the person typed on the job before they chose to skip it. It fills the reason the
+ * first time the box opens, so the words are not lost.
+ */
+export function Decline({ send, pending, t, initialWhy = "" }: { send: Send; pending: boolean; t: T; initialWhy?: string }) {
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useState("");
+  const show = () => {
+    if (why === "") setWhy(initialWhy);
+    setOpen(true);
+  };
   if (!open) {
     return (
-      <Button variant="ghost" className="w-fit text-muted-foreground" onClick={() => setOpen(true)}>
+      <Button variant="ghost" className="w-fit text-muted-foreground" onClick={show}>
         {t("carryOnWithoutIt")}
       </Button>
     );

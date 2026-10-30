@@ -69,7 +69,7 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
       ) : ask.verb === "decide" ? (
         <Decide ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
       ) : kind === "connect" ? (
-        <ConnectWorkItem work={work} ask={ask} />
+        <ConnectWorkItem work={work} ask={ask} send={send} pending={answer.isPending} />
       ) : (
         <Do ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
       )}
@@ -139,7 +139,7 @@ function Do({ ask, note, setNote, send, pending, t }: { ask: Extract<CaseAsk, { 
           </div>
         </CardContent>
       </Card>
-      <Decline send={send} pending={pending} t={t} />
+      <Decline send={send} pending={pending} t={t} initialWhy={note.trim()} />
     </>
   );
 }

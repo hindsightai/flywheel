@@ -6,15 +6,13 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { connectorIdentity, type AccessRequest, type Case, type CaseAsk } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
-import { useRouter } from "@/i18n/navigation";
 import { useAccessRequests, useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { useSaveBrowserLogin } from "@/lib/api/browser-identities";
 import { useBrowserPage } from "@/lib/api/browsers";
-import { useAnswerCase } from "@/lib/api/cases";
 import { useConnectorDefinitions } from "@/lib/api/connectors";
 import { useCompany } from "@/components/company-context";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
-import { Decline, type Send } from "@/components/work/decline";
+import { Decline, type Send, type T } from "@/components/work/decline";
 
 /**
  * Connect an account.
@@ -27,15 +25,11 @@ import { Decline, type Send } from "@/components/work/decline";
  * "I signed in" was a button behind a sheet nobody opens. Now the live view is here, the page is read every few
  * seconds, and the product sees the sign-in land by itself.
  */
-export function ConnectWorkItem({ work, ask }: { work: Case; ask: Extract<CaseAsk, { verb: "do" }> }) {
+export function ConnectWorkItem({ work, ask, send, pending }: { work: Case; ask: Extract<CaseAsk, { verb: "do" }>; send: Send; pending: boolean }) {
   const t = useTranslations("workItem");
   const organization = useCompany();
-  const router = useRouter();
   const requests = useAccessRequests(organization.id);
   const signIn = useSignInForAccessRequest(organization.id);
-  // The decline goes through the same answer route as a confirmation. The queue is where the person lands after it.
-  const answer = useAnswerCase(organization.id);
-  const send: Send = (body) => answer.mutate({ caseId: work.id, body }, { onSuccess: () => router.push(`/c/${organization.slug}/waiting`) });
   // P2.5 links the ask to this work item, so the button needs no id from the screen.
   const request: AccessRequest | null = requests.data?.items.find((item) => item.caseId === work.id && item.status === "pending") ?? null;
   const alternatives = useConnectorDefinitions(organization.id, request ? [request.account] : []);
@@ -99,7 +93,7 @@ export function ConnectWorkItem({ work, ask }: { work: Case; ask: Extract<CaseAs
         ) : null}
 
         {/* The person who does not use this account can still finish setup. A kept login leaves nothing to decline. */}
-        {request || !open ? <Decline send={send} pending={answer.isPending} t={t} /> : null}
+        {request || !open ? <Decline send={send} pending={pending} t={t} /> : null}
       </div>
 
       <div className="flex flex-col gap-3">
@@ -150,7 +144,7 @@ function LiveSignIn({
   /** The saved login the sign-in opened. The state goes back into this one, not a new one the person must name. */
   identityId: string;
   account: string;
-  t: ReturnType<typeof useTranslations<"workItem">>;
+  t: T;
 }) {
   const page = useBrowserPage(companyId, taskId, browserId);
   const save = useSaveBrowserLogin(companyId, taskId);

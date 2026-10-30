@@ -13,6 +13,7 @@ import {
   Pipeline,
   PipelineHealth,
   PipelineList,
+  type CaseAnswerInput,
   type CaseBlockerCreate,
   type CaseCreate,
   type CasePatch,
@@ -217,7 +218,7 @@ export function useRerunStage(companyId: string) {
  * sends the confirmation.
  */
 export function useAnswerCase(companyId: string) {
-  return useCaseWrite(companyId, ({ caseId, body }: { caseId: string; body: { optionKey?: string; confirmed?: boolean; declined?: boolean; note?: string } }) =>
+  return useCaseWrite(companyId, ({ caseId, body }: { caseId: string; body: CaseAnswerInput }) =>
     apiFetch(`/companies/${companyId}/cases/${caseId}/answer`, { method: "POST", body, schema: Case }),
   );
 }
