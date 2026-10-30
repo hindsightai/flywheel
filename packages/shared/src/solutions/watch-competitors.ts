@@ -255,7 +255,7 @@ const definition: SolutionInput = {
         title: "Write the first card for each competitor",
         ownerRole: "writer",
         instruction:
-          "Read \"What the person told the team\" for the competitors and for what a seller may say. Read the Watcher's baseline when it exists. Write one card per competitor: who they are, where they are strong, where we win, the objections a seller will hear, and their pricing posture. Every claim carries the page and the date you read it. Hand each card over when it is done and ask the Analyst to review it.",
+          "Read \"What the person told the team\" for the competitors and for what a seller may say. Read the Watcher's baseline when it exists. Write one card per competitor. Say who they are, where they are strong and where we win. Name the objections a seller will hear and their pricing posture. Every claim carries the page and the date you read it. Hand each card over when it is done and ask the Analyst to review it.",
       },
     ],
   },
