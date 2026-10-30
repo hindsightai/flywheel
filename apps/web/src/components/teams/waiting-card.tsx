@@ -53,11 +53,12 @@ export function WaitingCard({
   const href = waitingHref(slug, item, reviewable);
 
   return (
-    <article data-testid="waiting-card" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+    // The title link covers the card, so the whole card opens the item. The title alone was a small target.
+    <article data-testid="waiting-card" className="relative flex flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/30">
       {reviewable ? <DeliverableMedia artifact={artifact} autoPlayable={false} className="aspect-video" /> : null}
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 text-[13px] font-medium text-foreground">
-          <Link href={href} className="hover:underline">
+          <Link href={href} className="after:absolute after:inset-0 hover:underline">
             {item.case.title}
           </Link>
         </h3>

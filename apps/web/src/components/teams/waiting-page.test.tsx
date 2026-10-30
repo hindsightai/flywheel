@@ -59,6 +59,15 @@ describe("WaitingPage", () => {
     expect(within(cards[1]!).getByRole("link", { name: /2 November/ })).toHaveAttribute("href", "/c/acme/cases/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f91");
   });
 
+  /** D13: the whole card is the link. The title alone was a small target on a card that looked pressable. */
+  it("makes the whole card the link", async () => {
+    mockFetch(routes({ groups: [waitingGroup({ items: [waitingItem(), decision] })] }));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const cards = await screen.findAllByTestId("waiting-card");
+    expect(cards[1]).toHaveClass("relative");
+    expect(within(cards[1]!).getByRole("link", { name: /2 November/ })).toHaveClass("after:absolute", "after:inset-0");
+  });
+
   it("filters by business function", async () => {
     mockFetch(
       routes({
