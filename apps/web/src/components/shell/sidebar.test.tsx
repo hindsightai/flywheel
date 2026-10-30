@@ -5,7 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { businessFunction, sreFunction, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { businessFunction, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -162,6 +162,25 @@ describe("Sidebar", () => {
     expect(within(nav).queryByRole("link", { name: "Video Production Shorts" })).toBeNull();
     expect(within(nav).getByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Video Production" })).toHaveAttribute("title", "Video Production");
+  });
+
+  /** The team's words end at a space. Team "Video" over "Videos weekly" once rendered "s weekly". */
+  it("drops only a whole word of the team's name from a function row", async () => {
+    mockFetch([
+      ...routes().filter((route) => !route.path.toString().includes("/teams") && !route.path.toString().includes("/business-functions")),
+      ...teamRoutes({ teams: [team({ name: "Video" })], functions: [businessFunction({ name: "Videos weekly" })] }).filter(
+        (route) => route.path.toString().includes("/teams") || route.path.toString().includes("/business-functions"),
+      ),
+    ]);
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(nav).findByRole("link", { name: "Videos weekly" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "s weekly" })).toBeNull();
   });
 
   it("opens the palette from Search and the task dialog from New task", async () => {

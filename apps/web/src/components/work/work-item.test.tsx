@@ -113,6 +113,10 @@ describe("WorkItem, a job the person did", () => {
     await userEvent.click(screen.getByRole("button", { name: "I verified it" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Answered. The team has it."));
     expect(useRouter().push).toHaveBeenCalledWith("/c/acme/waiting");
+    // The toast goes first. After the push the screen is gone, and a toast raised then has no screen to land on.
+    const success = toast.success as jest.Mock;
+    const push = useRouter().push as jest.Mock;
+    expect(success.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]!);
   });
 });
 

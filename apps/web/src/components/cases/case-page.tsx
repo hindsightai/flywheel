@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Case } from "@hindsight-os/shared";
+import type { Case, CaseEvent } from "@hindsight-os/shared";
 import { Badge, Button, Card, CardContent, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -28,6 +28,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { AgentOnIt } from "@/components/work/agent-on-it";
 import { WorkItem } from "@/components/work/work-item";
+import { EventSentence } from "@/components/cases/event-sentence";
 import { Disclosure } from "@/components/disclosure";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
@@ -273,7 +274,7 @@ function TaskLinks({ links }: { links: Case["tasks"] }) {
   );
 }
 
-function Timeline({ caseId, events }: { caseId: string; events: { id: string; kind: string; data: Record<string, unknown>; createdAt: string }[] }) {
+function Timeline({ caseId, events }: { caseId: string; events: CaseEvent[] }) {
   const company = useCompany();
   const t = useTranslations("cases");
   const note = useNoteOnCase(company.id);
@@ -286,12 +287,7 @@ function Timeline({ caseId, events }: { caseId: string; events: { id: string; ki
           {events.map((event) => (
             <li key={event.id} className="flex flex-wrap items-center gap-3 text-[12px]">
               <span className="text-foreground">
-                {/* Each event renders as a sentence from its own data, which is why the data is on the row. */}
-                {event.kind === "transitioned"
-                  ? t("event.transitioned", { fromStage: String(event.data.fromStage ?? ""), toStage: String(event.data.toStage ?? "") })
-                  : event.kind === "blocked" || event.kind === "unblocked"
-                    ? t(`event.${event.kind}`, { cause: String(event.data.cause ?? "") })
-                    : t(`event.${event.kind}`)}
+                <EventSentence event={event} />
               </span>
               {event.kind === "note" ? <span className="text-muted-foreground">{String(event.data.body ?? "")}</span> : null}
               <div className="flex-1" />

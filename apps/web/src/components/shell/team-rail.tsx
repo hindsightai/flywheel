@@ -95,7 +95,9 @@ function TeamBlock({ slug, work, pathname }: { slug: string; work: TeamWork; pat
         {work.functions.map((fn) => {
           const href = functionHref(slug, fn.slug);
           // A function named after its team reads the team's words twice under the team row. The row keeps the rest.
-          const label = fn.name.startsWith(work.team.name) ? fn.name.slice(work.team.name.length).trim() || fn.name : fn.name;
+          // The prefix ends at a space, so team "Video" leaves "Videos weekly" whole.
+          const prefix = `${work.team.name} `;
+          const label = fn.name.startsWith(prefix) ? fn.name.slice(prefix.length) : fn.name;
           return (
             <li key={fn.id}>
               <Link href={href} aria-current={pathname === href ? "page" : undefined} className={navRowClass(pathname === href, false)}>

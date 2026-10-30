@@ -11,6 +11,7 @@ import { useAnswerCase, useCaseEvents } from "@/lib/api/cases";
 import { formatDateTime } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { EventSentence } from "@/components/cases/event-sentence";
 import { askKind } from "@/lib/work-item";
 import { AgentOnIt } from "@/components/work/agent-on-it";
 import { ConnectWorkItem } from "@/components/work/connect-work-item";
@@ -33,7 +34,7 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
   const answer = useAnswerCase(organization.id);
   const [note, setNote] = useState("");
 
-  // The screen leaves for the queue, so the word that the answer landed has to come with the person.
+  // The screen leaves for the queue at once, so the toast is the only word that the answer was sent.
   const done = () => {
     toast.success(t("answered"));
     router.push(`/c/${organization.slug}/waiting`);
@@ -76,7 +77,7 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
           </CardContent>
         </Card>
       ) : ask.verb === "decide" ? (
-        <Decide work={work} ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
+        <Decide organizationId={organization.id} work={work} ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
       ) : kind === "connect" ? (
         <ConnectWorkItem work={work} ask={ask} send={send} pending={answer.isPending} />
       ) : (
@@ -93,7 +94,25 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
  * `day-zero.html#ask` is two columns. The right one says how the question got here and what the answer starts,
  * so the person reads the stakes beside the box.
  */
-function Decide({ work, ask, note, setNote, send, pending, t }: { work: Case; ask: Extract<CaseAsk, { verb: "decide" }>; note: string; setNote: (v: string) => void; send: Send; pending: boolean; t: T }) {
+function Decide({
+  organizationId,
+  work,
+  ask,
+  note,
+  setNote,
+  send,
+  pending,
+  t,
+}: {
+  organizationId: string;
+  work: Case;
+  ask: Extract<CaseAsk, { verb: "decide" }>;
+  note: string;
+  setNote: (v: string) => void;
+  send: Send;
+  pending: boolean;
+  t: T;
+}) {
   const starts = ask.options.filter((option) => option.detail);
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -135,7 +154,7 @@ function Decide({ work, ask, note, setNote, send, pending, t }: { work: Case; as
       </div>
 
       <aside className="flex flex-col gap-4">
-        <HowThisGotHere work={work} t={t} />
+        <HowThisGotHere organizationId={organizationId} work={work} t={t} />
         {starts.length > 0 ? (
           <Card>
             <CardContent className="flex flex-col gap-3 p-[21px]">
@@ -158,11 +177,13 @@ function Decide({ work, ask, note, setNote, send, pending, t }: { work: Case; as
   );
 }
 
-/** The work item's events, oldest first, each as one line with its time. The same sentences the case page uses. */
-function HowThisGotHere({ work, t }: { work: Case; t: T }) {
-  const organization = useCompany();
-  const tc = useTranslations("cases");
-  const events = useCaseEvents(organization.id, work.id);
+/**
+ * The work item's events, oldest first, each as one line with its time. The same sentences the case page uses.
+ *
+ * A failed read draws nothing. The trail is context beside the question, and the question still stands without it.
+ */
+function HowThisGotHere({ organizationId, work, t }: { organizationId: string; work: Case; t: T }) {
+  const events = useCaseEvents(organizationId, work.id);
   const trail = [...(events.data?.items ?? [])].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   if (trail.length === 0) return null;
   return (
@@ -175,11 +196,7 @@ function HowThisGotHere({ work, t }: { work: Case; t: T }) {
           {trail.map((event) => (
             <li key={event.id} className="flex flex-col gap-0.5 text-[12.5px]">
               <span className="text-foreground">
-                {event.kind === "transitioned"
-                  ? tc("event.transitioned", { fromStage: String(event.data.fromStage ?? ""), toStage: String(event.data.toStage ?? "") })
-                  : event.kind === "blocked" || event.kind === "unblocked"
-                    ? tc(`event.${event.kind}`, { cause: String(event.data.cause ?? "") })
-                    : tc(`event.${event.kind}`)}
+                <EventSentence event={event} />
                 {event.kind === "note" ? <span className="text-muted-foreground"> {String(event.data.body ?? "")}</span> : null}
               </span>
               <span className="text-[11.5px] text-muted-foreground">{formatDateTime(event.createdAt)}</span>
