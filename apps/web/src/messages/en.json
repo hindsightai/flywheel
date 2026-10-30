@@ -3394,6 +3394,7 @@
     "paused": "Paused",
     "settingUp": "Setting up",
     "waitForYou": "{count, plural, one {1 waits for you} other {# wait for you}}",
+    "firstOutput": "First output {when}",
     "publishedCount": "{count, plural, =0 {Nothing published yet} one {1 published} other {# published}}",
     "slotsADay": "{count, plural, one {1 slot a day} other {# slots a day}}: {times}",
     "ratePromise": "{count} every {hours, plural, one {hour} other {# hours}}",

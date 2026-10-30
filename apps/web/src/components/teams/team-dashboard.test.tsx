@@ -94,6 +94,19 @@ describe("TeamDashboard", () => {
     expect(await within(card).findAllByText("Never read. The team reads the YouTube Studio page to fill it.")).toHaveLength(2);
   });
 
+  it("says when the first output arrives on a function with nothing published", async () => {
+    render({ cases: [], solution: { firstOutputWithin: "the same day" } });
+    const card = await screen.findByTestId("function-card");
+    expect(await within(card).findByText("First output the same day")).toBeInTheDocument();
+  });
+
+  it("leaves the first output line out once the function has published", async () => {
+    render({ solution: { firstOutputWithin: "the same day" } });
+    const card = await screen.findByTestId("function-card");
+    expect(await within(card).findByText("YouTube")).toBeInTheDocument();
+    expect(within(card).queryByText(/First output/)).not.toBeInTheDocument();
+  });
+
   /**
    * Spec section 6.2 rule 3, and the mock: two functions that report the same number keep two tiles.
    *

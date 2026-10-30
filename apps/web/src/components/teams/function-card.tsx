@@ -78,6 +78,7 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
       <KpiTiles functionId={fn.id} />
 
       <p className="text-[12px] text-muted-foreground">{t("publishedCount", { count: published })}</p>
+      {published === 0 && solution.data?.firstOutputWithin ? <p className="text-[12px] text-muted-foreground">{t("firstOutput", { when: solution.data.firstOutputWithin })}</p> : null}
     </article>
   );
 }

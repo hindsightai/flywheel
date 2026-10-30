@@ -450,6 +450,8 @@ export function teamRoutes(
     runs?: RoutineRun[];
     /** The organization's agents. The team's own are the ones whose ids its `agentIds` names. */
     agents?: Agent[];
+    /** Fields to change on the video solution the functions read. */
+    solution?: Partial<Solution>;
   } = {},
 ): MockRoute[] {
   const items = options.cases ?? [deliverable(), workProduct()];
@@ -470,7 +472,7 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
-    ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution() : otherSolution(key) })),
+    ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
     // Four routes per function: the numbers of one function, the acts it waits on a person for, and its slots
     // today. One function never reads another function's numbers, stops or slots.
     ...functions.flatMap((fn) => [

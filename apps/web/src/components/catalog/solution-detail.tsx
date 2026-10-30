@@ -199,6 +199,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">
             {asks + connections === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, connections, both: asks > 0 && connections > 0 ? "yes" : "no" })}
           </p>
+          {entry.firstOutputWithin ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
         </div>
         <div className="flex shrink-0 flex-col items-stretch gap-2">
           <Button variant="gradient" size="lg" disabled={tally.agents === 0 || !organization || pick.isPending} onClick={start}>

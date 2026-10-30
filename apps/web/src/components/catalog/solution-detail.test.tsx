@@ -97,6 +97,17 @@ describe("SolutionDetail", () => {
     expect(await screen.findByText("1 question to answer and 2 accounts to connect.")).toBeInTheDocument();
   });
 
+  it("says when the first output lands", async () => {
+    render("publish-a-daily-video", { solutions: [videoSolution({ firstOutputWithin: "the same day" })] });
+    expect(await screen.findByText("The first one lands the same day.")).toBeInTheDocument();
+  });
+
+  it("says nothing about the first output when the solution declares no time", async () => {
+    render();
+    await screen.findByText("1 question to answer and 2 accounts to connect.");
+    expect(screen.queryByText(/The first one lands/)).not.toBeInTheDocument();
+  });
+
   it("says there is nothing to set up when the solution asks nothing and connects nothing", async () => {
     render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { asks: [], connections: [], begins: [] } })] });
     expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
