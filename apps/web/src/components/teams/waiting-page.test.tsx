@@ -179,14 +179,14 @@ describe("WaitingPage", () => {
     const card = await screen.findByTestId("waiting-question");
     expect(within(card).getByText("The channel registry is empty. 5 answers start the pipeline.")).toBeInTheDocument();
     expect(within(card).getByRole("img", { name: "Producer" })).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
-    expect(screen.getByRole("heading", { name: "1 work item waits on you" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "The channel registry is empty. 5 answers start the pipeline." })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+    expect(screen.getByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
   });
 
   it("reads the whole company when no team is named", async () => {
     mockFetch(routes());
     renderWithProviders(<WaitingPage />, { company: company() });
-    expect(await screen.findByRole("heading", { name: "1 work item waits on you" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
     expect(global.fetch).toHaveBeenCalledWith(api(`/companies/${ids.company}/waiting`), expect.anything());
   });
 });

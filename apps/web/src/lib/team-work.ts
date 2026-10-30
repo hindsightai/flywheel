@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQuestion, WaitingQueue } from "@hindsight-os/shared";
+import type { BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
 import { useCases } from "@/lib/api/cases";
 import { useBusinessFunctions, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
@@ -69,11 +69,9 @@ export interface TeamWork {
   functions: BusinessFunction[];
   /** Every work item in this team's functions, in every status. */
   items: Case[];
-  /** Work items this team owes a person. */
+  /** Work items this team owes a person, and the questions its agents ask, by function. */
   waiting: WaitingGroup[];
-  /** Questions this team's agents ask the person, across its functions. */
-  questions: WaitingQuestion[];
-  /** Work items and questions together. The rail, the tile and the queue heading all count this. */
+  /** Work items and questions together. The dashboard tile and its section count this. */
   waitingCount: number;
   /** Open work items in this team's functions. */
   boardCount: number;
@@ -105,7 +103,6 @@ export function splitByTeam(input: { teams: readonly Team[]; functions: readonly
       functions: own,
       items,
       waiting: groups,
-      questions: groups.flatMap((group) => group.questions),
       waitingCount: groups.reduce((total, group) => total + group.items.length + group.questions.length, 0),
       boardCount: items.filter((item) => item.status === "open").length,
       published,

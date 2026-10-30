@@ -43,6 +43,37 @@ describe("TeamDashboard", () => {
     expect(screen.getByText(/This row counts work items/)).toBeInTheDocument();
   });
 
+  /** A question an agent asked takes one of the four places, before the work items. */
+  it("shows the question an agent asked first, and the work items fill the places left", async () => {
+    const item = (id: string) => waitingItem({ case: deliverable({ id, status: "open", resolvedAt: null }) });
+    render({
+      groups: [
+        waitingGroup({
+          items: [item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a02"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a03"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a04")],
+          questions: [
+            {
+              id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01",
+              kind: "questions",
+              title: "The channel registry is empty. 5 answers start the pipeline.",
+              taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61",
+              taskIdentifier: "ACME-12",
+              taskTitle: "Daily start",
+              agentId: ids.cmo,
+              agentName: "Producer",
+              caseId: null,
+              since: "2026-10-30T03:08:00.000Z",
+            },
+          ],
+        }),
+      ],
+    });
+    const question = await screen.findByTestId("waiting-question");
+    expect(screen.getAllByTestId("waiting-card")).toHaveLength(3);
+    expect(screen.getByText("Waiting on a person").parentElement).toHaveTextContent("5");
+    // The question comes before every work item on the page.
+    expect(question.compareDocumentPosition(screen.getAllByTestId("waiting-card")[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   /** The work product is in the same company and never counts as published. */
   it("counts a deliverable as published and leaves the work product out", async () => {
     render({ cases: [deliverable(), workProduct({ status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z" })] });

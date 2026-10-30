@@ -3434,7 +3434,7 @@
   },
   "waiting": {
     "title": "Waiting on a person",
-    "heading": "{count, plural, =0 {Nothing waits on you} one {1 work item waits on you} other {# work items wait on you}}",
+    "heading": "{count, plural, =0 {Nothing waits on you} one {1 thing waits on you} other {# things wait on you}}",
     "oneApprover": "One person approves everything today. Named approvers are later work.",
     "filterByFunction": "Filter by business function",
     "everyFunction": "Every function",
@@ -3449,11 +3449,9 @@
     "since": "since",
     "waitingSince": "Waiting since",
     "verbConnect": "Connect",
-    "verbAsks": "Asks you",
     "verbStuck": "Stopped",
     "anAgent": "An agent",
-    "onTask": "On {identifier}, {title}",
-    "answer": "Answer"
+    "onTask": "On {identifier}, {title}"
   },
   "publishedWork": {
     "title": "Published work",

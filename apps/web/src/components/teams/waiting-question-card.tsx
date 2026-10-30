@@ -2,14 +2,14 @@
 
 import { useTranslations } from "next-intl";
 import type { WaitingQuestion } from "@hindsight-os/shared";
-import { Badge, Button, Identity, RelativeTime } from "@hindsight-os/ui";
+import { Badge, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 
 /**
  * One question the team holds for the person.
  *
  * `day-zero.html#queue` draws it beside the work items: the kind, the sentence the agent wrote, who asked,
- * and one way in. The person answers on the task, where the question card already lives.
+ * and one link. The person answers on the task, where the question card already lives.
  */
 export function WaitingQuestionCard({ slug, question, functionName }: { slug: string; question: WaitingQuestion; functionName: string | null }) {
   const t = useTranslations("waiting");
@@ -23,7 +23,7 @@ export function WaitingQuestionCard({ slug, question, functionName }: { slug: st
             {question.title}
           </Link>
         </h3>
-        <Badge variant="warning">{question.kind === "blocked" ? t("verbStuck") : t("verbAsks")}</Badge>
+        <Badge variant="warning">{question.kind === "blocked" ? t("verbStuck") : t("verbDecide")}</Badge>
       </div>
       <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
         {question.agentId && question.agentName ? <Identity id={question.agentId} name={question.agentName} size="xs" /> : null}
@@ -32,9 +32,6 @@ export function WaitingQuestionCard({ slug, question, functionName }: { slug: st
         </span>
       </p>
       <p className="truncate text-[12px] text-muted-foreground">{t("onTask", { identifier: question.taskIdentifier, title: question.taskTitle })}</p>
-      <Button asChild variant="gradient" size="sm" className="relative w-fit">
-        <Link href={href}>{t("answer")}</Link>
-      </Button>
     </article>
   );
 }

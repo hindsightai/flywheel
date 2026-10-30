@@ -72,7 +72,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
   /**
    * What the team asks the person, by function.
    *
-   * Pending interactions first, then tasks stopped by their agent. A task reaches its function through
+   * Pending interactions and tasks stopped by their agent, oldest first. A task reaches its function through
    * `functionOfTask`. A task under no function lands in the null group with the loose work items.
    */
   async function questions(companyId: string): Promise<Map<string | null, WaitingQuestion[]>> {
@@ -88,6 +88,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
     };
     for (const row of await listPendingInteractions(db, companyId)) {
       const [task] = await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, row.taskId)).limit(1);
+      // A deleted task cascades to its interactions, so no pending row is without its task. The guard narrows the type.
       if (!task) continue;
       await push({
         id: row.id,
@@ -122,6 +123,8 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         since: blocker.since.toISOString(),
       });
     }
+    // Oldest first within each function, whichever source a question came from.
+    for (const list of byFunction.values()) list.sort((a, b) => a.since.localeCompare(b.since));
     return byFunction;
   }
 

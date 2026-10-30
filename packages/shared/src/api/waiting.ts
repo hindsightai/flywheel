@@ -4,6 +4,7 @@ import { Actor } from "./actors";
 import { ApprovalStatus } from "./approvals";
 import { BusinessFunctionStatus } from "./business-functions";
 import { Case } from "./cases";
+import { InteractionKind } from "./interactions";
 
 /**
  * Waiting on a person: every work item a person owes, grouped by the function that owns it.
@@ -48,7 +49,8 @@ export const WaitingQuestion = z
   .object({
     /** The interaction id, or the task id for a stopped task. */
     id: Id,
-    kind: z.enum(["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "blocked"]),
+    /** Every interaction kind, plus `blocked` for a task an agent stopped on. */
+    kind: z.enum([...InteractionKind.options, "blocked"]),
     title: z.string(),
     taskId: Id,
     taskIdentifier: z.string(),
