@@ -397,3 +397,33 @@ All times UTC.
 - Open: the Writer asked "Name the Analyst sign-off" on DAYONE-4 before it would publish. The Analyst had
   already approved the cards in the thread.
 - Open: the entry's question text still says "what this company never says".
+
+### What the first write-up of this run missed
+
+The first write-up called the run a pass. It was not. At 20:51 UTC Published work held nothing.
+
+- The Writer was still paused from check 7. So DAYONE-4, the publish task, never ran.
+- Nobody answered "Name the Analyst sign-off" through the product. Only the person can.
+- The cards were documents. Published work lists resolved work items of a declared type, here Battlecard.
+  No agent tool filed one, so the `publish` stop never asked anybody. Fixed in eb5d221 with `file_case`.
+- The stop's approvals reached no screen. The waiting queue read only work items with an ask. Fixed in
+  bd35258.
+
+What the person did in the browser on 2026-10-30:
+
+1. 20:52 UTC: answered the sign-off question on DAYONE-4 and resumed the Writer.
+2. 20:53 UTC: answered the stale question on DAYONE-1.
+3. 21:05 UTC: filed DAYONE-7 for the Writer. The Writer filed CASE-7, CASE-8 and CASE-9 as Battlecards and
+   resolved each. Each resolve opened one approval.
+4. After bd35258: the dashboard showed 3 waiting. The person approved each card on its review page.
+
+Published work then showed 3 battlecards.
+
+Still open:
+
+- A comment on a done task wakes nobody. The comment on DAYONE-4 at 21:00 UTC started no run.
+- The review page and the Published work tile show "Nothing is attached yet". A Battlecard is text, and both
+  screens show only a media file.
+- Each published tile carries a "Slack" chip. The person skipped Slack, and nothing was posted there.
+- The old Inbox at `/inbox?view=approvals` listed the approvals all along. No link in the rail reaches it.
+- Two Writer runs failed as `orphaned` at 20:59 UTC. The dev server restarted when source files changed.
