@@ -137,12 +137,15 @@ Run three: the Analyst approved the cards by marking the Writer's MEMORY-2 done.
 
 - [ ] **Step 1: Failing tests**
   - A BEGINS-linked task (link role `work`) set to `done` resolves its work item with the resolution "Finished on {task identifier}."
-  - The Analyst sets the Writer's task to `done` while the Writer holds open deliverables it filed from that task. Expect a wake for the Writer with reason `task_closed_by_other` and the task id.
+  - The Analyst sets the Writer's task to `done` while an open deliverable of the function is linked to that task, or was filed by the Writer while it ran that task (case event `created` by the Writer's agent id during a run bound to the task). Expect a wake for the Writer with reason `task_closed_by_other` and the task id.
+  - The Analyst closes a Writer task with no such open deliverable. Expect no wake.
+  - `prompt.test.ts`: a run with wake reason `task_closed_by_other` prints the wake words below.
   - The Writer closing its own task enqueues no such wake.
 - [ ] **Step 2: Run. Expected: FAIL.**
 - [ ] **Step 3: Implement**
   - In `onClosed`, read `case_task_links` for the task with role `work`. Resolve each open linked case that is not a deliverable. A deliverable is resolved only through its stop.
-  - When the actor is not the assignee and the assignee is an agent, enqueue a wake carrying the task. Add `task_closed_by_other` to `WakeReason` in `packages/shared/src/api/runtime.ts:57` and to the `wake_reason` enum in `packages/db/src/schema.ts:88`. The enum change needs a migration (`pnpm --filter @hindsight-os/db generate`).
+  - Wake only when all three hold: the actor is not the assignee, the assignee is an agent, and the condition in Step 1 finds at least one open deliverable. Enqueue a wake carrying the task.
+  - Add to `WAKE_WORDS` in `apps/server/src/runtime/prompt.ts:202`: "Someone else closed this task. Your open deliverables from it are listed below. Send each one on with resolve_case. A person may have to approve first." List the open deliverables under it by identifier and title. Add `task_closed_by_other` to `WakeReason` in `packages/shared/src/api/runtime.ts:57` and to the `wake_reason` enum in `packages/db/src/schema.ts:88`. The enum change needs a migration (`pnpm --filter @hindsight-os/db generate`).
 - [ ] **Step 4: Run, typecheck, commit** `fix(server): a closed task finishes its work item and wakes the agent that filed its cards`.
 
 ### Task 1.5: BEGINS work that reads the answers waits for them (R4, part of C7)
@@ -568,13 +571,14 @@ An agent wrote "The Boss writes that field." on a waiting card. The word reaches
 
 - [ ] **Step 1–4**
   - A subscription harness hides the cost column. Today it shows "$0.00" on one page and "–" on another.
+  - The browser limits, the price per browser minute and the egress proxy move from `components/settings/settings-page.tsx:21-29` to a new page `/settings/browsers` (`BrowsersSection`, with a menu entry in `components/settings/settings-layout.tsx`). Task 8.3's test covers that the main page no longer shows them.
   - The four task header buttons get labels at 1280 px and wider, and a tooltip below that.
 
   Commit `fix(web): no cost column on a subscription, and labelled task header buttons`.
 
 ---
 
-# Part 11: The catalog entry and the card it makes (C1, C4, C5, C6, C7, and the card quality gap)
+# Part 11: The catalog entry and the card it makes (C1, C6, the entry's data, and the card quality gap)
 
 ### Task 11.1: Variables are filled (C1). It needs decision D1
 
