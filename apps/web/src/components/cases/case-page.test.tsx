@@ -116,8 +116,8 @@ describe("one case", () => {
       routes(
         caseRow({
           tasks: [
-            { taskId: ids.task1, taskIdentifier: "ACME-1", taskTitle: "Look at it", taskStatus: "todo", role: "work" },
-            { taskId: ids.task2, taskIdentifier: "ACME-2", taskTitle: "The report", taskStatus: "done", role: "output" },
+            { taskId: ids.task1, taskIdentifier: "ACME-1", taskTitle: "Look at it", taskStatus: "todo", role: "work", assignee: null, blocked: null },
+            { taskId: ids.task2, taskIdentifier: "ACME-2", taskTitle: "The report", taskStatus: "done", role: "output", assignee: null, blocked: null },
           ],
         }),
         [

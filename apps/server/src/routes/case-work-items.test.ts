@@ -151,6 +151,18 @@ describe("a note on a work item", () => {
     expect(wakes.some((wake) => wake.reason === "commented")).toBe(true);
   });
 
+  /** The board draws the agent's face and the sentence it stopped on, so the link carries both. */
+  it("says who has each linked task, and why it is stopped", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Watcher" })) as { id: string; name: string };
+    const task = await ctx.services.tasks.create(companyId, { title: "Read", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agent.id }, parentTaskId: null, projectId: null, dueDate: null }, actor);
+    const item = await ctx.services.pipelines.createCase(companyId, { title: "Read", description: "", fields: {}, priority: 0, pipelineId: null, parentCaseId: null, labelIds: [] }, actor);
+    await ctx.services.pipelines.linkTask(companyId, item.id, task.id, "work", actor);
+    await ctx.db.transaction((tx) => ctx.services.blockers.block(tx, { companyId, taskId: task.id, cause: "agent_blocked", params: { agent: agent.name, detail: "No competitors named." } }));
+    const view = await ctx.services.pipelines.getCase(companyId, item.id);
+    expect(view.tasks[0]).toMatchObject({ assignee: { kind: "agent", id: agent.id }, blocked: { code: "agent_blocked", params: { detail: "No competitors named." } } });
+  });
+
   /** A work item with no work task keeps its note on the timeline and nowhere else. */
   it("keeps a note on a work item with no work task on the timeline", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };

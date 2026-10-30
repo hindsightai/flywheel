@@ -317,7 +317,18 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       .where(inArray(caseLabels.caseId, ids));
     const blockerRows = await db.select().from(caseBlockers).where(and(inArray(caseBlockers.caseId, ids), isNull(caseBlockers.resolvedAt)));
     const linkRows = await db
-      .select({ caseId: caseTaskLinks.caseId, role: caseTaskLinks.role, taskId: tasks.id, identifier: tasks.identifier, title: tasks.title, status: tasks.status })
+      .select({
+        caseId: caseTaskLinks.caseId,
+        role: caseTaskLinks.role,
+        taskId: tasks.id,
+        identifier: tasks.identifier,
+        title: tasks.title,
+        status: tasks.status,
+        assigneeKind: tasks.assigneeKind,
+        assigneeId: tasks.assigneeId,
+        blockedReasonCode: tasks.blockedReasonCode,
+        blockedReasonParams: tasks.blockedReasonParams,
+      })
       .from(caseTaskLinks)
       .innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId))
       .where(inArray(caseTaskLinks.caseId, ids));
@@ -365,7 +376,17 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         blockers: blockerRows.filter((entry) => entry.caseId === row.id).map(toBlocker),
         tasks: linkRows
           .filter((entry) => entry.caseId === row.id)
-          .map((entry): CaseTaskLink => ({ taskId: entry.taskId, taskIdentifier: entry.identifier, taskTitle: entry.title, taskStatus: entry.status, role: entry.role === "output" ? "output" : "work" })),
+          .map(
+            (entry): CaseTaskLink => ({
+              taskId: entry.taskId,
+              taskIdentifier: entry.identifier,
+              taskTitle: entry.title,
+              taskStatus: entry.status,
+              role: entry.role === "output" ? "output" : "work",
+              assignee: entry.assigneeKind && entry.assigneeId ? ({ kind: entry.assigneeKind, id: entry.assigneeId } as Actor) : null,
+              blocked: entry.blockedReasonCode ? { code: entry.blockedReasonCode, params: entry.blockedReasonParams ?? {} } : null,
+            }),
+          ),
         nextStages: next,
         childCount: children.get(row.id) ?? 0,
         createdBy: row.createdByKind && row.createdById ? ({ kind: row.createdByKind, id: row.createdById } as Actor) : null,

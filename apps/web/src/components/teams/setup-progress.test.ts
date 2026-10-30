@@ -2,7 +2,7 @@ import { workProduct } from "@/components/teams/test-fixtures";
 import { setupCounts } from "./setup-progress";
 
 const ask = { verb: "do", instruction: "Sign in.", confirmLabel: "Done" } as const;
-const blockedTask = { taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61", taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "blocked", role: "work" } as const;
+const blockedTask = { taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61", taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "blocked", role: "work", assignee: null, blocked: null } as const;
 
 /** Each work item is in one state at most. The ask wins over the task, and a cancelled item is in none. */
 describe("setupCounts", () => {

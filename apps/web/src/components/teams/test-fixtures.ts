@@ -201,7 +201,7 @@ export const deliverable = (overrides: Partial<Case> = {}): Case =>
     deliverableTypeId: typeIds.shortVideo,
     status: "resolved",
     resolvedAt: at,
-    tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Build the video", taskStatus: "done", role: "output" }],
+    tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Build the video", taskStatus: "done", role: "output", assignee: null, blocked: null }],
     ...overrides,
   });
 

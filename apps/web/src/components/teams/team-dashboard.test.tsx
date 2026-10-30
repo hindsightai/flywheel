@@ -143,8 +143,8 @@ describe("TeamDashboard", () => {
   describe("setup progress", () => {
     const setupItems = () => [
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41", asks: { verb: "do", instruction: "Sign in.", confirmLabel: "Done" } }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "in_progress", role: "work" }] }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-2", taskTitle: "Read", taskStatus: "blocked", role: "work" }] }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "in_progress", role: "work", assignee: null, blocked: null }] }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-2", taskTitle: "Read", taskStatus: "blocked", role: "work", assignee: null, blocked: null }] }),
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f44", status: "resolved", resolvedAt: "2026-10-30T02:00:00.000Z" }),
     ];
 

@@ -239,7 +239,19 @@ export type CaseBlockerList = z.infer<typeof CaseBlockerList>;
 export const CaseBlockerCreate = z.object({ cause: z.string().min(1).max(60), detail: z.string().max(2000).default("") }).meta({ id: "CaseBlockerCreate" });
 export type CaseBlockerCreate = z.infer<typeof CaseBlockerCreate>;
 
-export const CaseTaskLink = z.object({ taskId: Id, taskIdentifier: z.string(), taskTitle: z.string(), taskStatus: z.string(), role: z.enum(["work", "output"]) }).meta({ id: "CaseTaskLink" });
+export const CaseTaskLink = z
+  .object({
+    taskId: Id,
+    taskIdentifier: z.string(),
+    taskTitle: z.string(),
+    taskStatus: z.string(),
+    role: z.enum(["work", "output"]),
+    /** Who has the task. The board puts this face on the card. */
+    assignee: Actor.nullable(),
+    /** Why the task stopped, in the words the agent wrote. Null while it moves. */
+    blocked: z.object({ code: z.string(), params: z.record(z.string(), z.unknown()) }).nullable(),
+  })
+  .meta({ id: "CaseTaskLink" });
 export type CaseTaskLink = z.infer<typeof CaseTaskLink>;
 
 export const AutomationExecution = z
