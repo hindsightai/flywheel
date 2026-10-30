@@ -137,3 +137,49 @@ person uses: the work item, the queue, the team dashboard, the board.
 
 The two defects to fix first are D1 and D4. They are one bug seen from both ends: there is no channel between
 the person and the team. Paperclip's whole product is that channel.
+
+## 9. The walk, again
+
+Date: 2026-10-30, 15:02 to 15:12 UTC, on the dev server at `localhost:3200`. Organization "Walk 1030",
+slug `walk-1030`, id `01a18d52-0e89-73ec-862c-220f4b55630d`, deleted at the end. Solution `watch-competitors`.
+Team `watch-competitors-and-keep-battlecards-current-team`, three agents on Claude Code, model sonnet.
+
+| Step | What the plan asks | What I saw |
+| --- | --- | --- |
+| 1 | The catalog names the organization and offers the way back | "Building in Walk 1030" top left, "Back to Walk 1030" top right. See the first defect below. |
+| 2 | Search `competitive` finds the card | One card: "Watch competitors and keep battlecards current". |
+| 3 | Four work items wait; two agents are on it within a minute | Four cards at 15:03:50. The Watcher's first run started at 15:03:50, 1 second after the build. See the second defect below. |
+| 4 | The toast says so; the answers document holds both | "Answered. The team has it." after each. The document "What the person told the team" holds both answers under their questions, stamped 15:04 and 15:05 UTC. |
+| 5 | Decline Slack and Notion; the function runs; nothing waits | "Skip it" on each. The function is `running`. The queue and the dashboard say "Nothing waits on you". |
+| 6 | The Watcher's prompt names the function and carries the answers | The prompt-built event for run `01a18d59-0cd2-7740-9321-468d8424c0ec` counts 4 documents and 1 comment. The run read the names from the thread and the document, read the three competitors' pages, and wrote three cards. It did not ask who the competitors are. |
+| 7 | An agent's question is in Needs you within one poll; the answer is given on the task | The Watcher's first run (`01a18d56-abb8-70c4-9247-b3d76f97d91f`) blocked at 15:04:25 asking for the list. The card was in Needs you on the next screen. I answered as a comment on WALK-1. The second run started from that comment at 15:06:25. |
+| 8 | The board shows every card with its agent's face | One card in Not started, with the Watcher's mark and name. |
+
+### Defects the walk found, fixed on the branch
+
+- A new organization landed in Battlecard Lab's catalog. The organization home sent the person to the bare
+  `/catalog` route, and that route lands in the install's first organization. Fixed in b855790: the home names
+  the organization's slug.
+- "Build this team" built the team into Battlecard Lab. The pick called `POST /solutions/{key}/start`, which
+  names no organization. Fixed in 2e9cfa8: the pick calls the organization's own instantiate route, and the
+  button waits until the organization in the path is known. The stray team
+  `watch-competitors-and-keep-battlecards-current-2-team` is still in Battlecard Lab. There is no route that
+  deletes a team.
+- The Watcher could not write the "Competitor list" document. The prompt says the team's documents are owned
+  by the pipeline, and the `upsert_document` tool refused the kind `pipeline`. Fixed in c6358a1: the tool
+  accepts `pipeline` with the pipeline id the prompt names.
+
+### What I saw and did not change
+
+- The Watcher's first run starts 1 second after the build, before the person has answered anything. It blocks
+  at once and asks for the list. The second run, after the answer, does the work. Section 7 of the UX spec
+  owns whether the first run should wait for the answers.
+- The two questions are `Do` items. The answer box says "Anything the team should know (optional)" and the
+  button is live with nothing typed. The card above it says the Watcher has nothing to read until the answer
+  is here.
+- The Watcher moved WALK-1 to review and then to done. The work item stayed in Not started. No agent moved it
+  to Watched.
+- The function card on the dashboard carries a "Slack" chip after Slack was declined. The chip is the
+  solution's platform, not a connection.
+- The Watcher reports that the three competitors have no public customer page. That is a fact about the
+  competitors, not about the product.
