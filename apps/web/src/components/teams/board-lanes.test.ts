@@ -49,6 +49,17 @@ describe("the board's lanes", () => {
     expect(card).toMatchObject({ agentId: "agent-1", state: "blocked", stall: "No competitors named." });
   });
 
+  /** The dependency gate sets the status with no reason code. The card is blocked all the same, with no stall to show. */
+  it("treats a task in the blocked status as blocked, even with no reason", () => {
+    const card = cardOf(workProduct({ tasks: [{ taskId: "t", taskIdentifier: "A-1", taskTitle: "Read", taskStatus: "blocked", role: "work", assignee: null, blocked: null }] }));
+    expect(card).toMatchObject({ state: "blocked", stall: null });
+  });
+
+  it("names a stage lane and leaves the named lanes to the screen", () => {
+    const lanes = boardLanes({ status: "running", stages, items: [workProduct({ stageId: null, asks: ask }), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f45", stageId: null })] });
+    expect(lanes.map((lane) => lane.name)).toEqual([null, null, "Triage", "Working", "Done"]);
+  });
+
   it("falls back to the agent that claimed the item when no task names one", () => {
     const card = cardOf(workProduct({ claimedByAgentId: "agent-2" }));
     expect(card).toMatchObject({ agentId: "agent-2", state: "idle", stall: null });

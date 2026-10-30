@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import type { BusinessFunction, Case } from "@hindsight-os/shared";
+import { cardOf } from "./board-lanes";
 
 export interface SetupCounts {
   settled: number;
@@ -14,19 +15,20 @@ export interface SetupCounts {
 /**
  * The four states of a setup work item, counted.
  *
- * Settled is resolved. Waits on you is open with an ask. An agent is on it when its work task is open. Blocked
- * when its work task is blocked. An open item with no ask and no task is counted in the total and in no state.
- * A cancelled item is not setup any more: it is in no state and not in the total.
+ * The state is the card's state, from `cardOf`, so the bar and the board agree. An open item with no ask and
+ * no moving task is counted in the total and in no state. A cancelled item is not setup any more: it is in no
+ * state and not in the total.
  */
 export function setupCounts(items: readonly Case[]): SetupCounts {
   const counts: SetupCounts = { settled: 0, waitsOnYou: 0, agentOnIt: 0, blocked: 0, total: 0 };
   for (const item of items) {
     if (item.status === "cancelled") continue;
     counts.total += 1;
-    if (item.status === "resolved") counts.settled += 1;
-    else if (item.asks !== null) counts.waitsOnYou += 1;
-    else if (item.tasks.some((task) => task.taskStatus === "in_progress" || task.taskStatus === "todo")) counts.agentOnIt += 1;
-    else if (item.tasks.some((task) => task.taskStatus === "blocked")) counts.blocked += 1;
+    const state = cardOf(item).state;
+    if (state === "settled") counts.settled += 1;
+    else if (state === "waiting") counts.waitsOnYou += 1;
+    else if (state === "agent") counts.agentOnIt += 1;
+    else if (state === "blocked") counts.blocked += 1;
   }
   return counts;
 }

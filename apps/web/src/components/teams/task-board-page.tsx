@@ -18,7 +18,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { boardLanes, cardOf, NO_STAGE, type BoardCard, type BoardLane } from "./board-lanes";
+import { boardLanes, cardOf, type BoardCard, type BoardLane } from "./board-lanes";
 
 /** The five ways the board is read. `all` is the board as it stands. */
 const FILTERS = ["all", "waiting", "deliverables", "products", "blocked"] as const;
@@ -26,9 +26,6 @@ type BoardFilter = (typeof FILTERS)[number];
 
 /** A dragged card carries its work item id under this type, so a drop from elsewhere is ignored. */
 const DRAG_TYPE = "application/x-hos-case";
-
-/** The lane keys the screen names itself. Every other key is a stage or an agent, which carries its own name. */
-const NAMED_LANES = new Set(["blocked", "waiting", "agent", "settled", NO_STAGE]);
 
 /**
  * The Task Board.
@@ -232,7 +229,7 @@ function Board({
               <Column
                 key={lane.key}
                 lane={lane}
-                name={NAMED_LANES.has(lane.key) ? t(`lane.${lane.key}`) : lane.name}
+                name={lane.name ?? t(`lane.${lane.key}`)}
                 over={over === lane.key}
                 onDragOver={dragOver(lane)}
                 onDragLeave={() => setOver((current) => (current === lane.key ? null : current))}
