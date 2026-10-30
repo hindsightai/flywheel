@@ -398,6 +398,7 @@ const startOfToday = (now: number): number => new Date(new Date(now).setHours(0,
  */
 function RoutineWork({ companyId, functionIds }: { companyId: string; functionIds: ReadonlySet<string> }) {
   const t = useTranslations("taskBoard");
+  const ts = useTranslations("tasks.status");
   const routines = useRoutines(companyId);
   const runs = useRoutineRuns(companyId);
   const mine = useMemo(() => {
@@ -413,18 +414,24 @@ function RoutineWork({ companyId, functionIds }: { companyId: string; functionId
         <p className="rounded-lg border border-border bg-card p-[17px] text-[13px] text-muted-foreground">{t("noRuns")}</p>
       ) : (
         <ul data-testid="routine-runs" className="flex flex-col divide-y divide-border/60 rounded-lg border border-border bg-card px-[17px]">
-          {mine.map((run) => (
-            <li key={run.id} className="flex flex-wrap items-center gap-3 py-3">
-              <div className="min-w-[200px] flex-1">
-                <div className="text-[13px] font-medium text-foreground">{run.routineName}</div>
-                {run.detail ? <p className="mt-0.5 text-[12px] text-muted-foreground">{run.detail}</p> : null}
-              </div>
-              <div className="shrink-0 text-right">
-                <div className="text-[12px] font-medium tabular-nums text-foreground">{formatTime(run.createdAt)}</div>
-                <div className={cn("text-[11.5px]", run.outcome === "refused" ? "text-danger" : run.outcome === "skipped" ? "text-warning" : "text-muted-foreground")}>{t(`outcome.${run.outcome}`)}</div>
-              </div>
-            </li>
-          ))}
+          {mine.map((run) => {
+            // What the agent wrote when it finished beats the fire's own note. The task's status beats the fire's outcome.
+            const said = run.summary ?? run.detail;
+            return (
+              <li key={run.id} className="flex flex-wrap items-center gap-3 py-3">
+                <div className="min-w-[200px] flex-1">
+                  <div className="text-[13px] font-medium text-foreground">{run.routineName}</div>
+                  {said ? <p className="mt-0.5 text-[12px] text-muted-foreground">{said}</p> : null}
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="text-[12px] font-medium tabular-nums text-foreground">{formatTime(run.createdAt)}</div>
+                  <div className={cn("text-[11.5px]", run.outcome === "refused" ? "text-danger" : run.outcome === "skipped" ? "text-warning" : "text-muted-foreground")}>
+                    {run.taskStatus ? ts(run.taskStatus) : t(`outcome.${run.outcome}`)}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

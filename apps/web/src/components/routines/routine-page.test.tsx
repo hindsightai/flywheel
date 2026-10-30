@@ -61,6 +61,8 @@ const run = (overrides: Partial<RoutineRun> = {}): RoutineRun => ({
   outcome: "skipped",
   taskId: null,
   taskIdentifier: null,
+  taskStatus: null,
+  summary: null,
   detail: "The routine is off.",
   startedBy: null,
   createdAt: "2026-10-22T09:00:00.000Z",

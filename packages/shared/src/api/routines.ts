@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Actor } from "./actors";
+import { TaskStatus } from "./tasks";
 import { Id, Slug } from "../domain/slug";
 
 /**
@@ -78,6 +79,10 @@ export const RoutineRun = z
     outcome: RoutineRunOutcome,
     taskId: Id.nullable(),
     taskIdentifier: z.string().nullable(),
+    /** Where the task it made is now. Null for a firing that made nothing. */
+    taskStatus: TaskStatus.nullable(),
+    /** What the agent wrote when it last finished the task. Null until an agent has finished once. */
+    summary: z.string().nullable(),
     detail: z.string(),
     startedBy: Actor.nullable(),
     createdAt: z.iso.datetime(),

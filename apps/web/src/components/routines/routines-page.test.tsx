@@ -33,6 +33,8 @@ const run = (overrides: Partial<RoutineRun> = {}): RoutineRun => ({
   outcome: "materialised",
   taskId: ids.task1,
   taskIdentifier: "ACME-1",
+  taskStatus: "todo",
+  summary: null,
   detail: "",
   startedBy: null,
   createdAt: "2026-10-22T09:00:00.000Z",

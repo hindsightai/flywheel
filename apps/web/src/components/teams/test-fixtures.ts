@@ -138,6 +138,8 @@ export const routineRun = (overrides: Partial<RoutineRun> = {}): RoutineRun => (
   outcome: "materialised",
   taskId: null,
   taskIdentifier: null,
+  taskStatus: null,
+  summary: null,
   detail: "Started one video.",
   startedBy: null,
   createdAt: at,

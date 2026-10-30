@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { routineTriggers, tasks as tasksTable } from "@hindsight-os/db";
 import type { Routine, RoutineCreate, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
-import { createBusinessFunction, createCompany, createProject, createTeam, hireAgent } from "../test/fixtures";
+import { createBusinessFunction, createCompany, createProject, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -151,6 +151,25 @@ describe("what a firing produces", () => {
     expect(runs.items).toHaveLength(2);
     expect(runs.items.every((item) => item.outcome === "skipped")).toBe(true);
     expect(runs.items[0]?.routineName).toBe("Morning standup");
+  });
+
+  /** The board's "Routine work today" reads the two: the task's status, and the sentence the agent wrote when it finished. */
+  it("says what the task is at and what the agent did", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
+    const routine = await make({ agentId: agent.id });
+    const { run } = await json<{ run: RoutineRun }>("POST", `/routines/${routine.id}/run`);
+    const agentRun = await startRun(ctx, companyId, agent.id, run.taskId);
+    await ctx.runtime.runs.finish(agentRun.id, { status: "completed", exitCode: 0, signal: null, usage: null, costCents: null, summary: "Planned the day and started nothing.", outcome: "advanced", effects: null, failureCode: null, failureMessage: null, result: {} });
+    const runs = await json<{ items: RoutineRun[] }>("GET", "/routine-runs");
+    // Starting the agent's run moved the task from todo to in progress.
+    expect(runs.items[0]).toMatchObject({ taskStatus: "in_progress", summary: "Planned the day and started nothing." });
+  });
+
+  it("carries no task status and no summary for a firing that made nothing", async () => {
+    const routine = await make({ enabled: false });
+    await json<unknown>("POST", `/routines/${routine.id}/run`);
+    const runs = await json<{ items: RoutineRun[] }>("GET", "/routine-runs");
+    expect(runs.items[0]).toMatchObject({ taskStatus: null, summary: null });
   });
 
   it("puts the last firing on the routine, so the list needs one request", async () => {

@@ -132,6 +132,15 @@ describe("TaskBoardPage", () => {
     expect(within(runs).getByText("Done")).toBeInTheDocument();
   });
 
+  /** The sentence the agent wrote when it finished, and where its task is now. The fire's own detail is the fallback. */
+  it("says what each run did, and where its task is", async () => {
+    render({ runs: [routineRun({ createdAt: new Date().toISOString(), taskStatus: "in_progress", summary: "Producer planned the day and started nothing." })] });
+    const runs = await screen.findByTestId("routine-runs");
+    expect(within(runs).getByText("Producer planned the day and started nothing.")).toBeInTheDocument();
+    expect(within(runs).queryByText("Started one video.")).toBeNull();
+    expect(within(runs).getByText("In progress")).toBeInTheDocument();
+  });
+
   it("leaves a run from another day out of today's list", async () => {
     render({ runs: [routineRun({ createdAt: "2026-10-20T09:00:00.000Z" })] });
     expect(await screen.findByText("No routine has run today.")).toBeInTheDocument();
