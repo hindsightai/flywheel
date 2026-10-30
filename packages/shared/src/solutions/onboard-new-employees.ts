@@ -216,9 +216,9 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "email", label: "Email", purpose: "Write to the new person, the manager and the vendor.", options: [{ provider: "gmail", label: "Email", signInUrl: "https://mail.google.com" }] },
+      { key: "email", label: "Gmail", purpose: "Write to the new person, the manager and the vendor.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "calendar", label: "Google Calendar", purpose: "Put the first week's meetings on the calendar.", options: [{ provider: "google-calendar", label: "Google Calendar", signInUrl: "https://calendar.google.com" }] },
-      { key: "documents", label: "A document store", purpose: "Hold the reading a new person gets.", required: false, options: [{ provider: "google-drive", label: "A document store", signInUrl: "https://drive.google.com" }] },
+      { key: "documents", label: "Google Drive", purpose: "Hold the reading a new person gets.", required: false, options: [{ provider: "google-drive", label: "Google Drive", signInUrl: "https://drive.google.com" }] },
     ],
     begins: [
       {

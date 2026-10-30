@@ -226,7 +226,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "email", label: "Email", purpose: "Send the first message and the chases.", options: [{ provider: "gmail", label: "Email", signInUrl: "https://mail.google.com" }] },
+      { key: "email", label: "Gmail", purpose: "Send the first message and the chases.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", options: [{ provider: "calendly", label: "Calendly", signInUrl: "https://calendly.com/app" }] },
       { key: "crm", label: "Your CRM", purpose: "Record the lead where the rest of the company reads it. Pick one.", required: false, options: [{ provider: "crm", label: "Your CRM", signInUrl: "" }] },
     ],

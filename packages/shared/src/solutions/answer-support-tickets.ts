@@ -245,8 +245,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "help-desk", label: "Your help desk", purpose: "Read the tickets and reply to the customer.", options: [{ provider: "intercom", label: "Your help desk", signInUrl: "https://app.intercom.com" }] },
-      { key: "email", label: "Email", purpose: "Answer the customers who write by email rather than through the help desk.", required: false, options: [{ provider: "gmail", label: "Email", signInUrl: "https://mail.google.com" }] },
+      { key: "help-desk", label: "Intercom", purpose: "Read the tickets and reply to the customer.", options: [{ provider: "intercom", label: "Intercom", signInUrl: "https://app.intercom.com" }] },
+      { key: "email", label: "Gmail", purpose: "Answer the customers who write by email rather than through the help desk.", required: false, options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
     ],
     begins: [
       {

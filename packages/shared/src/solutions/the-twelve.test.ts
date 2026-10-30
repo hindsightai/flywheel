@@ -192,6 +192,19 @@ describe("the twelve solutions", () => {
     }
   });
 
+  /** A slot that names one product with a sign-in page names it. "Connect Where sellers read" is not a sentence. */
+  it("names the product on every slot that has a sign-in page", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const slot of solution.startingWork.connections) {
+        const tool = slot.options.length === 1 ? slot.options[0] : null;
+        if (tool?.signInUrl) {
+          expect(slot.label, `${solution.key}/${slot.key}`).not.toMatch(/^(a|an|the|your|where)\b/i);
+          expect(tool.label, `${solution.key}/${slot.key}`).toBe(slot.label);
+        }
+      }
+    }
+  });
+
   it("each keep at least two living documents, every one written by a role that exists", () => {
     for (const solution of twelve()) {
       expect(solution.documents.length, solution.key).toBeGreaterThanOrEqual(2);

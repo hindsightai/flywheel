@@ -245,8 +245,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "accounting", label: "Your accounting system", purpose: "Read the bills awaiting payment and record the invoice.", options: [{ provider: "xero", label: "Your accounting system", signInUrl: "https://login.xero.com" }] },
-      { key: "invoice-inbox", label: "The invoice inbox", purpose: "Read the invoices vendors send by email.", options: [{ provider: "gmail", label: "The invoice inbox", signInUrl: "https://mail.google.com" }] },
+      { key: "accounting", label: "Xero", purpose: "Read the bills awaiting payment and record the invoice.", options: [{ provider: "xero", label: "Xero", signInUrl: "https://login.xero.com" }] },
+      { key: "invoice-inbox", label: "Gmail", purpose: "Read the invoices vendors send by email.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "bank", label: "Your bank", purpose: "Confirm the money left. Nothing else may set a payment date.", options: [{ provider: "bank", label: "Your bank", signInUrl: "" }] },
     ],
     begins: [
