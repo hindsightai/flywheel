@@ -3684,7 +3684,7 @@
   },
   "workItem": {
     "yourAnswer": "Your answer",
-    "answerPlaceholder": "Say what you want. The team starts from this.",
+    "answerPlaceholder": "What do you want? One line is enough.",
     "send": "Send",
     "sending": "Sending",
     "notSure": "Not sure?",

@@ -56,12 +56,29 @@ const work: Case = {
 /** The work item after the answer: closed, with the skip on record. */
 const skipped: Case = { ...work, status: "resolved", resolvedAt: at, resolution: "Skipped." };
 
-const render = () => {
+/** A question answered in the person's own words, with one way to be helped under it. */
+const decideAsk: Extract<CaseAsk, { verb: "decide" }> = {
+  verb: "decide",
+  options: [{ key: "research-it", label: "Research it for me", detail: "The Researcher reads comparable channels and comes back with three directions." }],
+};
+
+const render = (subject: Case = work, asked: CaseAsk = ask) => {
   const calls = mockFetch([{ method: "POST", path: `${base}/cases/${caseId}/answer`, status: 200, body: skipped }]);
-  return { calls, ...renderWithProviders(<WorkItem work={work} ask={ask} />, { company: company() }) };
+  return { calls, ...renderWithProviders(<WorkItem work={subject} ask={asked} />, { company: company() }) };
 };
 
 const sentAnswer = (calls: { method: string; url: string; body: unknown }[]) => calls.find((call) => call.method === "POST" && call.url.endsWith("/answer"))?.body;
+
+describe("WorkItem, a question the person answers", () => {
+  /** D7: the box asks for what the person wants, and the send waits until they type it. */
+  it("asks what the person wants, and sends nothing until they say", async () => {
+    render({ ...work, title: "What should this channel be about?", asks: decideAsk }, decideAsk);
+    expect(screen.getByPlaceholderText("What do you want? One line is enough.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Your answer"), "Business stories");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+});
 
 describe("WorkItem, a job the person will not do", () => {
   it("sends a decline with no note", async () => {
