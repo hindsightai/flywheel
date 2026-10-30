@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Artifact, ArtifactCreate, ArtifactGallery, ArtifactKind } from "@hindsight-os/shared";
+import { Artifact, ArtifactCreate, ArtifactGallery, ArtifactKind, Id } from "@hindsight-os/shared";
 import { type CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ArtifactService } from "../services/artifacts";
@@ -22,7 +22,7 @@ const galleryRoute = createRoute({
   request: {
     params: CompanyIdParam,
     // Repeatable, so `?kind=image&kind=video` is "either", which is what the filter row offers.
-    query: z.object({ kind: z.union([ArtifactKind, z.array(ArtifactKind)]).optional(), q: z.string().optional() }),
+    query: z.object({ kind: z.union([ArtifactKind, z.array(ArtifactKind)]).optional(), q: z.string().optional(), taskId: Id.optional(), agentId: Id.optional() }),
   },
   responses: { 200: json("Gallery", ArtifactGallery), 404: errorResponse("Company not found") },
 });
@@ -59,9 +59,9 @@ export function artifactRoutes(deps: ArtifactRouteDeps) {
 
   app.openapi(galleryRoute, async (c) => {
     const { companyId } = c.req.valid("param");
-    const { kind, q } = c.req.valid("query");
+    const { kind, q, taskId, agentId } = c.req.valid("query");
     const kinds = kind === undefined ? undefined : Array.isArray(kind) ? kind : [kind];
-    return c.json(await deps.artifacts.gallery(companyId, { kinds, search: q }), 200);
+    return c.json(await deps.artifacts.gallery(companyId, { kinds, search: q, taskId, agentId }), 200);
   });
 
   app.openapi(createRouteDef, async (c) => {

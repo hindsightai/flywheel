@@ -72,10 +72,12 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
      * Both, in one response, because the page offers a grouping toggle and fetching twice for it would make
      * the two views able to disagree about what exists.
      */
-    async gallery(companyId: string, options: { kinds?: readonly ArtifactKind[] | undefined; search?: string | undefined }): Promise<ArtifactGallery> {
+    async gallery(companyId: string, options: { kinds?: readonly ArtifactKind[] | undefined; search?: string | undefined; taskId?: string | undefined; agentId?: string | undefined }): Promise<ArtifactGallery> {
       await requireCompany(companyId);
       const conditions = [eq(artifacts.companyId, companyId)];
       if (options.kinds && options.kinds.length > 0) conditions.push(inArray(artifacts.kind, [...options.kinds]));
+      if (options.taskId) conditions.push(eq(artifacts.taskId, options.taskId));
+      if (options.agentId) conditions.push(eq(artifacts.producedByAgentId, options.agentId));
       /*
        * The document's opening lines come along, so a card can say what it is.
        *

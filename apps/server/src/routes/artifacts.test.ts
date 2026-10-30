@@ -163,6 +163,44 @@ describe("the artifact gallery", () => {
     expect(gallery.groups[1]).toMatchObject({ taskIdentifier: older.identifier, count: 2 });
   });
 
+  async function handOver(agent: { apiKey: { token: string } }, agentId: string, taskId: string, title: string) {
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    const doc = await ctx.request(
+      "POST",
+      `/api/v1/agents/me/documents`,
+      { ownerKind: "task", ownerId: taskId, key: title.toLowerCase().replace(/ /g, "-"), title, body: `${title} body` },
+      boundAgent(agent.apiKey.token, run.id),
+    );
+    const handed = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title, documentId: (await doc.json()).id }, boundAgent(agent.apiKey.token, run.id));
+    expect(handed.status).toBe(201);
+  }
+
+  it("filters by task, and the total and the groups follow", async () => {
+    const one = (await createTask(ctx, companyId, { title: "Task one" })) as { id: string };
+    const two = (await createTask(ctx, companyId, { title: "Task two" })) as { id: string };
+    await ctx.request("POST", `${base()}/artifacts`, { kind: "text", title: "On one", assetId: null, documentId: null, body: "a", taskId: one.id });
+    await ctx.request("POST", `${base()}/artifacts`, { kind: "text", title: "On two", assetId: null, documentId: null, body: "b", taskId: two.id });
+    const gallery = await (await ctx.request("GET", `${base()}/artifacts?taskId=${two.id}`)).json();
+    expect(gallery.items.map((item: { title: string }) => item.title)).toEqual(["On two"]);
+    expect(gallery.total).toBe(1);
+    expect(gallery.groups).toHaveLength(1);
+    expect(gallery.groups[0]).toMatchObject({ taskId: two.id, count: 1 });
+  });
+
+  it("filters by the agent that produced the work", async () => {
+    const first = await hireAgent(ctx, companyId, { role: "researcher", name: "First" });
+    const second = await hireAgent(ctx, companyId, { role: "researcher", name: "Second" });
+    const task = await createTask(ctx, companyId, { title: "Shared task" });
+    await handOver(first, first.id, task.id, "By first");
+    await handOver(second, second.id, task.id, "By second");
+    expect((await (await ctx.request("GET", `${base()}/artifacts`)).json()).total).toBe(2);
+    const gallery = await (await ctx.request("GET", `${base()}/artifacts?agentId=${second.id}`)).json();
+    expect(gallery.items.map((item: { title: string }) => item.title)).toEqual(["By second"]);
+    expect(gallery.total).toBe(1);
+    expect(gallery.groups).toHaveLength(1);
+    expect(gallery.groups[0].count).toBe(1);
+  });
+
   it("filters by kind, taking either of two", async () => {
     await ctx.request("POST", `${base()}/artifacts`, { kind: "text", title: "Words", assetId: null, documentId: null, body: "a", taskId: null });
     const asset = await upload();

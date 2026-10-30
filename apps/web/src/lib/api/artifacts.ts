@@ -11,10 +11,13 @@ import { queryKeys } from "./keys";
  * Both the flat list and the grouping come back in one response, so the page's grouping toggle is free and
  * the two views can never disagree about what exists.
  */
-export function useArtifacts(companyId: string, filters: { kinds: ArtifactKind[]; search: string }) {
+export function useArtifacts(companyId: string, filters: { kinds?: ArtifactKind[]; search?: string; taskId?: string; agentId?: string }) {
   const params = new URLSearchParams();
-  for (const kind of filters.kinds) params.append("kind", kind);
-  if (filters.search.trim()) params.set("q", filters.search.trim());
+  for (const kind of filters.kinds ?? []) params.append("kind", kind);
+  const search = (filters.search ?? "").trim();
+  if (search) params.set("q", search);
+  if (filters.taskId) params.set("taskId", filters.taskId);
+  if (filters.agentId) params.set("agentId", filters.agentId);
   const query = params.toString();
   return useQuery({
     queryKey: queryKeys.artifacts(companyId, query),
