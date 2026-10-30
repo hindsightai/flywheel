@@ -118,6 +118,40 @@ says something false. "Presentation" means the screen is correct but hard to rea
 | P30 | Settings | Browser limits, price per browser minute, and an egress proxy sit on the main organization settings page. The proxy placeholder `http://user:pass@host:port` looks like a value. | Move to an advanced page. |
 | P31 | Task header | Four icon-only buttons with no labels. | Label them or add tooltips. |
 
+## 3a. The Task Board, in Memory Battlecards
+
+Walked at 23:30 UTC: `/c/memory-battlecards/teams/watch-competitors-and-keep-battlecards-current-team/board`.
+At that moment the team had 3 published cards, 2 duplicate cards waiting for approval, 3 sent-back baselines,
+and 3 tasks in progress or blocked.
+
+**What the board shows.** "6 work items are open". One column, NOT STARTED, holds all 6. WATCHED, DRAFTED,
+REVIEW and PUBLISHED say "Empty." Below, "Routine work today" holds one card.
+
+| # | What I saw | Why it matters |
+| --- | --- | --- |
+| T1 | Every work item sits in NOT STARTED. The work items the agents file have no stage, so nothing ever moves to WATCHED, DRAFTED or REVIEW. | Four of five columns are always empty. The board shows no progress at all. |
+| T2 | PUBLISHED is always empty. The board lists open work items only, and a published card is resolved. The 3 published cards appear nowhere on the board. | A column that can never hold anything. |
+| T3 | "Zep battlecard, 2026-10-30" (CASE-14) waits on my approval, as its review page says. The board shows it as NOT STARTED, "Nobody has it", and the chip "Waiting on you 0". The rail says "Waiting on a person 5". | The board hides the one thing the person must do. |
+| T4 | The chip "Blocked 0" while the Writer is blocked on MEMORY-7. The board counts work items, and the blocked task is not one. | The board says nothing is stuck while work is stuck. |
+| T5 | It is called "Task Board", and it shows no tasks. MEMORY-7, MEMORY-9 and MEMORY-10, the work in progress, appear only on the separate Tasks page. | The name promises one thing and the screen shows another. |
+| T6 | "Deliverables 5" counts the 3 baselines and 2 duplicate cards. None of the 5 is a card to publish. | The filter counts what the agents filed, not what is real. |
+| T7 | "Write the first card for each competitor" (CASE-6) stays in NOT STARTED. Its task, MEMORY-2, was done 40 minutes earlier. Nothing resolves the work item when its task finishes. | Finished work reads as not started. |
+| T8 | Two cards open two different pages. A deliverable opens the review page. CASE-6 opens the work item page with the task thread, and buttons "All cases" and "Put it back". The subtitle says "A card opens the work item." | The same click does two things; "Put it back" does not say what it puts back. |
+| T9 | The page title stays "6 work items are open" under every filter. | The header does not follow the filter. |
+| T10 | "Group by agent" gives three columns titled "WATCH COMPETITORS AND KE…", and a fourth, "NOBODY", that holds 5 of 6 items. The button keeps the same label in both states. | The grouping tells the person nothing. |
+| T11 | The fifth column is cut off at 1440 px. Scrolling sideways slides the first column under the edge of the rail, with no margin. The horizontal scroll bar sits below the last card, far from the column headers. | Hard to see the whole board. |
+| T12 | Card titles carry the date ("Mem0 battlecard, 2026-10-30") and no competitor-level grouping. Two Zep cards and two Mem0 cards can sit side by side with no sign they are versions of one card. | The board invites duplicates. |
+| T13 | "Routine work today" shows the Weekly review as "Done" with text that ends "The task is in review." The text says "0 published cards" after 3 were published, and shows list dashes inline: "The record shows: - 0 published cards. - 0 cards…". | The routine card is wrong twice and hard to read. |
+| T14 | Most cards say "Nobody has it". The agents worked on all of them. | The card names no one when someone did the work. |
+
+**What the board should do.** Show every piece of work the team holds, with a stage that moves.
+
+- One card per competitor's battlecard. Its versions sit inside it.
+- Columns that follow the card: being checked, being written, with the Analyst, waiting on you, published.
+- A card waiting on the person sits in "Waiting on you" and carries the approve button.
+- A blocked task shows on the card of the work it blocks.
+- Routine runs fold into the cards they touch.
+
 ## 4. Against the mock
 
 The mock (`steady-state.html`) is a dark theme. The product is light. I take that as a choice, not a fault.
