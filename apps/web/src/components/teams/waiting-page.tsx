@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
-import { cn, SectionLabel } from "@hindsight-os/ui";
+import type { BusinessFunction, WaitingApprovalStep, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import { Button, cn, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SectionLabel } from "@hindsight-os/ui";
+import { decideApproval, fetchApproval } from "@/lib/api/approvals";
+import { useErrorToast } from "@/lib/api/errors";
+import { queryKeys } from "@/lib/api/keys";
 import { isReviewable, useTeamWork } from "@/lib/team-work";
 import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -59,15 +63,19 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const sizeOf = (group: WaitingGroup) => group.items.length + group.questions.length;
   const total = groups.reduce((count, group) => count + sizeOf(group), 0);
   const shown = functionId === null ? groups : groups.filter((group) => group.businessFunctionId === functionId);
+  const pending = groups.flatMap((group) => group.items).flatMap((item) => item.chain).filter((step) => step.status === "pending");
 
   return (
     <PageContainer>
       <PageHeader title={t("title")} crumbs={teamSlug === undefined ? undefined : [{ label: title }]} />
 
-      <header>
-        <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
-        {/* The person filter waits on named approvers, which the UX spec section 7 puts out of scope. One person approves everything today. */}
-        <p className="mt-1 text-[13px] text-muted-foreground">{t("oneApprover")}</p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
+          {/* The person filter waits on named approvers, which the UX spec section 7 puts out of scope. One person approves everything today. */}
+          <p className="mt-1 text-[13px] text-muted-foreground">{t("oneApprover")}</p>
+        </div>
+        {pending.length > 0 ? <ApproveAll companyId={company.id} steps={pending} /> : null}
       </header>
 
       {groups.length > 0 ? (
@@ -136,6 +144,56 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
         })
       )}
     </PageContainer>
+  );
+}
+
+/**
+ * The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation.
+ *
+ * A chain step carries only the approval's id, and the decision needs the approval's kind and subject to pick
+ * its door. So each step is read before it is decided. The loop stops at the first failure, and the queue
+ * refreshes either way, so the ones already approved leave it.
+ */
+function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApprovalStep[] }) {
+  const t = useTranslations("waiting");
+  const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  const approveAll = useMutation({
+    mutationFn: async () => {
+      for (const step of steps) {
+        const approval = await fetchApproval(companyId, step.approvalId);
+        await decideApproval(companyId, approval, "approve", "");
+      }
+    },
+    onSuccess: () => setOpen(false),
+    onError: (err) => toastError(err),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+  });
+  const count = steps.length;
+
+  return (
+    <>
+      <Button type="button" onClick={() => setOpen(true)}>
+        {t("approveAll", { count })}
+      </Button>
+      <Dialog open={open} onOpenChange={(next) => (approveAll.isPending ? undefined : setOpen(next))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("approveAll", { count })}</DialogTitle>
+            <DialogDescription>{t("approveAllDetail")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={approveAll.isPending} onClick={() => setOpen(false)}>
+              {t("approveAllCancel")}
+            </Button>
+            <Button type="button" disabled={approveAll.isPending} onClick={() => approveAll.mutate()}>
+              {t("approveAllConfirm", { count })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

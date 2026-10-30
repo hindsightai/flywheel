@@ -1,4 +1,4 @@
-import type { Agent, Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { Agent, ApprovalDetail, Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
 import { agent, api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
@@ -216,6 +216,30 @@ export const waitingItem = (overrides: Partial<WaitingItem> = {}): WaitingItem =
     { approvalId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", title: "Reviewer signed off", status: "approved", decidedBy: { kind: "agent", id: ids.cmo }, decidedAt: at, createdAt: at },
     { approvalId, title: "You approve", status: "pending", decidedBy: null, decidedAt: null, createdAt: at },
   ],
+  ...overrides,
+});
+
+/** The last step of the chain, as the server answers it: the person's own approval of the Ford video, still open. */
+export const approvalDetail = (overrides: Partial<ApprovalDetail> = {}): ApprovalDetail => ({
+  id: approvalId,
+  companyId: ids.company,
+  kind: "generic",
+  status: "pending",
+  title: "Publish the Ford video",
+  rationale: "",
+  payload: {},
+  subject: { kind: "unrenderable" },
+  effect: { kind: "publish_deliverable", caseId: deliverableCaseId },
+  effectState: "pending",
+  effectError: null,
+  requestedBy: null,
+  decisionNote: null,
+  decidedBy: null,
+  decidedAt: null,
+  createdAt: at,
+  updatedAt: at,
+  tasks: [],
+  comments: [],
   ...overrides,
 });
 

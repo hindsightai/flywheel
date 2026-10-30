@@ -1,10 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { caseRow } from "@/components/cases/test-fixtures";
-import { businessFunction, caseFunction, functionIds, invoice, invoiceType, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
+import { approvalDetail, approvalId, businessFunction, caseFunction, deliverable, functionIds, invoice, invoiceType, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
@@ -181,6 +181,35 @@ describe("WaitingPage", () => {
     expect(within(card).getByRole("img", { name: "Producer" })).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "The channel registry is empty. 5 answers start the pipeline." })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
     expect(screen.getByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
+  });
+
+  /** The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation. */
+  it("approves every deliverable that waits on the person, after a confirmation that names the count", async () => {
+    const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43";
+    const another = waitingItem({
+      case: deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-389", status: "open", resolvedAt: null }),
+      chain: [{ approvalId: second, title: "You approve", status: "pending", decidedBy: null, decidedAt: null, createdAt: "2026-10-28T09:00:00.000Z" }],
+    });
+    const calls = mockFetch([
+      // Each read answers the approval the URL names, so the decision that follows posts to the same id.
+      { path: new RegExp(`/approvals/(${approvalId}|${second})$`), body: (_: unknown, url: string) => approvalDetail({ id: url.slice(url.lastIndexOf("/") + 1) }) },
+      { method: "POST", path: /\/approvals\/[^/]+\/approve$/, body: approvalDetail() },
+      ...routes({ groups: [waitingGroup({ items: [waitingItem(), another, decision] })] }),
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    await user.click(await screen.findByRole("button", { name: "Approve all 2 of yours" }));
+    expect(screen.getByText("Each one goes out as its agent reviewer signed it off. You can ask for a change on any of them first.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve 2" }));
+    await waitFor(() => expect(calls.filter((call) => call.method === "POST" && /\/approvals\/[^/]+\/approve$/.test(call.url))).toHaveLength(2));
+    expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([api(`/companies/${ids.company}/approvals/${approvalId}/approve`), api(`/companies/${ids.company}/approvals/${second}/approve`)]);
+  });
+
+  it("offers no approve-all button when nothing waits on the person's approval", async () => {
+    mockFetch(routes({ groups: [waitingGroup({ items: [decision] })] }));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByTestId("waiting-card")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
   });
 
   it("reads the whole company when no team is named", async () => {

@@ -3467,7 +3467,11 @@
     "verbConnect": "Connect",
     "verbStuck": "Stopped",
     "anAgent": "An agent",
-    "onTask": "On {identifier}, {title}"
+    "onTask": "On {identifier}, {title}",
+    "approveAll": "Approve all {count} of yours",
+    "approveAllConfirm": "Approve {count}",
+    "approveAllDetail": "Each one goes out as its agent reviewer signed it off. You can ask for a change on any of them first.",
+    "approveAllCancel": "Cancel"
   },
   "publishedWork": {
     "title": "Published work",
