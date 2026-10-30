@@ -163,6 +163,11 @@ describe("what a firing produces", () => {
     const runs = await json<{ items: RoutineRun[] }>("GET", "/routine-runs");
     // Starting the agent's run moved the task from todo to in progress.
     expect(runs.items[0]).toMatchObject({ taskStatus: "in_progress", summary: "Planned the day and started nothing." });
+
+    // A second run that has not finished has no summary yet. The sentence from the first one stays.
+    await startRun(ctx, companyId, agent.id, run.taskId);
+    const again = await json<{ items: RoutineRun[] }>("GET", "/routine-runs");
+    expect(again.items[0]?.summary).toBe("Planned the day and started nothing.");
   });
 
   it("carries no task status and no summary for a firing that made nothing", async () => {

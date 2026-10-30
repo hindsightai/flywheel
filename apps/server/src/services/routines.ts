@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, type SQL } from "drizzle-orm";
 import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, runs, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
@@ -36,6 +36,13 @@ export interface RoutineServiceDeps {
 type RoutineRow = typeof routines.$inferSelect;
 type TriggerRow = typeof routineTriggers.$inferSelect;
 type RunRow = typeof routineRuns.$inferSelect;
+
+/** The task a firing made, as the run row shows it. Null for a firing that made nothing. */
+interface RunTask {
+  identifier: string;
+  status: TaskStatus;
+  summary: string | null;
+}
 
 /** Only the fields a revision is about: the definition, not the bookkeeping. */
 const definitionOf = (row: RoutineRow): Record<string, unknown> => ({
@@ -87,13 +94,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     createdAt: row.createdAt.toISOString(),
   });
 
-  /** The task a firing made, as the run row shows it. Null for a firing that made nothing. */
-  interface RunTask {
-    identifier: string;
-    status: TaskStatus;
-    summary: string | null;
-  }
-
   const toRun = (row: RunRow, routineName: string, task: RunTask | null): RoutineRun => ({
     id: row.id,
     routineId: row.routineId,
@@ -110,9 +110,29 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     createdAt: row.createdAt.toISOString(),
   });
 
-  /** The newest agent run on each task, for the sentence the agent wrote when it finished. */
-  const newestRun = () =>
-    db.selectDistinctOn([runs.taskId], { taskId: runs.taskId, summary: runs.summary }).from(runs).orderBy(runs.taskId, desc(runs.createdAt)).as("newest_run");
+  /**
+   * The firings with their task, newest first.
+   *
+   * The summary is the newest one an agent wrote on the task. A run that has started and not finished has none
+   * yet, so runs without one are left out: the sentence from the last finished run stays until the next one
+   * replaces it. The company filter keeps the scan off every other company's runs.
+   */
+  const runRows = (companyId: string, where?: SQL) => {
+    const newest = db
+      .selectDistinctOn([runs.taskId], { taskId: runs.taskId, summary: runs.summary })
+      .from(runs)
+      .where(and(eq(runs.companyId, companyId), isNotNull(runs.summary)))
+      .orderBy(runs.taskId, desc(runs.createdAt))
+      .as("newest_run");
+    return db
+      .select({ run: routineRuns, routineName: routines.name, taskIdentifier: tasks.identifier, taskStatus: tasks.status, summary: newest.summary })
+      .from(routineRuns)
+      .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+      .leftJoin(tasks, eq(tasks.id, routineRuns.taskId))
+      .leftJoin(newest, eq(newest.taskId, tasks.id))
+      .where(and(eq(routineRuns.companyId, companyId), where))
+      .orderBy(desc(routineRuns.createdAt));
+  };
 
   const taskOf = (row: { taskIdentifier: string | null; taskStatus: TaskStatus | null; summary: string | null }): RunTask | null =>
     row.taskIdentifier !== null && row.taskStatus !== null ? { identifier: row.taskIdentifier, status: row.taskStatus, summary: row.summary } : null;
@@ -122,14 +142,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const triggers = await db.select().from(routineTriggers).where(inArray(routineTriggers.routineId, ids)).orderBy(asc(routineTriggers.createdAt));
-    const newest = newestRun();
-    const runRows = await db
-      .select({ run: routineRuns, taskIdentifier: tasks.identifier, taskStatus: tasks.status, summary: newest.summary })
-      .from(routineRuns)
-      .leftJoin(tasks, eq(tasks.id, routineRuns.taskId))
-      .leftJoin(newest, eq(newest.taskId, tasks.id))
-      .where(inArray(routineRuns.routineId, ids))
-      .orderBy(desc(routineRuns.createdAt));
+    const firings = await runRows(companyId, inArray(routineRuns.routineId, ids));
     const revisions = await db.select({ routineId: routineRevisions.routineId, revisionNumber: routineRevisions.revisionNumber }).from(routineRevisions).where(inArray(routineRevisions.routineId, ids));
     const agentRows = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const projectRows = await db.select({ id: projects.id, name: projects.name }).from(projects).where(eq(projects.companyId, companyId));
@@ -138,7 +151,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
 
     return rows.map((row) => {
       const mine = triggers.filter((trigger) => trigger.routineId === row.id);
-      const lastRunRow = runRows.find((entry) => entry.run.routineId === row.id);
+      const lastRunRow = firings.find((entry) => entry.run.routineId === row.id);
       const due = mine
         .filter((trigger) => trigger.enabled && trigger.nextDueAt !== null)
         .map((trigger) => trigger.nextDueAt as Date)
@@ -591,18 +604,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
 
     async runs(companyId: string, options: { routineId?: string; limit?: number } = {}): Promise<RoutineRun[]> {
       await requireCompany(companyId);
-      const conditions = [eq(routineRuns.companyId, companyId)];
-      if (options.routineId) conditions.push(eq(routineRuns.routineId, options.routineId));
-      const newest = newestRun();
-      const rows = await db
-        .select({ run: routineRuns, routineName: routines.name, taskIdentifier: tasks.identifier, taskStatus: tasks.status, summary: newest.summary })
-        .from(routineRuns)
-        .innerJoin(routines, eq(routines.id, routineRuns.routineId))
-        .leftJoin(tasks, eq(tasks.id, routineRuns.taskId))
-        .leftJoin(newest, eq(newest.taskId, tasks.id))
-        .where(and(...conditions))
-        .orderBy(desc(routineRuns.createdAt))
-        .limit(options.limit ?? 100);
+      const rows = await runRows(companyId, options.routineId ? eq(routineRuns.routineId, options.routineId) : undefined).limit(options.limit ?? 100);
       return rows.map((row) => toRun(row.run, row.routineName, taskOf(row)));
     },
 
