@@ -115,6 +115,66 @@ describe("waiting on a person", () => {
     expect(items.every((item) => item.case.blockers.length === 0)).toBe(true);
   });
 
+  /** A question an agent asks on its task is owed by the person as much as a work item with an ask. */
+  it("lists a pending question an agent asked, under the function its task works for", async () => {
+    const channel = await makeFunction("Generated Genius AI", "generated-genius-ai");
+    const agent = (await hireAgent(ctx, companyId, { name: "Watcher", title: "Watcher" })) as { id: string; name: string };
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const task = await ctx.services.tasks.create(
+      companyId,
+      { title: "Daily start", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agent.id }, parentTaskId: null, projectId: null, dueDate: null },
+      actor,
+    );
+    const item = await ctx.services.pipelines.createCase(
+      companyId,
+      { title: "Read the pages", description: "", fields: {}, priority: 0, pipelineId: null, parentCaseId: null, labelIds: [], businessFunctionId: channel.id, deliverableTypeId: null, asks: null },
+      actor,
+    );
+    await ctx.services.pipelines.linkTask(companyId, item.id, task.id, "work", null);
+    await ctx.services.interactions.ask(companyId, agent.id, task.id, null, {
+      kind: "questions",
+      title: "The registry is empty. 5 answers start the pipeline.",
+      payload: { questions: [{ id: "subject", prompt: "What is this channel about?", selectionMode: "single", required: true, options: [], allowOther: true }] },
+    });
+
+    const answer = await ctx.services.waiting.list(companyId);
+    const group = answer.groups.find((g) => g.businessFunctionId === channel.id);
+    expect(group?.items).toEqual([]);
+    expect(group?.questions).toHaveLength(1);
+    expect(group?.questions[0]).toMatchObject({
+      kind: "questions",
+      title: "The registry is empty. 5 answers start the pipeline.",
+      taskId: task.id,
+      taskIdentifier: task.identifier,
+      taskTitle: "Daily start",
+      agentId: agent.id,
+      agentName: agent.name,
+      caseId: item.id,
+    });
+  });
+
+  it("lists a task an agent stopped on, with the sentence it wrote", async () => {
+    const channel = await makeFunction("Generated Genius AI", "generated-genius-ai");
+    const agent = (await hireAgent(ctx, companyId, { name: "Watcher", title: "Watcher" })) as { id: string; name: string };
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const task = await ctx.services.tasks.create(
+      companyId,
+      { title: "Read the pages", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agent.id }, parentTaskId: null, projectId: null, dueDate: null },
+      actor,
+    );
+    const item = await ctx.services.pipelines.createCase(
+      companyId,
+      { title: "Read the pages", description: "", fields: {}, priority: 0, pipelineId: null, parentCaseId: null, labelIds: [], businessFunctionId: channel.id, deliverableTypeId: null, asks: null },
+      actor,
+    );
+    await ctx.services.pipelines.linkTask(companyId, item.id, task.id, "work", null);
+    await ctx.db.transaction((tx) => ctx.services.blockers.block(tx, { companyId, taskId: task.id, cause: "agent_blocked", params: { agent: agent.name, detail: "The task names no competitors." } }));
+
+    const answer = await ctx.services.waiting.list(companyId);
+    const group = answer.groups.find((g) => g.businessFunctionId === channel.id);
+    expect(group?.questions[0]).toMatchObject({ kind: "blocked", title: "The task names no competitors.", taskIdentifier: task.identifier, agentId: agent.id, agentName: agent.name });
+  });
+
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {
     await makeFunction("Generated Genius AI", "generated-genius-ai");
     expect(await queue()).toEqual({ groups: [] });

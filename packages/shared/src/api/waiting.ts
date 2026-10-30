@@ -38,6 +38,30 @@ export const WaitingItem = z
   .meta({ id: "WaitingItem" });
 export type WaitingItem = z.infer<typeof WaitingItem>;
 
+/**
+ * A question the team holds for the person, on a task.
+ *
+ * Two sources, one row. An interaction an agent raised with `ask_user_questions`, or a task an agent stopped
+ * on with a sentence. The person owes both, and the queue showed neither before this.
+ */
+export const WaitingQuestion = z
+  .object({
+    /** The interaction id, or the task id for a stopped task. */
+    id: Id,
+    kind: z.enum(["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "blocked"]),
+    title: z.string(),
+    taskId: Id,
+    taskIdentifier: z.string(),
+    taskTitle: z.string(),
+    agentId: Id.nullable(),
+    agentName: z.string().nullable(),
+    /** The work item the task does, when it does one. */
+    caseId: Id.nullable(),
+    since: z.iso.datetime(),
+  })
+  .meta({ id: "WaitingQuestion" });
+export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
+
 export const WaitingGroup = z
   .object({
     /** Null for a work item filed under no function. Those are grouped together and listed last. */
@@ -47,6 +71,8 @@ export const WaitingGroup = z
     businessFunctionStatus: BusinessFunctionStatus.nullable(),
     teamId: Id.nullable(),
     items: z.array(WaitingItem),
+    /** What the team asks the person under this function, oldest first. */
+    questions: z.array(WaitingQuestion),
   })
   .meta({ id: "WaitingGroup" });
 export type WaitingGroup = z.infer<typeof WaitingGroup>;

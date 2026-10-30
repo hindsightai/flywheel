@@ -1,10 +1,13 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
-import { approvals, caseTaskLinks, taskApprovals, type Database } from "@hindsight-os/db";
-import type { ApprovalStatus, Case, WaitingApprovalStep, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { approvals, caseTaskLinks, taskApprovals, taskBlockers, tasks, type Database } from "@hindsight-os/db";
+import type { ApprovalStatus, Case, WaitingApprovalStep, WaitingGroup, WaitingQuestion, WaitingQueue } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { NotFoundError } from "../errors";
+import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
+import { functionOfTask } from "../repos/function-of-task";
+import { listPendingInteractions } from "../repos/interactions";
 import type { PipelineService } from "./pipelines";
 
 export interface WaitingServiceDeps {
@@ -17,12 +20,14 @@ export interface WaitingServiceDeps {
  * Waiting on a person.
  *
  * One read of one question: what does a person owe. A work item owes a person when it carries an ask. So the
- * queue is the open work items whose `asks` is set, grouped by the function that owns them.
+ * queue is the open work items whose `asks` is set, grouped by the function that owns them. Beside them sit
+ * the questions the team asks: a pending interaction, or a task an agent stopped on. Each one is grouped under
+ * the function its task works for.
  *
  * This does not replace `services/inbox.ts`, which computes a similar list from six sources. P5 looked at the
- * two and kept both. The inbox answers what needs the operator across the whole company, including five
- * sources no stop can answer: a question an agent asked, a spent budget, a comment held under review, a
- * credential, and an account to connect. This answers which work items a person owes, under which function.
+ * two and kept both. The inbox answers what needs the operator across the whole company, including four
+ * sources no stop can answer: a spent budget, a comment held under review, a credential, and an account to
+ * connect. This answers which work items and questions a person owes, under which function.
  */
 export function createWaitingService(deps: WaitingServiceDeps) {
   const { db } = deps;
@@ -64,6 +69,62 @@ export function createWaitingService(deps: WaitingServiceDeps) {
     return byCase;
   }
 
+  /**
+   * What the team asks the person, by function.
+   *
+   * Pending interactions first, then tasks stopped by their agent. A task reaches its function through
+   * `functionOfTask`. A task under no function lands in the null group with the loose work items.
+   */
+  async function questions(companyId: string): Promise<Map<string | null, WaitingQuestion[]>> {
+    const byFunction = new Map<string | null, WaitingQuestion[]>();
+    const agentName = new Map((await listAgents(db, companyId)).map((agent) => [agent.id, agent.name]));
+    const nameOf = (agentId: string | null) => (agentId ? (agentName.get(agentId) ?? null) : null);
+    const push = async (question: Omit<WaitingQuestion, "caseId">) => {
+      const fn = await functionOfTask(db, companyId, question.taskId);
+      const key = fn?.functionId ?? null;
+      const list = byFunction.get(key) ?? [];
+      list.push({ ...question, caseId: fn?.caseId ?? null });
+      byFunction.set(key, list);
+    };
+    for (const row of await listPendingInteractions(db, companyId)) {
+      const [task] = await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, row.taskId)).limit(1);
+      if (!task) continue;
+      await push({
+        id: row.id,
+        kind: row.kind,
+        title: row.title,
+        taskId: row.taskId,
+        taskIdentifier: task.identifier,
+        taskTitle: task.title,
+        agentId: row.requestedByAgentId,
+        agentName: nameOf(row.requestedByAgentId),
+        since: row.createdAt.toISOString(),
+      });
+    }
+    const stopped = await db
+      .select({ task: tasks, blocker: taskBlockers })
+      .from(taskBlockers)
+      .innerJoin(tasks, eq(tasks.id, taskBlockers.taskId))
+      .where(and(eq(taskBlockers.companyId, companyId), eq(taskBlockers.cause, "agent_blocked"), isNull(taskBlockers.resolvedAt)))
+      .orderBy(asc(taskBlockers.since), asc(taskBlockers.id));
+    for (const { task, blocker } of stopped) {
+      const detail = blocker.params.detail;
+      const agentId = task.assigneeKind === "agent" ? task.assigneeId : null;
+      await push({
+        id: task.id,
+        kind: "blocked",
+        title: typeof detail === "string" && detail.length > 0 ? detail : task.title,
+        taskId: task.id,
+        taskIdentifier: task.identifier,
+        taskTitle: task.title,
+        agentId,
+        agentName: nameOf(agentId),
+        since: blocker.since.toISOString(),
+      });
+    }
+    return byFunction;
+  }
+
   return {
     /**
      * Every work item a person owes, grouped by business function.
@@ -84,10 +145,12 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         owed.map((item) => item.id),
       );
       const itemsOf = (rows: Case[]) => rows.map((row) => ({ case: row, chain: chain.get(row.id) ?? [] }));
+      const asked = await questions(companyId);
       const groups: WaitingGroup[] = [];
       for (const row of await listFunctions(db, companyId)) {
         const mine = owed.filter((item) => item.businessFunctionId === row.id);
-        if (mine.length === 0) continue;
+        const askedHere = asked.get(row.id) ?? [];
+        if (mine.length === 0 && askedHere.length === 0) continue;
         groups.push({
           businessFunctionId: row.id,
           businessFunctionName: row.name,
@@ -95,11 +158,13 @@ export function createWaitingService(deps: WaitingServiceDeps) {
           businessFunctionStatus: row.status,
           teamId: row.teamId,
           items: itemsOf(mine),
+          questions: askedHere,
         });
       }
       const loose = owed.filter((item) => item.businessFunctionId === null);
-      if (loose.length > 0) {
-        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, items: itemsOf(loose) });
+      const askedLoose = asked.get(null) ?? [];
+      if (loose.length > 0 || askedLoose.length > 0) {
+        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, items: itemsOf(loose), questions: askedLoose });
       }
       return { groups };
     },

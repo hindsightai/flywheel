@@ -224,6 +224,7 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
   businessFunctionStatus: "running",
   teamId: teamIds.video,
   items: [waitingItem()],
+  questions: [],
   ...overrides,
 });
 
