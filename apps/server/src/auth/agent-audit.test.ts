@@ -77,5 +77,8 @@ describe("the agent action auditor", () => {
 
   it("keeps the shape of a path and never an id", () => {
     expect(shapeOf("/api/v1/agents/me/tasks/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01/release")).toBe("/agents/me/tasks/{id}/release");
+    // A work item named by its identifier is an instance too.
+    expect(shapeOf("/api/v1/companies/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01/cases/CASE-7/resolve")).toBe("/companies/{id}/cases/{id}/resolve");
+    expect(shapeOf("/api/v1/companies/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01/cases/SUP-1-12/claim")).toBe("/companies/{id}/cases/{id}/claim");
   });
 });

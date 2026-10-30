@@ -17,6 +17,8 @@ export const ApiErrorCode = z.enum([
   "not_project_lead",
   /** The route is not on the agent allowlist (apps/server/src/auth/agent-surface.ts): the operator's surface, refused to an agent key. */
   "operator_only",
+  /** 400: the route is on the agent allowlist, but a slot in the path holds a value it cannot take. */
+  "bad_argument",
   "assignment_blocked",
   "not_requester",
   "not_the_asker",

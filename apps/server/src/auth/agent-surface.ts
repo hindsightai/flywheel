@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../env";
-import { ForbiddenError } from "../errors";
+import { DomainError, ForbiddenError } from "../errors";
 import { sentences } from "../services/sentences";
 import { parseBearer } from "./agent-keys";
 import type { PrincipalResolver } from "./current-actor";
@@ -91,23 +91,48 @@ const ENTRIES: readonly Entry[] = AGENT_ALLOWLIST.map((line) => {
   return { method, segments: prefix ? segments.slice(0, -1) : segments, prefix };
 });
 
-function matches(entry: Entry, method: string, segments: readonly string[]): boolean {
+const isSlot = (want: string): boolean => want.startsWith(":") || want === "#";
+
+function slotHolds(want: string, got: string): boolean {
+  // Run three: an agent names a work item by its identifier (`CASE-7`). Only the `:caseId` slot takes one.
+  if (want === ":caseId") return UUID.test(got) || CASE_IDENTIFIER.test(got);
+  if (want === "#") return NUMBER.test(got);
+  return UUID.test(got);
+}
+
+/** With `anySlot`, every slot matches any segment: the entry's shape alone decides. */
+function matches(entry: Entry, method: string, segments: readonly string[], anySlot = false): boolean {
   if (entry.method !== "ALL" && entry.method !== method) return false;
   if (entry.prefix ? segments.length < entry.segments.length : segments.length !== entry.segments.length) return false;
   return entry.segments.every((want, i) => {
     const got = segments[i] ?? "";
-    // Run three: an agent names a work item by its identifier (`CASE-7`). Only the `:caseId` slot takes one.
-    if (want === ":caseId") return UUID.test(got) || CASE_IDENTIFIER.test(got);
-    if (want.startsWith(":")) return UUID.test(got);
-    if (want === "#") return NUMBER.test(got);
+    if (isSlot(want)) return anySlot || slotHolds(want, got);
     return want === got;
   });
 }
 
+const segmentsOf = (path: string): string[] => path.replace(/\/+$/, "").replace(/^\//, "").split("/");
+
 /** Whether an agent key may call this method and path at all. Everything under `/api/v1` that is not matched is the operator's. */
 export function isAgentAllowed(method: string, path: string): boolean {
-  const segments = path.replace(/\/+$/, "").replace(/^\//, "").split("/");
+  const segments = segmentsOf(path);
   return ENTRIES.some((entry) => matches(entry, method.toUpperCase(), segments));
+}
+
+/**
+ * The first slot that does not hold its value, on an entry whose shape the path matches. Null when no entry has the
+ * shape, or when the path is allowed. The guard uses it to tell a bad argument from a route that is the operator's.
+ */
+export function badSlot(method: string, path: string): { slot: string; value: string } | null {
+  const segments = segmentsOf(path);
+  const upper = method.toUpperCase();
+  if (ENTRIES.some((entry) => matches(entry, upper, segments))) return null;
+  for (const entry of ENTRIES) {
+    if (!matches(entry, upper, segments, true)) continue;
+    const i = entry.segments.findIndex((want, n) => isSlot(want) && !slotHolds(want, segments[n] ?? ""));
+    if (i >= 0) return { slot: entry.segments[i]!, value: segments[i] ?? "" };
+  }
+  return null;
 }
 
 /**
@@ -151,7 +176,12 @@ export function agentSurfaceGuard(principal: PrincipalResolver): MiddlewareHandl
     if (p.kind === "agent") {
       const path = new URL(c.req.url).pathname;
       const method = c.req.method.toUpperCase();
-      if (!isAgentAllowed(method, path)) throw new ForbiddenError(sentences.operatorOnly(method, path), { code: "operator_only", method, path });
+      if (!isAgentAllowed(method, path)) {
+        // The route is on the list and one slot holds a bad value: the fault is the argument, and the agent can fix it.
+        const bad = badSlot(method, path);
+        if (bad) throw new DomainError("bad_argument", 400, sentences.badSlot(bad.slot, bad.value), { method, path, slot: bad.slot });
+        throw new ForbiddenError(sentences.operatorOnly(method, path), { code: "operator_only", method, path });
+      }
     }
     return next();
   };

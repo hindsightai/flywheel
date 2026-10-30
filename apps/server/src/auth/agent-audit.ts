@@ -3,6 +3,7 @@ import { agentActionAudit, newId, type Database } from "@hindsight-os/db";
 import type { AppEnv } from "../env";
 import type { Logger } from "../log";
 import type { PrincipalResolver } from "./current-actor";
+import { CASE_IDENTIFIER } from "../routes/params";
 
 /**
  * Records what every agent did, from one place.
@@ -66,7 +67,8 @@ export function shapeOf(path: string): string {
   return path
     .replace(/^\/api\/v1/, "")
     .split("/")
-    .map((segment) => (UUID.test(segment) ? "{id}" : segment))
+    // A work item named by its identifier (`cases/CASE-7`) is an instance as well.
+    .map((segment, i, all) => (UUID.test(segment) || (all[i - 1] === "cases" && CASE_IDENTIFIER.test(segment)) ? "{id}" : segment))
     .join("/");
 }
 

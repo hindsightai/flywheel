@@ -91,6 +91,20 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(AGENT_ALLOWLIST.every((line) => /^(ALL|GET|POST|PUT|PATCH|DELETE) \/api\/v1\//.test(line))).toBe(true);
   });
 
+  it("answers a slot that does not parse as a bad argument, and a route off the list as the operator's", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Probe" })) as { id: string; apiKey: { token: string } };
+    const key = asAgent(agent.apiKey.token);
+    // Run three: the Writer read a 403 here as a permission fault. The route is on the list; the argument is wrong.
+    const bad = await ctx.request("POST", `/api/v1/companies/${company.id}/cases/not-an-id!/resolve`, {}, key);
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toMatchObject({ error: { code: "bad_argument", message: "not-an-id! is not a work item id or identifier." } });
+    // A route that is not on the list stays the operator's, whatever its slots hold.
+    const secrets = await ctx.request("POST", `/api/v1/companies/${company.id}/secrets`, {}, key);
+    expect(secrets.status).toBe(403);
+    expect(await secrets.json()).toMatchObject({ error: { code: "operator_only" } });
+  });
+
   /**
    * The one shape under `/api/v1` that this guard is not allowed to look at, and the narrowness of it.
    *
