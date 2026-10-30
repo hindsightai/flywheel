@@ -35,11 +35,11 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
   const [note, setNote] = useState("");
 
   // The screen leaves for the queue at once, so the toast is the only word that the answer was sent.
-  const done = () => {
-    toast.success(t("answered"));
+  const done = (word: "answered" | "skipped") => {
+    toast.success(t(word));
     router.push(`/c/${organization.slug}/waiting`);
   };
-  const send: Send = (body) => answer.mutate({ caseId: work.id, body }, { onSuccess: done });
+  const send: Send = (body) => answer.mutate({ caseId: work.id, body }, { onSuccess: () => done(body.declined === true ? "skipped" : "answered") });
   const kind = askKind(ask);
   // The task an agent works the item on. Its conversation is drawn under the ask.
   const workTask = work.tasks.find((link) => link.role === "work") ?? null;

@@ -1,7 +1,7 @@
 import type { BusinessFunctionStatus, Case, CaseTaskLink, PipelineStage } from "@hindsight-os/shared";
 
 /** Where a work item stands, read from its work task. `idle` is open with nobody on it. */
-export type CardState = "waiting" | "agent" | "blocked" | "settled" | "idle";
+type CardState = "waiting" | "agent" | "blocked" | "settled" | "idle";
 
 export interface BoardCard {
   id: string;
@@ -30,7 +30,7 @@ export interface BoardLane {
 }
 
 /** The column that holds a running item with no stage. */
-export const NO_STAGE = "no-stage";
+const NO_STAGE = "no-stage";
 
 const MOVING = new Set(["todo", "in_progress", "in_review"]);
 

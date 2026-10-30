@@ -723,11 +723,11 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect(saved.status, await saved.clone().text()).toBe(200);
     expect(await ctx.services.pipelines.getCase(companyId, connectIt.id)).toMatchObject({ status: "resolved", resolution: "Connected Figma." });
 
-    // A decline is not a connection: the account is still not connected, so the work item stays open.
+    // A decline closes the work item too: the team carries on without the account, and the item says so.
     const declined = await openWorkItem("Linear");
     const second = (await askWithItem("Linear", ["https://linear.app/login"], declined.id))!;
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${second.id}/decide`, { status: "declined" })).status).toBe(200);
-    expect(await ctx.services.pipelines.getCase(companyId, declined.id)).toMatchObject({ status: "open" });
+    expect(await ctx.services.pipelines.getCase(companyId, declined.id)).toMatchObject({ status: "resolved", resolution: "Skipped. Linear is not connected." });
   });
 });
 

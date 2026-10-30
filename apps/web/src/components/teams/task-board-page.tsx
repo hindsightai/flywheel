@@ -144,7 +144,7 @@ function passes(card: BoardCard, filter: BoardFilter, types: TypeIndex): boolean
   if (filter === "waiting") return card.state === "waiting";
   if (filter === "deliverables") return isDeliverable(card.item, types);
   if (filter === "products") return !isDeliverable(card.item, types);
-  if (filter === "blocked") return card.item.blockers.length > 0 || card.state === "blocked";
+  if (filter === "blocked") return card.state === "blocked";
   return true;
 }
 
@@ -368,7 +368,7 @@ function WorkCard({
         {card.verb !== null || blocker ? (
           <span className="flex flex-wrap gap-1.5">
             {card.verb !== null ? <Tag tone="waiting">{t(`verb.${card.verb}`)}</Tag> : null}
-            {blocker ? <Tag tone="blocked">{blocker.cause}</Tag> : null}
+            {blocker ? <Tag tone="blocked">{t("lane.blocked")}</Tag> : null}
           </span>
         ) : null}
         {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}

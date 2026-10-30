@@ -21,7 +21,7 @@ const pick = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-
 describe("the function a task works for", () => {
   it("finds it through the work item a BEGINS task is linked to", async () => {
     const made = await pick();
-    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId)).orderBy(tasks.createdAt);
     const found = await functionOfTask(ctx.db, companyId, task!.id);
     expect(found).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId });
     expect(found?.caseIdentifier).toMatch(/^CASE-\d+$/);

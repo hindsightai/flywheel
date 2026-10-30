@@ -127,6 +127,8 @@ describe("WorkItem, a job the person will not do", () => {
     await userEvent.click(screen.getByRole("button", { name: "Carry on without it" }));
     await userEvent.click(screen.getByRole("button", { name: "Skip it" }));
     await waitFor(() => expect(sentAnswer(calls)).toEqual({ declined: true }));
+    // A skip is not an answer, and the toast says which one happened.
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Skipped. The team carries on without it."));
   });
 
   it("carries the note typed on the job into the decline", async () => {

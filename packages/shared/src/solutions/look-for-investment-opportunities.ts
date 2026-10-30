@@ -276,7 +276,7 @@ const definition: SolutionInput = {
     connections: [
       { key: "memo-store", label: "Notion", purpose: "Hold the memos and the rules.", options: [{ provider: "notion", label: "Notion", signInUrl: "https://notion.so" }] },
       { key: "email", label: "Gmail", purpose: "Send the memo to the people who read it.", required: false, options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-      { key: "data-source", label: "A company data source", purpose: "Read company and funding records. Pick one.", required: false, options: [{ provider: "market-data", label: "A company data source", signInUrl: "" }] },
+      { key: "data-source", label: "A market data source", purpose: "Read funding records and filings. Pick one.", required: false, options: [{ provider: "market-data", label: "A market data source", signInUrl: "" }] },
     ],
     begins: [
       {

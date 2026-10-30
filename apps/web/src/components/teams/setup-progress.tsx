@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import type { BusinessFunction, Case } from "@hindsight-os/shared";
 import { cardOf } from "./board-lanes";
 
-export interface SetupCounts {
+interface SetupCounts {
   settled: number;
   waitsOnYou: number;
   agentOnIt: number;

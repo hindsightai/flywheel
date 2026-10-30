@@ -201,8 +201,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
      * Add text under the current body, as one revision, on the caller's transaction.
      *
      * The person's answer to a work item lands here, in the same transaction that closes the work item, so a
-     * closed work item whose answer never reached the team cannot exist. The company row is locked first, the
-     * same order `revise` keeps.
+     * closed work item whose answer never reached the team cannot exist. The company row is locked before the
+     * case row, the same order `revise` keeps.
      */
     async appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> {
       await requireLockedCompany(tx, companyId);
