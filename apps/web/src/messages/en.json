@@ -97,7 +97,7 @@
     "navigate": "Go to",
     "agents": "Agents",
     "companies": "Organizations",
-    "createCompany": "Create organization",
+    "createCompany": "Create an organization",
     "tasks": "Tasks",
     "recent": "Recent",
     "jump": "Jump to",
@@ -1395,9 +1395,9 @@
       },
       "ruleHint": {
         "allowUnlinkedPeople": "On, anyone who can reach this channel can open work here. Off, only people you have matched to someone in this organization can, and everybody else is turned away. An email address is especially easy to put on a message, so leaving this off matters most on an inbox.",
-        "requireAtMention": "In a channel, the agent reads a message only when it is addressed to it by name. A direct message is already addressed to it, so this does not apply there — and mail has no mention at all, so it does not apply to an inbox.",
-        "allowDirectMessages": "A message to the agent alone — a direct message, or mail written only to its inbox — becomes a task of its own.",
-        "allowGroupChats": "A conversation with other people on it — a thread in a channel, or mail you were copied into — becomes a task, and its replies become comments."
+        "requireAtMention": "In a channel, the agent reads a message only when it is addressed to it by name. A direct message is already addressed to it, so this does not apply there. Mail has no mention at all, so it does not apply to an inbox.",
+        "allowDirectMessages": "A direct message, or mail written only to its inbox, is a message to the agent alone. It becomes a task of its own.",
+        "allowGroupChats": "A thread in a channel, or mail you were copied into, is a conversation with other people on it. It becomes a task, and its replies become comments."
       },
       "install": {
         "heading": "Add a channel",
@@ -1879,7 +1879,7 @@
     "heading": "Trust",
     "legend": "How far this agent is trusted",
     "standard": "Standard",
-    "standardHint": "Standard — works across the organization.",
+    "standardHint": "Standard: works across the organization.",
     "lowTrust": "Under review",
     "lowTrustHint": "Under review — works only where you say, and what it writes waits for you.",
     "boundary": "Where it may work",

@@ -5,16 +5,40 @@ import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const BANNED = [
-  { word: "company", re: /\b(compan(?:y|ies))\b/gi },
-  { word: "Chief of Staff", re: /\bchief of staff\b/gi },
-  { word: "objective", re: /\bobjectives?\b/gi },
-  { word: "key result", re: /\bkey results?\b/gi },
-  { word: "workstream", re: /\bworkstreams?\b/gi },
-  { word: "org proposal", re: /\borg proposals?\b/gi },
+  { word: "company", re: /\b(compan(?:y|ies))\b/i },
+  { word: "Chief of Staff", re: /\bchief of staff\b/i },
+  { word: "objective", re: /\bobjectives?\b/i },
+  { word: "key result", re: /\bkey results?\b/i },
+  { word: "workstream", re: /\bworkstreams?\b/i },
+  { word: "org proposal", re: /\borg proposals?\b/i },
 ];
 
-/** Placeholders are variable names: `{company}` is not a word anybody reads. */
-const withoutPlaceholders = (text) => text.replace(/\{[^}]*\}/g, "");
+/** Drops the ICU syntax and keeps the words a person reads.
+ *  `{name}` goes. In `{n, plural, one {# item} other {# items}}` the branch text stays. */
+export function withoutPlaceholders(text) {
+  let out = "";
+  let i = 0;
+  const readBranch = () => {
+    while (i < text.length && text[i] !== "}") {
+      if (text[i] === "{") readArgument();
+      else out += text[i++];
+    }
+    out += " ";
+    i += 1;
+  };
+  const readArgument = () => {
+    i += 1;
+    while (i < text.length && text[i] !== "}") {
+      if (text[i] === "{") { i += 1; readBranch(); } else i += 1;
+    }
+    i += 1;
+  };
+  while (i < text.length) {
+    if (text[i] === "{") readArgument();
+    else out += text[i++];
+  }
+  return out;
+}
 
 export function findBannedWords(messages, path = "") {
   const hits = [];
@@ -23,7 +47,6 @@ export function findBannedWords(messages, path = "") {
     if (typeof value === "string") {
       const text = withoutPlaceholders(value);
       for (const { word, re } of BANNED) {
-        re.lastIndex = 0;
         if (re.test(text)) hits.push({ path: here, word, text: value });
       }
     } else if (value && typeof value === "object") {

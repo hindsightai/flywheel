@@ -153,7 +153,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
             ))}
             {/* P2 decision 4: this opens the dialog. It used to open `/auth`, which signs the person in again. */}
             <CommandItem
-              value="create company"
+              value="create organization"
               onSelect={() => {
                 setOpen(false);
                 setQuery("");

@@ -20,3 +20,13 @@ test("is case-insensitive and matches whole words only", () => {
   assert.equal(findBannedWords({ a: "Companies" }).length, 1);
   assert.equal(findBannedWords({ a: "accompany" }).length, 0);
 });
+
+test("flags a banned word inside a plural branch", () => {
+  const hits = findBannedWords({ a: "{count, plural, =0 {no company yet} one {# company} other {# companies}}" });
+  assert.deepEqual(hits.map((h) => h.word), ["company"]);
+});
+
+test("ignores a placeholder inside a plural branch", () => {
+  const hits = findBannedWords({ a: "{n, plural, one {{company} has 1 agent} other {{company} has # agents}}" });
+  assert.deepEqual(hits, []);
+});
