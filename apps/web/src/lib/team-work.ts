@@ -1,9 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import type { BusinessFunction, Case, DeliverableType, Routine, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import type { BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
 import { useCases } from "@/lib/api/cases";
-import { useRoutines } from "@/lib/api/routines";
 import { useBusinessFunctions, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
 
@@ -81,16 +80,13 @@ export interface TeamWork {
   publishedThisWeek: Case[];
   runningCount: number;
   pausedFunctions: BusinessFunction[];
-  /** Enabled routines in this team's functions. Zero, with nothing open, is a team with nothing to do. */
-  routinesOn: number;
   /** False when no function in the team reviews its output and declares a type that leaves the company. The rail then drops Published work. */
   showsGallery: boolean;
 }
 
 /** Split the company's work by team. Pure, so the dashboard and the rail read the same numbers. */
-export function splitByTeam(input: { teams: readonly Team[]; functions: readonly BusinessFunction[]; cases: readonly Case[]; queue: WaitingQueue | undefined; routines?: readonly Routine[]; now: number }): TeamWork[] {
+export function splitByTeam(input: { teams: readonly Team[]; functions: readonly BusinessFunction[]; cases: readonly Case[]; queue: WaitingQueue | undefined; now: number }): TeamWork[] {
   const { teams, functions, cases, queue, now } = input;
-  const routines = input.routines ?? [];
   const teamOfFunction = new Map(functions.map((fn) => [fn.id, fn.teamId]));
   const types = indexTypes(functions);
   return teams.map((team) => {
@@ -113,7 +109,6 @@ export function splitByTeam(input: { teams: readonly Team[]; functions: readonly
       publishedThisWeek: publishedSince(items, types, now),
       runningCount: own.filter((fn) => fn.status === "running").length,
       pausedFunctions: own.filter((fn) => fn.status === "paused"),
-      routinesOn: routines.filter((routine) => routine.enabled && routine.businessFunctionId !== null && ownIds.has(routine.businessFunctionId)).length,
       showsGallery: own.some(showsGallery),
     };
   });
@@ -131,10 +126,9 @@ export function useTeamWork(companyId: string) {
   // Every status: the board counts the open ones and the gallery counts the finished ones.
   const cases = useCases(companyId, { status: "all" });
   const queue = useWaiting(companyId);
-  const routines = useRoutines(companyId);
   const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], cases: cases.data?.items ?? [], queue: queue.data, routines: routines.data?.items ?? [], now: Date.now() }),
-    [teams.data, functions.data, cases.data, queue.data, routines.data],
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], cases: cases.data?.items ?? [], queue: queue.data, now: Date.now() }),
+    [teams.data, functions.data, cases.data, queue.data],
   );
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
   return {
@@ -142,7 +136,6 @@ export function useTeamWork(companyId: string) {
     functions: functions.data?.items ?? [],
     cases: cases.data?.items ?? [],
     queue: queue.data,
-    routines: routines.data?.items ?? [],
     types,
     work,
     isPending: teams.isPending || functions.isPending || cases.isPending,
@@ -152,7 +145,6 @@ export function useTeamWork(companyId: string) {
       void functions.refetch();
       void cases.refetch();
       void queue.refetch();
-      void routines.refetch();
     },
   };
 }

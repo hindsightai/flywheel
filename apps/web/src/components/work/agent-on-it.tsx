@@ -6,6 +6,8 @@ import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useTask } from "@/lib/api/tasks";
 import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
+import { ErrorState } from "@/components/error-state";
+import { CardSkeleton } from "@/components/page-skeleton";
 import { TaskConversation } from "@/components/tasks/task-conversation";
 
 /**
@@ -21,7 +23,8 @@ export function AgentOnIt({ companyId, taskId }: { companyId: string; taskId: st
   const task = useTask(companyId, taskId);
   const runs = useTaskRuns(companyId, taskId);
   const label = useActorLabel(companyId);
-  if (!task.data) return null;
+  if (task.isPending) return <CardSkeleton className="h-40" />;
+  if (task.error) return <ErrorState error={task.error} onRetry={() => void task.refetch()} />;
   const live = (runs.data?.items ?? []).some((run) => isLiveStatus(run.status));
   const agentName = task.data.assignee ? label(task.data.assignee) : null;
   return (

@@ -2,11 +2,11 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent } from "@hindsight-os/shared";
+import type { Agent, Routine } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import type { TeamWork } from "@/lib/team-work";
-import { functionHref, teamHref } from "@/components/nav-items";
+import { companyHref, functionHref, teamHref } from "@/components/nav-items";
 
 export type WhyNothingRuns =
   | { key: "settingUp"; fn: string; count: number; href: string }
@@ -21,17 +21,25 @@ export type WhyNothingRuns =
  * reasons are checked in the order a person would: a function that has not started, agents that cannot run,
  * a team with nothing to run, a function somebody stopped. The first that holds is the answer. Work that waits
  * on a person is not here: the cause bar says that, and only when none of these hold.
+ *
+ * `routines` is undefined until the routines land. The team has nothing to do only once that is known.
  */
-export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[]): WhyNothingRuns | null {
+export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], routines: readonly Routine[] | undefined): WhyNothingRuns | null {
   const settingUp = work.functions.find((fn) => fn.status === "setting_up");
   if (settingUp) return { key: "settingUp", fn: settingUp.name, count: work.waitingCount, href: teamHref(slug, work.team.slug, "waiting") };
   const mine = agents.filter((agent) => work.team.agentIds.includes(agent.id));
-  if (mine.length > 0 && mine.every((agent) => agent.status === "paused")) return { key: "allPaused", href: `/c/${slug}/agents` };
-  // A team whose only functions are paused gets the paused sentence: a routine turned on does nothing until the function runs.
-  if (work.boardCount === 0 && work.runningCount > 0 && work.routinesOn === 0) return { key: "nothingToDo", href: `/c/${slug}/routines` };
+  if (mine.length > 0 && mine.every((agent) => agent.status === "paused")) return { key: "allPaused", href: companyHref(slug, "agents") };
+  // Before paused on purpose. A team whose only functions are paused has no running function and falls through to the paused sentence.
+  if (routines && work.boardCount === 0 && work.runningCount > 0 && routinesOn(work, routines) === 0) return { key: "nothingToDo", href: companyHref(slug, "routines") };
   const paused = work.pausedFunctions[0];
   if (paused) return { key: "paused", fn: paused.name, href: functionHref(slug, paused.slug) };
   return null;
+}
+
+/** Enabled routines in this team's functions. */
+function routinesOn(work: TeamWork, routines: readonly Routine[]): number {
+  const own = new Set(work.functions.map((fn) => fn.id));
+  return routines.filter((routine) => routine.enabled && routine.businessFunctionId !== null && own.has(routine.businessFunctionId)).length;
 }
 
 /** The sentence and the one button that fixes it. */

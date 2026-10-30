@@ -7,6 +7,7 @@ import { Button, SectionLabel, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
+import { useRoutines } from "@/lib/api/routines";
 import { isReviewable, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -39,9 +40,10 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const t = useTranslations("teams");
   // The queue's own words, so one row asks for the same thing here as it does on the queue screen.
   const tw = useTranslations("waiting");
-  const { work, types, routines, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const agents = useAgents(company.id);
+  const routines = useRoutines(company.id);
   const media = useDeliverableMedia(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
 
@@ -85,8 +87,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const questionsShown = questions.slice(0, WAITING_ON_THE_DASHBOARD);
   const waitingShown = ordered.slice(0, Math.max(0, WAITING_ON_THE_DASHBOARD - questionsShown.length));
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
-  const teamRoutines = routines;
-  const why = whyNothingRuns(company.slug, team, agents.data ?? []);
+  const teamRoutines = routines.data?.items ?? [];
+  const why = whyNothingRuns(company.slug, team, agents.data ?? [], routines.data?.items);
   const typeLabel = (item: Case) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
 
   return (

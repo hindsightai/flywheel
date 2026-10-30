@@ -52,12 +52,12 @@ export function SetupProgress({ fn, items }: { fn: BusinessFunction; items: read
         <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">{t("settledOf", { settled: counts.settled, total: counts.total })}</span>
       </div>
       <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-        {states.map((state) => (state.count > 0 ? <i key={state.key} className={`block h-full rounded-sm ${state.dot}`} style={{ width: `${share(state.count)}%` }} /> : null))}
+        {states.map((state) => (state.count > 0 ? <span key={state.key} className={`block h-full rounded-sm ${state.dot}`} style={{ width: `${share(state.count)}%` }} /> : null))}
       </div>
       <ul className="flex flex-wrap gap-4 text-[11.5px] text-muted-foreground">
         {states.map((state) => (
           <li key={state.key} className="inline-flex items-center gap-1.5">
-            <i className={`size-2 shrink-0 rounded-full ${state.dot}`} aria-hidden />
+            <span className={`size-2 shrink-0 rounded-full ${state.dot}`} aria-hidden />
             {state.label}
           </li>
         ))}
