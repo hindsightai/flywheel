@@ -78,7 +78,8 @@ function TeamBlock({ slug, work, pathname }: { slug: string; work: TeamWork; pat
 
   return (
     <div className="flex flex-col gap-0.5">
-      <Link href={teamPath} className={navRowClass(pathname === teamPath, false)}>
+      {/* The row truncates a long name. The title carries the whole of it. */}
+      <Link href={teamPath} title={work.team.name} className={navRowClass(pathname === teamPath, false)}>
         <span className={cn("size-1.5 shrink-0 rounded-full", statusDotClass(work))} aria-hidden />
         <span className="min-w-0 flex-1 truncate">{work.team.name}</span>
       </Link>
@@ -93,10 +94,12 @@ function TeamBlock({ slug, work, pathname }: { slug: string; work: TeamWork; pat
         ) : null}
         {work.functions.map((fn) => {
           const href = functionHref(slug, fn.slug);
+          // A function named after its team reads the team's words twice under the team row. The row keeps the rest.
+          const label = fn.name.startsWith(work.team.name) ? fn.name.slice(work.team.name.length).trim() || fn.name : fn.name;
           return (
             <li key={fn.id}>
               <Link href={href} aria-current={pathname === href ? "page" : undefined} className={navRowClass(pathname === href, false)}>
-                <span className="min-w-0 flex-1 truncate">{fn.name}</span>
+                <span className="min-w-0 flex-1 truncate">{label}</span>
                 {fn.status === "paused" ? <span className="shrink-0 text-[11px] text-muted-foreground">{t("paused")}</span> : null}
                 {fn.status === "setting_up" ? <span className="shrink-0 text-[11px] text-muted-foreground">{t("settingUp")}</span> : null}
               </Link>

@@ -145,6 +145,25 @@ describe("Sidebar", () => {
     expect(await within(nav).findByRole("link", { name: /Generated Genius AI/ })).toHaveTextContent("paused");
   });
 
+  /** D14: "Video Production" over "Video Production Shorts" read the team's name twice. The row keeps the rest. */
+  it("drops the team's words from a function named after it, and keeps the team's full name in its title", async () => {
+    mockFetch([
+      ...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)),
+      { path: api(`/companies/${company().id}/business-functions`), body: { items: [businessFunction({ name: "Video Production Shorts" }), sreFunction()] } },
+    ]);
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(nav).findByRole("link", { name: "Shorts" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    expect(within(nav).queryByRole("link", { name: "Video Production Shorts" })).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Video Production" })).toHaveAttribute("title", "Video Production");
+  });
+
   it("opens the palette from Search and the task dialog from New task", async () => {
     mockFetch([...routes(), { path: api(`/companies/${company().id}/agents`), body: { items: [] } }, { path: api(`/companies/${company().id}/projects`), body: { items: [] } }]);
     const user = userEvent.setup();
