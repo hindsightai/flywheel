@@ -3683,6 +3683,7 @@
     "reportsHeading": "What this team will improve"
   },
   "workItem": {
+    "title": "Work item",
     "yourAnswer": "Your answer",
     "answerPlaceholder": "What do you want? One line is enough.",
     "send": "Send",
