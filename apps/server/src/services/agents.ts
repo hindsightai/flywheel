@@ -535,10 +535,12 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     async wakeup(companyId: string, id: string, input: WakeupCreate, requestedBy: Actor): Promise<WakeupResult> {
-      await load(companyId, id);
+      const agent = await load(companyId, id);
       if (input.taskId && !(await findTask(db, companyId, input.taskId))) throw new NotFoundError("Task not found", { taskId: input.taskId });
       let taskId = input.taskId;
-      if (!taskId && input.reason === "manual") {
+      // A wake the queue will refuse infers no task. The refusal then stays at organization scope, as it was before.
+      // Inferred, it would write a refusal and a blocker on a task the person did not name.
+      if (!taskId && input.reason === "manual" && !deps.wakes.refusalFor(agent, input.reason)) {
         // The agent page's Wake names no task. A run with no task gets no function and no documents.
         // A Watcher once asked for a competitor list that was already written down.
         // The newest open task the agent holds is what a person pressing Wake means. The statuses match `clearError`.

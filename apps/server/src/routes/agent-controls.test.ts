@@ -1,3 +1,4 @@
+import { listActivityForTask } from "../repos/task-activity";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -30,6 +31,26 @@ describe("agent controls", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/wakeup`, {});
     expect(res.status).toBe(202);
     expect(((await res.json()) as { wake: { taskId: string | null } | null }).wake?.taskId).toBe(newer.id);
+  });
+
+  /**
+   * Wake on a paused agent names no task. Before the wake took the newest open task, its refusal was at
+   * organization scope. It stays there: the refusal writes nothing on a task the person did not name.
+   */
+  it("infers no task when the agent is paused, so its open task gets no refusal", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "Write", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/pause`);
+    const before = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agent.id}/wakeup`, {});
+    expect(res.status).toBe(202);
+    expect((await res.json()).refused).toMatchObject({ code: "agent_paused" });
+    const refused = (await listActivityForTask(ctx.db, companyId, task.id)).filter((row) => row.kind === "wake_refused");
+    expect(refused).toHaveLength(0);
+    const after = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+    expect(after.blockedReason).toEqual(before.blockedReason);
+    const wakes = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agent.id}/wakes`)).json();
+    expect(wakes.items.filter((w: { reason: string; taskId: string | null }) => w.reason === "manual" && w.taskId === task.id)).toHaveLength(0);
   });
 
   it("pause refuses wakes with agent_paused on the task, resume lets them through, both are idempotent", async () => {

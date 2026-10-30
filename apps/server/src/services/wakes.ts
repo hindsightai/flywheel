@@ -58,6 +58,17 @@ export function createWakeService(deps: WakeServiceDeps) {
     return { code, params: { agent: agent?.name ?? "The agent", ...params }, since: new Date().toISOString() };
   }
 
+  /** Why `enqueue` refuses a wake for this agent, or null when it does not. One check, so a caller can ask first. */
+  function refusalFor(agent: AgentRow, reason: WakeReason): { code: BlockedReasonCode; params: Record<string, string | number> } | null {
+    const policy = agent.heartbeat;
+    if (agent.status === "paused" || agent.pausedAt) return { code: "agent_paused", params: {} };
+    if (agent.lastError) return { code: "agent_error", params: { detail: agent.lastError } };
+    if (!deps.harnessConfigured(agent.harness)) return { code: "no_harness", params: {} };
+    if (reason === "timer" && !policy.enabled) return { code: "heartbeat_disabled", params: {} };
+    if (reason !== "timer" && !policy.wakeOnDemand) return { code: "heartbeat_disabled", params: {} };
+    return null;
+  }
+
   async function refuse(tx: Executor, input: EnqueueInput, agent: AgentRow, code: BlockedReasonCode, params: Record<string, string | number>): Promise<EnqueueOutcome> {
     const base = baseRow(input, "refused");
     const row = await insertWake(tx, { ...base, idempotencyKey: refusedKey(base.idempotencyKey, base.id), refusedCode: code, resolvedAt: new Date() });
@@ -77,15 +88,10 @@ export function createWakeService(deps: WakeServiceDeps) {
       const agent = await findAgent(tx, input.companyId, input.agentId);
       // A retired or missing agent has no code of its own (admission drops its wakes as `agent_gone`); `agent_paused` is the nearest sentence and no receipt is written.
       if (!agent || agent.status === "retired") return { kind: "refused", code: "agent_paused", reason: reasonFor("agent_paused", agent, {}), wake: null };
-      const policy = agent.heartbeat;
-
       // Paperclip drops issue_comment_mentioned before anything else (queue.ts:2134); the receipt keeps it visible.
       if (input.reason === "mentioned") return ignore(tx, input, "mention_only");
-      if (agent.status === "paused" || agent.pausedAt) return refuse(tx, input, agent, "agent_paused", {});
-      if (agent.lastError) return refuse(tx, input, agent, "agent_error", { detail: agent.lastError });
-      if (!deps.harnessConfigured(agent.harness)) return refuse(tx, input, agent, "no_harness", {});
-      if (input.reason === "timer" && !policy.enabled) return refuse(tx, input, agent, "heartbeat_disabled", {});
-      if (input.reason !== "timer" && !policy.wakeOnDemand) return refuse(tx, input, agent, "heartbeat_disabled", {});
+      const refusal = refusalFor(agent, input.reason);
+      if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
 
       // A timed wake (schedule_wake's not_before) is admitted by the scheduler when it is due, not now: deferring it behind the
       // running run would drop its time and write a "deferred" sentence the agent never caused, and folding it into a pending
@@ -142,6 +148,7 @@ export function createWakeService(deps: WakeServiceDeps) {
 
   return {
     enqueue,
+    refusalFor,
     idempotencyKey,
     async list(companyId: string, agentId: string) {
       return { items: (await listWakesForAgent(db, companyId, agentId)).map(toWakeupRequest) };
