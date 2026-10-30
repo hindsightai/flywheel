@@ -161,6 +161,37 @@ describe("AgentPage", () => {
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ harness: { kind: "process", config: { command: "/usr/local/bin/my-agent" } } });
   });
 
+  /** The person changed the setup the run refused. Saving is the fix, so the save also clears the stop and starts the agent. */
+  it("clears a setup stop and starts the agent when the harness is saved", async () => {
+    const user = userEvent.setup();
+    let current = writer({ harness: { kind: "process", config: {} }, runtime: { ...writer().runtime, blockedReason: blocked("setup_invalid", { agent: "Wren Ito", detail: "The 'sonnet' model is not supported" }) } });
+    const calls = mockFetch([
+      ...routes(current).filter((r) => r.path !== agentPath),
+      { path: agentPath, body: () => current },
+      { method: "PATCH", path: agentPath, body: (body: unknown) => (current = writer({ ...current, ...(body as Partial<ReturnType<typeof writer>>) })) },
+      { method: "POST", path: `${agentPath}/clear-error`, body: () => (current = writer({ ...current, runtime: { ...current.runtime, blockedReason: null } })) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
+    await user.type(await screen.findByLabelText("Command"), "/usr/local/bin/my-agent");
+    await user.click(screen.getByRole("button", { name: "Save harness" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith("/clear-error"))).toBe(true));
+  });
+
+  it("does not clear anything when the harness is saved on an agent with no setup stop", async () => {
+    const user = userEvent.setup();
+    let current = writer({ harness: { kind: "process", config: {} } });
+    const calls = mockFetch([
+      ...routes(current).filter((r) => r.path !== agentPath),
+      { path: agentPath, body: () => current },
+      { method: "PATCH", path: agentPath, body: (body: unknown) => (current = writer({ ...current, ...(body as Partial<ReturnType<typeof writer>>) })) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} section="harness" />, { company: company() });
+    await user.type(await screen.findByLabelText("Command"), "/usr/local/bin/my-agent");
+    await user.click(screen.getByRole("button", { name: "Save harness" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Harness saved"));
+    expect(calls.some((call) => call.url.endsWith("/clear-error"))).toBe(false);
+  });
+
   it("offers only the harnesses an agent can actually be run on", async () => {
     const user = userEvent.setup();
     mockFetch(routes(writer({ harness: { kind: "process", config: {} } })));

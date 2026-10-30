@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { Agent, EnvironmentCheck } from "@hindsight-os/shared";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, cn } from "@hindsight-os/ui";
-import { usePatchAgent, useTestAgentEnvironment } from "@/lib/api/agents";
+import { useClearAgentError, usePatchAgent, useTestAgentEnvironment } from "@/lib/api/agents";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { HarnessForm, type HarnessConfig } from "@/components/agents/harness-form";
 
@@ -19,6 +19,7 @@ export function HarnessSection({ agent }: { agent: Agent }) {
   // can run yet, and offering one of those would be a choice the user cannot act on.
   const runnable = (harnesses.data?.items ?? []).filter((h) => h.adapter);
   const patch = usePatchAgent(agent.companyId, agent.id);
+  const clearError = useClearAgentError(agent.companyId, agent.id);
   const test = useTestAgentEnvironment(agent.companyId, agent.id);
   const [kind, setKind] = useState(agent.harness?.kind ?? "");
   const [config, setConfig] = useState<HarnessConfig>(agent.harness?.config ?? {});
@@ -65,7 +66,21 @@ export function HarnessSection({ agent }: { agent: Agent }) {
           <Button variant="ghost" disabled={!agent.harness || test.isPending} onClick={() => test.mutate()}>
             {test.isPending ? t("testing") : t("test")}
           </Button>
-          <Button variant="outline" disabled={!dirty || !kind || patch.isPending} onClick={() => patch.mutate({ harness: { kind, config } }, { onSuccess: () => toast.success(t("saved")) })}>
+          <Button variant="outline" disabled={!dirty || !kind || patch.isPending} onClick={() =>
+              patch.mutate(
+                { harness: { kind, config } },
+                {
+                  onSuccess: () => {
+                    toast.success(t("saved"));
+                    // The setup the run refused is the setup they just changed. Clearing the stop also wakes the agent
+                    // for its open tasks, so nobody has to find the Wake button after a fix.
+                    const code = agent.runtime.blockedReason?.code;
+                    if (code === "setup_invalid" || code === "setup_invalid_default") clearError.mutate();
+                  },
+                },
+              )
+            }
+          >
             {patch.isPending ? t("saving") : t("save")}
           </Button>
         </div>
