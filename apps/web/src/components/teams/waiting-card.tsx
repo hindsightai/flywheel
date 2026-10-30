@@ -73,7 +73,8 @@ export function WaitingCard({
           {t("waitsOn", { who: waitingOn.who })} <RelativeTime at={waitingOn.since} prefix={t("since")} />
         </p>
       )}
-      <ApprovalChain chain={item.chain} />
+      {/* A decision has no chain. A card that said so told the person nothing they could act on. */}
+      {item.chain.length > 0 ? <ApprovalChain chain={item.chain} /> : null}
     </article>
   );
 }

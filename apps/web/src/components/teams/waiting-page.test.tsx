@@ -46,7 +46,9 @@ describe("WaitingPage", () => {
     expect(cards).toHaveLength(2);
     expect(within(cards[0]!).getByTestId("approval-chain")).toHaveTextContent("Reviewer signed off");
     expect(within(cards[1]!).getByText("Decide")).toBeInTheDocument();
-    expect(within(cards[1]!).getByText("Nobody has sent this for approval.")).toBeInTheDocument();
+    // D6: a decision has no chain, and a card that said so told the person nothing they could act on.
+    expect(within(cards[1]!).queryByTestId("approval-chain")).toBeNull();
+    expect(within(cards[1]!).queryByText("Nobody has sent this for approval.")).toBeNull();
   });
 
   it("opens a deliverable in the review screen and a decision on its own work item", async () => {
