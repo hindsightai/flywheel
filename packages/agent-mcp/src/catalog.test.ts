@@ -11,7 +11,7 @@ describe("tool catalog", () => {
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",
-      "read_case_context", "claim_case", "move_case", "block_case", "resolve_case",
+      "read_case_context", "claim_case", "move_case", "block_case", "resolve_case", "file_case",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -352,6 +352,22 @@ describe("the case tools (P4.1)", () => {
     const { api } = record(broken);
     const move = tool("move_case");
     await expect(move.call(z.object(move.input).parse({ caseId: "k1", toStageId: "s3" }), api, env)).rejects.toBe(broken);
+  });
+
+  it("files a work item of a declared type under the function, on the company route", async () => {
+    const { calls, api } = record();
+    const file = tool("file_case");
+    await file.call(z.object(file.input).parse({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/cases", body: { title: "Mem0 battlecard", description: "", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } } }]);
+    expect(file.sideEffect).toBe("write");
+    expect(file.claims).toEqual(["cases:write"]);
+  });
+
+  it("a resolve that waits at a stop throws the server's sentence, which names the approval", async () => {
+    const stopped = new ApiCallError(409, { error: { code: "stopped", message: "Publish a card waits for a person. It waits for approval ap1.", requestId: "r" } });
+    const { api } = record(stopped);
+    const resolve = tool("resolve_case");
+    await expect(resolve.call(z.object(resolve.input).parse({ caseId: "k1", resolution: "Published the Mem0 card." }), api, env)).rejects.toThrow("It waits for approval ap1.");
   });
 
   it("a close with no sentence never leaves the tool", () => {

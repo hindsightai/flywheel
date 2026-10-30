@@ -213,6 +213,41 @@ describe("the stdio MCP server against a served app", () => {
     for (const event of events.slice(1)) expect(event.actor).toMatchObject({ kind: "agent", id: writer.id });
   }, 30_000);
 
+  /**
+   * Spec section 3: an agent writes the type it was told to write.
+   *
+   * The battlecards run on 2026-10-30 wrote three cards as documents and published nothing. No tool filed a
+   * work item, so Published work stayed empty and the publish stop never asked anybody.
+   */
+  it("an agent files a deliverable work item and its resolve waits for a person's approval", async () => {
+    const base = `/api/v1/companies/${companyId}`;
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: ctx.operator.id });
+    const types = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}`)).json()).deliverableTypes as Array<{ id: string; key: string }>;
+    const battlecard = types.find((t) => t.key === "battlecard")!;
+
+    const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
+    let caseId: string;
+    try {
+      const filed = await client.callTool({ name: "hos_file_case", arguments: { title: "Mem0 battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0", "what-changed": "The first card." } } });
+      expect(filed.isError).toBeFalsy();
+      const item = JSON.parse(text(filed));
+      expect(item).toMatchObject({ businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, status: "open" });
+      caseId = item.id;
+
+      const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId, resolution: "The Mem0 card is ready for sellers." } });
+      expect(resolved.isError).toBe(true);
+      expect(text(resolved)).toContain("waits for a person");
+    } finally {
+      await client.close();
+    }
+
+    // The item stays open until a person approves. The approval is the person's, on the review queue.
+    const after = (await (await ctx.request("GET", `${base}/cases/${caseId!}`)).json()) as { status: string };
+    expect(after.status).toBe("open");
+    const approvals = (await (await ctx.request("GET", `${base}/approvals`)).json()).items as Array<{ status: string; effect: { kind: string; caseId: string } | null }>;
+    expect(approvals.filter((a) => a.status === "pending").map((a) => a.effect)).toEqual([{ kind: "publish_deliverable", caseId: caseId! }]);
+  }, 30_000);
+
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {
     const client = await spawnClient({});
     try {

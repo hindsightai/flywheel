@@ -180,7 +180,24 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "block_case", title: "Block a case", description: "Say what is in the way, so the case stops in the open and everybody can see why. Give the cause in a few words and the detail in a sentence a person can act on. Say in the detail what would clear it.", input: { caseId: Id, cause: z.string().min(1).max(60), detail: z.string().max(2000).default("") }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/cases/${a.caseId}/blockers`), { cause: a.cause, detail: a.detail }) }),
   // `resolution` is required here and optional on the route. The tool is where the model is told to write the
   // sentence; the server still accepts a close that carries none, because a person closing one by hand may.
-  define({ name: "resolve_case", title: "Resolve a case", description: "Finish a case with a sentence saying how it was finished. \"Done\" says nothing a reader can use. Name what you did and what the person asking for it now has.", input: { caseId: Id, resolution: z.string().min(1).max(5000) }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/cases/${a.caseId}/resolve`), { resolution: a.resolution }) }),
+  // A deliverable's resolve is the act a stop guards. The 409 then names the approval a person decides, and the
+  // model needs that sentence to say what it is waiting for.
+  define({ name: "resolve_case", title: "Resolve a case", description: "Finish a case with a sentence saying how it was finished. \"Done\" says nothing a reader can use. Name what you did and what the person asking for it now has. Resolving a deliverable sends it out. When a person must approve that first, the refusal names the approval: say so on your task and stop.", input: { caseId: Id, resolution: z.string().min(1).max(5000) }, claims: ["cases:write"], sideEffect: "write", call: async (a, api, env) => {
+    try {
+      return await api("POST", company(env, `/cases/${a.caseId}/resolve`), { resolution: a.resolution });
+    } catch (err) {
+      const sentence = refusalSentence(err);
+      if (sentence) throw new Error(sentence);
+      throw err;
+    }
+  } }),
+  /*
+   * Spec section 3: an agent writes the type it was told to write.
+   *
+   * A document is work product. Published work lists only work items of a type the solution declared, so the
+   * agent that makes a deliverable files one. The run prompt names the function id and each type id.
+   */
+  define({ name: "file_case", title: "File a work item", description: "File one work item under your business function. Give deliverableTypeId when the work is something the function sends out: your prompt names each type, its id and its fields. Fill every required field. File one per finished piece, then resolve_case sends it out.", input: { title: z.string().min(1).max(200), description: z.string().max(50_000).default(""), businessFunctionId: Id, deliverableTypeId: Id.optional(), fields: z.record(z.string(), z.unknown()).default({}) }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, "/cases"), a) }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

@@ -47,7 +47,17 @@ export interface PromptInput {
    * The documents the person and the team wrote for the function ride in `documents`. This names the function,
    * the work item the task does, and where to read more, so the agent never has to guess a UUID.
    */
-  businessFunction?: { name: string; pipelineId: string | null; caseId: string | null; caseIdentifier: string | null } | null | undefined;
+  businessFunction?:
+    | {
+        name: string;
+        functionId?: string;
+        pipelineId: string | null;
+        caseId: string | null;
+        caseIdentifier: string | null;
+        deliverables?: Array<{ id: string; label: string; completedBy: string | null; fields: Array<{ name: string; required: boolean }> }>;
+      }
+    | null
+    | undefined;
 }
 
 export interface BuiltPrompt {
@@ -226,6 +236,14 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       if (fn.caseIdentifier && fn.caseId) lines.push(`- This task does work item ${fn.caseIdentifier}. Read it with read_case_context, caseId ${fn.caseId}.`);
       lines.push('- What the person told the team, and the team\'s own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.');
       if (fn.pipelineId) lines.push(`- More documents: list_documents with ownerKind "pipeline" and ownerId ${fn.pipelineId}.`);
+      // A document is work product. Only a work item of a declared type reaches Published work, and only the
+      // resolve of one is the act a stop guards. So the prompt hands over the two ids that filing one takes.
+      for (const d of fn.functionId ? (fn.deliverables ?? []) : []) {
+        const fields = d.fields.map((f) => (f.required ? `${f.name} (required)` : f.name)).join(", ");
+        lines.push(`- This function sends out ${JSON.stringify(d.label)}. File one per finished piece with file_case with businessFunctionId ${fn.functionId} and deliverableTypeId ${d.id}.`);
+        if (fields) lines.push(`  Fields: ${fields}.`);
+        lines.push(`  When it is ready to ${d.completedBy ?? "go out"}, call resolve_case on it. A person may have to approve first.`);
+      }
     }
     if (t.parent) lines.push("", "## Parent", `${t.parent.identifier}: ${JSON.stringify(t.parent.title)}`);
     if (t.children.length > 0) {

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agents, businessFunctions, caseTaskLinks, cases, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, caseTaskLinks, cases, deliverableTypes, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
 
 export interface FunctionOfTask {
   functionId: string;
@@ -8,6 +8,15 @@ export interface FunctionOfTask {
   /** The work item this task does. Null for a routine's task. */
   caseId: string | null;
   caseIdentifier: string | null;
+  /** The types this function sends out, as the solution declared them. An agent files a work item of one of these. */
+  deliverables: FunctionDeliverable[];
+}
+
+export interface FunctionDeliverable {
+  id: string;
+  label: string;
+  completedBy: string | null;
+  fields: Array<{ name: string; required: boolean }>;
 }
 
 /**
@@ -54,5 +63,10 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
     .limit(1);
   if (!fn) return null;
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: viaCase?.caseId ?? null, caseIdentifier: viaCase?.caseIdentifier ?? null };
+  const types = await db
+    .select({ id: deliverableTypes.id, label: deliverableTypes.label, completedBy: deliverableTypes.completedBy, fields: deliverableTypes.fields })
+    .from(deliverableTypes)
+    .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.isDeliverable, true)));
+  const deliverables = types.map((t) => ({ id: t.id, label: t.label, completedBy: t.completedBy, fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) }));
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: viaCase?.caseId ?? null, caseIdentifier: viaCase?.caseIdentifier ?? null, deliverables };
 }

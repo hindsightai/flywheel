@@ -337,7 +337,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
       documents,
-      businessFunction: fn ? { name: fn.functionName, pipelineId: fn.pipelineId, caseId: fn.caseId, caseIdentifier: fn.caseIdentifier } : null,
+      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, caseId: fn.caseId, caseIdentifier: fn.caseIdentifier, deliverables: fn.deliverables } : null,
       skills,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,

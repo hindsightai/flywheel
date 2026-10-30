@@ -65,6 +65,7 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
   "POST /api/v1/companies/:companyId/cases/:id/transition", // move_case
   "POST /api/v1/companies/:companyId/cases/:id/blockers", // block_case
   "POST /api/v1/companies/:companyId/cases/:id/resolve", // resolve_case
+  "POST /api/v1/companies/:companyId/cases", // file_case: a deliverable is a work item the agent files
 
   // ---- Not a catalog call, but a read P2 documents with a test, kept exactly as it was ----
   "GET /api/v1/companies/:companyId", // the agent's own company (the company guard allows no other)

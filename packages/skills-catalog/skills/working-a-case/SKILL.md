@@ -1,7 +1,7 @@
 ---
 name: working-a-case
-description: "How to pick up a case from a pipeline, move it through its stages, say who outside the company holds it, block it when it is stuck, and resolve it so the record says what happened."
-version: 3
+description: "How to file a case of the type you were told to make, pick up a case from a pipeline, move it through its stages, say who outside the company holds it, block it when it is stuck, and resolve it so the record says what happened."
+version: 4
 tags: [doctrine, cases]
 requires: [operating-principles]
 ---
@@ -10,7 +10,13 @@ requires: [operating-principles]
 
 A case is one request that moves through stages somebody drew. A task is the work you do on it. The case says where the request is. The task says what you did.
 
-Five tools work a case, and this skill teaches nothing else.
+Six tools work a case, and this skill teaches nothing else.
+
+## Filing one
+
+Some work is a type your function sends out. Your prompt names each such type, its id, its fields and your function's id. When you finish one piece of that work, file it with `file_case`. Give the function id, the type id and every required field.
+
+A document you wrote is not a case. Nobody outside the team sees a document until a case of the type carries it out. File one case per finished piece. File it once: read what your function already holds before you file.
 
 ## Picking it up
 
@@ -42,6 +48,10 @@ A blocked case stays open and the queue shows the cause. Leave a case without a 
 
 ## Resolving
 
-Resolve it with `resolve_case` and a sentence saying how. "Done" tells the reader nothing. Say what you did and what the person who asked for it now has.
+Resolve it with `resolve_case` and a sentence saying how. Resolving a case of a type your function sends out sends it out.
+
+Some acts wait for a person. Then `resolve_case` is refused, and the refusal names the approval the person decides. Say on your task which approval it waits for, and stop. Do not resolve it again. The approval sends it out.
+
+"Done" tells the reader nothing. Say what you did and what the person who asked for it now has.
 
 A case that turns out to be several requests stays one case. Resolve it for the part you finished. Say in the resolution which requests are left and who files them.

@@ -288,6 +288,19 @@ describe("the working rules a run is given", () => {
     expect(built.prompt).toContain("CASE-5");
     expect(built.prompt).toContain('list_documents with ownerKind "pipeline" and ownerId 01a1-pipe');
   });
+
+  it("names each type the function sends out, with the ids file_case takes", () => {
+    const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", fields: [{ name: "competitor", required: true }, { name: "where-we-win", required: false }] }];
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables } });
+    expect(built.prompt).toContain("file_case with businessFunctionId 01a1-fn and deliverableTypeId 01a1-type");
+    expect(built.prompt).toContain("Fields: competitor (required), where-we-win.");
+    expect(built.prompt).toContain("resolve_case");
+  });
+
+  it("says nothing about filing when the function sends nothing out", () => {
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables: [] } });
+    expect(built.prompt).not.toContain("file_case");
+  });
 });
 
 /**
