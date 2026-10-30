@@ -7,10 +7,10 @@ These are not suggestions. Check every output against them before you send it.
 We are rebuilding the product around a solution catalog of business processes, to the screens in the
 mocks. Before you plan, write code, or judge whether a screen is right, read, in this order:
 
-- `docs/superpowers/README.md`: what is live. One plan, three specs, three mocks.
-- `docs/superpowers/plans/2026-10-30-the-experience-in-the-mocks.md`: the plan. Work from it and
+- `docs/superpowers/README.md`: what is live. One plan, four specs, three mocks.
+- `docs/superpowers/plans/2026-10-30-a-team-that-runs-on-day-one.md`: the plan. Work from it and
   nothing else.
-- `docs/superpowers/specs/2026-10-30-paperclip-vs-hotsauce-one-job.md`: the walk the plan acts on.
+- `docs/superpowers/specs/2026-10-30-battlecards-hotsauce-vs-paperclip.md`: the run the plan acts on.
 - `docs/superpowers/specs/mocks/`: three HTML mocks. Open them in a browser. They are the visual
   source of truth.
 - `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md`: the rules. Section 6 says what
