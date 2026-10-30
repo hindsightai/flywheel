@@ -340,3 +340,60 @@ In priority order. Each names the screen, the change, and why it does not cost a
   Paperclip host. Delete them when the screenshots are no longer needed.
 - Paperclip's Codex sign-in needed a device code that only Chris could enter. That step is a one-time cost
   per Paperclip instance, not per organization.
+
+## 11. The run, again
+
+On 2026-10-30, after the plan `2026-10-30-a-team-that-runs-on-day-one.md` landed on branch
+`team-runs-on-day-one`. Hotsauce only, on the dev server. Organization `day-one-battlecards`. Codex chosen on
+the detail page. The same two answers as section 1: Mem0, Zep and Letta, public sources only.
+
+### The timeline
+
+All times UTC.
+
+| Time | What happened | Run |
+| --- | --- | --- |
+| 19:10 | Before the click, the detail page says "Under Codex every role runs gpt-5.6-terra" and "The first one lands the same day." | |
+| 19:10:35 | Build. All three agents get `gpt-5.6-terra`. Four work items wait. The Watcher and the Writer run, read 4 documents each, and block: no competitor is named yet. No run fails. | Watcher `01a18e38-9662-757e-8033-add794918eca`, Writer `01a18e38-96b3-75a9-bc24-084b8ad6f5e8` |
+| 19:12:07 | Me: the second answer. Nothing runs for 56 seconds, because Slack and Notion are still owed. | |
+| 19:14:16 | Me: skip Notion, then Slack. The function starts. In the same second the Watcher and the Writer run again, with no comment from me. Each prompt carries 4 documents. | Watcher `01a18e3b-f334-71a4-b2ca-d2e171435d90`, Writer `01a18e3b-f2f0-742a-94c4-cf315175aa3d` |
+| 19:15:50 | The Writer hands over three cards: Mem0, Zep and Letta. Every claim carries its page and the read date. The team dashboard lists them under "Handed over". The task thread shows each card where it was handed over. | |
+| 19:20:50 | The Analyst runs on its timer and sends both tasks back. It cannot review a hand-over with no task document, because the cards sit on the pipeline. Its prompt carried 0 documents. | Analyst `01a18e41-f932-707e-84cb-f5017e0b63eb` |
+| 19:22 | The Watcher and the Writer copy their work into task documents, unprompted. | Watcher `01a18e42-3ea7-734b-9d01-5c62e6bb3a0a`, Writer `01a18e42-3ef5-711a-8f3b-7e96b2414304` |
+| 19:26:49 | The Analyst approves the baseline and the three cards. It files DAYONE-3 for the Watcher and DAYONE-4 for the Writer. | Analyst `01a18e46-84cb-771b-8ae0-e094d767b31f` |
+| 19:27:23 | Me: Wake on the Watcher's page. The wake carries DAYONE-3 and waits for the current run. Its prompt carries 9 documents. | Watcher `01a18e48-19de-7473-890c-c7907f0fa653` |
+| 19:28 | Me: pause the Writer. The Wake button goes grey. The team dashboard names nobody. | |
+
+| | Section 1 | This run |
+| --- | --- | --- |
+| Recovery actions the product did not ask for | 7 | 0 |
+| From the last setup answer to three cards | 16 minutes from the brief | 1 minute 34 seconds |
+| From the last setup answer to an approved review | not reached | 12 minutes 33 seconds |
+
+### The seven checks in Task 7.1
+
+1. Pass. The line names `gpt-5.6-terra` before the click, and the hires run it.
+2. Pass. Four work items, no failed run, no line on any agent page.
+3. Fail as written. The agents start at the last skip, not at the second answer. A function starts only
+   when nothing is owed, and the two accounts were still owed. The plan's step order expects too much.
+4. Pass. Skipping takes two clicks per account: "Carry on without it", then "Skip it".
+5. Pass after one fix. The cards existed in 1 minute 34 seconds, and the review ended in 12 minutes 33
+   seconds. A card's link first opened an empty panel, because the document belongs to the pipeline. Commit
+   `9263ea2` fixed it during the run.
+6. Pass. The wake carried the open task, and the prompt counted 9 documents.
+7. Fail. A paused agent is not a stop in Task 2.1's rule, so the dashboard names nobody. The tile says
+   "None paused", because it counts paused functions. The Wake button is grey on a paused agent, so the step
+   cannot be done as written.
+
+### What the run found
+
+- Fixed during the run: the dashboard called three idle agents "stopped". It counted "checked in and found
+  nothing to do" as a stop. Commit `b515dda` counts only a blocker a person must clear.
+- Fixed during the run: a hand-over link to a pipeline document opened an empty panel. Commit `9263ea2`.
+- Open: a timer run carries no task, so the Analyst's prompt carried 0 documents. It could not see the cards
+  it was asked to review. The agents worked around it by copying the cards onto their tasks.
+- Open: the Watcher's question "Competitors for DAYONE-1" still waits for the person after DAYONE-1 is done.
+  The answers made it stale. Nothing closes it.
+- Open: the Writer asked "Name the Analyst sign-off" on DAYONE-4 before it would publish. The Analyst had
+  already approved the cards in the thread.
+- Open: the entry's question text still says "what this company never says".
