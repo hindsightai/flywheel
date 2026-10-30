@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { agent, api, artifact, blocked, cmo, comment, company, ids, liveRun, me, project, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
+import { agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, liveRun, me, project, revision, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -85,6 +85,51 @@ describe("TaskPage", () => {
     const link = await screen.findByRole("link", { name: "Battlecard: Mem0" });
     expect(link).toHaveAttribute("href", expect.stringContaining(`document=${ids.document}`));
     expect(link.closest("li")).toHaveTextContent("Wren Ito handed over");
+  });
+
+  /** A hand-over link names the document it handed over. The page opens on that document, wherever the link was. */
+  describe("a hand-over link", () => {
+    const docsPath = `${base}/documents`;
+    const script = documentRow();
+    const battlecard = documentRow({ id: ids.document2, key: "battlecard", title: "Battlecard: Mem0" });
+    const documentRoutes = (): MockRoute[] => [
+      { path: `${docsPath}?ownerKind=task&ownerId=${ids.task1}`, body: { items: [script, battlecard] } },
+      { path: `${docsPath}/${ids.document}`, body: documentDetail() },
+      { path: `${docsPath}/${ids.document2}`, body: documentDetail({ ...battlecard, currentRevision: revision({ documentId: ids.document2, body: "# Battlecard\n\nMem0 forgets." }) }) },
+    ];
+    const shownIn = (panel: HTMLElement, title: string) => within(panel).getByRole("button", { name: title });
+
+    it("opens the documents panel on the document the link names", async () => {
+      globalThis.__hosTestSearch = `document=${ids.document2}`;
+      mockFetch([...shared(), ...liveTask(), ...documentRoutes()]);
+      open();
+      const panel = await screen.findByTestId("task-document-panel");
+      expect(await within(panel).findByTestId("markdown")).toHaveTextContent("Mem0 forgets.");
+      expect(shownIn(panel, "Battlecard: Mem0")).toHaveAttribute("aria-current", "true");
+    });
+
+    it("opens the panel from a card in the thread, and a second card switches the document", async () => {
+      const user = userEvent.setup();
+      const first = artifact({ title: "Script", kind: "document", documentId: ids.document });
+      const second = artifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f41", title: "Battlecard: Mem0", kind: "document", documentId: ids.document2 });
+      mockFetch([
+        { path: new RegExp(`${base}/artifacts\\?taskId=${ids.task1}$`), body: { items: [first, second], groups: [], total: 2 } },
+        ...shared(),
+        ...liveTask(),
+        ...documentRoutes(),
+      ]);
+      open();
+      const thread = await screen.findByRole("list", { name: "Thread" });
+      expect(screen.queryByTestId("task-document-panel")).toBeNull();
+
+      await user.click(await within(thread).findByRole("link", { name: "Script" }));
+      const panel = await screen.findByTestId("task-document-panel");
+      expect(await within(panel).findByTestId("markdown")).toHaveTextContent("Hook first, then the offer.");
+
+      await user.click(within(thread).getByRole("link", { name: "Battlecard: Mem0" }));
+      await waitFor(() => expect(within(panel).getByTestId("markdown")).toHaveTextContent("Mem0 forgets."));
+      expect(shownIn(panel, "Battlecard: Mem0")).toHaveAttribute("aria-current", "true");
+    });
   });
 
   it("posts a comment and clears the composer", async () => {

@@ -95,12 +95,19 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const requestedTab = search?.get("tab") ?? null;
   // Which browser to show, when whoever sent the person here knew: a sign-in opens one among many on that task.
   const requestedBrowser = search?.get("browser") ?? undefined;
-  // Which document, when whoever sent the person here knew: the Artifacts gallery links straight to the deliverable.
+  // Which document, when whoever sent the person here knew: a hand-over link on the team dashboard names one.
   const requestedDocument = search?.get("document") ?? undefined;
   const t = useTranslations("task");
   const tn = useTranslations("nav");
   const router = useRouter();
-  const [panel, setPanel] = useState<Panel | null>(PANELS.includes(requestedTab as Panel) ? (requestedTab as Panel) : null);
+  // A link that names a document opens the documents panel on it, with or without `?tab=`.
+  const [panel, setPanel] = useState<Panel | null>(PANELS.includes(requestedTab as Panel) ? (requestedTab as Panel) : requestedDocument ? "documents" : null);
+  const [openDocumentId, setOpenDocumentId] = useState(requestedDocument);
+  // A hand-over card in the thread opens its document here. The page stays mounted, so the URL cannot do it.
+  const openDocument = (documentId: string) => {
+    setOpenDocumentId(documentId);
+    setPanel("documents");
+  };
   const [railOpen, setRailOpen] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useDeleteTask(companyId, task.id, task.identifier);
@@ -209,7 +216,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <TaskConversation companyId={companyId} task={task} slug={slug} />
+          <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} />
         </div>
         {/*
           A deliverable is read beside the work that made it. Paperclip keeps the conversation on the left and
@@ -225,7 +232,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
                 <X className="size-4" aria-hidden />
               </IconButton>
             </div>
-            <DocumentsPanel ownerKind="task" ownerId={task.id} openDocumentId={requestedDocument} layout="narrow" />
+            {/* The key starts the panel again when a second card names another document, since the panel reads it once. */}
+            <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" />
           </aside>
         ) : (
           <div className={cn(!railOpen && "lg:hidden")}>

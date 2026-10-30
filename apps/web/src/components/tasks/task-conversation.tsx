@@ -106,7 +106,7 @@ function useOpenOnLatest(count: number) {
  * the author's mark; a run is one line that opens into the full block; the thing waiting for an answer and the
  * composer are pinned to the bottom together, so however long the thread gets the next move is on screen.
  */
-export function TaskConversation({ companyId, task, slug }: { companyId: string; task: TaskDetail; slug: string }) {
+export function TaskConversation({ companyId, task, slug, onOpenDocument }: { companyId: string; task: TaskDetail; slug: string; onOpenDocument?: ((documentId: string) => void) | undefined }) {
   const t = useTranslations("task");
   const thread = useThread(companyId, task.id);
   const runs = useTaskRuns(companyId, task.id);
@@ -139,7 +139,7 @@ export function TaskConversation({ companyId, task, slug }: { companyId: string;
               </li>
             ) : "artifact" in entry ? (
               <li key={`artifact-${entry.artifact.id}`}>
-                <ArtifactEntry artifact={entry.artifact} slug={slug} />
+                <ArtifactEntry artifact={entry.artifact} slug={slug} onOpenDocument={onOpenDocument} />
               </li>
             ) : entry.item.type === "comment" ? (
               <li key={`comment-${entry.item.comment.id}`}>
