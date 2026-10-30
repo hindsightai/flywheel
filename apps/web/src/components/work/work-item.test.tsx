@@ -1,7 +1,9 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import type { Case, CaseAsk } from "@hindsight-os/shared";
 import { company, ids } from "@/test/fixtures";
+import { useRouter } from "@/i18n/navigation";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { WorkItem } from "./work-item";
@@ -77,6 +79,16 @@ describe("WorkItem, a question the person answers", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Your answer"), "Business stories");
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+});
+
+describe("WorkItem, a job the person did", () => {
+  /** D8: the screen went to the queue with no word, so the person could not tell the answer had landed. */
+  it("says the answer landed, then goes back to the queue", async () => {
+    render();
+    await userEvent.click(screen.getByRole("button", { name: "I verified it" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Answered. The team has it."));
+    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/waiting");
   });
 });
 

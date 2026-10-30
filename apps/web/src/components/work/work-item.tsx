@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Case, CaseAsk } from "@hindsight-os/shared";
 import { Check } from "lucide-react";
+import { toast } from "sonner";
 import { Button, Card, CardContent, Textarea } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useAnswerCase } from "@/lib/api/cases";
@@ -31,7 +32,11 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
   const answer = useAnswerCase(organization.id);
   const [note, setNote] = useState("");
 
-  const done = () => router.push(`/c/${organization.slug}/waiting`);
+  // The screen leaves for the queue, so the word that the answer landed has to come with the person.
+  const done = () => {
+    toast.success(t("answered"));
+    router.push(`/c/${organization.slug}/waiting`);
+  };
   const send: Send = (body) => answer.mutate({ caseId: work.id, body }, { onSuccess: done });
   const kind = askKind(ask);
   // The task an agent works the item on. Its conversation is drawn under the ask.
