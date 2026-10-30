@@ -595,6 +595,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     skills: skillsService,
     stops,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
+    harnessModels: async (kind) => {
+      const adapter = registry.get(kind);
+      if (!adapter?.listModels) return [];
+      const models = await adapter.listModels({}).catch(() => []);
+      return models.map((m) => m.id);
+    },
   });
   /**
    * P7: a supervisor hire is given the supervising skill. `install` both installs the catalogue entry (idempotent)

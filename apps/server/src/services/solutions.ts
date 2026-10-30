@@ -48,6 +48,7 @@ import type { PipelineService } from "./pipelines";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
+import { modelForHire } from "./harness-model";
 import { ANY_CHANGE, FIRST_MESSAGE, type StopService } from "./stops";
 
 export interface SolutionServiceDeps {
@@ -72,6 +73,8 @@ export interface SolutionServiceDeps {
   stops: Pick<StopService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
+  /** The model ids a harness lists, or [] when it lists none. The pick drops a role's model the harness cannot run. */
+  harnessModels: (kind: string) => Promise<readonly string[]>;
 }
 
 /**
@@ -434,6 +437,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     input: PickInput,
     actor: RequestActor,
     harness: AgentHarness,
+    known: readonly string[],
   ): Promise<SolutionInstantiated> {
     // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs, the case
     // identifiers and the pipeline's case counter are all read and bumped under this one lock.
@@ -471,10 +475,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * The solution knows the job, so it names a model per role. The person knows the machine, so they name the
      * harness, and one model for the whole team when they want one. Effort is never overridden: it is the job's.
      */
-    const harnessFor = (hire: Hire) => ({
-      kind: harness.kind,
-      config: { ...harness.config, model: input.harness?.model || hire.model, effort: hire.role.effort },
-    });
+    const harnessFor = (hire: Hire) => {
+      const model = modelForHire({ picked: input.harness?.model, role: hire.model, known });
+      return { kind: harness.kind, config: { ...harness.config, ...(model ? { model } : {}), effort: hire.role.effort } };
+    };
 
     // The hires. One per role instance, the lead first, everybody else reporting to it.
     const agentIds: string[] = [];
@@ -696,8 +700,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
        * Read before the transaction opens: a probe inside it would hold the company lock while it ran.
        */
       const harness = input.harness ? { kind: input.harness.kind, config: {} } : await deps.defaultHarness();
+      const known = await deps.harnessModels(harness.kind);
       try {
-        return await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, harness));
+        return await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, harness, known));
       } catch (err) {
         if (err instanceof ConflictError) throw new ConflictError(`${err.message}. Nothing was created.`, err.details);
         throw err;
