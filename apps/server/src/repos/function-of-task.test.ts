@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, tasks } from "@hindsight-os/db";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { functionOfTask } from "./function-of-task";
@@ -33,6 +33,18 @@ describe("the function a task works for", () => {
     const run = await ctx.services.routines.runNow(companyId, made.routineIds[0]!, { kind: "user", id: ctx.operator.id });
     const found = await functionOfTask(ctx.db, companyId, run.taskId!);
     expect(found).toMatchObject({ functionId: made.businessFunctionId, caseId: null });
+  });
+
+  /** A task filed by hand for a team agent carries the team's documents, because the agent's team owns one function. */
+  it("finds it through the assignee's team when the task has no work item and no routine", async () => {
+    const made = await pick();
+    const [writer] = await ctx.db.select().from(agents).where(eq(agents.teamId, made.teamId)).limit(1);
+    const task = await ctx.services.tasks.create(
+      companyId,
+      { title: "Write the first cards", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer!.id }, parentTaskId: null, projectId: null, dueDate: null },
+      { kind: "user", id: ctx.operator.id },
+    );
+    expect(await functionOfTask(ctx.db, companyId, task.id)).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId, caseId: null });
   });
 
   it("answers null for a task under no function", async () => {

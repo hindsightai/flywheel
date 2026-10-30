@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { businessFunctions, caseTaskLinks, cases, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, caseTaskLinks, cases, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
 
 export interface FunctionOfTask {
   functionId: string;
@@ -13,8 +13,9 @@ export interface FunctionOfTask {
 /**
  * Which business function a task works for.
  *
- * Two paths, and a task has at most one. A routine's task carries `routine_run_id`, and the routine names its
- * function. A work item's task is linked through `case_task_links`, and the work item names its function.
+ * Three paths, tried in order. A work item's task is linked through `case_task_links`, and the work item names its
+ * function. A routine's task carries `routine_run_id`, and the routine names its function. A task filed by hand
+ * for a team agent finds the function its team owns.
  */
 export async function functionOfTask(db: Executor, companyId: string, taskId: string): Promise<FunctionOfTask | null> {
   const [viaCase] = await db
@@ -32,7 +33,20 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
         .innerJoin(routines, eq(routines.id, routineRuns.routineId))
         .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
         .limit(1);
-  const functionId = viaCase?.functionId ?? viaRoutine?.functionId ?? null;
+  // Third path: a task filed by hand for a team agent. The agent sits on a team, and a team owns its functions.
+  // Two functions on one team is a choice this cannot make, so it answers null and the prompt says nothing.
+  const viaTeamRows =
+    viaCase || viaRoutine
+      ? []
+      : await db
+          .select({ functionId: businessFunctions.id })
+          .from(tasks)
+          .innerJoin(agents, and(eq(agents.id, tasks.assigneeId), eq(tasks.assigneeKind, "agent")))
+          .innerJoin(businessFunctions, eq(businessFunctions.teamId, agents.teamId))
+          .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
+          .limit(2);
+  const viaTeam = viaTeamRows.length === 1 ? viaTeamRows[0] : null;
+  const functionId = viaCase?.functionId ?? viaRoutine?.functionId ?? viaTeam?.functionId ?? null;
   if (!functionId) return null;
   const [fn] = await db
     .select({ name: businessFunctions.name, pipelineId: businessFunctions.pipelineId })
