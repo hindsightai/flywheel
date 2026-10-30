@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AgentRole, HOW_YOU_WORK } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
-import { ClockTime, CommitmentUpsert, DeliverableField, FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
+import { ClockTime, CommitmentUpsert, DeliverableField, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { CaseAsk } from "./cases";
 import { DetectedHarnessKind } from "./instance";
 
