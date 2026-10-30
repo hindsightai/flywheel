@@ -87,7 +87,7 @@ const definition: SolutionInput = {
    */
   reports: [
     { name: "Visitor to signup rate", does: "Agents will run one test at a time on the page visitors land on and keep what wins.", source: "connector", from: "PostHog", unit: "percent" },
-    { name: "Signups", does: "Agents will raise the rate, and the count follows.", source: "connector", from: "PostHog", unit: "count" },
+    { name: "Signups", does: "Agents will keep the tests that sign up more visitors.", source: "connector", from: "PostHog", unit: "count" },
     { name: "Tests decided", does: "Agents will run each test to a decision and start the next one.", source: "count", from: "test rows", unit: "count" },
   ],
   /**

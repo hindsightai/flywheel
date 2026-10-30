@@ -77,7 +77,7 @@ const definition: SolutionInput = {
   reports: [
     { name: "Interviews on the calendar", does: "Agents will book the interview the week the application arrives.", source: "connector", from: "Google Calendar", unit: "count" },
     { name: "Applicants screened", does: "Agents will read each application the day it arrives.", source: "count", from: "applicant rows", unit: "count" },
-    { name: "Days from application to a scheduled interview", does: "Agents will read each application the day it arrives and book the interview the same week.", source: "count", from: "applicant rows", unit: "count" },
+    { name: "Days from application to a scheduled interview", does: "Agents will book each interview within a week of the application.", source: "count", from: "applicant rows", unit: "count" },
   ],
   /**
    * Three stops, every one at an act a person cannot take back.

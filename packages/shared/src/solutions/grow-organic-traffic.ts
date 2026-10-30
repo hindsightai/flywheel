@@ -71,7 +71,7 @@ const definition: SolutionInput = {
    * `COUNTS` in `apps/server/src/services/facts.ts` holds the count.
    */
   reports: [
-    { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones that slipped.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
+    { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones that lost rank.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Average position in search", does: "Agents will rewrite the pages that rank on page two until they rank on page one.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Articles published", does: "Agents will pick a term, write the page and publish it every week.", source: "count", from: "article rows", unit: "count" },
   ],

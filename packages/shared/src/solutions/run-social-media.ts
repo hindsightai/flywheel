@@ -69,9 +69,9 @@ const definition: SolutionInput = {
    * number once it has named its network.
    */
   reports: [
-    { name: "Posts published", does: "Agents will post every day what the account's readers share.", source: "count", from: "post rows", unit: "count" },
+    { name: "Posts published", does: "Agents will write and publish one post every day.", source: "count", from: "post rows", unit: "count" },
     { name: "Posts published with no human touch", does: "Agents will write posts that pass review without a correction.", source: "count", from: "post rows", unit: "percent" },
-    { name: "Days from idea to published post", does: "Agents will turn an idea into a published post the same week.", source: "count", from: "post rows", unit: "count" },
+    { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count" },
   ],
   /**
    * Three stops.

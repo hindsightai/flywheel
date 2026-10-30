@@ -75,7 +75,7 @@ const definition: SolutionInput = {
   reports: [
     { name: "Issues sent", does: "Agents will write and send one issue every week.", source: "count", from: "issue rows", unit: "count" },
     { name: "Issues sent with no human touch", does: "Agents will write issues that pass review without a correction.", source: "count", from: "issue rows", unit: "percent" },
-    { name: "Days from plan to sent", does: "Agents will take each issue from plan to inbox in the same week.", source: "count", from: "issue rows", unit: "count" },
+    { name: "Days from plan to sent", does: "Agents will plan, write and send each issue in the same week.", source: "count", from: "issue rows", unit: "count" },
     { name: "Open rate", does: "Agents will write subject lines readers open and test each one.", source: "count", from: "issue rows", unit: "percent" },
   ],
   /**
