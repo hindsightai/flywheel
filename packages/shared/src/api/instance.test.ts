@@ -12,7 +12,7 @@ const harness = {
   adapter: true,
   install: "npm install -g @anthropic-ai/claude-code",
   apiKeyEnv: "ANTHROPIC_API_KEY",
-  models: ["sonnet", "opus", "haiku"],
+  models: [{ id: "sonnet", detail: "Balanced." }, { id: "opus", detail: "" }, { id: "haiku", detail: "" }],
   defaultModel: "sonnet",
   fields: [],
 };

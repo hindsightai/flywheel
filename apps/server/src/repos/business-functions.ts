@@ -83,20 +83,23 @@ export async function listFunctions(db: Executor, companyId: string): Promise<Bu
   return db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId)).orderBy(asc(businessFunctions.name));
 }
 
-/**
- * The function this company already made from that solution, or null.
- *
- * P6 refuses a second pick of one solution. Two functions from one solution would derive the same slug and the
- * same pipeline key from the same name, so the second pick fails on a unique index part way through writing
- * rows. A sentence naming the function that exists is the better answer.
- */
-export async function findFunctionBySolution(db: Executor, companyId: string, solutionKey: string): Promise<BusinessFunctionRow | null> {
-  const [row] = await db
+/** Every function this company made from that solution. An organization may run one solution many times. */
+export async function findFunctionsBySolution(db: Executor, companyId: string, solutionKey: string): Promise<BusinessFunctionRow[]> {
+  return db
     .select()
     .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.solutionKey, solutionKey)))
-    .limit(1);
-  return row ?? null;
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.solutionKey, solutionKey)));
+}
+
+/**
+ * The slugs this company's functions already hold, for picking a free one.
+ *
+ * Two teams from one solution start from the same name, so the second needs its own slug. A pick used to be
+ * refused instead: somebody running two channels was told the solution was taken.
+ */
+export async function functionSlugsTaken(db: Executor, companyId: string): Promise<Set<string>> {
+  const rows = await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId));
+  return new Set(rows.map((row) => row.slug));
 }
 
 /** Always scoped by company: an id from another company is simply not found. */

@@ -44,6 +44,7 @@ const definition: SolutionInput = {
     oneLine: "Publishes short videos on a schedule and reports how they performed.",
     forWho: "Somebody who wants a channel that publishes every day without them making each video.",
     category: "marketing",
+    icon: "video",
     variables: ["function_name", "team_name", "handle", "subject", "format", "goal"],
   },
   tracks: {
@@ -87,56 +88,33 @@ const definition: SolutionInput = {
    * and records `agent` otherwise.
    */
   /*
-   * The four ways this channel works, as the discovery screen shows them.
+   * One line of work, because a channel has one Producer who owns it.
    *
-   * A person switches one off and the team is smaller. Making the video is required: a channel that makes no
-   * video is not this process. The Producer leads and is hired whatever is switched off.
-   */
-  /*
-   * The two things this channel makes.
-   *
-   * A strategy is a line of output, not a step inside one. The live channel publishes shorts every day and has
-   * the weekly explainer paused, which is why long form ships switched off: that is the channel as it runs.
-   *
-   * Both use the same five people, so switching long form on hires nobody. What it changes is the work: the
-   * weekly explainer routine runs, and the channel publishes an explainer as well as the shorts.
-   *
-   * Either one can be switched off and neither is required, but a channel that makes neither is not a channel,
-   * so the pick refuses a choice that leaves nothing on.
+   * This was two: Shorts production and long form production. A line per format meant a Producer per format.
+   * Shorts or long form is the first work item's question and the Researcher's to answer with evidence, not a
+   * switch on a catalog page.
    */
   strategies: [
     {
-      key: "shorts",
-      name: "YouTube Shorts production",
-      description: "A short video every slot, from topic to published, on the cadence the channel promises.",
-      roles: ["researcher", "editor", "reviewer", "publisher"],
-      routines: ["daily-shorts-start"],
-      output: "4 shorts a day",
-      // Four slots a day: about 120 a month.
-      producesPerMonth: 120,
-    },
-    {
-      key: "long-form",
-      name: "Long form video production",
-      description: "One explainer a week: a longer script, a longer build, and a review against the same style rules.",
-      roles: ["researcher", "editor", "reviewer", "publisher"],
-      routines: ["weekly-explainer"],
-      output: "1 explainer a week",
-      producesPerMonth: 4,
-      // Paused on the live channel, so it ships off and the person turns it on when they want it.
-      on: false,
+      key: "video-production",
+      name: "Video production",
+      description: "One video end to end: the Producer's brief, the Researcher's fact sheet, the script, the build, a review before it goes out, and the upload.",
+      roles: ["producer", "researcher", "editor", "reviewer", "publisher"],
+      routines: ["daily-start"],
     },
   ],
-  outputs: [
-    { label: "published videos", detail: "On the cadence the channel promises, each one approved before it goes out", countsAssets: true },
-    { label: "Daily report", detail: "What published, what the numbers did, and what is in the way" },
-    { label: "Weekly direction", detail: "What worked, what did not, and the plan for next week" },
-  ],
-  firstOutputWithin: "within 26 hours",
   reports: [
-    { name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
-    { name: "Average percent watched", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "percent" },
-    { name: "Engaged views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
+    { name: "Video views", does: "Agents will build a content strategy to get more views.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
+    {
+      name: "Watch time",
+      does: "Agents will measure watch time and build videos that keep people engaged.",
+      source: "browser",
+      from: "YouTube Studio",
+      origin: "https://studio.youtube.com",
+      readAt: "07:00",
+      unit: "percent",
+    },
+    { name: "Video engagement", does: "Agents will optimize videos for likes and comments.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
   ],
   stopsAt: [
     { key: "publish", act: "Publish to YouTube", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
@@ -162,11 +140,8 @@ const definition: SolutionInput = {
         "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
         "the direction document current: next topics, what you tested, what you learned, and what the channel needs.",
         "",
-        "You hold the cadence. Four slots a day, and a slot that passes with nothing approved is written down with",
-        "its reason and never made up. Stop starting new videos while eight finished ones wait.",
-        "",
-        "You alternate videos between the two Editors and compare what comes back. Say which one produced the",
-        "better cut and why, in the direction document, because that comparison is the reason there are two.",
+        "You hold the cadence this channel set. A slot that passes with nothing approved is written down with its",
+        "reason and never made up. Stop starting new videos while the finished ones wait.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -192,13 +167,12 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
-      /** Two instances, byte-identical instructions, one on opus and one on sonnet. The Producer compares them. */
       key: "editor",
       name: "{{function_name}} Editor",
       title: "Editor",
       role: "general",
-      count: 2,
-      models: ["opus", "sonnet"],
+      count: 1,
+      models: ["opus"],
       effort: "medium",
       job: "Makes the video end to end: script to voices, images, animation and the render.",
       charter: [
@@ -263,12 +237,12 @@ const definition: SolutionInput = {
   ],
   routines: [
     {
-      key: "daily-shorts-start",
-      name: "Daily shorts start",
+      key: "daily-start",
+      name: "Daily start",
       cron: "15 8 * * *",
       timezone: "America/Chicago",
       ownerRole: "producer",
-      instruction: "Plan today. Post the plan, then start today's videos at the cadence and inside the work in progress cap. Say which slots today's videos are for.",
+      instruction: "Plan today. Post the plan, then start today's videos at the cadence this channel set and inside the work in progress cap. Say which slots today's videos are for.",
     },
     {
       key: "daily-report",
@@ -310,7 +284,7 @@ const definition: SolutionInput = {
       ownerRole: "publisher",
       instruction: "Read the lifetime numbers in Studio: video views, average percent watched and engaged views. Record each one with the time you read it.",
       /** The three numbers this run reads. The task names each key and the page, so the Publisher posts three facts. */
-      reads: ["video-views", "average-percent-watched", "engaged-views"],
+      reads: ["video-views", "watch-time", "video-engagement"],
     },
     {
       key: "comment-replies",
@@ -319,16 +293,6 @@ const definition: SolutionInput = {
       timezone: "America/Chicago",
       ownerRole: "publisher",
       instruction: "Answer new comments in the channel voice. Pass anything that needs a decision to the Producer instead of answering it.",
-    },
-    {
-      /** Paused on the live channel. It ships paused, so nobody has to guess whether it was meant to run. */
-      key: "weekly-explainer",
-      name: "Weekly explainer",
-      cron: "45 7 * * *",
-      timezone: "America/Chicago",
-      ownerRole: "producer",
-      instruction: "Start the week's long-form explainer: the topic, the fact sheet and the script outline.",
-      enabled: false,
     },
   ],
   documents: [
@@ -412,7 +376,30 @@ const definition: SolutionInput = {
         options: [{ provider: "youtube", label: "Google", signInUrl: "https://accounts.google.com" }],
       },
     ],
-    begins: [],
+    /*
+     * What the team does while the person is still answering.
+     *
+     * `day-zero.html#team` draws this as "The team is working on", with the Producer already reading at 10:28,
+     * and says "You do not need to do anything here". The entry declared nothing, so a person built a team of
+     * five and watched it sit still. Neither line needs the channel: one reads what this company already pays
+     * for, the other reads what wins on YouTube in general.
+     */
+    begins: [
+      {
+        key: "read-what-is-connected",
+        title: "Read what this company already has connected",
+        ownerRole: "producer",
+        instruction:
+          "Read the connectors this company already has. Write what the channel can use from them, so the tool questions offer what the company already pays for before they offer anything new. Do not connect anything and do not ask the person for anything.",
+      },
+      {
+        key: "read-what-wins-on-youtube",
+        title: "Read what wins on YouTube right now",
+        ownerRole: "researcher",
+        instruction:
+          "Read what is working on YouTube now: the lengths, the hooks, the formats and the posting patterns that hold attention. Write it as a short note the Producer reads when the channel subject arrives. The subject is not decided yet, so make no topic list and name no channel.",
+      },
+    ],
   },
 };
 

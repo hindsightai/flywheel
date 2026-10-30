@@ -59,10 +59,17 @@ const doItem = (title = "Verify your phone number on YouTube") =>
 const theFunction = () => json<BusinessFunction>("GET", `/business-functions/${functionId}`);
 
 describe("answering a work item", () => {
-  it("takes the option a decide asks for, clears the ask, and closes the work item with that option", async () => {
+  /**
+   * The ask stays on the closed work item.
+   *
+   * Clearing it made every finished setup item fall through to the generic case page: a work item with no ask
+   * is not a work item any more. Status is what says it is done, and the queue already filters on status.
+   */
+  it("takes the option a decide asks for and closes the work item with that option", async () => {
     const item = await decideItem();
     const answered = await json<Case>("POST", `/cases/${item.id}/answer`, { optionKey: "how-things-work", note: "Start with bridges." });
-    expect(answered).toMatchObject({ asks: null, status: "resolved", resolution: "How things work. Start with bridges." });
+    expect(answered).toMatchObject({ status: "resolved", resolution: "How things work. Start with bridges." });
+    expect(answered.asks).toMatchObject({ verb: "decide" });
 
     // The timeline carries the option key, so the agent that acts on the answer never parses the sentence.
     const events = await json<CaseEventList>("GET", `/cases/${item.id}/events`);
@@ -92,7 +99,7 @@ describe("answering a work item", () => {
     const said = await ctx.request("POST", `${base()}/cases/${item.id}/answer`, { note: "Short explainers about how engines work." });
     expect(said.status).toBe(200);
     const after = await json<Case>("GET", `/cases/${item.id}`);
-    expect(after.asks).toBeNull();
+    expect(after.status).toBe("resolved");
     expect(after.resolution).toBe("Short explainers about how engines work.");
   });
 
@@ -102,7 +109,8 @@ describe("answering a work item", () => {
     expect(unconfirmed.status).toBe(400);
     expect((await unconfirmed.json()).error.details.field).toBe("confirmed");
     const answered = await json<Case>("POST", `/cases/${item.id}/answer`, { confirmed: true });
-    expect(answered).toMatchObject({ asks: null, status: "resolved", resolution: "I verified it" });
+    expect(answered).toMatchObject({ status: "resolved", resolution: "I verified it" });
+    expect(answered.asks).toMatchObject({ verb: "do" });
   });
 
   it("refuses an answer to a work item that asks nothing, and an answer to one already answered", async () => {
@@ -138,7 +146,7 @@ describe("answering a work item", () => {
     expect((await theFunction()).status).toBe("running");
 
     const loose = await json<Case>("POST", "/cases", { title: "Sign the lease", asks: { verb: "do", instruction: "Sign it.", confirmLabel: "Signed" } });
-    expect(await json<Case>("POST", `/cases/${loose.id}/answer`, { confirmed: true })).toMatchObject({ asks: null, status: "resolved" });
+    expect(await json<Case>("POST", `/cases/${loose.id}/answer`, { confirmed: true })).toMatchObject({ status: "resolved" });
   });
 
   /**
@@ -155,7 +163,7 @@ describe("answering a work item", () => {
     expect((await theFunction()).status).toBe("setting_up");
 
     const closed = await json<Case>("POST", `/cases/${second.id}/resolve`, { resolution: "Connected YouTube." });
-    expect(closed).toMatchObject({ asks: null, status: "resolved", resolution: "Connected YouTube." });
+    expect(closed).toMatchObject({ status: "resolved", resolution: "Connected YouTube." });
     expect((await theFunction()).status).toBe("running");
   });
 

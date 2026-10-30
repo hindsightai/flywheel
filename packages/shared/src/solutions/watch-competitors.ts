@@ -33,6 +33,7 @@ const definition: SolutionInput = {
     oneLine: "Reads what each competitor changed and keeps one current card per competitor.",
     forWho: "Somebody whose sellers answer a competitor question from memory, out of date by a year.",
     category: "sales",
+    icon: "eye",
     variables: ["function_name", "team_name", "competitors"],
   },
   tracks: {

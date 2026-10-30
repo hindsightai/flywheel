@@ -8,7 +8,16 @@ import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaud
 import { createClaudeStreamParser, type ClaudeParseResult } from "./parse";
 
 const run = promisify(execFile);
-export const CLAUDE_MODELS = ["fable", "opus", "sonnet", "haiku"];
+/**
+ * The models this CLI runs, with no invented descriptions.
+ *
+ * `detail` stays empty until somebody who knows writes one. A sentence guessed here would read as the
+ * product's advice about which model to spend money on.
+ */
+export const CLAUDE_MODELS = [{ id: "fable", detail: "" }, { id: "opus", detail: "" }, { id: "sonnet", detail: "" }, { id: "haiku", detail: "" }];
+
+/** What a hire runs on unless somebody picks otherwise. */
+export const CLAUDE_DEFAULT_MODEL = "opus";
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 
 export interface ClaudeLocalOptions extends ClaudeBinaryOptions {
@@ -130,7 +139,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     },
     getConfigSchema() {
       return [
-        { key: "model", label: "Model", type: "select", options: CLAUDE_MODELS.map((m) => ({ label: m, value: m })), hint: "An alias or a full model id; empty uses the CLI's default." },
+        { key: "model", label: "Model", type: "select", options: CLAUDE_MODELS.map((m) => ({ label: m.id, value: m.id })), hint: "An alias or a full model id; empty uses the CLI's default." },
         { key: "permissionMode", label: "Permissions", type: "select", options: [{ label: "Accept edits (default)", value: "acceptEdits" }, { label: "Bypass all permission checks", value: "bypassPermissions" }, { label: "Plan only", value: "plan" }], default: "acceptEdits", hint: "Prompts are never shown; anything that would ask is denied unless bypassed." },
         { key: "webAccess", label: "Let this agent read the web", type: "toggle", default: false, hint: "Search and fetch pages. Off by default: a fetched URL is a way out for anything the agent has read." },
         { key: "effort", label: "Effort", type: "select", options: ["low", "medium", "high", "xhigh", "max"].map((e) => ({ label: e, value: e })) },
@@ -143,6 +152,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     async detectModel(config) {
       return typeof config.model === "string" && config.model ? config.model : null;
     },
+    defaultModel: CLAUDE_DEFAULT_MODEL,
     async listModels() {
       return CLAUDE_MODELS;
     },

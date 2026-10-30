@@ -5,7 +5,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  *
  * The function tracks a deal and sends nothing out. One deal is chased until the money arrives, there are
  * hundreds of them alike, and the customer's accounts payable team controls the clock. Every figure here
- * comes from the worked example in `docs/superpowers/specs/2026-10-28-what-the-product-stores.md`.
+ * comes from the worked example in `docs/superpowers/archive/specs/2026-10-28-what-the-product-stores.md`.
  *
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the payment terms, the escalation dates and the portals this company sells into
@@ -39,6 +39,7 @@ const definition: SolutionInput = {
     oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.",
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
     category: "finance",
+    icon: "wallet",
     variables: ["function_name", "team_name", "terms"],
   },
   /**

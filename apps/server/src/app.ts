@@ -586,6 +586,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     businessFunctions,
     pipelines,
     agents,
+    tasks,
     routines,
     documents,
     accessRequests,

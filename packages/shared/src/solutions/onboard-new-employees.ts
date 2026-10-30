@@ -31,6 +31,7 @@ const definition: SolutionInput = {
     oneLine: "Gets the accounts, the equipment and the first week ready before a new person starts.",
     forWho: "Somebody whose new people spend their first week waiting for a laptop and a password.",
     category: "people",
+    icon: "user-check",
     variables: ["function_name", "team_name"],
   },
   tracks: {

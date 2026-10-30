@@ -30,6 +30,7 @@ const definition: SolutionInput = {
     oneLine: "Writes one issue a week, reads it before it goes, and sends it to the list.",
     forWho: "Somebody with a list who has sent nothing for months.",
     category: "marketing",
+    icon: "mail",
     variables: ["function_name", "team_name", "subject", "list_name"],
   },
   tracks: {

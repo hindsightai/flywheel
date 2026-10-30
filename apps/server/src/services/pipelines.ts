@@ -14,6 +14,8 @@ import {
   pipelineStages,
   pipelineTransitions,
   pipelines,
+  routineTriggers,
+  routines,
   tasks,
   type Database,
   type Executor,
@@ -55,6 +57,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findDeliverableType, findFunction, updateFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
+import { nextDueAt, type RoutineSchedule } from "./routine-schedule";
 import type { Logger } from "../log";
 
 export interface PipelineServiceDeps {
@@ -409,8 +412,9 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   /**
    * Close a work item.
    *
-   * The ask goes with it. A resolved work item owes nobody anything, and one that kept its ask drew its own
-   * screen again: the connect work item answered by a sign-in still showed "sign in" after the login was kept.
+   * The ask stays on the row. A resolved work item owes nobody anything, and the count below already excludes
+   * it by status, so clearing the ask bought nothing and cost the screen: a work item with no ask is not a work
+   * item any more, and every finished setup task fell through to the generic case page.
    *
    * Then the function starts, if this was the last thing anybody owed it. That is the same rule an answer
    * follows. Without it a function whose last work item was closed by a sign-in stayed in setting up for ever.
@@ -418,7 +422,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   async function resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void> {
     const row = await loadCaseRow(companyId, caseId, tx);
     if (row.status === "resolved") throw new ConflictError("That case is already resolved", { caseId });
-    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, asks: null, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
+    await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
     await record(tx, companyId, caseId, "resolved", { resolution }, actor);
     const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
     if (started) await record(tx, companyId, caseId, "note", { startedFunctionId: row.businessFunctionId }, actor);
@@ -447,7 +451,45 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       .limit(1);
     if (owed) return false;
     await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
+    await catchUpRoutines(tx, companyId, businessFunctionId);
     return true;
+  }
+
+  /** A day, in milliseconds. The window a starting function catches up over. */
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * A function that starts does today's work now, instead of waiting for tomorrow's first cron.
+   *
+   * A person answers the last setup question in the evening. Every routine's next time is then tomorrow
+   * morning, so the team they just built sat still until 05:00 and the product showed them nothing. The work
+   * was not late: it had never been due while the function was setting up.
+   *
+   * So each routine that would already have fired today is made due now, and the sweep picks it up on its next
+   * tick. The window is the last 24 hours, which is what takes the daily routines and leaves the weekly ones
+   * alone: a weekly direction review on the day the channel is built reviews nothing.
+   *
+   * It only ever moves a time backwards. A routine already due stays due, and the sweep's own advance is
+   * untouched, so nothing here can push a schedule later or fire it twice.
+   */
+  async function catchUpRoutines(tx: Executor, companyId: string, businessFunctionId: string): Promise<void> {
+    const at = now();
+    const since = new Date(at.getTime() - DAY_MS);
+    const due = await tx
+      .select({ id: routineTriggers.id, schedule: routineTriggers.schedule, nextDueAt: routineTriggers.nextDueAt })
+      .from(routineTriggers)
+      .innerJoin(routines, eq(routines.id, routineTriggers.routineId))
+      .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), eq(routines.enabled, true), eq(routineTriggers.enabled, true)));
+    for (const trigger of due) {
+      const schedule = trigger.schedule as RoutineSchedule | null;
+      if (!schedule) continue;
+      // Already due: the sweep has it. Nothing to move.
+      if (trigger.nextDueAt !== null && trigger.nextDueAt.getTime() <= at.getTime()) continue;
+      // The first time this schedule names in the last 24 hours. Null, or still ahead, means it did not fire today.
+      const missed = nextDueAt(schedule, since);
+      if (!missed || missed.getTime() > at.getTime()) continue;
+      await tx.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, trigger.id));
+    }
   }
 
   /** Allocated under a row lock, exactly as a task's identifier is: a count would reuse a deleted case's number. */
@@ -650,6 +692,17 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     putTransitionsWithin,
     setPipelineFunctionWithin,
     createCaseWithin,
+
+    /**
+     * Link a task to a work item, on the caller's transaction.
+     *
+     * The same row `linkTask` writes. A solution's starting work needs it: the work item and the task that
+     * does it are written in the one transaction that builds the team, so a half-built function cannot exist.
+     */
+    async linkTaskWithin(tx: Executor, companyId: string, caseId: string, taskId: string, role: "work" | "output", actor: RequestActor | null): Promise<void> {
+      await tx.insert(caseTaskLinks).values({ caseId, taskId, role }).onConflictDoUpdate({ target: [caseTaskLinks.caseId, caseTaskLinks.taskId], set: { role } });
+      await record(tx, companyId, caseId, "linked", { taskId, role }, actor);
+    },
 
     // ---- pipelines ----
 
@@ -1025,7 +1078,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       const { answer, resolution } = answerOf(ask, input);
       await db.transaction(async (tx) => {
         // P4.3: the answer clears the wait as well. Nobody holds a work item that has its answer.
-        await tx.update(cases).set({ asks: null, status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
+        // The ask stays: it is what the work item asked, and the screen reads it to say what was answered.
+        await tx.update(cases).set({ status: "resolved", resolvedAt: now(), resolution, waitingOn: null, waitingSince: null, updatedAt: now() }).where(eq(cases.id, caseId));
         const started = await startFunctionIfNothingOwed(tx, companyId, row.businessFunctionId);
         await record(tx, companyId, caseId, "resolved", { resolution, answer, ...(started ? { startedFunctionId: row.businessFunctionId } : {}) }, actor);
       });

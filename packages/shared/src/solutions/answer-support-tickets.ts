@@ -31,6 +31,7 @@ const definition: SolutionInput = {
     oneLine: "Answers every ticket inside the window and says what the answers keep being about.",
     forWho: "Somebody whose customers wait days for an answer because support is one person's spare time.",
     category: "support",
+    icon: "life-buoy",
     variables: ["function_name", "team_name", "product", "window_hours"],
   },
   tracks: {

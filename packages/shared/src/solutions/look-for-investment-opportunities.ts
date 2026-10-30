@@ -35,6 +35,7 @@ const definition: SolutionInput = {
     oneLine: "Finds companies worth looking at, screens each one against the written rules, and writes the memo.",
     forWho: "Somebody who hears about the good ones late, because nobody is reading all week.",
     category: "research",
+    icon: "bar-chart",
     variables: ["function_name", "team_name", "sectors", "cheque_size"],
   },
   /**

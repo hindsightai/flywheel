@@ -72,6 +72,14 @@ export const SolutionIdentity = z
     /** Who it is for. */
     forWho: z.string().min(1).max(300),
     category: SolutionCategory,
+    /**
+     * The mark on the catalog card, by name.
+     *
+     * One per solution, not one per category: six marketing cards with the same megaphone on them are six
+     * cards a person cannot tell apart while scanning. The screen maps the name to a drawn mark and falls back
+     * to the category's own when a solution names none.
+     */
+    icon: z.string().max(40).default(""),
     /** The holes every template in this solution may use. */
     variables: z.array(SolutionVariable).max(20).default([]),
   })
@@ -131,13 +139,6 @@ export const SolutionOutput = z
   .meta({ id: "SolutionOutput" });
 export type SolutionOutput = z.infer<typeof SolutionOutput>;
 
-/**
- * What one agent costs a month, in cents.
- *
- * One number for the product rather than a figure per solution: the discovery screen multiplies it by the
- * team the person just shaped, so a bigger team reads as a bigger bill before they commit.
- */
-export const COST_PER_AGENT_CENTS = 2000;
 
 // ---- STRATEGIES ----
 
@@ -154,7 +155,7 @@ export const COST_PER_AGENT_CENTS = 2000;
 export const SolutionStrategyItem = z
   .object({
     label: z.string().min(1).max(120),
-    output: z.string().min(1).max(120),
+    output: z.string().max(120).default(""),
     /** How many things it publishes in a month, when they can be counted. Null for work nobody counts that way. */
     producesPerMonth: z.number().int().nonnegative().nullable().default(null),
   })
@@ -177,7 +178,7 @@ export const SolutionStrategy = z
      */
     routines: z.array(Slug).max(20).default([]),
     /** What it produces, in the words a person would use: `4 articles a month`. */
-    output: z.string().min(1).max(120),
+    output: z.string().max(120).default(""),
     /** The parts of it, when it has more than one. Each carries its own output. */
     items: z.array(SolutionStrategyItem).max(6).default([]),
     /** Whether it starts switched on. A strategy nobody asked for starts off. */
@@ -222,6 +223,13 @@ export const SolutionReport = z
      * two match. So a `browser` line names the page, and a source nothing can check cannot be declared.
      */
     origin: z.url().max(2048).nullable().default(null),
+    /**
+     * What the team does about this number, in one sentence.
+     *
+     * The catalog is where somebody decides whether they want this at all, and a bare metric name tells them
+     * nothing. "Video views" is a word; "Agents will build a content strategy to get more views" is the offer.
+     */
+    does: z.string().max(240).default(""),
     /** The time of day it is read. Null for a number counted from our own rows. */
     readAt: ClockTime.nullable().default(null),
     /** What it is measured in. The tile formats on this, so a percent never renders as a count. */
@@ -599,6 +607,29 @@ export const SolutionInstantiate = z
 export type SolutionInstantiate = z.infer<typeof SolutionInstantiate>;
 export type SolutionInstantiateInput = z.input<typeof SolutionInstantiate>;
 
+/** One agent to hire: which role it is, which instance, and the model that instance runs. */
+export interface Hire {
+  role: SolutionRole;
+  name: string;
+  model: string;
+}
+
+/** Every agent the solution declares, in order, with the model each instance runs. The lead comes first. */
+export function hiresOf(solution: Solution, values: Record<string, string>, chosen: readonly string[] | null = null): Hire[] {
+  const hires: Hire[] = [];
+  const wanted = rolesWanted(solution, chosen);
+  // The lead is hired first, so everybody else can report to it inside the same loop. The lead is always hired:
+  // somebody owns the function whatever the person switched off.
+  const roles = [...solution.roles].filter((role) => role.lead || wanted === null || wanted.has(role.key)).sort((left, right) => Number(right.lead) - Number(left.lead));
+  for (const role of roles) {
+    const base = fillVariables(role.name, values);
+    for (let index = 0; index < role.count; index += 1) {
+      hires.push({ role, name: instanceName(role, base, index), model: role.models[index] ?? role.models[0] ?? "" });
+    }
+  }
+  return hires;
+}
+
 /** `{{function_name}}` in a template, replaced by what the company supplied. A hole nothing fills is left alone. */
 export function fillVariables(template: string, values: Record<string, string>): string {
   return template.replaceAll(/\{\{([a-z][a-z0-9_]*)\}\}/g, (whole, name: string) => values[name] ?? whole);
@@ -631,7 +662,6 @@ export interface SolutionTally {
   strategiesOn: number;
   strategiesTotal: number;
   agents: number;
-  costCents: number;
   assetsPerMonth: number;
   /** The connections this scope actually needs. A slot whose strategy is off is not one of them. */
   connections: SolutionConnection[];
@@ -713,5 +743,5 @@ export function tallySolution(solution: Solution, chosen: readonly string[] | nu
   }
 
   const connections = solution.startingWork.connections.filter((slot) => slot.needs === null || on.some((strategy) => strategy.key === slot.needs));
-  return { strategiesOn: on.length, strategiesTotal: solution.strategies.length, agents, costCents: agents * COST_PER_AGENT_CENTS, assetsPerMonth, connections };
+  return { strategiesOn: on.length, strategiesTotal: solution.strategies.length, agents, assetsPerMonth, connections };
 }

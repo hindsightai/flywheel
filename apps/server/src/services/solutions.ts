@@ -5,7 +5,9 @@ import {
   anyStrategyOn,
   fillVariables,
   findSolution,
+  hiresOf,
   instanceName,
+  type Hire,
   slugify,
   solutionSummaries,
   rolesWanted,
@@ -33,7 +35,7 @@ import {
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findFunctionBySolution } from "../repos/business-functions";
+import { functionSlugsTaken } from "../repos/business-functions";
 import { lockCompany } from "../repos/companies";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
@@ -45,6 +47,7 @@ import type { KpiService } from "./kpis";
 import type { PipelineService } from "./pipelines";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
+import type { TaskService } from "./tasks";
 import { ANY_CHANGE, FIRST_MESSAGE, type StopService } from "./stops";
 
 export interface SolutionServiceDeps {
@@ -52,8 +55,10 @@ export interface SolutionServiceDeps {
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
-  pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin" | "createCaseWithin">;
+  pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin" | "createCaseWithin" | "linkTaskWithin">;
   agents: Pick<AgentService, "hireWithin">;
+  /** The task a BEGINS line becomes. Work with no task is work no agent is ever woken for. */
+  tasks: Pick<TaskService, "createWithin">;
   routines: Pick<RoutineService, "createWithin">;
   documents: Pick<DocumentService, "createWithin">;
   /** P2.5: the ask beside a connect work item, which is what opens the browser at the sign-in page. */
@@ -78,17 +83,17 @@ export interface SolutionServiceDeps {
  */
 export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness"> & { strategies?: readonly string[] | null; harness?: SolutionInstantiate["harness"] };
 
-/** One agent to hire: which role it is, which instance, and the model that instance runs. */
-interface Hire {
-  role: SolutionRole;
-  name: string;
-  model: string;
-}
-
 /** One work item to write, and the connector slot it came from. Null for a question and for work nobody owes. */
 interface StartingItem {
   item: CaseCreate;
   connection: SolutionConnection | null;
+  /**
+   * The role that does this work, for a BEGINS line. Null for anything that waits on a person.
+   *
+   * A work item with nobody on it is a work item nothing does. The BEGINS lines were written as open cases
+   * with no agent and no task, so fourteen solutions declared work that never ran.
+   */
+  ownerRole: string | null;
 }
 
 /**
@@ -128,21 +133,6 @@ export function originOfSlot(connection: SolutionConnection, picks: Readonly<Rec
   }
 }
 
-/** Every agent the solution declares, in order, with the model each instance runs. The lead comes first. */
-export function hiresOf(solution: Solution, values: Record<string, string>, chosen: readonly string[] | null = null): Hire[] {
-  const hires: Hire[] = [];
-  const wanted = rolesWanted(solution, chosen);
-  // The lead is hired first, so everybody else can report to it inside the same loop. The lead is always hired:
-  // somebody owns the function whatever the person switched off.
-  const roles = [...solution.roles].filter((role) => role.lead || wanted === null || wanted.has(role.key)).sort((left, right) => Number(right.lead) - Number(left.lead));
-  for (const role of roles) {
-    const base = fillVariables(role.name, values);
-    for (let index = 0; index < role.count; index += 1) {
-      hires.push({ role, name: instanceName(role, base, index), model: role.models[index] ?? role.models[0] ?? "" });
-    }
-  }
-  return hires;
-}
 
 /**
  * The types the function gets, from TRACKS and PRODUCES.
@@ -284,6 +274,20 @@ export function slugFor(name: string, fallback: string): string {
   return Slug.safeParse(derived).success ? derived : fallback;
 }
 
+/**
+ * The first slug in the series that nothing holds.
+ *
+ * `generated-genius-ai`, then `generated-genius-ai-2`, and so on. The ordinal goes back with it so the
+ * function's name can carry the same number and the two never disagree.
+ */
+export function freeSlug(base: string, taken: ReadonlySet<string>): { slug: string; ordinal: number } {
+  for (let ordinal = 1; ordinal <= 999; ordinal += 1) {
+    const slug = ordinal === 1 ? base : `${base.slice(0, 59).replace(/-+$/, "")}-${ordinal}`;
+    if (!taken.has(slug)) return { slug, ordinal };
+  }
+  throw new ConflictError("This organization has too many teams from that solution", { base });
+}
+
 /** The team's slug: the function's, with room left for the suffix, so a long name still produces a valid slug. */
 export function teamSlugFor(functionSlug: string): string {
   return `${functionSlug.slice(0, 59).replace(/-+$/, "")}-team`;
@@ -375,6 +379,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           asks: ask.ask,
         },
         connection: null,
+        ownerRole: null,
       });
     }
     for (const connection of connections) {
@@ -395,6 +400,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           asks: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it" },
         },
         connection,
+        ownerRole: null,
       });
     }
     for (const begin of begins) {
@@ -413,6 +419,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           asks: null,
         },
         connection: null,
+        ownerRole: begin.ownerRole,
       });
     }
     return items;
@@ -441,16 +448,31 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       throw new ValidationError("Keep at least one of these switched on, or the team has nothing to make", { field: "strategies" });
     }
 
-    const already = await findFunctionBySolution(tx, companyId, solution.key);
-    if (already) {
-      throw new ConflictError(`This company already runs ${solution.identity.name}, as ${already.name}`, { solutionKey: solution.key, businessFunctionId: already.id, businessFunctionSlug: already.slug });
-    }
-
-    const name = input.name || solution.identity.name;
+    /*
+     * A solution is a template, so an organization may build it more than once.
+     *
+     * Two YouTube channels are two teams from one solution. The second one needs its own slug, because a
+     * company's function slugs are unique: `freeSlug` takes the next number that is free and the name follows
+     * it, so the second team is "Run a YouTube channel 2" rather than a refusal.
+     */
+    const base = input.name || solution.identity.name;
+    const taken = await functionSlugsTaken(tx, companyId);
+    const { slug, ordinal } = freeSlug(slugFor(base, solution.key), taken);
+    const name = ordinal === 1 ? base : `${base} ${ordinal}`;
     const values = { ...input.variables, function_name: input.variables.function_name ?? name };
-    const slug = slugFor(name, solution.key);
 
     const teamId = await deps.teams.createWithin(tx, companyId, { name, slug: teamSlugFor(slug), leadAgentId: null, agentIds: [] });
+
+    /*
+     * What a hire runs on: the harness and model the person chose, else what the solution asks for.
+     *
+     * The solution knows the job, so it names a model per role. The person knows the machine, so they name the
+     * harness, and one model for the whole team when they want one. Effort is never overridden: it is the job's.
+     */
+    const harnessFor = (hire: Hire) => ({
+      kind: harness.kind,
+      config: { ...harness.config, model: input.harness?.model || hire.model, effort: hire.role.effort },
+    });
 
     // The hires. One per role instance, the lead first, everybody else reporting to it.
     const agentIds: string[] = [];
@@ -478,7 +500,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
            *
            * An adapter that reads neither key ignores them; `claude_local` declares both.
            */
-          harness: { kind: harness.kind, config: { ...harness.config, model: input.harness?.model || hire.model, effort: hire.role.effort } },
+          harness: harnessFor(hire),
         },
         actor,
       );
@@ -594,7 +616,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     const caseIds: string[] = [];
-    for (const { item, connection } of startingWork(solution, businessFunctionId, values)) {
+    const taskIds: string[] = [];
+    for (const { item, connection, ownerRole } of startingWork(solution, businessFunctionId, values)) {
       const created = await deps.pipelines.createCaseWithin(tx, companyId, item, actor);
       caseIds.push(created.id);
       // P2.5: the ask beside the connect work item. It names the work item, so saving the login closes it.
@@ -602,9 +625,26 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (connection && origin) {
         await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, created.id);
       }
+      /*
+       * A BEGINS line gets a task on the agent that owns it, so the team is working while the person answers.
+       *
+       * Without the task the work item sat open with nobody on it. The scheduler wakes an agent for a task and
+       * for nothing else, so every BEGINS line in the catalog was a sentence that described work nobody did.
+       */
+      const owner = ownerRole ? (agentOfRole.get(ownerRole) ?? null) : null;
+      if (ownerRole && owner) {
+        const task = await deps.tasks.createWithin(
+          tx,
+          companyId,
+          { title: item.title, description: item.description, status: "todo", priority: item.priority, assignee: { kind: "agent", id: owner }, parentTaskId: null, projectId: null, dueDate: null },
+          actor,
+        );
+        taskIds.push(task.id);
+        await deps.pipelines.linkTaskWithin(tx, companyId, created.id, task.id, "work", actor);
+      }
     }
 
-    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, measures: measureIds.length, skills: skillIds.length, stops: stopIds.length });
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, stops: stopIds.length });
     return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, stopIds };
   }
 
@@ -642,5 +682,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     },
   };
 }
+
+/** Re-exported: the roster lives in shared so the setup screen builds the same one. */
+export { hiresOf } from "@hindsight-os/shared";
 
 export type SolutionService = ReturnType<typeof createSolutionService>;

@@ -31,6 +31,7 @@ const definition: SolutionInput = {
     oneLine: "Reads every application against the written bar, answers it, and books the interview.",
     forWho: "Somebody whose applications sit unread for two weeks and whose best applicants take another job.",
     category: "people",
+    icon: "clipboard",
     variables: ["function_name", "team_name", "roles_open"],
   },
   tracks: {

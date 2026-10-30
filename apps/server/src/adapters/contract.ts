@@ -1,4 +1,4 @@
-import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage } from "@hindsight-os/shared";
+import type { DetectedHarnessDetailCode, DetectedHarnessKind, DetectedHarnessStatus, EnvironmentDriver, EnvironmentTest, HarnessConfigField, RunUsage, HarnessModel } from "@hindsight-os/shared";
 import type { ExecutionBackend } from "../environments/backend";
 
 /** What the server hands an adapter for one run. Nothing here is persisted by the adapter. */
@@ -114,7 +114,9 @@ export interface AdapterModule {
   isConfigured(config: Record<string, unknown>): boolean;
   getConfigSchema(): HarnessConfigField[];
   detectModel(config: Record<string, unknown>): Promise<string | null>;
-  listModels?(config: Record<string, unknown>): Promise<string[]>;
+  listModels?(config: Record<string, unknown>): Promise<HarnessModel[]>;
+  /** The model this harness recommends. The registry reports it rather than guessing from the list's order. */
+  defaultModel?: string;
   execute(ctx: AdapterExecutionContext): Promise<AdapterExecutionResult>;
   testEnvironment(ctx: EnvironmentTestContext): Promise<EnvironmentTest>;
 }

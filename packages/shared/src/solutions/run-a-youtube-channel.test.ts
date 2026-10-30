@@ -7,7 +7,7 @@ import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
  * The catalog entry, against the schema and against the spec's own figures.
  *
  * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
- * figure moved when one does: six agents, eleven skills, eight routines, four documents, seven work items.
+ * figure moved when one does: five agents, eleven skills, seven routines, four documents, two work items.
  */
 describe("run a YouTube channel", () => {
   it("parses against the schema", () => {
@@ -18,16 +18,16 @@ describe("run a YouTube channel", () => {
     expect(findSolution("run-a-youtube-channel")).toBe(RUN_A_YOUTUBE_CHANNEL);
     expect(findSolution("send-invoices")).toBeNull();
     expect(Object.keys(SOLUTIONS)[0]).toBe("run-a-youtube-channel");
-    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 6, routineCount: 8 });
+    expect(solutionSummaries()[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: RUN_A_YOUTUBE_CHANNEL.identity.oneLine, category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7 });
   });
 
-  it("declares five roles and six agents, with the models and the effort the catalog records", () => {
+  it("declares five roles and five agents, with the models and the effort the catalog records", () => {
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.roles.map((role) => [role.key, role]));
     expect(RUN_A_YOUTUBE_CHANNEL.roles).toHaveLength(5);
-    expect(RUN_A_YOUTUBE_CHANNEL.roles.reduce((total, role) => total + role.count, 0)).toBe(6);
+    expect(RUN_A_YOUTUBE_CHANNEL.roles.reduce((total, role) => total + role.count, 0)).toBe(5);
     expect(byKey.get("producer")).toMatchObject({ models: ["opus"], effort: "high", count: 1, lead: true });
     expect(byKey.get("researcher")).toMatchObject({ models: ["sonnet"], effort: "medium", count: 1 });
-    expect(byKey.get("editor")).toMatchObject({ models: ["opus", "sonnet"], effort: "medium", count: 2 });
+    expect(byKey.get("editor")).toMatchObject({ models: ["opus"], effort: "medium", count: 1 });
     expect(byKey.get("reviewer")).toMatchObject({ models: ["sonnet"], effort: "medium", count: 1 });
     expect(byKey.get("publisher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1 });
   });
@@ -44,21 +44,27 @@ describe("run a YouTube channel", () => {
     }
   });
 
-  it("declares eight routines, seven of them running, with the cron the live channel uses", () => {
+  /**
+   * Seven routines, and none of them names a format.
+   *
+   * A routine per format meant a Producer per format, and a channel has one Producer who owns it. What the
+   * channel makes comes out of the first work item and the Researcher's topic list.
+   */
+  it("declares seven routines, all running, with the cron the live channel uses", () => {
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.routines.map((routine) => [routine.key, routine]));
-    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(8);
+    expect(RUN_A_YOUTUBE_CHANNEL.routines).toHaveLength(7);
     expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(7);
-    expect(byKey.get("daily-shorts-start")).toMatchObject({ cron: "15 8 * * *", ownerRole: "producer" });
+    expect(byKey.get("daily-start")).toMatchObject({ cron: "15 8 * * *", ownerRole: "producer" });
     expect(byKey.get("daily-report")).toMatchObject({ cron: "40 6 * * *", ownerRole: "producer" });
     expect(byKey.get("weekly-direction")).toMatchObject({ cron: "40 14 * * 0", ownerRole: "producer" });
     expect(byKey.get("topic-backlog")).toMatchObject({ cron: "0 5 * * 1,3,5", ownerRole: "researcher" });
     expect(byKey.get("channel-scouting")).toMatchObject({ cron: "20 11 * * 1,4", ownerRole: "researcher" });
     expect(byKey.get("studio-reading")).toMatchObject({ cron: "0 7,19 * * *", ownerRole: "publisher" });
     // The only routine that reads numbers. Its task names these three keys and the page they are read on.
-    expect(byKey.get("studio-reading")?.reads).toEqual(["video-views", "average-percent-watched", "engaged-views"]);
+    expect(byKey.get("studio-reading")?.reads).toEqual(["video-views", "watch-time", "video-engagement"]);
     for (const routine of RUN_A_YOUTUBE_CHANNEL.routines.filter((r) => r.key !== "studio-reading")) expect(routine.reads).toEqual([]);
     expect(byKey.get("comment-replies")).toMatchObject({ cron: "10 17 * * *", ownerRole: "publisher" });
-    expect(byKey.get("weekly-explainer")).toMatchObject({ cron: "45 7 * * *", ownerRole: "producer", enabled: false });
+    expect(byKey.get("weekly-explainer")).toBeUndefined();
     for (const routine of RUN_A_YOUTUBE_CHANNEL.routines) expect(routine.timezone).toBe("America/Chicago");
   });
 
@@ -114,12 +120,28 @@ describe("run a YouTube channel", () => {
    * channel is about.
    */
   it("asks a person one question and needs one account signed in", () => {
-    const { asks, connections, begins } = RUN_A_YOUTUBE_CHANNEL.startingWork;
+    const { asks, connections } = RUN_A_YOUTUBE_CHANNEL.startingWork;
     expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about"]);
     expect(asks[0]?.blocks).toBe(true);
     expect(connections.map((connection) => connection.key)).toEqual(["google"]);
     expect(connections[0]?.options.map((option) => option.signInUrl)).toEqual(["https://accounts.google.com"]);
-    expect(begins).toEqual([]);
+  });
+
+  /**
+   * Two lines of work that start with no answer, as `day-zero.html#team` draws them.
+   *
+   * The entry declared none, so a person who built the team watched five agents sit still until the next
+   * morning. Neither line needs the channel, which is what lets both run while the person is still answering.
+   */
+  it("starts two lines of work that need no answer and no channel", () => {
+    const { begins } = RUN_A_YOUTUBE_CHANNEL.startingWork;
+    expect(begins.map((begin) => [begin.key, begin.ownerRole])).toEqual([
+      ["read-what-is-connected", "producer"],
+      ["read-what-wins-on-youtube", "researcher"],
+    ]);
+    // Every owner is a role this solution hires, or the work is given to nobody.
+    const roles = new Set(RUN_A_YOUTUBE_CHANNEL.roles.map((role) => role.key));
+    for (const begin of begins) expect(roles.has(begin.ownerRole)).toBe(true);
   });
 
   it("reads three numbers from a page, and stops at three acts", () => {

@@ -33,6 +33,7 @@ const definition: SolutionInput = {
     oneLine: "Watches what the product changed, rewrites the pages it made wrong, and publishes them.",
     forWho: "Somebody whose documentation describes a product from six releases ago.",
     category: "support",
+    icon: "book",
     variables: ["function_name", "team_name", "product"],
   },
   tracks: {

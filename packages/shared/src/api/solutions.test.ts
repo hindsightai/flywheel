@@ -65,7 +65,9 @@ describe("the solution schema", () => {
 
   it("insists on one model per instance", () => {
     const solution = base();
-    const editor = (solution.roles as { key: string; models: string[] }[]).find((role) => role.key === "editor");
+    // One model per instance: a role of two with one model named is the shape the rule refuses.
+    const editor = (solution.roles as { key: string; models: string[]; count: number }[]).find((role) => role.key === "editor");
+    editor!.count = 2;
     editor!.models = ["opus"];
     expect(Solution.safeParse(solution).success).toBe(false);
   });
@@ -94,7 +96,7 @@ describe("the solution schema", () => {
 
   it("refuses a routine that reads a number no REPORTS line declares", () => {
     const solution = base();
-    (solution.routines as { key: string; reads: string[] }[]).find((routine) => routine.key === "studio-reading")!.reads = ["watch-time"];
+    (solution.routines as { key: string; reads: string[] }[]).find((routine) => routine.key === "studio-reading")!.reads = ["a-number-nothing-declares"];
     expect(Solution.safeParse(solution).success).toBe(false);
   });
 

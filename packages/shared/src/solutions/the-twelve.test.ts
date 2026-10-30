@@ -15,8 +15,8 @@ import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
 /** The twelve, with the category and the preset each one declares. One row per card in the catalog mock. */
 const TWELVE: [key: string, category: SolutionCategory, preset: PresetName][] = [
   ["grow-organic-traffic", "marketing", "artifact"],
-  ["turn-visitors-into-customers", "marketing", "experiment"],
-  ["book-qualified-meetings", "marketing", "case"],
+  ["turn-visitors-into-customers", "sales", "experiment"],
+  ["book-qualified-meetings", "sales", "case"],
   ["run-social-media", "marketing", "artifact"],
   ["write-and-send-the-newsletter", "marketing", "artifact"],
   ["answer-support-tickets", "support", "case"],
@@ -56,7 +56,7 @@ describe("the twelve solutions", () => {
   it("fill all six categories, with the fourteen cards spread across them", () => {
     const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
     for (const entry of solutionSummaries()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ marketing: 6, support: 2, finance: 2, people: 2, sales: 1, research: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ marketing: 4, sales: 3, support: 2, finance: 2, people: 2, research: 1 });
   });
 
   /**

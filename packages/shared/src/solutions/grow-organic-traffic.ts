@@ -33,6 +33,7 @@ const definition: SolutionInput = {
     oneLine: "Writes pages people find in search and reports what search sent.",
     forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
     category: "marketing",
+    icon: "search",
     variables: ["function_name", "team_name", "subject"],
   },
   tracks: {

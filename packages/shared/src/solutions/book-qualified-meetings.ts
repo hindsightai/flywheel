@@ -32,7 +32,8 @@ const definition: SolutionInput = {
     name: "Book qualified meetings",
     oneLine: "Finds the people worth talking to, writes to them, and books the meeting.",
     forWho: "Somebody whose calendar is empty because nobody is doing the writing and the chasing.",
-    category: "marketing",
+    category: "sales",
+    icon: "calendar",
     variables: ["function_name", "team_name", "who_we_sell_to", "what_we_sell"],
   },
   tracks: {

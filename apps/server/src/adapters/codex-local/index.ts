@@ -8,6 +8,17 @@ import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
 import { createCodexStreamParser, type CodexParseResult } from "./parse";
 
+/** The models the Codex CLI offers, in the order it lists them, with its own words for each. */
+export const CODEX_MODELS = [
+  { id: "gpt-5.6-sol", detail: "Older generation workhorse model." },
+  { id: "gpt-5.6-terra", detail: "Older balanced model for straightforward work." },
+  { id: "gpt-5.6-luna", detail: "Older fast and efficient model." },
+];
+
+/** What a hire runs on unless somebody picks otherwise. The CLI's own default is sol; this is the product's. */
+export const CODEX_DEFAULT_MODEL = "gpt-5.6-terra";
+
+
 const run = promisify(execFile);
 const DEFAULT_PROBE_TIMEOUT_MS = 15_000;
 
@@ -163,6 +174,10 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     },
     isConfigured(config) {
       return binary(config as CodexConfig) !== null;
+    },
+    defaultModel: CODEX_DEFAULT_MODEL,
+    async listModels() {
+      return CODEX_MODELS;
     },
     getConfigSchema() {
       return [

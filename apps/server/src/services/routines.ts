@@ -135,6 +135,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         agentName: row.agentId ? (agentName.get(row.agentId) ?? null) : null,
         projectId: row.projectId,
         projectName: row.projectId ? (projectName.get(row.projectId) ?? null) : null,
+        businessFunctionId: row.businessFunctionId,
         priority: row.priority,
         enabled: row.enabled,
         skipWhenOpen: row.skipWhenOpen,

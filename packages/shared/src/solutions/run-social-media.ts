@@ -33,6 +33,7 @@ const definition: SolutionInput = {
     oneLine: "Writes the posts, reads each one before it goes out, and publishes at the slot.",
     forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
     category: "marketing",
+    icon: "share",
     variables: ["function_name", "team_name", "networks", "subject"],
   },
   tracks: {

@@ -23,6 +23,15 @@ export type DetectedHarnessStatus = z.infer<typeof DetectedHarnessStatus>;
 export const DetectedHarnessDetailCode = z.enum(["probe_timeout"]);
 export type DetectedHarnessDetailCode = z.infer<typeof DetectedHarnessDetailCode>;
 
+/**
+ * One model a harness can run, with the sentence that tells somebody which to pick.
+ *
+ * A bare list of names is a list of guesses. The detail is the adapter's own words about the model, so the
+ * screen never has to invent a reason.
+ */
+export const HarnessModel = z.object({ id: z.string().min(1).max(80), detail: z.string().max(200).default("") }).meta({ id: "HarnessModel" });
+export type HarnessModel = z.infer<typeof HarnessModel>;
+
 export const DetectedHarness = z
   .object({
     kind: DetectedHarnessKind,
@@ -44,7 +53,8 @@ export const DetectedHarness = z
     install: z.string().nullable(),
     /** The environment variable an API key would go in, when the harness accepts one. */
     apiKeyEnv: z.string().nullable(),
-    models: z.array(z.string()),
+    models: z.array(HarnessModel),
+    /** The one this harness recommends. Named by the adapter, never "whichever sorted first". */
     defaultModel: z.string().nullable(),
     fields: z.array(HarnessConfigField),
   })

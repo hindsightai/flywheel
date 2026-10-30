@@ -36,7 +36,8 @@ const definition: SolutionInput = {
     name: "Turn visitors into customers",
     oneLine: "Runs one test at a time on the pages people land on, and keeps what wins.",
     forWho: "Somebody who already has visitors and loses most of them before they sign up.",
-    category: "marketing",
+    category: "sales",
+    icon: "zap",
     variables: ["function_name", "team_name"],
   },
   /**

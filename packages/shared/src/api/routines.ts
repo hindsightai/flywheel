@@ -105,6 +105,8 @@ export const Routine = z
     agentName: z.string().nullable(),
     projectId: Id.nullable(),
     projectName: z.string().nullable(),
+    /** The function this routine runs for. Null for a routine written outside a function. */
+    businessFunctionId: Id.nullable(),
     priority: z.number().int().min(0).max(4),
     enabled: z.boolean(),
     skipWhenOpen: z.boolean(),

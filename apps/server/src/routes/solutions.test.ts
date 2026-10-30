@@ -33,7 +33,7 @@ describe("GET /api/v1/solutions", () => {
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
     expect(items).toHaveLength(14);
     for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "name", "oneLine", "roleCount", "routineCount"]);
-    expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", category: "marketing", behavesLike: "artifact", roleCount: 6, routineCount: 8 });
+    expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7 });
     expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
     // The six chips the catalog draws, and every card sits behind one of them.
     expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research"]));
@@ -52,10 +52,11 @@ describe("POST .../solutions/{key}/instantiate", () => {
   it("answers 201 with the ids of everything it made", async () => {
     const { res, body } = await instantiate({ name: "Generated Genius AI" });
     expect(res.status).toBe(201);
-    expect(body.agentIds).toHaveLength(6);
-    expect(body.routineIds).toHaveLength(8);
+    expect(body.agentIds).toHaveLength(5);
+    expect(body.routineIds).toHaveLength(7);
     expect(body.documentIds).toHaveLength(4);
-    expect(body.caseIds).toHaveLength(2);
+    // Two the person owes, and two the team starts on its own.
+    expect(body.caseIds).toHaveLength(4);
     expect(typeof body.teamId).toBe("string");
     expect(typeof body.businessFunctionId).toBe("string");
     expect(typeof body.pipelineId).toBe("string");
@@ -75,7 +76,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
     });
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
     expect(teams.items[0]).toMatchObject({ slug: "generated-genius-ai-team", leadAgentName: "Generated Genius AI Producer" });
-    expect(teams.items[0].agentIds).toHaveLength(6);
+    expect(teams.items[0].agentIds).toHaveLength(5);
   });
 
   it("takes the solution's own name when the caller gives none", async () => {
@@ -90,13 +91,14 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect((await instantiate({}, UNKNOWN_ID)).res.status).toBe(404);
   });
 
-  it("answers 409 on a second pick under the same name, and leaves the first alone", async () => {
+  /** A solution is a template: a second pick builds a second team under the next free slug. */
+  it("answers 201 on a second pick under the same name, and builds a second team", async () => {
     await instantiate({ name: "Generated Genius AI" });
     const { res, body } = await instantiate({ name: "Generated Genius AI" });
-    expect(res.status).toBe(409);
-    expect(body.error.message).toMatch(/Nothing was created/);
+    expect(res.status).toBe(201);
+    expect(body.businessFunctionSlug).toBe("generated-genius-ai-2");
     const agents = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json();
-    expect(agents.items).toHaveLength(6);
+    expect(agents.items).toHaveLength(10);
   });
 
   /** The same capability that hires, because hiring a roster is the biggest part of what one call does. */

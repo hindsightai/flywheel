@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList } from "@hindsight-os/shared";
+import type { DetectedHarness, DetectedHarnessKind, DetectedHarnessList, HarnessModel } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 
 export interface ExecResult {
@@ -94,7 +94,7 @@ export function createHarnessService(deps: HarnessServiceDeps) {
       adapter: false,
       install: def.install,
       apiKeyEnv: def.apiKeyEnv,
-      models: [] as string[],
+      models: [] as HarnessModel[],
       defaultModel: null,
     };
     const path = await deps.probes.which(def.binary);
