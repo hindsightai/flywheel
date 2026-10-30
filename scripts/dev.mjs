@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `pnpm dev` is `hindsight-os start --dev` with the repository .env loaded and a developer config written if none exists:
-// one code path for the developer and the user. See docs/superpowers/plans/2026-10-19-p1-install-onboarding.md.
+// one code path for the developer and the user. See docs/superpowers/archive/plans/2026-10-19-p1-install-onboarding.md.
 import { spawnSync } from "node:child_process";
 import { loadDotEnv, withDefaults } from "./env.mjs";
 

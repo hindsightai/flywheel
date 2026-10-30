@@ -6,7 +6,7 @@ import type { MemberRole } from "./roles";
  *
  * `CLAIMS` in `claims.ts` is the sibling of this and answers the other question: what an *agent* may do. The two
  * namespaces are deliberately separate and deliberately shaped alike. Keeping them separate is the point —
- * `docs/superpowers/research/2026-10-21-who-may-do-what.md` records that an agent's fences were built and the
+ * `docs/superpowers/archive/research/2026-10-21-who-may-do-what.md` records that an agent's fences were built and the
  * person-side gate in front of them was not, so an attacker with any access to the product did not have to
  * defeat the trust model: they could edit it. Every capability below is one of those gates.
  *

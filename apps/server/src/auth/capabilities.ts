@@ -12,7 +12,7 @@ import { requireUser } from "./current-actor";
 /**
  * The person-side gate. One function, called by every route that does something rather than read something.
  *
- * This is the layer `docs/superpowers/research/2026-10-21-who-may-do-what.md` names as missing: agents have
+ * This is the layer `docs/superpowers/archive/research/2026-10-21-who-may-do-what.md` names as missing: agents have
  * trust presets, claims, profiles, policies and budgets, and people had a `member_role` column that nothing
  * read. The three sharpest scenarios in that document — who may change what an agent is allowed to do, who may
  * edit a charter, who may stop everything — are all one question, and this is where it is asked.

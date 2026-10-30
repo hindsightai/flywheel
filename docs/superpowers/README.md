@@ -1,0 +1,30 @@
+# What is live here
+
+One plan. Three specs. Three mocks. Everything else is in `archive/`.
+
+| File | What it is |
+| --- | --- |
+| `plans/2026-10-30-the-experience-in-the-mocks.md` | The plan. Nine parts. Work from this and nothing else. |
+| `specs/2026-10-30-paperclip-vs-hotsauce-one-job.md` | The walk the plan acts on. Defects D1 to D15. |
+| `specs/2026-10-28-the-ux-we-are-building.md` | The rules. Section 6 must hold. |
+| `specs/2026-10-28-the-solution-catalog.md` | What a catalog entry contains. |
+| `specs/mocks/day-zero.html` | Setup, six screens. |
+| `specs/mocks/steady-state.html` | Running, ten screens. The artifact the Boss walked through on 2026-10-29. |
+| `specs/mocks/catalog.html` | The catalog, four screens. |
+
+Open the mocks in a browser. They are the visual source of truth.
+
+## The archive
+
+`archive/plans/` holds 36 plans and `archive/specs/` holds 12 specs from the roadmaps that ran from 18 October to
+29 October 2026. `archive/RESUME.md` is the hand-off note of the roadmap before that. `archive/research/` holds
+screenshots.
+
+**Read an archived file only to learn why some code is the way it is. Never take work from one.** Their phase
+numbers (P0 to P11e, then P0 to P6) collide with each other and name things the product removed: objectives, key
+results, the Chief of Staff. The live plan uses parts, not phases, so nothing here collides with it.
+
+## When a plan is finished
+
+Move it to `archive/plans/`, add one row to the table above for whatever replaces it, and change the "Read this
+first" section of `CLAUDE.md` to match. One live plan at a time.

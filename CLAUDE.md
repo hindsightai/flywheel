@@ -4,34 +4,31 @@ These are not suggestions. Check every output against them before you send it.
 
 ## Read this first
 
-We are rebuilding the product around a solution catalog of business processes. Before you plan, write code,
-or judge whether a screen is right, read:
+We are rebuilding the product around a solution catalog of business processes, to the screens in the
+mocks. Before you plan, write code, or judge whether a screen is right, read, in this order:
 
-- `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md` — the target. Section 6 says what
-  must hold. Section 7 lists the open questions. Do not close one by guessing.
-- `docs/superpowers/specs/mocks/` — three HTML mocks. Open them in a browser. They are the visual
+- `docs/superpowers/README.md`: what is live. One plan, three specs, three mocks.
+- `docs/superpowers/plans/2026-10-30-the-experience-in-the-mocks.md`: the plan. Work from it and
+  nothing else.
+- `docs/superpowers/specs/2026-10-30-paperclip-vs-hotsauce-one-job.md`: the walk the plan acts on.
+- `docs/superpowers/specs/mocks/`: three HTML mocks. Open them in a browser. They are the visual
   source of truth.
-- `docs/superpowers/specs/2026-10-28-the-solution-catalog.md` — what a catalog entry contains,
-  with the YouTube channel filled in from the live company.
-- `docs/superpowers/plans/2026-10-28-p12-program.md` — the phase order.
+- `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md`: the rules. Section 6 says what
+  must hold. Section 7 lists the open questions. Do not close one by guessing.
+- `docs/superpowers/specs/2026-10-28-the-solution-catalog.md`: what a catalog entry contains.
 
-Do not use the words objective, key result, assumption, org proposal, workstream or Chief of Staff in
-new work. They name things we are removing.
+Do not use the words objective, key result, assumption, org proposal, workstream, Chief of Staff or
+company in new work. They name things we removed. The organization is an organization. `pnpm
+lint:words` fails the build on any of them in `apps/web/src/messages/en.json`.
 
-### The solution catalog program is the roadmap
+### Everything else is archived
 
-The Boss replaced the roadmap on 29 October 2026. Nothing agreed before it holds. Seven plan files
-are live, and `docs/superpowers/plans/README.md` lists them. Every other file in that directory
-carries a banner saying it is superseded.
+`docs/superpowers/archive/` holds every earlier plan, spec and hand-off note. Read one only to learn
+why some code is the way it is. Never take work from one. Their phase numbers collide with each other
+and name things the product removed. The live plan uses parts, not phases.
 
-**The phase numbers collide.** The old roadmap ran P0 to P11e and the live one runs P0 to P6, so P1
-to P6 each name two different plans. `2026-10-19-p2-runtime-core.md` and
-`2026-10-28-p2-one-function-end-to-end.md` are both "the P2 plan". Name the file in full and check
-the date in it.
-
-Read a superseded plan only to learn why some code is the way it is. Never take work from one. The
-same goes for a spec: `2026-10-28-the-code-we-have.md` is a survey of the code on 28 October 2026,
-so check a claim in it against the code before you act on it.
+A tooling fact that cost a night: `pnpm -s typecheck` prints nothing on failure. Run `pnpm typecheck`
+and read the exit code. Never pipe it into `head`.
 
 ## Writing
 
