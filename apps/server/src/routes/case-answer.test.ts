@@ -113,6 +113,17 @@ describe("answering a work item", () => {
     expect(answered.asks).toMatchObject({ verb: "do" });
   });
 
+  /** The resolution is what the person said. The button label is not part of the answer. */
+  it("keeps the person's words as the answer to a do, and the label only when they said nothing", async () => {
+    const said = await doItem();
+    const answered = await json<Case>("POST", `/cases/${said.id}/answer`, { confirmed: true, note: "Track Hindsight, Mem0, Zep and Letta." });
+    expect(answered.resolution).toBe("Track Hindsight, Mem0, Zep and Letta.");
+
+    const silent = await doItem("Verify the phone");
+    const confirmed = await json<Case>("POST", `/cases/${silent.id}/answer`, { confirmed: true });
+    expect(confirmed.resolution).toBe("I verified it");
+  });
+
   it("refuses an answer to a work item that asks nothing, and an answer to one already answered", async () => {
     const plain = await json<Case>("POST", "/cases", { title: "Read what this company already pays for", businessFunctionId: functionId });
     const nothing = await ctx.request("POST", `${base()}/cases/${plain.id}/answer`, { confirmed: true });

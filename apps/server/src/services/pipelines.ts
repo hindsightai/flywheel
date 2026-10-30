@@ -142,7 +142,8 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
     return { answer: { verb: "decide", optionKey: chosen.key, label: chosen.label, note }, resolution: say(chosen.label) };
   }
   if (input.confirmed !== true) throw new ValidationError("Confirm that it is done", { field: "confirmed" });
-  return { answer: { verb: "do", confirmed: true, note }, resolution: say(ask.confirmLabel) };
+  // The person's words are the answer. The button label stands in only when they said nothing.
+  return { answer: { verb: "do", confirmed: true, note }, resolution: note || ask.confirmLabel };
 }
 
 /** The two columns that say who holds a work item, and since when. */
