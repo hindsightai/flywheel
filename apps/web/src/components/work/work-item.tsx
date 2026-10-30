@@ -10,6 +10,7 @@ import { useAnswerCase } from "@/lib/api/cases";
 import { useCompany } from "@/components/company-context";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { askKind } from "@/lib/work-item";
+import { AgentOnIt } from "@/components/work/agent-on-it";
 import { ConnectWorkItem } from "@/components/work/connect-work-item";
 import { Decline, type Send, type T } from "@/components/work/decline";
 
@@ -33,10 +34,12 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
   const done = () => router.push(`/c/${organization.slug}/waiting`);
   const send: Send = (body) => answer.mutate({ caseId: work.id, body }, { onSuccess: done });
   const kind = askKind(ask);
+  // The task an agent works the item on. Its conversation is drawn under the ask.
+  const workTask = work.tasks.find((link) => link.role === "work") ?? null;
 
   return (
-    // `day-zero.html#connect` is two columns. The one-column reading width is for the other two kinds.
-    <PageContainer className={kind === "connect" ? "max-w-[1120px] xl:max-w-[1120px] 2xl:max-w-[1120px]" : "max-w-[760px] xl:max-w-[760px] 2xl:max-w-[760px]"}>
+    // `day-zero.html#connect` is two columns, and so is a conversation. The one-column reading width is for a bare ask.
+    <PageContainer className={kind === "connect" || workTask ? "max-w-[1120px] xl:max-w-[1120px] 2xl:max-w-[1120px]" : "max-w-[760px] xl:max-w-[760px] 2xl:max-w-[760px]"}>
       {/* The sticky breadcrumb bar. It pulls itself out of the container's padding, so nothing may wrap it. */}
       <PageHeader title={work.title} />
 
@@ -73,6 +76,7 @@ export function WorkItem({ work, ask }: { work: Case; ask: CaseAsk }) {
       ) : (
         <Do ask={ask} note={note} setNote={setNote} send={send} pending={answer.isPending} t={t} />
       )}
+      {workTask ? <AgentOnIt companyId={organization.id} taskId={workTask.taskId} /> : null}
     </PageContainer>
   );
 }

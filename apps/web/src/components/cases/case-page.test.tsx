@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Case } from "@hindsight-os/shared";
-import { api, company, ids, writer } from "@/test/fixtures";
+import { api, company, ids, me, taskDetail, writer } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { CasePage } from "./case-page";
@@ -110,11 +110,30 @@ describe("one case", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "DELETE")).toBe(true));
   });
 
-  it("lists the tasks doing its work", async () => {
-    mockFetch(routes(caseRow({ tasks: [{ taskId: ids.task1, taskIdentifier: "ACME-1", taskTitle: "Look at it", taskStatus: "todo", role: "work" }] })));
+  /** The work task is the agent's conversation on the page. An output task stays a link. */
+  it("shows the agent on the work task, and lists the other tasks", async () => {
+    mockFetch(
+      routes(
+        caseRow({
+          tasks: [
+            { taskId: ids.task1, taskIdentifier: "ACME-1", taskTitle: "Look at it", taskStatus: "todo", role: "work" },
+            { taskId: ids.task2, taskIdentifier: "ACME-2", taskTitle: "The report", taskStatus: "done", role: "output" },
+          ],
+        }),
+        [
+          { path: `${base}/tasks/${ids.task1}`, body: taskDetail({ title: "Look at it" }) },
+          { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [], nextCursor: null } },
+          { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [] } },
+          { path: `${base}/projects`, body: { items: [] } },
+          { path: api("/me"), body: me() },
+        ],
+      ),
+    );
     renderWithProviders(<CasePage caseId={caseId} />, { company: company() });
-    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
-    expect(screen.getByText("Look at it")).toBeInTheDocument();
+    expect(await screen.findByTestId("agent-on-it")).toHaveTextContent("What the agent did");
+    expect(screen.getByRole("textbox", { name: "Comment" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "ACME-2" })).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
+    expect(screen.queryByRole("link", { name: "ACME-1" })).toBeNull();
   });
 
   it("renders the timeline as sentences", async () => {

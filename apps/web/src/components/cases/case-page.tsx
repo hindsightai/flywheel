@@ -26,6 +26,7 @@ import {
 } from "@/lib/api/cases";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { AgentOnIt } from "@/components/work/agent-on-it";
 import { WorkItem } from "@/components/work/work-item";
 import { Disclosure } from "@/components/disclosure";
 import { ErrorState } from "@/components/error-state";
@@ -234,16 +235,29 @@ function Blockers({ subject }: { subject: Case }) {
   );
 }
 
+/** The agent's conversation on the first work task, then the other linked tasks as a list. */
 function Work({ subject }: { subject: Case }) {
   const company = useCompany();
-  const t = useTranslations("cases");
+  const workTask = subject.tasks.find((link) => link.role === "work") ?? null;
+  const others = subject.tasks.filter((link) => link !== workTask);
   if (subject.tasks.length === 0) return null;
+  return (
+    <>
+      {workTask ? <AgentOnIt companyId={company.id} taskId={workTask.taskId} /> : null}
+      {others.length > 0 ? <TaskLinks links={others} /> : null}
+    </>
+  );
+}
+
+function TaskLinks({ links }: { links: Case["tasks"] }) {
+  const company = useCompany();
+  const t = useTranslations("cases");
   return (
     <Card>
       <CardContent className="flex flex-col gap-2 p-[21px]">
         <h2 className="text-[15px] font-medium text-foreground">{t("tasks")}</h2>
         <ul className="flex flex-col gap-1">
-          {subject.tasks.map((link) => (
+          {links.map((link) => (
             <li key={link.taskId} className="flex flex-wrap items-center gap-3 text-[12px]">
               <Link href={`/c/${company.slug}/tasks/${link.taskIdentifier}`} className="font-mono text-foreground hover:underline">
                 {link.taskIdentifier}

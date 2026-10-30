@@ -3696,7 +3696,10 @@
     "carryOnDetail": "The team carries on and tells you what it could not do without this.",
     "whyOptional": "Why, in one line (optional)",
     "keepIt": "Keep it",
-    "skipIt": "Skip it"
+    "skipIt": "Skip it",
+    "agentIsOnIt": "{agent} is on it",
+    "whatTheAgentDid": "What the agent did",
+    "anAgent": "An agent"
   },
   "taskBoard": {
     "title": "Task Board",
