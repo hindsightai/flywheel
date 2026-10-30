@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests } from "@hindsight-os/db";
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { agentWakeupRequests, runs } from "@hindsight-os/db";
+import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -134,5 +134,55 @@ describe("wake enqueue", () => {
     expect((await wakesFor(agent.id)).filter((w) => w.reason === "children_completed")).toHaveLength(1);
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${blocker.id}`, { status: "done" });
     expect((await wakesFor(agent.id)).filter((w) => w.reason === "dependency_cleared" && w.taskId === blocked.id)).toHaveLength(1);
+  });
+});
+
+/**
+ * A closed task drops every wake on it except `task_closed_by_other`. So when that wake folds into an earlier one,
+ * the survivor takes its reason. Otherwise admission drops the survivor and the filer never sends its cards on.
+ */
+describe("a closed-task wake that folds into an earlier wake", () => {
+  /** The Writer's task, with an open card linked to it, so closing the task wakes the Writer. */
+  async function aWriterWithACard() {
+    const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
+    const teamId = (await createTeam(ctx, companyId)).id;
+    const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Battlecards", slug: "battlecards", traits: { reviewableOutput: true }, deliverableTypes: [{ key: "battlecard", label: "Battlecard", fields: [] }] });
+    const task = await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id }, status: "todo" });
+    const base = `/api/v1/companies/${companyId}`;
+    const card = await (await ctx.request("POST", `${base}/cases`, { title: "Mem0 battlecard", businessFunctionId: fn.id, deliverableTypeId: fn.deliverableTypes[0]!.id })).json();
+    await ctx.request("PUT", `${base}/cases/${card.id}/tasks`, { taskId: task.id, role: "output" });
+    const close = () => ctx.request("PATCH", `${base}/tasks/${task.id}`, { status: "done" });
+    return { writer, task, card, close };
+  }
+
+  it("a pending wake on the task takes the reason and the list, and admission lets it run", async () => {
+    const { writer, task, card, close } = await aWriterWithACard();
+    // The assignment wake is pending, so the closed-task wake folds into it.
+    expect((await close()).status).toBe(200);
+    const pending = (await wakesFor(writer.id)).filter((w) => w.status === "pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ reason: "task_closed_by_other", taskId: task.id, coalescedCount: 1 });
+    expect(pending[0]?.payload).toMatchObject({ openDeliverables: [{ identifier: card.identifier, title: card.title }] });
+
+    await ctx.runtime.tick();
+    const started = await ctx.db.select().from(runs).where(eq(runs.agentId, writer.id));
+    expect(started.map((r) => r.invocationSource)).toEqual(["task_closed_by_other"]);
+  });
+
+  it("a wake deferred behind a run comes back with the reason when the run ends", async () => {
+    const { writer, task, close } = await aWriterWithACard();
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick(); // the assignment wake becomes a running (fake, sleeping) run
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "One more thing" });
+    expect((await close()).status).toBe(200);
+    expect((await wakesFor(writer.id)).filter((w) => w.status === "deferred").map((w) => w.reason)).toEqual(["commented", "task_closed_by_other"]);
+
+    ctx.fakeAdapter.releaseAll();
+    await ctx.runtime.drain();
+    const pending = (await wakesFor(writer.id)).filter((w) => w.status === "pending");
+    expect(pending.map((w) => w.reason)).toEqual(["task_closed_by_other"]);
+    await ctx.runtime.tick();
+    const runsOf = await ctx.db.select().from(runs).where(eq(runs.agentId, writer.id));
+    expect(runsOf.map((r) => r.invocationSource).sort()).toEqual(["assigned", "task_closed_by_other"]);
   });
 });

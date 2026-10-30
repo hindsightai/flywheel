@@ -109,6 +109,7 @@ export function createWakeService(deps: WakeServiceDeps) {
           const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
           if (!row) return { kind: "duplicate" };
           await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, input.payload));
+          if (input.reason === OUTLIVES_CLOSE) await updateWake(tx, pending.id, { reason: OUTLIVES_CLOSE });
           // A wake the scheduler parked (slot_full, throttled, a daily cap) keeps that sentence: it says why nothing moves; "folded into the next run" would not.
           if (!pending.refusedCode) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
           return { kind: "coalesced", into: toWakeupRequest({ ...pending, coalescedCount: pending.coalescedCount + 1 }) };
@@ -172,6 +173,7 @@ export function createWakeService(deps: WakeServiceDeps) {
       const [first, ...rest] = rows; // oldest first: listDeferredForTask orders by created_at
       if (!first) return;
       let payload = first.payload;
+      if (rest.some((row) => row.reason === OUTLIVES_CLOSE)) await updateWake(tx, first.id, { reason: OUTLIVES_CLOSE });
       for (const row of rest) {
         payload = mergePayload(payload, row.payload);
         await updateWake(tx, row.id, { status: "coalesced", coalescedIntoId: first.id, resolvedAt: new Date() });
@@ -182,6 +184,12 @@ export function createWakeService(deps: WakeServiceDeps) {
     },
   };
 }
+
+/**
+ * Admission drops every wake on a closed task except this one. So a wake that absorbs it takes its reason, or the
+ * filer is never told to send on what it filed from the task.
+ */
+const OUTLIVES_CLOSE: WakeReason = "task_closed_by_other";
 
 /** Comment ids accumulate so the run prompt can show every comment that woke it. */
 function mergePayload(existing: Record<string, unknown>, incoming: Record<string, unknown> | undefined): Record<string, unknown> {

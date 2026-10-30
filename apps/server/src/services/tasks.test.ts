@@ -106,7 +106,8 @@ describe("closing a task finishes its work item and wakes the filer", () => {
     const res = await ctx.request("PATCH", `${base}/tasks/${taskId}`, { status: "done" }, headers);
     expect(res.status).toBe(200);
   };
-  const closedWakes = async () => (await wakesFor(ctx, companyId, writer.id)).filter((w) => w.reason === "task_closed_by_other");
+  // The Writer's assignment wake is still pending, so the closed-task wake folds into it. Count the survivor only.
+  const closedWakes = async () => (await wakesFor(ctx, companyId, writer.id)).filter((w) => w.reason === "task_closed_by_other" && w.status !== "coalesced");
   const caseRow = async (caseId: string) => (await ctx.db.select().from(casesTable).where(eq(casesTable.id, caseId)))[0]!;
 
   it("a done task resolves the work item it does, with the task named in the resolution", async () => {

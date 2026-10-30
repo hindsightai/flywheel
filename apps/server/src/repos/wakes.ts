@@ -70,7 +70,7 @@ export async function bumpCoalesced(db: Executor, id: string, payload: Record<st
     .where(eq(agentWakeupRequests.id, id));
 }
 
-export async function updateWake(db: Executor, id: string, changes: Partial<Pick<WakeRow, "status" | "runId" | "refusedCode" | "notBefore" | "claimedAt" | "resolvedAt" | "claimAttempts" | "payload" | "coalescedIntoId">>): Promise<void> {
+export async function updateWake(db: Executor, id: string, changes: Partial<Pick<WakeRow, "status" | "reason" | "runId" | "refusedCode" | "notBefore" | "claimedAt" | "resolvedAt" | "claimAttempts" | "payload" | "coalescedIntoId">>): Promise<void> {
   await db.update(agentWakeupRequests).set(changes).where(eq(agentWakeupRequests.id, id));
 }
 
