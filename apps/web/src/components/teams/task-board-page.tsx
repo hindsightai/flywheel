@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import type { Actor, BusinessFunction, Case, PipelineStage, Routine, RoutineRun } from "@hindsight-os/shared";
 import { cn, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useAgents } from "@/lib/api/agents";
 import { usePipelines, useTransitionCase } from "@/lib/api/cases";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { formatTime } from "@/lib/format";
@@ -45,6 +46,8 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const t = useTranslations("taskBoard");
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const pipelines = usePipelines(company.id);
+  // Warms the agents cache with the first request, so the names arrive with the cards and not one round trip later.
+  useAgents(company.id);
   const [functionId, setFunctionId] = useState<string | null>(null);
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [grouped, setGrouped] = useState(false);

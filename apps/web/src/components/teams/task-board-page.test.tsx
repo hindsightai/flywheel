@@ -95,8 +95,7 @@ describe("TaskBoardPage", () => {
   it("puts the agent's face on a card, and the sentence it stopped on", async () => {
     render({ cases: [open({ stageId: stageIds.working, stageName: "Working", tasks: [blockedLink] })] });
     const card = await screen.findByTestId("board-card");
-    // The name arrives with the agents list, a tick after the card.
-    expect(await within(card).findByRole("img", { name: "Casey Morgan" })).toBeInTheDocument();
+    expect(within(card).getByRole("img", { name: "Casey Morgan" })).toBeInTheDocument();
     expect(within(card).getByText("No competitors named.")).toBeInTheDocument();
   });
 
