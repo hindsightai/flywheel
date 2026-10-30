@@ -1106,6 +1106,30 @@ git add packages/shared/src/solutions apps/server/src/services/solutions.ts apps
 git commit -m "fix: a connection names its product, and a choice says pick"
 ```
 
+### Task 4.4: A declined connect item closes its access request
+
+Added during execution. The spec reviewer found the gap on 2026-10-30. After Task 4.1 a decline resolves the work item and starts the function, but the access request the item carries stays `pending`. The inbox (`apps/server/src/services/inbox.ts:204-214`) still lists it as owed. `GET /api/v1/agents/me/access-requests` tells the agent the account is still outstanding. `access-requests.ts:155-164` refuses a new ask for the same account with a 409 while one is pending. So the team does not carry on; it believes it is still waiting.
+
+**Files:**
+- Modify: `apps/server/src/services/pipelines.ts` (`answer`, the decline path)
+- Modify: `apps/server/src/repos/access-requests.ts` (add `findPendingByCase`)
+- Test: `apps/server/src/routes/case-answer.test.ts`
+
+- [ ] **Step 1: Write the failing test**
+
+Create an access request through the service with `caseId` set to a `do` item (see how `access-requests.test.ts` creates one). Answer the item with `{ declined: true }`. Expect `GET /api/v1/companies/{companyId}/access-requests` to show that request with `status: "declined"`, `decidedByKind: "user"`. A decline on an item with no access request still works.
+
+- [ ] **Step 2: Implement**
+
+In `access-requests.ts` repo: `findPendingByCase(db, companyId, caseId)` returns the pending row whose `case_id` is the case, or null. In `pipelines.ts` `answer`, on the decline branch and inside the same transaction, after `resolveCaseWithin`: look the request up, and if found call `updateAccessRequest(tx, row.id, { status: "declined", connectionId: null, decidedByKind, decidedById, decidedAt })`. Use the repo directly from `pipelines.ts`; the access-request service already depends on the pipeline service, so the pipeline service must not depend on it back. The comment at `access-requests.ts:421-427` ("A decline leaves the work item open") describes the other direction and stays true.
+
+- [ ] **Step 3: Run, typecheck, commit**
+
+```bash
+git add apps/server/src/services/pipelines.ts apps/server/src/repos/access-requests.ts apps/server/src/routes/case-answer.test.ts
+git commit -m "fix: a declined connect item closes its access request"
+```
+
 ---
 
 # Part 5: Watching the work, and talking to the agent
