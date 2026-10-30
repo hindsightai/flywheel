@@ -450,7 +450,9 @@ Add a helper beside `startFunctionIfNothingOwed`:
    * writes nothing. Nothing here may stop the close.
    */
   async function recordAnswerWithin(tx: Executor, companyId: string, row: CaseRow, resolution: string, actor: RequestActor | null): Promise<void> {
-    if (!row.businessFunctionId || !actor) return;
+    // Only a work item that asked the person something has an answer. An agent's own close, or an approval
+    // of a deliverable, writes nothing here: the document is what the person told the team.
+    if (!row.businessFunctionId || !actor || row.asks === null) return;
     const fn = await findFunction(tx, companyId, row.businessFunctionId);
     if (!fn?.pipelineId) return;
     const [doc] = await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, fn.pipelineId), eq(documents.key, "answers"))).limit(1);
@@ -460,7 +462,7 @@ Add a helper beside `startFunctionIfNothingOwed`:
   }
 ```
 
-Call it in `answer` after the update (line 1082): `await recordAnswerWithin(tx, companyId, row, resolution, actor);` and in `resolveCaseWithin` after the update (line 422) with the same arguments. `documents` is already imported from `@hindsight-os/db` at the top of the file.
+Call it in `answer` BEFORE the `tx.update(cases)` (line 1082): `await recordAnswerWithin(tx, companyId, row, resolution, actor);` and in `resolveCaseWithin` before its update (line 422) with the same arguments. Before, because `appendWithin` takes the company row lock and the documents service's rule is company row first, then any per-company row; an update of the case row before it would hold a row lock while waiting for the company. `documents` is already imported from `@hindsight-os/db` at the top of the file.
 
 In `app.ts:521`: `createPipelineService({ db: deps.db, log: deps.log, tasks, documents })`. If `documents` is declared after line 521, move the `const documents = createDocumentService(...)` line above it; nothing it depends on is built later (check its deps list).
 
@@ -662,7 +664,9 @@ git commit -m "feat: a run reads what the person told its function"
 
 ### Task 2.6: Prove it end to end, on the live server
 
-Not a code task. On the dev server (`pnpm dev`), build a team from `watch-competitors` in a throwaway organization, answer "Who do we compete with" with four names, wait for the Watcher's run, and read its run transcript at `/c/<slug>/runs/<id>`. The prompt must contain `## Your business function` and the answer. Then delete the throwaway organization through its settings page. Record the run id in the commit message of Task 2.5 (amend) so the proof is on the record.
+Not a code task. On the dev server (`pnpm dev`), build a team from `watch-competitors` in a throwaway organization, answer "Who do we compete with" with four names, wake the Watcher with a comment, and read its runs. The prompt text is not stored, so the proof is the run summaries. Then delete the throwaway organization.
+
+- [x] **Done 2026-10-30, organization `proof-two`, task `PROOFT-1`.** Run `…5aa71c52`, started 04:56:51Z before the answers: "The competitor list has no names in it, so I cannot read any competitor's pages yet. I asked the Boss to name the competitors." Blocked, one pending question. Run `…4dc8cd35`, started 04:57:29Z after the two answers and a comment: "I read the public pages of all four named competitors (Mem0, Zep, Letta, Hindsight) on 2026-10-30 and wrote a sourced first card for each." Completed. The answers document held both answers under their questions, and CASE-1's resolution was the person's words with no button label. The organization was deleted after.
 
 ---
 
