@@ -157,6 +157,30 @@ export const CommitmentSlot = z
   .meta({ id: "CommitmentSlot" });
 export type CommitmentSlot = z.infer<typeof CommitmentSlot>;
 
+/** A calendar day, as `2026-10-28`. Read in the commitment's timezone. */
+export const CalendarDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a day, such as 2026-10-28");
+
+/** One slot as the function page shows it: the slot, and the title of the work item that filled it. */
+export const CommitmentSlotView = CommitmentSlot.extend({ caseTitle: z.string().nullable() }).meta({ id: "CommitmentSlotView" });
+export type CommitmentSlotView = z.infer<typeof CommitmentSlotView>;
+
+/**
+ * One day of clock slots, and the record since the first slot passed.
+ *
+ * The day is read in the commitment's timezone, so a slot at 18:00 Chicago sits on the Chicago day it names.
+ * `since` is null until a slot has passed, and the totals count every slot since then, on this day or not.
+ */
+export const CommitmentSlotDay = z
+  .object({
+    day: CalendarDay,
+    timezone: z.string(),
+    slots: z.array(CommitmentSlotView),
+    since: z.iso.datetime().nullable(),
+    totals: z.object({ skipped: z.number().int().nonnegative(), filled: z.number().int().nonnegative() }),
+  })
+  .meta({ id: "CommitmentSlotDay" });
+export type CommitmentSlotDay = z.infer<typeof CommitmentSlotDay>;
+
 export const CommitmentSlotRecord = z
   .object({
     slotAt: z.iso.datetime(),

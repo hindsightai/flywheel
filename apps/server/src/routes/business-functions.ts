@@ -1,6 +1,5 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import type { z } from "@hono/zod-openapi";
-import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, DeliverableTypeCreate } from "@hindsight-os/shared";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSlotDay, DeliverableTypeCreate } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { BusinessFunctionService } from "../services/business-functions";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -66,6 +65,14 @@ const r = {
       409: errorResponse("A type with that key already exists in this function"),
     },
   }),
+  slots: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/business-functions/{id}/slots",
+    tags,
+    summary: "One day of clock slots in the promise's timezone, and the record since the first slot passed",
+    request: { params: CompanyScopedIdParam, query: z.object({ day: CalendarDay.optional() }) },
+    responses: { 200: json("The day's slots", CommitmentSlotDay), 400: errorResponse("Malformed id or day"), 404: notFound },
+  }),
 };
 
 export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
@@ -83,6 +90,10 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   app.openapi(r.addType, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.businessFunctions.addDeliverableType(companyId, id, c.req.valid("json")), 201);
+  });
+  app.openapi(r.slots, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.businessFunctions.slotsOfDay(companyId, id, c.req.valid("query").day), 200);
   });
   return app;
 }

@@ -13,6 +13,7 @@ import { useStops } from "@/lib/api/stops";
 import { isPublished, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { PublishSlots } from "@/components/business-functions/publish-slots";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -154,6 +155,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           <CommitmentLine fn={fn} />
         </p>
       </section>
+
+      {/* Only a clock slot promise has slots to show. A rate or a response window is judged by its numbers above. */}
+      {fn.commitment?.kind === "clock_slot" ? <PublishSlots companyId={company.id} functionId={fn.id} commitment={fn.commitment} /> : null}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="flex flex-col gap-4">

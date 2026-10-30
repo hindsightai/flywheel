@@ -3446,7 +3446,14 @@
     "noConnections": "This function needs no connection.",
     "openConnectors": "Connectors",
     "you": "You",
-    "publishedColumn": "Published"
+    "publishedColumn": "Published",
+    "slotsHeading": "Publish slots: {day}",
+    "slotsSince": "Since {since}, {skipped} of {total} slots were skipped.",
+    "slot": {
+      "filled": "Filled",
+      "skipped": "Skipped",
+      "open": "Open"
+    }
   },
   "waiting": {
     "title": "Waiting on a person",

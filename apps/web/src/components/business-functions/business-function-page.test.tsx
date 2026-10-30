@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, functionIds, sreFunction, stop, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, commitmentSlot, commitmentSlotDay, deliverable, functionIds, sreFunction, stop, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -82,6 +82,51 @@ describe("BusinessFunctionPage", () => {
     render("generated-genius-ai", { stops: {} });
     expect(within(await screen.findByTestId("who-approves")).getByText("Nothing here waits on you.")).toBeInTheDocument();
     expect(screen.queryByText("Publish to YouTube")).toBeNull();
+  });
+
+  /**
+   * steady-state.html#bf: one strip per slot time of the day, in the function's own timezone.
+   *
+   * Three slots passed: two skipped, one filled. The fourth has not come, so it is open. The sentence under them
+   * counts every slot since the first one on 19 October, on this day or not.
+   */
+  it("shows today's publish slots and the record since the first slot, for a function that promises clock slots", async () => {
+    const channel = businessFunction();
+    const fourADay = businessFunction({ commitment: { ...channel.commitment!, times: ["08:00", "11:00", "14:00", "18:00"] } });
+    render("generated-genius-ai", {
+      functions: [fourADay],
+      slots: {
+        [functionIds.shorts]: commitmentSlotDay({
+          slots: [
+            commitmentSlot(),
+            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f92", slotAt: "2026-10-28T16:00:00.000Z" }),
+            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f93", slotAt: "2026-10-28T19:00:00.000Z", status: "filled", caseId: deliverable().id, caseTitle: "Madam C.J. Walker", reason: "" }),
+          ],
+          since: "2026-10-19T13:00:00.000Z",
+          totals: { skipped: 25, filled: 12 },
+        }),
+      },
+    });
+    const strips = await screen.findAllByTestId("publish-slot");
+    expect(strips).toHaveLength(4);
+    expect(strips[0]).toHaveTextContent("08:00");
+    expect(strips[0]).toHaveTextContent("Skipped");
+    expect(strips[0]).toHaveTextContent("Nothing approved");
+    expect(strips[1]).toHaveTextContent("11:00");
+    expect(strips[2]).toHaveTextContent("14:00");
+    expect(strips[2]).toHaveTextContent("Filled");
+    expect(strips[2]).toHaveTextContent("Madam C.J. Walker");
+    expect(strips[3]).toHaveTextContent("18:00");
+    expect(strips[3]).toHaveTextContent("Open");
+    expect(screen.getByRole("heading", { name: "Publish slots: Wednesday 28 October" })).toBeInTheDocument();
+    expect(screen.getByText("Since 19 October, 25 of 37 slots were skipped.")).toBeInTheDocument();
+  });
+
+  it("shows no publish slots for a function that promises none", async () => {
+    render("keep-the-site-up", { functions: [sreFunction()], cases: [] });
+    expect(await screen.findByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
+    expect(screen.queryByTestId("publish-slot")).toBeNull();
+    expect(screen.queryByText(/Publish slots/)).toBeNull();
   });
 
   /** Decision 4: hundreds, all alike, are one row each. The item's own page is the same page either way. */

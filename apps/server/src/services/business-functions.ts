@@ -5,6 +5,7 @@ import type {
   BusinessFunctionCreate,
   BusinessFunctionPatch,
   CommitmentSlot,
+  CommitmentSlotDay,
   CommitmentSlotRecord,
   CommitmentUpsert,
   DeliverableTypeCreate,
@@ -39,6 +40,18 @@ export function validateCommitment(input: CommitmentUpsert): void {
   if (input.kind === "response_window" && input.withinMinutes === null) {
     throw new ValidationError("A response window promise needs a window", { field: "commitment.withinMinutes" });
   }
+}
+
+/**
+ * The calendar day an instant falls on in a timezone, as `2026-10-28`.
+ *
+ * A slot at 18:00 Chicago is 23:00 UTC, and a slot at 23:00 Chicago is 04:00 UTC the next day. The day the
+ * person sees is the Chicago one, so the day is read through the zone rather than from the ISO string.
+ */
+export function dayIn(timezone: string, at: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
+  const part = (type: string) => parts.find((candidate) => candidate.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps) {
@@ -244,6 +257,31 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       await requireCompany(companyId);
       await one(companyId, functionId);
       return (await repo.listCommitmentSlots(db, companyId, functionId)).map(repo.toCommitmentSlot);
+    },
+
+    /**
+     * One day of slots, read in the commitment's timezone, and the record since the first slot passed.
+     *
+     * The day defaults to today in that zone. A function whose promise names no zone is read in UTC, so a
+     * function with slots written before its promise changed still answers.
+     */
+    async slotsOfDay(companyId: string, functionId: string, day?: string): Promise<CommitmentSlotDay> {
+      await requireCompany(companyId);
+      const fn = await one(companyId, functionId);
+      const timezone = fn.commitment?.timezone ?? "UTC";
+      const chosen = day ?? dayIn(timezone, now());
+      const rows = await repo.listCommitmentSlotsWithTitles(db, companyId, functionId);
+      const first = rows[0]?.slot.slotAt ?? null;
+      return {
+        day: chosen,
+        timezone,
+        slots: rows.filter((row) => dayIn(timezone, row.slot.slotAt) === chosen).map((row) => ({ ...repo.toCommitmentSlot(row.slot), caseTitle: row.caseTitle })),
+        since: first ? first.toISOString() : null,
+        totals: {
+          skipped: rows.filter((row) => row.slot.status === "skipped").length,
+          filled: rows.filter((row) => row.slot.status === "filled").length,
+        },
+      };
     },
   };
 }

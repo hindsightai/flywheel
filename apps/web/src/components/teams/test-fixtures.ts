@@ -1,4 +1,4 @@
-import type { Agent, ApprovalDetail, Artifact, BusinessFunction, Case, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { Agent, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
 import { agent, api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
@@ -94,6 +94,29 @@ export const businessFunction = (overrides: Partial<BusinessFunction> = {}): Bus
   },
   createdAt: at,
   updatedAt: at,
+  ...overrides,
+});
+
+/** One clock slot that passed. Skipped at 08:00 Chicago on 28 October 2026 unless a test says otherwise. */
+export const commitmentSlot = (overrides: Partial<CommitmentSlotView> = {}): CommitmentSlotView => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f91",
+  businessFunctionId: functionIds.shorts,
+  slotAt: "2026-10-28T13:00:00.000Z",
+  status: "skipped",
+  caseId: null,
+  caseTitle: null,
+  reason: "Nothing approved",
+  createdAt: at,
+  ...overrides,
+});
+
+/** One day of slots as the server answers it. Empty, with no record, unless a test fills it. */
+export const commitmentSlotDay = (overrides: Partial<CommitmentSlotDay> = {}): CommitmentSlotDay => ({
+  day: "2026-10-28",
+  timezone: "America/Chicago",
+  slots: [],
+  since: null,
+  totals: { skipped: 0, filled: 0 },
   ...overrides,
 });
 
@@ -419,6 +442,8 @@ export function teamRoutes(
     measures?: Record<string, Measure[]>;
     /** The stored stops of each function, by function id. A function left out waits on a person for nothing. */
     stops?: Record<string, Stop[]>;
+    /** Today's slots of each function, by function id. A function left out answers an empty day. */
+    slots?: Record<string, CommitmentSlotDay>;
     /** The company's pipelines. The Task Board draws one column per stage of the chosen function's pipeline. */
     pipelines?: Pipeline[];
     routines?: Routine[];
@@ -433,6 +458,7 @@ export function teamRoutes(
   const readings = options.readings ?? { [functionIds.shorts]: youtubeReadings() };
   const measures = options.measures ?? { [functionIds.shorts]: youtubeMeasures() };
   const stops = options.stops ?? { [functionIds.shorts]: [stop()] };
+  const slots = options.slots ?? {};
   return [
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
@@ -445,12 +471,13 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution() : otherSolution(key) })),
-    // Three routes per function: the numbers of one function, and the acts it waits on a person for. One
-    // function never reads another function's numbers or another function's stops.
+    // Four routes per function: the numbers of one function, the acts it waits on a person for, and its slots
+    // today. One function never reads another function's numbers, stops or slots.
     ...functions.flatMap((fn) => [
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/measures`), body: { items: measures[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/stops`), body: { items: stops[fn.id] ?? [] } },
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },
     ]),
   ];
 }

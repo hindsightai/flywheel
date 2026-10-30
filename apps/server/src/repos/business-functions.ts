@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { businessFunctions, commitmentSlots, commitments, deliverableTypes, type Executor } from "@hindsight-os/db";
+import { businessFunctions, cases, commitmentSlots, commitments, deliverableTypes, type Executor } from "@hindsight-os/db";
 import type { BusinessFunctionStatus, Commitment, CommitmentSlot, DeliverableField, DeliverableType, FunctionTraits } from "@hindsight-os/shared";
 
 export type BusinessFunctionRow = typeof businessFunctions.$inferSelect;
@@ -184,4 +184,15 @@ export async function listCommitmentSlots(db: Executor, companyId: string, funct
     .from(commitmentSlots)
     .where(and(eq(commitmentSlots.companyId, companyId), eq(commitmentSlots.businessFunctionId, functionId)))
     .orderBy(asc(commitmentSlots.slotAt));
+}
+
+/** Every slot with the title of the work item that filled it. A skipped slot, or one whose case is gone, has none. */
+export async function listCommitmentSlotsWithTitles(db: Executor, companyId: string, functionId: string): Promise<Array<{ slot: CommitmentSlotRow; caseTitle: string | null }>> {
+  const rows = await db
+    .select({ slot: commitmentSlots, caseTitle: cases.title })
+    .from(commitmentSlots)
+    .leftJoin(cases, eq(cases.id, commitmentSlots.caseId))
+    .where(and(eq(commitmentSlots.companyId, companyId), eq(commitmentSlots.businessFunctionId, functionId)))
+    .orderBy(asc(commitmentSlots.slotAt));
+  return rows.map((row) => ({ slot: row.slot, caseTitle: row.caseTitle ?? null }));
 }
