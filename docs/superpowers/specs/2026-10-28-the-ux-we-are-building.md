@@ -45,7 +45,7 @@ US spelling. Write **catalog**, never catalogue. The existing file
 
 | Word | Means |
 | --- | --- |
-| **Mission** | What the team is trying to achieve, and its current strategy. The agents rewrite it. |
+| **Mission** | What the team is trying to achieve, and its current strategy. The team lead rewrites it. |
 | **Rule** | One sentence from the person that every agent obeys until the person changes it. |
 | **Guardrail** | A standard rule, from the product. Every team starts with the six guardrails. |
 | **Agent, charter** | Who does the work, and how it does its part. |
@@ -298,7 +298,7 @@ The team page is the Dashboard in the rail. Below the blocks of section 5.2 it h
    person adds, changes or drops a rule. A rule whose act the server holds says "The server holds this". Every
    other rule says "Checked by the agents and by review". "History" lists earlier versions.
 2. **Mission.** What the team is trying to achieve, and its strategy now. It has four headings: "What we are trying
-   to achieve", "Our strategy now", "What we are testing" and "What we learned". The agents rewrite it with no
+   to achieve", "Our strategy now", "What we are testing" and "What we learned". The team lead rewrites it with no
    approval. "History" lists each revision with its author, time, reason and evidence. The person can restore one.
 3. **Is this team getting better?** One chart, on one timeline. It shows the function's numbers and a marker for
    each change the agents made. For the YouTube channel: views a day, comments per video and watch time. A person

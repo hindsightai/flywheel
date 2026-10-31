@@ -186,7 +186,7 @@ An entry declares `mission`, a template with four headings. The headings are "Wh
 "Our strategy now", "What we are testing" and "What we learned". Install writes it as the function document with key `mission`. On the
 live channel, the `direction` document held this. It was 43,059 bytes.
 
-The agents rewrite the mission as they learn, with no approval. Each change is a revision with its reason. The
+The team lead rewrites the mission as the team learns, with no approval. Each change is a revision with its reason. The
 person can restore an earlier revision.
 
 The Reviewer's instructions say the `direction` document **overrides the style skill wherever they

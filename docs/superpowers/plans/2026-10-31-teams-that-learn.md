@@ -343,9 +343,9 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 **Files:** `apps/server/src/routes/documents.ts`, `apps/server/src/services/documents.ts`, test `apps/server/src/routes/documents.test.ts`
 
-- [ ] **Step 1: Failing test.** A person restores revision 2 of a document at revision 4. Revision 5 has revision
+- [x] **Step 1: Failing test.** A person restores revision 2 of a document at revision 4. Revision 5 has revision
   2's body, the person as author, and the summary "Restored revision 2". An agent's key gets 403.
-- [ ] **Step 2:** Add `POST /api/v1/companies/{companyId}/documents/{id}/revisions/{n}/restore`, beside the revision
+- [x] **Step 2:** Add `POST /api/v1/companies/{companyId}/documents/{id}/revisions/{n}/restore`, beside the revision
   route at `routes/documents.ts:102`. Run the test.
   Expect PASS. Commit `feat(server): restore a document revision`.
 
@@ -365,9 +365,9 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 **Files:** create `apps/web/src/components/teams/team-mission.tsx`, test `team-mission.test.tsx`, `apps/web/src/messages/en.json`
 
-- [ ] **Step 1: Failing test.** The team page shows the mission and "History". History lists each revision with
+- [x] **Step 1: Failing test.** The team page shows the mission and "History". History lists each revision with
   author, time and reason. A person can restore one.
-- [ ] **Step 2:** Build it on the documents API. Run the test and `pnpm lint:words`. Commit
+- [x] **Step 2:** Build it on the documents API. Run the test and `pnpm lint:words`. Commit
   `feat(web): a team's mission and its history`.
 
 ### Task 2.7: The organization's mission
