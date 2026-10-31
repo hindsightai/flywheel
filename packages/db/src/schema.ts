@@ -933,6 +933,11 @@ export const approvals = hos.table(
      * This count stays. The share "approved with no change" reads it.
      */
     revisionsRequested: integer("revisions_requested").notNull().default(0),
+    /**
+     * When the approval last became `pending`: on create, and again when a change asked is made.
+     * A rule's `publishAfterHours` counts from here, so a resubmitted card waits the full time again.
+     */
+    pendingSince: tz("pending_since").notNull().defaultNow(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

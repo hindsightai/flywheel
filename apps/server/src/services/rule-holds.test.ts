@@ -2,8 +2,9 @@ import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, approvalComments, approvals as approvalsTable, caseEvents } from "@hindsight-os/db";
 import type { Case, Rule, RuleSetting } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER_20, QUIET_DAYS_AFTER_AN_OFFER_30, offerFor, positionOf } from "./rule-holds";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
+import * as rulesRepo from "../repos/rules";
+import { CLEAN_APPROVALS_BEFORE_AN_OFFER_20, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, offerFor, positionOf } from "./rule-holds";
 
 /**
  * A rule holds a deliverable.
@@ -434,6 +435,20 @@ describe("a person deciding the act an agent was refused", () => {
     expect(await currentRule(functionId)).toMatchObject({ id: changed.id, cleanInARow: 1 });
   });
 
+  /** A change retires the row at the same moment a decision counts. The count never lands on the retired row. */
+  it("writes no count on a replaced row, and the decision goes on the current row", async () => {
+    const { functionId } = await theChannel();
+    const rule = await writeHold(functionId);
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    const changed = await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for me before it goes out." }, person());
+    expect(changed).toMatchObject({ cleanInARow: 1 });
+    expect(await rulesRepo.countOneClean(ctx.db, rule.id)).toBeNull();
+    expect(await rulesRepo.countOneChange(ctx.db, rule.id)).toBeNull();
+    expect(await rulesRepo.markOffered(ctx.db, rule.id, new Date())).toBeNull();
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await currentRule(functionId)).toMatchObject({ id: changed.id, cleanInARow: 2, changesAsked: 0 });
+  });
+
   /** A card sent back with a note. The agent that asked must read the note, or the card waits for ever. */
   it("wakes the agent that asked, with the person's note, when the person sends the act back", async () => {
     const { functionId, typeId } = await theChannel();
@@ -584,7 +599,7 @@ describe("a rule that sends it out when nobody answers", () => {
     return { functionId, video, approvalId };
   }
 
-  const age = (approvalId: string, hours: number) => ctx.db.update(approvalsTable).set({ createdAt: hoursAgo(hours) }).where(eq(approvalsTable.id, approvalId));
+  const age = (approvalId: string, hours: number) => ctx.db.update(approvalsTable).set({ createdAt: hoursAgo(hours), pendingSince: hoursAgo(hours) }).where(eq(approvalsTable.id, approvalId));
   const commentsOf = (approvalId: string) => ctx.db.select().from(approvalComments).where(and(eq(approvalComments.companyId, companyId), eq(approvalComments.approvalId, approvalId)));
 
   it("approves an approval that waited longer than the rule allows, sends the video out, and says why", async () => {
@@ -633,5 +648,46 @@ describe("a rule that sends it out when nobody answers", () => {
     const rule = await currentRule(functionId);
     await ctx.services.rules.change(companyId, rule.id, { setting: { publishAfterHours: HOURS_24 } }, person());
     expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(1);
+  });
+  /**
+   * A person asks for a change after the sweep read the approval and before it approves.
+   * The sweep approves only a row that is still pending under its lock, so the person's answer stands.
+   */
+  it("never overrides a change a person asked between the read and the approve", async () => {
+    const { video, approvalId } = await waitingVideo({ publishAfterHours: HOURS_24 });
+    await age(approvalId, HOURS_24 + 1);
+    const real = ctx.services.approvals;
+    const racing = createRuleHoldService({
+      db: ctx.db,
+      log: silentLog,
+      approvals: {
+        createWithin: real.createWithin,
+        reopenWithin: real.reopenWithin,
+        comment: real.comment,
+        approveIfStillPending: async (...args) => {
+          await real.requestRevision(companyId, approvalId, "Cut the first ten seconds.", person());
+          return real.approveIfStillPending(...args);
+        },
+      },
+    });
+
+    expect(await racing.sendOutOverdue(new Date())).toBe(0);
+    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "revision_requested", decisionNote: "Cut the first ten seconds.", effectState: "pending" });
+    expect(await commentsOf(approvalId)).toHaveLength(0);
+    expect(((await (await ctx.request("GET", `${base()}/cases/${video.id}`)).json()) as Case).status).toBe("open");
+  });
+
+  /** The agent makes the change and tries again. The card waits the full time again from that moment. */
+  it("counts the wait again from the moment a sent-back card is made again", async () => {
+    const { video, approvalId } = await waitingVideo({ publishAfterHours: HOURS_24 });
+    await age(approvalId, HOURS_24 + 1);
+    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Cut it." })).status).toBe(200);
+    const again = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Cut it." }, await aPublisher());
+    expect(again.status).toBe(409);
+    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "pending" });
+
+    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
+    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "pending" });
+    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date(Date.now() + (HOURS_24 + 1) * 60 * 60 * 1000))).toBe(1);
   });
 });

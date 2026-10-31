@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."approvals" ADD COLUMN "pending_since" timestamp with time zone DEFAULT now() NOT NULL;

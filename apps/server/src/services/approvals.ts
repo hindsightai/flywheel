@@ -108,7 +108,8 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     next: Extract<ApprovalStatus, "approved" | "rejected" | "revision_requested">,
     decisionNote: string,
     decidedBy: Actor,
-  ): Promise<Approval> {
+    options: { onlyIfPending?: boolean } = {},
+  ): Promise<Approval | null> {
     // P5a, the other door: the operator can decide a tool call from the Approvals page as well as from the inbox
     // row, and both have to do exactly the same thing — check the signature, make the call, release the sentence.
     // The tool layer owns all of that, so this hands the decision over whole rather than half-deciding it here.
@@ -124,6 +125,8 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     const { approval, wake } = await db.transaction(async (tx) => {
       const row = await repo.lockApproval(tx, companyId, id);
       if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
+      // The overdue send-out decides only a row that still waits. A person who asked for a change has answered.
+      if (options.onlyIfPending && row.status !== "pending") return { approval: null, wake: null };
       if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
       // Task 6.2: a change asked is counted on the row, because a resubmit clears the decision.
       const revisionsRequested = row.revisionsRequested + (next === "revision_requested" ? 1 : 0);
@@ -184,6 +187,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       }
       return { approval: decided, wake };
     });
+    if (approval === null) return null;
     deps.log.info("approval decided", { companyId, approvalId: id, status: next, woke: wake?.agentId ?? null });
     return approval;
   }
@@ -215,7 +219,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     const row = await repo.lockApproval(tx, companyId, id);
     if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
     if (row.status !== "revision_requested") return repo.toApproval(row);
-    const updated = (await repo.updateApproval(tx, id, { status: "pending", decisionNote: null, decidedByKind: null, decidedById: null, decidedAt: null }))!;
+    const updated = (await repo.updateApproval(tx, id, { status: "pending", pendingSince: new Date(), decisionNote: null, decidedByKind: null, decidedById: null, decidedAt: null }))!;
     for (const taskId of await repo.listTaskIdsForApproval(tx, companyId, id)) await deps.governance.recompute(tx, companyId, taskId);
     return repo.toApproval(updated);
   }
@@ -247,9 +251,14 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       return { ...repo.toApproval(row), tasks, comments: (await repo.listApprovalComments(db, companyId, id)).map(repo.toApprovalComment) };
     },
 
-    approve: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "approved", decisionNote, by),
-    reject: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "rejected", decisionNote, by),
-    requestRevision: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "revision_requested", decisionNote, by),
+    approve: async (companyId: string, id: string, decisionNote: string, by: Actor) => (await decide(companyId, id, "approved", decisionNote, by))!,
+    reject: async (companyId: string, id: string, decisionNote: string, by: Actor) => (await decide(companyId, id, "rejected", decisionNote, by))!,
+    requestRevision: async (companyId: string, id: string, decisionNote: string, by: Actor) => (await decide(companyId, id, "revision_requested", decisionNote, by))!,
+    /**
+     * Approve only when the row is still `pending` under its lock. Null when it is not, and nothing changes.
+     * The overdue send-out uses it, so a change a person asked a moment ago is never overridden.
+     */
+    approveIfStillPending: (companyId: string, id: string, decisionNote: string, by: Actor) => decide(companyId, id, "approved", decisionNote, by, { onlyIfPending: true }),
 
     /** Only the requester sends it back; there is no operator Resubmit (Paperclip has none). */
     async resubmit(companyId: string, id: string, input: ApprovalResubmit, by: Actor): Promise<Approval> {
@@ -258,7 +267,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
         if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
         if (row.status !== "revision_requested") throw new ConflictError(`This is ${row.status}; only an approval sent back for a revision can be resubmitted`, { status: row.status });
         if (row.requestedByKind !== by.kind || row.requestedById !== by.id) throw new ForbiddenError(sentences.notRequester(), { code: "not_requester" });
-        const changes: Partial<typeof row> = { status: "pending", decisionNote: null, decidedByKind: null, decidedById: null, decidedAt: null };
+        const changes: Partial<typeof row> = { status: "pending", pendingSince: new Date(), decisionNote: null, decidedByKind: null, decidedById: null, decidedAt: null };
         if (input.rationale !== undefined) changes.rationale = input.rationale;
         if (input.payload !== undefined) changes.payload = input.payload;
         if (input.subject !== undefined) changes.subject = input.subject;

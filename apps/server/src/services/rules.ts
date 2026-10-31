@@ -96,16 +96,18 @@ export function createRuleService(deps: RuleServiceDeps) {
     const values = next(old);
     const now = new Date();
     // The guard on `retired_at` makes a second change of the same row fail here, and not split the history.
-    if (!(await repo.retireRule(tx, companyId, old.id, now))) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
-    const carry = trust === "carry" && values.act === old.act;
+    const retired = await repo.retireRule(tx, companyId, old.id, now);
+    if (!retired) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
+    // The counts come from the row the retire returned. A decision counted after the first read is not lost.
+    const carry = trust === "carry" && values.act === retired.act;
     const row = await repo.insertRule(tx, {
       id: newId(),
       companyId,
       businessFunctionId: old.businessFunctionId,
       ...values,
-      cleanInARow: carry ? old.cleanInARow : 0,
-      changesAsked: carry ? old.changesAsked : 0,
-      lastOfferedAt: carry ? old.lastOfferedAt : null,
+      cleanInARow: carry ? retired.cleanInARow : 0,
+      changesAsked: carry ? retired.changesAsked : 0,
+      lastOfferedAt: carry ? retired.lastOfferedAt : null,
       replacesRuleId: old.id,
       createdByKind: actor.kind,
       createdById: actor.id,

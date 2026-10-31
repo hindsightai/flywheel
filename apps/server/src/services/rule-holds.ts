@@ -1,6 +1,6 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type ApprovalEffect, type HoldDecision, type Rule, type RuleSetting } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, type Approval, type ApprovalEffect, type HoldDecision, type Rule, type RuleSetting } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -15,7 +15,7 @@ export interface RuleHoldServiceDeps {
    * Where a held act goes: an approval that carries the act, for a person to decide.
    * The sweep also approves and comments through it when nobody answered in time.
    */
-  approvals: Pick<ApprovalService, "createWithin" | "reopenWithin" | "approve" | "comment">;
+  approvals: Pick<ApprovalService, "createWithin" | "reopenWithin" | "approveIfStillPending" | "comment">;
 }
 
 /**
@@ -38,6 +38,9 @@ export const OFFERED_SAMPLE_ONE_IN_5 = 5;
 
 const A_DAY_IN_MS = 24 * 60 * 60 * 1000;
 const AN_HOUR_IN_MS = 60 * 60 * 1000;
+
+/** How many overdue approvals one sweep reads. The next sweep, a minute later, takes the rest. */
+const SWEEP_BATCH_200 = 200;
 
 /**
  * The setting the product offers to change this rule to, or null when it offers nothing.
@@ -140,10 +143,15 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * goes on the current row of the same rule. Null when the rule was dropped or no longer holds a deliverable.
    */
   async function recordDecisionWithin(tx: Executor, companyId: string, ruleId: string, decision: "clean" | "change"): Promise<Rule | null> {
-    const current = await currentOf(tx, companyId, ruleId);
-    if (!current || current.status !== "active" || current.act !== "send_out_deliverable") return null;
-    const updated = decision === "clean" ? await repo.countOneClean(tx, current.id) : await repo.countOneChange(tx, current.id);
-    return updated ? withOffer(repo.toRule(updated)) : null;
+    // A change may retire the row between the read and the count. Then the count finds no row, and reads again.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = await currentOf(tx, companyId, ruleId);
+      if (!current || current.status !== "active" || current.act !== "send_out_deliverable") return null;
+      const updated = decision === "clean" ? await repo.countOneClean(tx, current.id) : await repo.countOneChange(tx, current.id);
+      if (updated) return withOffer(repo.toRule(updated));
+    }
+    log.warn("a decision was not counted, because the rule kept changing", { companyId, ruleId, decision });
+    return null;
   }
 
   /**
@@ -241,8 +249,9 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const offered = offerFor(repo.toRule(row));
       if (offered === null) throw new ConflictError("This rule has no offer to decline.", { code: "no_offer", ruleId, cleanInARow: row.cleanInARow });
       const updated = await repo.markOffered(tx, row.id, new Date());
+      if (!updated) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
       log.info("a person declined an offer to hold a sample", { companyId, ruleId, cleanInARow: row.cleanInARow });
-      return withOffer(repo.toRule(updated ?? row));
+      return withOffer(repo.toRule(updated));
     });
   }
 
@@ -256,26 +265,44 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * why it went. Returns how many went out.
    */
   async function sendOutOverdue(now: Date): Promise<number> {
+    // The shortest wait a rule can set is one hour, so a younger approval cannot be due.
     const waiting = await db
-      .select({ id: approvals.id, companyId: approvals.companyId, payload: approvals.payload, createdAt: approvals.createdAt })
+      .select({ id: approvals.id, companyId: approvals.companyId, payload: approvals.payload, pendingSince: approvals.pendingSince })
       .from(approvals)
-      .where(and(eq(approvals.status, "pending"), sql`${approvals.effect}->>'kind' = 'publish_deliverable'`, sql`${approvals.payload}->>'ruleId' is not null`));
+      .where(
+        and(
+          eq(approvals.status, "pending"),
+          lte(approvals.pendingSince, new Date(now.getTime() - AN_HOUR_IN_MS)),
+          sql`${approvals.effect}->>'kind' = 'publish_deliverable'`,
+          sql`${approvals.payload}->>'ruleId' is not null`,
+        ),
+      )
+      .orderBy(asc(approvals.pendingSince))
+      .limit(SWEEP_BATCH_200);
     let sent = 0;
     for (const approval of waiting) {
       const ruleId = approval.payload.ruleId;
       if (typeof ruleId !== "string") continue;
       const rule = await currentOf(db, approval.companyId, ruleId);
       const hours = rule?.status === "active" && rule.act === "send_out_deliverable" ? rule.setting?.publishAfterHours : undefined;
-      if (hours === undefined || now.getTime() - approval.createdAt.getTime() < hours * AN_HOUR_IN_MS) continue;
+      // The wait counts from when the approval last became pending, so a card sent back and made again waits again.
+      if (hours === undefined || now.getTime() - approval.pendingSince.getTime() < hours * AN_HOUR_IN_MS) continue;
       const sentence = `Nobody answered in ${hours} hours, so it went out as the rule says.`;
+      let decided: Approval | null = null;
       try {
-        await deps.approvals.approve(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
-        await deps.approvals.comment(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
-        sent += 1;
-        log.info("a deliverable went out because nobody answered", { companyId: approval.companyId, approvalId: approval.id, ruleId: rule!.id, hours });
+        // The approval decides only a row that is still pending under its lock. A person who answered first wins.
+        decided = await deps.approvals.approveIfStillPending(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
       } catch (err) {
-        // A person decided it in the same second. Their decision stands.
         log.warn("an overdue deliverable did not go out", { companyId: approval.companyId, approvalId: approval.id, error: err instanceof Error ? err.message : String(err) });
+        continue;
+      }
+      if (decided === null) continue;
+      sent += 1;
+      log.info("a deliverable went out because nobody answered", { companyId: approval.companyId, approvalId: approval.id, ruleId: rule!.id, hours });
+      try {
+        await deps.approvals.comment(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
+      } catch (err) {
+        log.warn("a deliverable went out, and the comment that says why was not written", { companyId: approval.companyId, approvalId: approval.id, error: err instanceof Error ? err.message : String(err) });
       }
     }
     return sent;

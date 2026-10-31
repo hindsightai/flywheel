@@ -100,28 +100,28 @@ export async function listHoldingRules(db: Executor, companyId: string, business
     .orderBy(asc(rules.createdAt), asc(rules.id));
 }
 
-/** One approval with no change asked. The count the offer rests on goes up by one. */
+/** One approval with no change asked. The count the offer rests on goes up by one. Null when a later row replaced it. */
 export async function countOneClean(db: Executor, id: string): Promise<RuleRow | null> {
   const [row] = await db
     .update(rules)
     .set({ cleanInARow: sql`${rules.cleanInARow} + 1`, updatedAt: new Date() })
-    .where(eq(rules.id, id))
+    .where(and(eq(rules.id, id), isNull(rules.retiredAt)))
     .returning();
   return row ?? null;
 }
 
-/** One change asked, or one refusal. The count in a row goes back to zero. */
+/** One change asked, or one refusal. The count in a row goes back to zero. Null when a later row replaced it. */
 export async function countOneChange(db: Executor, id: string): Promise<RuleRow | null> {
   const [row] = await db
     .update(rules)
     .set({ cleanInARow: 0, changesAsked: sql`${rules.changesAsked} + 1`, updatedAt: new Date() })
-    .where(eq(rules.id, id))
+    .where(and(eq(rules.id, id), isNull(rules.retiredAt)))
     .returning();
   return row ?? null;
 }
 
-/** A person declined the offer. The product waits before it asks again. */
+/** A person declined the offer. The product waits before it asks again. Null when a later row replaced it. */
 export async function markOffered(db: Executor, id: string, at: Date): Promise<RuleRow | null> {
-  const [row] = await db.update(rules).set({ lastOfferedAt: at, updatedAt: at }).where(eq(rules.id, id)).returning();
+  const [row] = await db.update(rules).set({ lastOfferedAt: at, updatedAt: at }).where(and(eq(rules.id, id), isNull(rules.retiredAt))).returning();
   return row ?? null;
 }
