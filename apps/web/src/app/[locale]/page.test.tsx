@@ -6,7 +6,21 @@ import HomePage from "./page";
 const params = Promise.resolve({ locale: "en" });
 
 describe("HomePage", () => {
-  it("redirects to the remembered organization without calling the API", async () => {
+  it("redirects to the remembered organization when it still exists", async () => {
+    globalThis.__hosTestCookies = { "hos-last-company": "acme" };
+    mockFetch([{ path: api("/companies"), body: { items: [company({ slug: "other" }), company()] } }]);
+    await HomePage({ params });
+    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
+  });
+
+  it("opens the first organization when the cookie names a deleted one", async () => {
+    globalThis.__hosTestCookies = { "hos-last-company": "gone" };
+    mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
+    await HomePage({ params });
+    expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
+  });
+
+  it("keeps the remembered organization when the API is unreachable", async () => {
     globalThis.__hosTestCookies = { "hos-last-company": "acme" };
     failingFetch();
     await HomePage({ params });
@@ -27,6 +41,7 @@ describe("HomePage", () => {
    * is the screen that says what this product does, which beats a blank page.
    */
   it("sends a run with no organization to the catalog, and an unreachable API there too", async () => {
+    globalThis.__hosTestCookies = {};
     mockFetch([{ path: api("/companies"), body: { items: [] } }]);
     await HomePage({ params });
     expect(redirect).toHaveBeenLastCalledWith({ href: "/catalog", locale: "en" });

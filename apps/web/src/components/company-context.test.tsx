@@ -1,4 +1,5 @@
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { api, company } from "@/test/fixtures";
 import { apiError, mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -31,7 +32,9 @@ describe("CompanyProvider", () => {
       </CompanyProvider>,
     );
     expect(await screen.findByText("Organization not found")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Create an organization" })).toHaveAttribute("href", "/auth");
+    expect(screen.queryByRole("link", { name: "Create an organization" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create an organization" }));
+    expect(await screen.findByRole("dialog", { name: "New organization" })).toBeInTheDocument();
     expect(document.cookie).not.toContain("hos-last-company=gone");
   });
 });

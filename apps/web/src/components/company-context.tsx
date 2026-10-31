@@ -1,13 +1,13 @@
 "use client";
 
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Company } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
 import { useCompanyBySlug } from "@/lib/api/companies";
+import { CreateCompanyDialog } from "@/components/create-company-dialog";
 import { forgetLastCompany, rememberLastCompany } from "@/lib/last-company";
 import { PageContainer } from "@/components/app-shell";
 import { EmptyState } from "@/components/empty-state";
@@ -32,11 +32,14 @@ export function useCompany(): Company {
  * Resolves the route's slug through GET /companies/by-slug, remembers it as the last company
  * (the cookie the root redirect reads), and renders the shared loading, not-found, and error
  * states so pages only ever see a resolved company.
+ *
+ * The not-found button opens the create-organization dialog. There is no sign-in page to send the person to.
  */
 export function CompanyProvider({ slug, children }: { slug: string; children: React.ReactNode }) {
   const t = useTranslations("company");
   const query = useCompanyBySlug(slug);
   const notFound = isApiError(query.error, "not_found");
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     if (query.data) rememberLastCompany(query.data.slug);
@@ -51,11 +54,12 @@ export function CompanyProvider({ slug, children }: { slug: string; children: Re
           title={t("notFound")}
           description={t("notFoundHint")}
           action={
-            <Button variant="gradient" asChild>
-              <Link href="/auth">{t("create")}</Link>
+            <Button variant="gradient" onClick={() => setCreating(true)}>
+              {t("create")}
             </Button>
           }
         />
+        <CreateCompanyDialog open={creating} onOpenChange={setCreating} />
       </PageContainer>
     );
   }
