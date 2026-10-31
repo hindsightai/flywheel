@@ -92,6 +92,29 @@ describe("a solution's own skills", () => {
 });
 
 /**
+ * Run three: the Paperclip cards opened with the buyer's decision and said where we lose. The Hotsauce cards
+ * summed up a pricing page. The skill names the parts and their order. It holds no card an agent could copy.
+ */
+describe("battlecard-craft", () => {
+  const body = () => solutionSkills("watch-competitors").find((skill) => skill.slug === "battlecard-craft")!.files[0]!.body;
+
+  it("names the parts of a card in order, from the buyer's decision to what to test", () => {
+    const parts = ["## 1. The decision a buyer makes", "## 2. Where we win", "## 3. Where we lose", "## 4. What a seller will hear, and the answer", "## 5. What to test before you believe either side"];
+    const at = parts.map((part) => body().indexOf(part));
+    for (const [index, position] of at.entries()) expect(position, parts[index]).toBeGreaterThan(-1);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it("says to label a judgment as a judgment", () => {
+    expect(body()).toMatch(/label (it|each one|a judgment) as a judgment/i);
+  });
+
+  it("holds no sample card", () => {
+    expect(body()).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as/im);
+  });
+});
+
+/**
  * P4.1 made a declared skill a hard failure: `instantiate()` resolves a slug in the general catalog and then
  * in the solution's own root, and a slug neither holds stops the pick.
  *

@@ -101,7 +101,7 @@ const definition: SolutionInput = {
         "any sentence a seller could repeat as a fact and be wrong. A card is read out loud to a customer.",
         "",
         "Write where we lose as plainly as where we win. A card that says we win everywhere teaches a seller",
-        "nothing and is found out in the first call.",
+        "nothing and is found out in the first call. Send back any card that does not say where we lose.",
         "",
         "One card refreshed a week. Say which cards nobody has checked for 90 days.",
       ].join("\n"),

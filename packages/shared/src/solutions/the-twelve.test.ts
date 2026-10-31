@@ -328,6 +328,10 @@ describe("the watch-competitors entry agrees with itself", () => {
     expect(charterOf("writer")).not.toMatch(/each version/i);
   });
 
+  it("tells the Analyst to send back a card that does not say where we lose", () => {
+    expect(charterOf("analyst")).toContain("Send back any card that does not say where we lose.");
+  });
+
   it("asks the weekly review for nothing it cannot read", () => {
     const review = entry().routines.find((routine) => routine.key === "weekly-review")!;
     expect(review.instruction).not.toMatch(/sellers asked/);
