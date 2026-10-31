@@ -3750,7 +3750,6 @@
     "nobody": "Nobody",
     "emptyColumn": "Empty.",
     "versions": "{count, plural, one {1 version} other {# versions}}",
-    "unclaimed": "Nobody has it",
     "noTeam": "No such team",
     "noTeamDetail": "The team this board belongs to is gone. Open the dashboard to see the teams you have.",
     "noStages": "This team has no stages yet",

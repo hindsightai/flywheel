@@ -2,7 +2,7 @@ import type { Case } from "@hindsight-os/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { stageIds } from "@/components/cases/test-fixtures";
-import { api, company, ids, me } from "@/test/fixtures";
+import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { approvalDetail, businessFunction, deliverable, deliverableType, oneOfEach, outputTaskId, routineRun, stagedFunction, teamRoutes, typeIds, waitingGroup, waitingItem, workProduct } from "@/components/teams/test-fixtures";
@@ -141,6 +141,32 @@ describe("TaskBoardPage", () => {
     const card = await screen.findByTestId("board-card");
     expect(within(card).getByRole("img", { name: "Casey Morgan" })).toBeInTheDocument();
     expect(within(card).getByText("No competitors named.")).toBeInTheDocument();
+  });
+
+  /** The work link can sit idle while the agent that holds the work has the output task. The card names that agent. */
+  it("names the agent that holds a linked task, rather than nobody", async () => {
+    const idle = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Plan", taskStatus: "done", role: "work", assignee: null, blocked: null } as const;
+    const writing = { taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f62", taskIdentifier: "ACME-2", taskTitle: "Write the card", taskStatus: "in_progress", role: "output", assignee: { kind: "agent", id: ids.cmo }, blocked: null } as const;
+    render({ cases: [open({ stageId: stageIds.working, tasks: [idle, writing] })], agents: [agent({ name: "Writer" })] });
+    const card = await screen.findByTestId("board-card");
+    expect(await within(card).findByText("Writer")).toBeInTheDocument();
+    expect(within(card).queryByText("Nobody has it")).toBeNull();
+  });
+
+  it("shows the first sentence of a blocked linked task on its card, and counts the card as blocked", async () => {
+    const working = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Write", taskStatus: "in_progress", role: "work", assignee: { kind: "agent", id: ids.cmo }, blocked: null } as const;
+    const stuck = { taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f62", taskIdentifier: "ACME-7", taskTitle: "Read the pages", taskStatus: "blocked", role: "output", assignee: { kind: "agent", id: ids.cmo }, blocked: { code: "agent_blocked", params: { detail: "The Zep pricing page needs a sign-in. I cannot read it." } } } as const;
+    render({ cases: [open({ stageId: stageIds.working, tasks: [working, stuck] })] });
+    const card = await screen.findByTestId("board-card");
+    expect(within(card).getByText("The Zep pricing page needs a sign-in.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Blocked/ })).toHaveTextContent("1");
+  });
+
+  it("leaves the holder slot empty on a card with no task and no claim", async () => {
+    render({ cases: [open({ stageId: stageIds.working, tasks: [], claimedByAgentId: null })] });
+    const card = await screen.findByTestId("board-card");
+    expect(within(card).queryByText("Nobody has it")).toBeNull();
+    expect(within(card).queryByRole("img")).toBeNull();
   });
 
   it("moves a card to the next stage on drop, through the transition the pipeline allows", async () => {

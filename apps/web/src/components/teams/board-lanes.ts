@@ -11,11 +11,13 @@ export interface BoardCard {
   id: string;
   title: string;
   state: CardState;
+  /** A linked task stopped, or the item has an open blocker. True on a card in any lane, so the Blocked chip counts it. */
+  blocked: boolean;
   /** The ask's verb, when the person owes it. */
   verb: "decide" | "do" | null;
   /** The agent on the task, when one has it. */
   agentId: string | null;
-  /** The sentence the agent wrote when it stopped. */
+  /** The first sentence the agent wrote when its task stopped, or the item's own blocker. */
   stall: string | null;
   taskIdentifier: string | null;
   stageId: string | null;
@@ -54,10 +56,24 @@ function stateOf(item: Case, work: CaseTaskLink | null, waiting: ReadonlySet<str
   if (item.status !== "open") return "settled";
   if (waiting ? waiting.has(item.id) : item.asks) return "waiting";
   if (changing?.has(item.id)) return "changing";
+  if (isBlocked(item)) return "blocked";
   if (!work) return "idle";
-  if (work.blocked || work.taskStatus === "blocked") return "blocked";
   if (MOVING.has(work.taskStatus)) return "agent";
   return "idle";
+}
+
+/** A linked task that stopped: a reason code says so, or its status does, because the dependency gate sets the status with no reason. */
+const stoppedLink = (item: Case): CaseTaskLink | undefined => item.tasks.find((link) => link.blocked !== null || link.taskStatus === "blocked");
+
+/** A work item is blocked when one of its tasks stopped, or when it carries an open blocker of its own. */
+const isBlocked = (item: Case): boolean => stoppedLink(item) !== undefined || item.blockers.length > 0;
+
+/** The first sentence of what the agent wrote. A narrow card holds one sentence. */
+function firstSentence(text: unknown): string | null {
+  if (typeof text !== "string" || text.trim() === "") return null;
+  const trimmed = text.trim();
+  const end = trimmed.search(/[.!?](\s|$)/);
+  return end === -1 ? trimmed : trimmed.slice(0, end + 1);
 }
 
 /**
@@ -68,16 +84,19 @@ function stateOf(item: Case, work: CaseTaskLink | null, waiting: ReadonlySet<str
  */
 export function cardOf(item: Case, waiting?: ReadonlySet<string>, changing?: ReadonlySet<string>): BoardCard {
   const work = item.tasks.find((link) => link.role === "work") ?? item.tasks[0] ?? null;
-  const blocked = work?.blocked ?? null;
   const state = stateOf(item, work, waiting, changing);
-  const detail = blocked ? (blocked.params as { detail?: unknown }).detail : null;
+  const stopped = stoppedLink(item);
+  const detail = stopped?.blocked ? (stopped.blocked.params as { detail?: unknown }).detail : null;
+  // The work task's agent first, then the agent on any other linked task, then the agent that claimed the item.
+  const holder = [work, ...item.tasks].find((link) => link?.assignee?.kind === "agent")?.assignee?.id ?? item.claimedByAgentId;
   return {
     id: item.id,
     title: item.title,
     state,
+    blocked: isBlocked(item),
     verb: item.asks?.verb ?? null,
-    agentId: work?.assignee?.kind === "agent" ? work.assignee.id : item.claimedByAgentId,
-    stall: typeof detail === "string" && detail !== "" ? detail : null,
+    agentId: holder,
+    stall: firstSentence(detail) ?? firstSentence(item.blockers[0]?.detail),
     taskIdentifier: work?.taskIdentifier ?? null,
     stageId: item.stageId,
     since: item.enteredStageAt ?? item.createdAt,

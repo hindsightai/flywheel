@@ -148,7 +148,7 @@ function passes(card: BoardCard, filter: BoardFilter, types: TypeIndex): boolean
   if (filter === "waiting") return card.state === "waiting";
   if (filter === "deliverables") return isDeliverable(card.item, types);
   if (filter === "products") return !isDeliverable(card.item, types);
-  if (filter === "blocked") return card.state === "blocked";
+  if (filter === "blocked") return card.blocked;
   return true;
 }
 
@@ -373,7 +373,6 @@ function WorkCard({
   const { item } = card;
   // Work a person looks at opens in the review screen. Everything else opens on its own work item.
   const href = isReviewable(item, types, fn) ? reviewHref(company.slug, item.id) : `/c/${company.slug}/cases/${item.id}`;
-  const blocker = item.blockers[0];
   const agentName = card.agentId ? label({ kind: "agent", id: card.agentId }) : null;
 
   return (
@@ -388,22 +387,23 @@ function WorkCard({
       >
         <span className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-foreground">{item.title}</span>
         {card.versions > 1 ? <span className="text-[11px] text-muted-foreground">{t("versions", { count: card.versions })}</span> : null}
-        {card.verb !== null || blocker ? (
+        {card.verb !== null || card.blocked ? (
           <span className="flex flex-wrap gap-1.5">
             {card.verb !== null ? <Tag tone="waiting">{t(`verb.${card.verb}`)}</Tag> : null}
-            {blocker ? <Tag tone="blocked">{t("lane.blocked")}</Tag> : null}
+            {card.blocked ? <Tag tone="blocked">{t("lane.blocked")}</Tag> : null}
           </span>
         ) : null}
         {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
         {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger">{card.stall}</span> : null}
         <span className="flex items-center gap-2">
+          {/* Who holds it. A card with no task and no claim leaves the slot empty. */}
           {card.agentId && agentName ? (
             <>
               <Identity id={card.agentId} name={agentName} size="xs" />
               <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">{agentName}</span>
             </>
           ) : (
-            <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">{t("unclaimed")}</span>
+            <span className="min-w-0 flex-1" />
           )}
           {/* The stage's own clock: how long the work item has sat where it is. */}
           <RelativeTime at={card.since} className="shrink-0 text-[11px] text-muted-foreground" />
