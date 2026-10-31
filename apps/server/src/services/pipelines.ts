@@ -55,6 +55,7 @@ import type {
   TaskCommentCreate,
   TaskCreate,
 } from "@hindsight-os/shared";
+import { findSolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -676,6 +677,26 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   }
 
   /**
+   * The identity field the catalog entry declares for this type. Undefined when the function has no solution.
+   *
+   * A type stored before the identity flag existed has no flag on its fields. The catalog entry is a typed
+   * constant, so it reaches every function, the way `functionOfTask` reads the filer.
+   */
+  async function catalogIdentityOf(tx: Executor, companyId: string, deliverableTypeId: string): Promise<string | undefined> {
+    const type = await findDeliverableType(tx, companyId, deliverableTypeId);
+    if (!type?.businessFunctionId) return undefined;
+    const fn = await findFunction(tx, companyId, type.businessFunctionId);
+    const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
+    if (!solution) return undefined;
+    for (const declaredType of [solution.tracks, ...solution.produces]) {
+      if (declaredType.key !== type.key) continue;
+      const name = declaredType.fields.find((field) => field.identity)?.name;
+      if (name) return name;
+    }
+    return undefined;
+  }
+
+  /**
    * The open work item of this type whose identity field holds the same value. Null when the type has none.
    *
    * Run three filed a second Mem0 card while the first was open. The value is compared trimmed and in any case.
@@ -687,7 +708,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     declared: DeliverableField[],
     values: Record<string, unknown>,
   ): Promise<{ id: string; identifier: string; fields: unknown; identity: string } | null> {
-    const identity = declared.find((field) => field.identity)?.name;
+    const identity = declared.find((field) => field.identity)?.name ?? (deliverableTypeId ? await catalogIdentityOf(tx, companyId, deliverableTypeId) : undefined);
     const value = identity ? values[identity] : undefined;
     if (!deliverableTypeId || !identity || typeof value !== "string" || value.trim() === "") return null;
     // Two runs that file the same competitor at once both find nothing and both insert. The lock makes the second

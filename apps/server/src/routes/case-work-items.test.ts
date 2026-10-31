@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, cases as casesTable } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, cases as casesTable } from "@hindsight-os/db";
 import type { Case } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -216,6 +216,23 @@ describe("one open version per identity", () => {
     expect(again.status).toBe(409);
     expect((await again.json()).error.message).toBe(`${first.identifier} waits for the person's approval. File a change after they decide.`);
     expect((await row(first.id)).description).toBe("");
+  });
+
+  /** A function built before the identity flag stores the competitor field without it. The catalog entry has it. */
+  it("keeps one card per competitor on a function whose stored type has no identity flag", async () => {
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Battlecards",
+      slug: "battlecards",
+      traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
+      deliverableTypes: [{ key: "battlecard", label: "Battlecard", fields: [{ name: "competitor", kind: "text", required: true }] }],
+    });
+    await ctx.db.update(businessFunctions).set({ solutionKey: "watch-competitors" }).where(eq(businessFunctions.id, made.id));
+    const body = { title: "Mem0 battlecard", businessFunctionId: made.id, deliverableTypeId: made.deliverableTypes[0]!.id, fields: { competitor: "Mem0" } };
+    const first = await json<Case>("POST", "/cases", body);
+    const again = await ctx.request("POST", `${base()}/cases`, body);
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as Case).id).toBe(first.id);
   });
 
   /** A published card is history. The next version of it is a new card. */
