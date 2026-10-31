@@ -219,12 +219,15 @@ describe("the twelve solutions", () => {
     }
   });
 
-  /** A slot that names one product with a sign-in page names it. "Connect Where sellers read" is not a sentence. */
-  it("names the product on every slot that has a sign-in page", () => {
+  /**
+   * A required slot that names one product with a sign-in page names it. The work item reads "Connect Slack".
+   * An optional slot may carry the job it does instead, such as "Where sellers read".
+   */
+  it("names the product on every required slot that has a sign-in page", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       for (const slot of solution.startingWork.connections) {
         const tool = slot.options.length === 1 ? slot.options[0] : null;
-        if (tool?.signInUrl) {
+        if (slot.required && tool?.signInUrl) {
           expect(slot.label, `${solution.key}/${slot.key}`).not.toMatch(/^(a|an|the|your|where)\b/i);
           expect(tool.label, `${solution.key}/${slot.key}`).toBe(slot.label);
         }
@@ -290,5 +293,53 @@ describe("the words an agent reads", () => {
 
   it("the working rules never say Boss", () => {
     expect(HOW_YOU_WORK).not.toMatch(/\bBoss\b/);
+  });
+});
+
+/** Run three, section 5: the faults in the watch-competitors data, each one checked here. */
+describe("the watch-competitors entry agrees with itself", () => {
+  const entry = () => findSolution("watch-competitors")!;
+  const field = (name: string) => entry().tracks.fields.find((candidate) => candidate.name === name);
+  const charterOf = (key: string) => entry().roles.find((role) => role.key === key)!.charter;
+
+  it("names the days the Watcher reads in the third number", () => {
+    const watch = entry().routines.find((routine) => routine.key === "watch-the-competitors")!;
+    expect(watch.cron).toBe("0 6 * * 1,4");
+    const third = entry().reports[2]!;
+    expect(third.does).toMatch(/twice a week/);
+    expect(third.does).not.toMatch(/daily/);
+  });
+
+  it("does not require what changed, because a first card follows no change", () => {
+    expect(field("what-changed")?.required).toBe(false);
+  });
+
+  it("asks for no date the server already knows", () => {
+    expect(field("published-on")).toBeUndefined();
+    expect(field("last-checked-on")).toBeUndefined();
+  });
+
+  it("declares no stop on an act no code performs", () => {
+    expect(entry().stopsAt.map((stop) => stop.key)).toEqual(["publish"]);
+  });
+
+  it("tells the Writer to keep one card per competitor current", () => {
+    expect(charterOf("writer")).toMatch(/one card per competitor, kept current/i);
+    expect(charterOf("writer")).not.toMatch(/each version/i);
+  });
+
+  it("asks the weekly review for nothing it cannot read", () => {
+    const review = entry().routines.find((routine) => routine.key === "weekly-review")!;
+    expect(review.instruction).not.toMatch(/sellers asked/);
+  });
+
+  it("makes Slack and Notion optional, and labels Slack by its job", () => {
+    const slots = entry().startingWork.connections;
+    expect(slots.map((slot) => [slot.key, slot.required])).toEqual([
+      ["where-sellers-read", false],
+      ["card-store", false],
+    ]);
+    expect(slots[0]!.label).toBe("Where sellers read");
+    expect(slots[0]!.options.map((option) => option.label)).toEqual(["Slack"]);
   });
 });

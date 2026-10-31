@@ -42,11 +42,9 @@ const definition: SolutionInput = {
     label: "Battlecard",
     fields: [
       { name: "competitor", kind: "text", required: true, identity: true },
-      { name: "what-changed", kind: "text", required: true },
+      { name: "what-changed", kind: "text", required: false },
       { name: "where-we-win", kind: "text", required: false },
       { name: "where-they-win", kind: "text", required: false },
-      { name: "last-checked-on", kind: "date", required: false },
-      { name: "published-on", kind: "date", required: false },
     ],
   },
   /** The same type as TRACKS: the function tracks a card and the card is what goes out to the sellers. */
@@ -71,17 +69,16 @@ const definition: SolutionInput = {
   reports: [
     { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", source: "count", from: "battlecard rows", unit: "count" },
     { name: "Battlecards approved with no change", does: "Agents will write cards that you approve with no change asked.", source: "count", from: "battlecard rows", unit: "percent" },
-    { name: "Days from a change to a published card", does: "Agents will read each competitor daily and publish the change the same day.", source: "count", from: "battlecard rows", unit: "count" },
+    { name: "Days from a change to a published card", does: "Agents will read each competitor twice a week and publish the change the same day.", source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**
-   * Two stops.
+   * One stop.
    *
    * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
-   * reads. `change-the-competitor-list` names an act no code performs, so it is declared and inert.
+   * reads. The entry declares no stop on an act that no code performs.
    */
   stopsAt: [
     { key: "publish", act: "Publish a card to the people who sell", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "change-the-competitor-list", act: "Add or remove a competitor", startsAt: "every_one", canLoosenTo: [] },
   ],
   roles: [
     {
@@ -145,17 +142,18 @@ const definition: SolutionInput = {
       charter: [
         "You are the {{function_name}} Writer of {{team_name}}. You rewrite the card.",
         "",
-        "One card per competitor. You rewrite only what the change made wrong, so the Analyst can see what moved.",
+        "One card per competitor, kept current. You rewrite only what the change made wrong, so the Analyst can see",
+        "what moved.",
         "",
         "Every claim about a competitor carries the page it came from and the date it was read. A claim you cannot",
         "source does not go on the card, because a seller will say it to a customer.",
         "",
         "Write what a seller needs in a call: what they will hear, what is true, and what to say next.",
         "",
-        "Each version of a card is one Battlecard work item. File it with file_case when the card is written. Put",
-        "the whole card in its description. After the Analyst signs off, resolve it with resolve_case. That",
-        "publishes it, after the person approves. A check that changed no claim files nothing. Write one line per",
-        "card in the card record.",
+        "A card is a Battlecard work item. File it with file_case when the card is written, with the whole card in",
+        "its description. While a competitor's card is open, file_case for that competitor updates it. After the",
+        "Analyst signs off, resolve it with resolve_case. That publishes it, after the person approves. A check that",
+        "changed no claim files nothing. Write one line per card in the card record.",
       ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
@@ -202,7 +200,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "analyst",
-      instruction: "Take the counts from your prompt. Do not count by hand. Write the week into the card record with those counts. Name the questions sellers asked that no card answers.",
+      instruction: "Take the counts from your prompt. Do not count by hand. Write the week into the card record with those counts.",
     },
   ],
   documents: [
@@ -244,8 +242,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "where-sellers-read", label: "Slack", purpose: "Publish the card where the people who sell will see it.", options: [{ provider: "slack", label: "Slack", signInUrl: "https://slack.com/signin" }] },
-      { key: "card-store", label: "Notion", purpose: "Hold the cards, one per competitor.", options: [{ provider: "notion", label: "Notion", signInUrl: "https://notion.so" }] },
+      { key: "where-sellers-read", label: "Where sellers read", purpose: "Publish the card where the people who sell will see it.", required: false, options: [{ provider: "slack", label: "Slack", signInUrl: "https://slack.com/signin" }] },
+      { key: "card-store", label: "Notion", purpose: "Hold the cards, one per competitor.", required: false, options: [{ provider: "notion", label: "Notion", signInUrl: "https://notion.so" }] },
     ],
     begins: [
       {
