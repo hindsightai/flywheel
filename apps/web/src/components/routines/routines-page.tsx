@@ -14,6 +14,15 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
+import { formatWeekdayTime } from "@/lib/format";
+
+/** The zone of the routine's first enabled cron schedule. An interval schedule has no zone. */
+function scheduleTimeZone(routine: Routine): string | undefined {
+  for (const trigger of routine.triggers) {
+    if (trigger.enabled && trigger.schedule?.kind === "cron") return trigger.schedule.timeZone;
+  }
+  return undefined;
+}
 
 const OUTCOME_TONE = { materialised: "bg-status-done", skipped: "bg-status-backlog", refused: "bg-status-blocked" } as const;
 
@@ -110,14 +119,8 @@ function RoutineRow({ routine, slug, agentNames, onRun, running }: { routine: Ro
           t("neverRan")
         )}
       </span>
-      <span className="hidden w-[110px] shrink-0 text-[12px] text-muted-foreground sm:block">
-        {routine.nextDueAt ? (
-          <>
-            {t("nextDue")} · <RelativeTime at={routine.nextDueAt} />
-          </>
-        ) : (
-          t("notScheduled")
-        )}
+      <span className={cn("hidden w-[130px] shrink-0 text-[12px] sm:block", routine.late ? "font-medium text-warning" : "text-muted-foreground")} data-testid="routine-next-run">
+        {routine.late ? t("late") : routine.nextDueAt ? `${t("nextDue")} · ${formatWeekdayTime(routine.nextDueAt, scheduleTimeZone(routine))}` : t("notScheduled")}
       </span>
       <Button variant="outline" size="sm" disabled={running} onClick={onRun}>
         <Play className="size-4" aria-hidden />

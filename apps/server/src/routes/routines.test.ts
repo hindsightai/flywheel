@@ -375,6 +375,21 @@ describe("the clock", () => {
     expect(runs).toHaveLength(1);
   });
 
+  it("says it is late when its earliest trigger is due more than 5 minutes ago", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]?.id as string;
+    expect(routine).toMatchObject({ late: false, lateSince: null });
+    const dueAt = new Date(Date.now() - 6 * 60_000);
+    await ctx.db.update(routineTriggers).set({ nextDueAt: dueAt }).where(eq(routineTriggers.id, triggerId));
+    expect(await json<Routine>("GET", `/routines/${routine.id}`)).toMatchObject({ late: true, lateSince: dueAt.toISOString() });
+  });
+
+  it("does not say it is late when its trigger is due less than 5 minutes ago", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    await ctx.db.update(routineTriggers).set({ nextDueAt: new Date(Date.now() - 4 * 60_000) }).where(eq(routineTriggers.id, routine.triggers[0]?.id as string));
+    expect(await json<Routine>("GET", `/routines/${routine.id}`)).toMatchObject({ late: false, lateSince: null });
+  });
+
   it("takes effect from the edit when the schedule is changed", async () => {
     const routine = await make({ trigger: schedule(1440) });
     const triggerId = routine.triggers[0]?.id as string;

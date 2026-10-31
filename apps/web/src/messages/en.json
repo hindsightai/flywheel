@@ -2572,6 +2572,8 @@
     "lastRun": "Last run",
     "neverRan": "Never run",
     "nextDue": "Next",
+    "late": "Late",
+    "lateSince": "Late since {time}. The clock did not fire it.",
     "notScheduled": "Not scheduled",
     "remove": "Delete routine",
     "removed": "Routine deleted.",

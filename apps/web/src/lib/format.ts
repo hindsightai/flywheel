@@ -29,6 +29,16 @@ export function formatTime(iso: string): string {
   return timeOnly.format(new Date(iso));
 }
 
+/**
+ * The day and the clock time in a named zone, with the zone: "Fri 08:15 CT". A routine keeps its schedule in a
+ * zone, so its next run reads in that zone. With no zone it uses the reader's clock.
+ */
+export function formatWeekdayTime(iso: string, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "shortGeneric", ...(timeZone ? { timeZone } : {}) }).formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("weekday")} ${part("hour")}:${part("minute")} ${part("timeZoneName")}`;
+}
+
 // The one money formatter. The API carries cents and never a formatted amount, so every "$10.00" in the product
 // comes from here and the locale is pinned in exactly one place, as the date formats above are.
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

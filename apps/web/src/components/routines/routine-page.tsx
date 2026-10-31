@@ -72,10 +72,18 @@ export function RoutinePage({ routineId, section }: { routineId: string; section
         <h1 className="text-[22px] font-semibold leading-[26px] tracking-[-0.02em]">{current.name}</h1>
         {current.description ? <p className="text-[13px] text-muted-foreground">{current.description}</p> : null}
       </div>
+      {current.late && current.lateSince ? (
+        <div role="status" data-testid="routine-late" className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-warning">
+          <span className="flex-1">{t("lateSince", { time: formatDateTime(current.lateSince) })}</span>
+          <Button size="sm" variant="outline" disabled={runNow.isPending} onClick={() => runNow.mutate(current.id, { onSuccess: (result) => toast.success(result.run.outcome === "materialised" ? t("ran") : result.run.detail) })}>
+            {t("runNow")}
+          </Button>
+        </div>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile label={t("tiles.state")} value={current.enabled ? t("enabled") : t("disabled")} sub={current.skipWhenOpen ? t("tiles.skipsWhenOpen") : t("tiles.runsRegardless")} />
         <StatTile label={t("tiles.triggers")} value={current.triggers.length} sub={nextTrigger?.describes ?? t("notScheduled")} />
-        <StatTile label={t("tiles.nextRun")} value={current.nextDueAt ? formatDateTime(current.nextDueAt) : "—"} sub={current.nextDueAt ? t("tiles.scheduled") : t("notScheduled")} />
+        <StatTile label={t("tiles.nextRun")} value={current.nextDueAt ? formatDateTime(current.nextDueAt) : "—"} sub={current.late ? t("late") : current.nextDueAt ? t("tiles.scheduled") : t("notScheduled")} />
         <StatTile label={t("lastRun")} value={lastRun ? t(`outcome.${lastRun.outcome}`) : t("neverRan")} sub={lastRun ? formatDateTime(lastRun.createdAt) : undefined} />
       </div>
       <div className="flex flex-col gap-6 md:flex-row md:items-start">

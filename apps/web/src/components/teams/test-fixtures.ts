@@ -145,6 +145,8 @@ export const routine = (overrides: Partial<Routine> = {}): Routine => ({
   triggers: [],
   lastRun: null,
   nextDueAt: null,
+  late: false,
+  lateSince: null,
   revisionCount: 1,
   createdBy: null,
   createdAt: at,

@@ -45,6 +45,8 @@ const routine = (overrides: Partial<Routine> = {}): Routine => ({
   triggers: [trigger()],
   lastRun: null,
   nextDueAt: "2026-10-23T09:00:00.000Z",
+  late: false,
+  lateSince: null,
   revisionCount: 2,
   createdBy: null,
   createdAt: "2026-10-22T00:00:00.000Z",
@@ -89,6 +91,25 @@ describe("one routine", () => {
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Morning standup" })).toBeInTheDocument();
     for (const name of ["Overview", "Triggers", "Runs", "History"]) expect(screen.getByRole("link", { name })).toBeInTheDocument();
+  });
+
+  /** The page showed a time in the past as "Scheduled". A routine that missed its time says so. */
+  it("says a routine is late, since when, and offers Run now", async () => {
+    const calls = mockFetch(routes(routine({ nextDueAt: "2026-10-30T03:02:16.493Z", late: true, lateSince: "2026-10-30T03:02:16.493Z" })));
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    const late = await screen.findByTestId("routine-late");
+    expect(late).toHaveTextContent("Late since Oct 30, 2026, 3:02 AM. The clock did not fire it.");
+    expect(late).toHaveClass("text-warning");
+    expect(screen.queryByText("Scheduled")).not.toBeInTheDocument();
+    await userEvent.click(within(late).getByRole("button", { name: "Run now" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/run"))).toBe(true));
+  });
+
+  it("says nothing about lateness for a routine on time", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Morning standup" })).toBeInTheDocument();
+    expect(screen.queryByTestId("routine-late")).not.toBeInTheDocument();
   });
 
   it("edits the instructions and the task title together", async () => {

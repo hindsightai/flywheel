@@ -120,6 +120,10 @@ export const Routine = z
     lastRun: RoutineRun.nullable(),
     /** The soonest any of its enabled triggers is due. Null when nothing is scheduled. */
     nextDueAt: z.iso.datetime().nullable(),
+    /** True when `nextDueAt` is more than 5 minutes in the past: the clock did not fire it. */
+    late: z.boolean(),
+    /** The due time it missed, when `late`. Null otherwise. */
+    lateSince: z.iso.datetime().nullable(),
     revisionCount: z.number().int().positive(),
     createdBy: Actor.nullable(),
     createdAt: z.iso.datetime(),

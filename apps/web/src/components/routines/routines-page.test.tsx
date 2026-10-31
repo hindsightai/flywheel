@@ -58,6 +58,8 @@ const routine = (overrides: Partial<Routine> = {}): Routine => ({
   triggers: [trigger()],
   lastRun: run(),
   nextDueAt: "2026-10-23T09:00:00.000Z",
+  late: false,
+  lateSince: null,
   revisionCount: 1,
   createdBy: null,
   createdAt: "2026-10-22T00:00:00.000Z",
@@ -87,6 +89,22 @@ describe("RoutinesPage", () => {
     expect(within(row).getByText(/Wren Ito/)).toBeInTheDocument();
     expect(within(row).getByTestId("routine-last-run")).toHaveTextContent("Made a task");
     expect(within(row).getByText(/Next/)).toBeInTheDocument();
+  });
+
+  /** "Next · 1d" gave no time of day. The row names the day and the time in the zone the schedule keeps. */
+  it("shows the next run as a day and a time in the routine's time zone", async () => {
+    const cron = trigger({ schedule: { kind: "cron", expression: "15 8 * * *", timeZone: "America/Chicago" }, describes: "Every day at 08:15", nextDueAt: "2026-10-30T13:15:00.000Z" });
+    mockFetch(routes([routine({ triggers: [cron], nextDueAt: "2026-10-30T13:15:00.000Z" })]));
+    renderWithProviders(<RoutinesPage />, { company: company() });
+    const row = await screen.findByTestId(`routine-${routineId}`);
+    expect(within(row).getByTestId("routine-next-run")).toHaveTextContent("Fri 08:15 CT");
+  });
+
+  it("shows Late for a routine that missed its time", async () => {
+    mockFetch(routes([routine({ nextDueAt: "2026-10-30T03:02:16.493Z", late: true, lateSince: "2026-10-30T03:02:16.493Z" })]));
+    renderWithProviders(<RoutinesPage />, { company: company() });
+    const row = await screen.findByTestId(`routine-${routineId}`);
+    expect(within(row).getByTestId("routine-next-run")).toHaveTextContent(/^Late$/);
   });
 
   /** A fire that did nothing still has to read as something, or the list says "nothing happened" twice. */

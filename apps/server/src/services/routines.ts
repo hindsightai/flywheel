@@ -33,6 +33,9 @@ export interface RoutineServiceDeps {
   publicBaseUrl?: string | undefined;
 }
 
+/** A trigger due longer ago than this has been missed. The sweep runs each tick, well inside it. */
+const LATE_AFTER_MS = 5 * 60_000;
+
 type RoutineRow = typeof routines.$inferSelect;
 type TriggerRow = typeof routineTriggers.$inferSelect;
 type RunRow = typeof routineRuns.$inferSelect;
@@ -149,6 +152,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     const agentName = new Map(agentRows.map((row) => [row.id, row.name]));
     const projectName = new Map(projectRows.map((row) => [row.id, row.name]));
 
+    const at = now().getTime();
     return rows.map((row) => {
       const mine = triggers.filter((trigger) => trigger.routineId === row.id);
       const lastRunRow = firings.find((entry) => entry.run.routineId === row.id);
@@ -174,6 +178,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         triggers: mine.map(toTrigger),
         lastRun: lastRunRow ? toRun(lastRunRow.run, row.name, taskOf(lastRunRow)) : null,
         nextDueAt: due?.toISOString() ?? null,
+        late: due !== undefined && due.getTime() < at - LATE_AFTER_MS,
+        lateSince: due !== undefined && due.getTime() < at - LATE_AFTER_MS ? due.toISOString() : null,
         // Not floored at one. Revision 1 is written by the transaction that creates the routine, so a zero
         // here would be a real defect, and a `Math.max` would hide exactly the defect worth seeing.
         revisionCount,
