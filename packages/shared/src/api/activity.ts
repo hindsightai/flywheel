@@ -36,8 +36,14 @@ export const AgentActionOnBehalfOf = z
   .meta({ id: "AgentActionOnBehalfOf" });
 export type AgentActionOnBehalfOf = z.infer<typeof AgentActionOnBehalfOf>;
 
-/** The ids of the tasks a run touched or made. */
-export const RunTaskIds = z.object({ taskIds: z.array(Id) }).meta({ id: "RunTaskIds" });
+/** What a run did to a task. `worked` is the run's own task. */
+export const RunTaskTouchKind = z.enum(["worked", "created", "changed", "commented"]).meta({ id: "RunTaskTouchKind" });
+export type RunTaskTouchKind = z.infer<typeof RunTaskTouchKind>;
+
+/** The tasks a run touched or made. Each task is in the list one time, with every kind of touch. */
+export const RunTaskIds = z
+  .object({ taskIds: z.array(Id), touches: z.array(z.object({ taskId: Id, kinds: z.array(RunTaskTouchKind) })) })
+  .meta({ id: "RunTaskIds" });
 export type RunTaskIds = z.infer<typeof RunTaskIds>;
 
 /** A run with no task that one of these started acted for the clock. */

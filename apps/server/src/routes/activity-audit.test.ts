@@ -161,4 +161,26 @@ describe("the timeline", () => {
     const res = await (await ctx.request("GET", `${base()}/runs/${run.id}/tasks`)).json();
     expect(res.taskIds).toEqual([task.id]);
   });
+
+  it("lists every task a run created, changed or commented on, each once with what the run did", async () => {
+    const own = (await createTask(ctx, companyId, { title: "Own", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const changed = (await createTask(ctx, companyId, { title: "Changed" })) as { id: string };
+    const commented = (await createTask(ctx, companyId, { title: "Commented" })) as { id: string };
+    const untouched = (await createTask(ctx, companyId, { title: "Untouched" })) as { id: string };
+    const run = await startRun(ctx, companyId, agent.id, own.id);
+    const headers = boundAgent(agent.apiKey.token, run.id);
+    const made = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Made by the run" }, headers)).json();
+    expect((await ctx.request("PATCH", `${base()}/tasks/${changed.id}`, { title: "Changed, renamed" }, headers)).status).toBe(200);
+    expect((await ctx.request("POST", `${base()}/tasks/${commented.id}/comments`, { body: "A note." }, headers)).status).toBe(201);
+    expect((await ctx.request("POST", `${base()}/tasks/${commented.id}/comments`, { body: "A second note." }, headers)).status).toBe(201);
+    const res = await (await ctx.request("GET", `${base()}/runs/${run.id}/tasks`)).json();
+    expect(res.taskIds).toEqual([own.id, made.id, changed.id, commented.id]);
+    expect(res.taskIds).not.toContain(untouched.id);
+    expect(res.touches).toEqual([
+      { taskId: own.id, kinds: ["worked"] },
+      { taskId: made.id, kinds: ["created"] },
+      { taskId: changed.id, kinds: ["changed"] },
+      { taskId: commented.id, kinds: ["commented"] },
+    ]);
+  });
 });

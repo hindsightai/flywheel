@@ -105,7 +105,7 @@ export function activityRoutes(deps: { activity: ActivityService; audit: AuditSe
 
   app.openapi(runTasksRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json({ taskIds: await deps.audit.tasksForRun(companyId, id) }, 200);
+    return c.json(await deps.audit.tasksForRun(companyId, id), 200);
   });
 
   return app;

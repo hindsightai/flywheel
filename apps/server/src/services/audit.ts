@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { agentActionAudit, agentPermissionChanges, agents, approvals, companyNotes, newId, runs, taskActivity, tasks, users, type Database } from "@hindsight-os/db";
-import { onBehalfOfRun, type AgentAction, type AgentActionOnBehalfOf, type AgentActionResultFilter, type TimelineEntry, type WakeReason } from "@hindsight-os/shared";
+import { onBehalfOfRun, type AgentAction, type AgentActionOnBehalfOf, type AgentActionResultFilter, type RunTaskIds, type RunTaskTouchKind, type TimelineEntry, type WakeReason } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { originOfTask } from "./task-origin";
@@ -237,16 +237,43 @@ export function createAuditService(deps: AuditServiceDeps) {
       return { kind: "note", id, at: row.createdAt.toISOString(), summary: row.body, actorName: null, href: null };
     },
 
-    /** Which tasks a run touched: the other direction of the task's own run list. */
-    async tasksForRun(companyId: string, runId: string): Promise<string[]> {
+    /**
+     * Which tasks a run touched, in this order: its own task, the tasks it created, then the tasks it changed or
+     * commented on. The audit gives the changes and the comments. Only an allowed write that names a task in its
+     * path counts, because a write without one records the run's own task.
+     */
+    async tasksForRun(companyId: string, runId: string): Promise<RunTaskIds> {
       const rows = await db
         .select({ taskId: runs.taskId })
         .from(runs)
         .where(and(eq(runs.companyId, companyId), eq(runs.id, runId)));
       if (rows.length === 0) throw new NotFoundError("Run not found", { runId });
-      const direct = rows.map((row) => row.taskId).filter((id): id is string => id !== null);
-      const created = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.createdByRunId, runId)));
-      return [...new Set([...direct, ...created.map((row) => row.id)])];
+      const touches = new Map<string, RunTaskTouchKind[]>();
+      const add = (taskId: string, kind: RunTaskTouchKind) => {
+        const kinds = touches.get(taskId) ?? [];
+        if (!kinds.includes(kind)) kinds.push(kind);
+        touches.set(taskId, kinds);
+      };
+      for (const row of rows) if (row.taskId) add(row.taskId, "worked");
+      const created = await db
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(and(eq(tasks.companyId, companyId), eq(tasks.createdByRunId, runId)))
+        .orderBy(asc(tasks.createdAt), asc(tasks.id));
+      for (const row of created) add(row.id, "created");
+      const writes = await db
+        .select({ taskId: agentActionAudit.taskId, action: agentActionAudit.action })
+        .from(agentActionAudit)
+        .where(and(eq(agentActionAudit.companyId, companyId), eq(agentActionAudit.runId, runId), eq(agentActionAudit.result, "allowed")))
+        .orderBy(asc(agentActionAudit.createdAt), asc(agentActionAudit.id));
+      for (const write of writes) {
+        if (!write.taskId || !write.action.includes("/tasks/{id}")) continue;
+        add(write.taskId, write.action.endsWith("/comments") ? "commented" : "changed");
+      }
+      // The run's own task is there to work on. A change to it is part of that work.
+      for (const [taskId, kinds] of touches) if (kinds.includes("worked")) touches.set(taskId, ["worked"]);
+      const list = [...touches].map(([taskId, kinds]) => ({ taskId, kinds }));
+      return { taskIds: list.map((touch) => touch.taskId), touches: list };
     },
   };
 }
