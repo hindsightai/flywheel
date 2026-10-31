@@ -1,8 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
+import { AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, MISSION_DOCUMENT, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import { ValidationError } from "../errors";
 import type { AgentApiService } from "../services/agent-api";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
@@ -54,7 +55,7 @@ const CreateTaskBody = z.object({
   projectId: Id.optional(),
   blockedByTaskIds: z.array(Id).max(200).default([]),
 });
-const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().min(1).max(500).optional() });
+const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */
 const HandOverBody = z.object({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional() });
 const ReviewBody = z.object({ summary: z.string().trim().min(1).max(20000) });
@@ -64,7 +65,7 @@ const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
 
 const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, or project not found") } });
-const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary"), 404: errorResponse("Owner not found") } });
+const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the mission with no reason"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary"), 404: errorResponse("Owner not found") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the company made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
 const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for a person: comment and move to in review", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
 const blockRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/block", tags, summary: "The agent cannot continue: one sentence why; the task becomes blocked and shows it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: BlockBody } } } }, responses: { 200: { description: "Blocked", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
@@ -109,7 +110,13 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   });
   app.openapi(upsertDocumentRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    return c.json(await deps.agentApi.upsertDocument(p, c.req.valid("json")), 200);
+    const { summary, ...body } = c.req.valid("json");
+    const reason = summary && summary.length > 0 ? summary : undefined;
+    // Every change of the mission is a revision with its reason, so the person can read why the strategy moved.
+    if (body.ownerKind === "pipeline" && body.key === MISSION_DOCUMENT.key && !reason) {
+      throw new ValidationError("Say why the mission changed.", { fields: [{ path: "summary", message: "required for the mission" }] });
+    }
+    return c.json(await deps.agentApi.upsertDocument(p, { ...body, ...(reason ? { summary: reason } : {}) }), 200);
   });
   app.openapi(handOverRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

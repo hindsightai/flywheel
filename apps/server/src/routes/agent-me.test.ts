@@ -128,3 +128,54 @@ describe("the agent inbox", () => {
 });
 
 
+
+/**
+ * Task 2.3: an agent that changes the mission says why.
+ *
+ * Every change of the mission is a revision with its reason. The person reads the history, so a revision with
+ * no reason is refused. A person may still save the mission with no reason.
+ */
+describe("an agent changes the mission with a reason", () => {
+  async function theFunction() {
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: agent.id } });
+    const run = await startRun(ctx, companyId, agent.id, task.id);
+    const write = (extra: Record<string, unknown>, key = "mission") =>
+      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Mission", body: "# Mission\n\n## Our strategy now\n\nPost twice a day.", ...extra }, boundAgent(agent.apiKey.token, run.id));
+    return { made, write };
+  }
+
+  it("refuses an agent's change of the mission with no summary, or a blank one", async () => {
+    const { write } = await theFunction();
+    for (const extra of [{}, { summary: "   " }]) {
+      const res = await write(extra);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toBe("Say why the mission changed.");
+    }
+  });
+
+  it("takes an agent's change of the mission with a summary, as a new revision", async () => {
+    const { made, write } = await theFunction();
+    const res = await write({ summary: "Two posts a day doubled the views last week." });
+    expect(res.status).toBe(200);
+    const doc = await res.json();
+    expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "Two posts a day doubled the views last week." });
+    expect(doc.ownerId).toBe(made.pipelineId);
+  });
+
+  it("asks no reason of an agent's other documents", async () => {
+    const { write } = await theFunction();
+    expect((await write({}, "release-record")).status).toBe(200);
+  });
+
+  it("lets a person save the mission with no summary", async () => {
+    const { made } = await theFunction();
+    const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
+    const mission = docs.find((doc) => doc.key === "mission")!;
+    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${mission.id}`, { body: "# Mission\n\nMy words." });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    const detail = await ctx.services.documents.get(companyId, mission.id);
+    expect(detail.currentRevision.body).toBe("# Mission\n\nMy words.");
+  });
+});

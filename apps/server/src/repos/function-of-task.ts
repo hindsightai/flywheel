@@ -192,3 +192,13 @@ export async function scopeOfCall(db: Executor, companyId: string, call: { agent
   const all = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId)).orderBy(asc(businessFunctions.id));
   return { functionIds: all.map((row) => row.id), key: "organization", businessFunctionId: null };
 }
+
+/** The pipeline that holds a function's stages and documents. Null when the function has none, or is not this organization's. */
+export async function pipelineOfFunction(db: Executor, companyId: string, functionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ pipelineId: businessFunctions.pipelineId })
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.id, functionId), eq(businessFunctions.companyId, companyId)))
+    .limit(1);
+  return row?.pipelineId ?? null;
+}

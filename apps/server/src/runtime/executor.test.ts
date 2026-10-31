@@ -356,6 +356,46 @@ describe("result contract", () => {
     expect(call!.prompt).toContain(`ownerId ${made.pipelineId}`);
     expect(call!.prompt).toContain("Business history, one minute each.");
   });
+  /**
+   * Task 2.3: the mission leads every run of the function.
+   *
+   * It sits right after the rules, as the team's own text, and the Documents section does not repeat it.
+   */
+  it("the prompt of a function's task carries the mission after the rules, and not again under Documents", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const [linked] = await ctx.db.select({ taskId: caseTaskLinks.taskId }).from(caseTaskLinks).innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId)).where(eq(tasks.companyId, companyId)).limit(1);
+    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
+    const question = open.find((row) => row.asks !== null && (row.asks as { verb: string }).verb === "decide")!;
+    await ctx.services.pipelines.answer(companyId, question.id, CaseAnswer.parse({ note: "Business history, one minute each." }), actor);
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === linked!.taskId);
+    expect(call, "a run on the BEGINS task").toBeDefined();
+    const prompt = call!.prompt;
+    expect(prompt).toContain("## Mission\nThe team's agents own this.");
+    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Mission"));
+    expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Why you were woken"));
+    expect(prompt).toContain("#### Our strategy now");
+    expect(prompt).toContain(`ownerId ${made.pipelineId}, key "mission"`);
+    const documents = prompt.slice(prompt.indexOf("## Documents"), prompt.indexOf("## How to work"));
+    expect(documents).toContain("What the person told the team");
+    expect(documents).not.toContain("(key: mission)");
+    expect(documents).not.toContain("Our strategy now");
+  });
+  it("a check-in of an agent whose team runs one function carries the mission", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const producer = made.agentIds[0]!;
+    await run();
+    // A wake goes to the agent's open task when it has one. With none, the wake is a check-in.
+    await ctx.db.update(tasks).set({ status: "done" }).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeId, producer)));
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${producer}/wakeup`, {});
+    expect(res.status).toBeLessThan(300);
+    await run();
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
+    expect(call, "a check-in of the Producer").toBeDefined();
+    expect(call!.prompt).toContain("## Mission\nThe team's agents own this.");
+  });
   it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
     const asker = await hireAgent(ctx, companyId, { name: "Asker", title: "A", harness: { kind: "fake", config: {} } });
     const t = await createTask(ctx, companyId, { title: "Pick a name", assignee: { kind: "agent", id: asker.id }, status: "todo" });

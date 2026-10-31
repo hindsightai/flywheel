@@ -1,5 +1,5 @@
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, MISSION_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -10,7 +10,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
+import { functionOfTask, pipelineOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
@@ -237,6 +237,15 @@ export function createExecutor(deps: ExecutorDeps) {
     }
   }
 
+  /** The function's mission, read from its pipeline. Null when the function has no pipeline or no mission. */
+  async function missionOfFunction(functionId: string, agentId: string, companyId: string): Promise<{ body: string; pipelineId: string } | null> {
+    const pipelineId = await pipelineOfFunction(db, companyId, functionId);
+    if (!pipelineId) return null;
+    const d = (await listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === MISSION_DOCUMENT.key);
+    const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
+    return d && rev ? { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId } : null;
+  }
+
   async function buildContext(run: RunRow, agent: AgentRow, company: CompanyRow) {
     const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
     const wake = run.wakeId ? await findWake(db, run.wakeId) : null;
@@ -267,6 +276,7 @@ export function createExecutor(deps: ExecutorDeps) {
       else thread.push(entry);
     }
     const documents = [];
+    let mission: { body: string; pipelineId: string } | null = null;
     const fn = task ? await functionOfTask(db, run.companyId, task.id) : null;
     if (task) {
       // The task's own documents, then the function's. The function's answers document is the one that
@@ -276,7 +286,11 @@ export function createExecutor(deps: ExecutorDeps) {
       for (const [kind, id] of owners) {
         for (const d of await listDocumentsByOwner(db, run.companyId, kind, id)) {
           const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
-          if (rev) documents.push({ key: d.key, title: d.title, body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId) });
+          if (!rev) continue;
+          const body = deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId);
+          // The function's mission has its own section, right after the rules. Documents does not repeat it.
+          if (kind === "pipeline" && d.key === MISSION_DOCUMENT.key) mission = { body, pipelineId: id };
+          else documents.push({ key: d.key, title: d.title, body });
         }
       }
     }
@@ -321,6 +335,8 @@ export function createExecutor(deps: ExecutorDeps) {
     // A check-in has no task, so its scope comes from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
     const rules = (await listActiveRules(db, run.companyId, scope.functionIds)).map((rule) => rule.text);
+    // A check-in has no task. When the agent's team runs one function, the run still reads that function's mission.
+    if (!task && scope.businessFunctionId) mission = await missionOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
     const built = buildRunPrompt({
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
@@ -345,6 +361,7 @@ export function createExecutor(deps: ExecutorDeps) {
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, caseId: fn.caseId, caseIdentifier: fn.caseIdentifier, deliverables: fn.deliverables, counts: fn.counts } : null,
       skills,
       rules,
+      mission,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
