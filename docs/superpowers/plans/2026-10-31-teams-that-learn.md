@@ -54,7 +54,8 @@ the web (`apps/web`). Zod in `packages/shared`. Agent tools in `packages/agent-m
 
 ## The words
 
-Use these words and no others on screens, in prompts and in skills.
+Use these words on screens, in prompts and in skills. Also keep catalog, solution, team, business function, fact, KPI
+and commitment, as section 2 of the UX spec defines them.
 
 | Word | Means |
 | --- | --- |

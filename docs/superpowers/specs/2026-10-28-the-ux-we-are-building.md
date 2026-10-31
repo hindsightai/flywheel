@@ -53,7 +53,7 @@ US spelling. Write **catalog**, never catalogue. The existing file
 | **Waiting on you** | A task that needs the person to *approve* or to *answer*. |
 | **Memory, what the team learned** | What happened, and the mental models Hindsight builds from it. |
 
-The catalog and the numbers use these words too:
+The catalog and the numbers use these words too. The person decided on 2026-10-31 to keep them:
 
 | Word | Means |
 | --- | --- |

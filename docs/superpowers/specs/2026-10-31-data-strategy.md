@@ -211,7 +211,8 @@ There is no catalog entry for this today. With the five things, it needs no spec
 
 ## 7. Decisions for the person
 
-1. The five things in section 2, and no other words on the screens.
+1. The five things in section 2. The screens also keep catalog, team, business function and KPI. The person
+   decided this on 2026-10-31.
 2. The agents own the mission and their charters, with revisions the person can restore.
 3. Rules belong only to the person, and the server enforces them where it can. Rules replace stops.
 4. Cases merge into tasks. The six kinds of request merge into a task waiting on a person.
