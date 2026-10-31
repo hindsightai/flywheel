@@ -204,7 +204,7 @@ describe("TaskBoardPage", () => {
   it("groups the cards by agent on request, with a lane for nobody", async () => {
     render({ cases: [open({ tasks: [blockedLink] }), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video" })] });
     expect(await screen.findByText("Script for the LEGO video")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Group by agent" }));
+    await userEvent.click(screen.getByRole("button", { name: "By agent" }));
     const columns = screen.getAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Casey Morgan", "Nobody"]);
     expect(within(screen.getByRole("region", { name: "Casey Morgan" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
@@ -239,5 +239,50 @@ describe("TaskBoardPage", () => {
     render({ runs: [routineRun({ createdAt: "2026-10-20T09:00:00.000Z" })] });
     expect(await screen.findByText("No routine has run today.")).toBeInTheDocument();
     expect(screen.queryByText("Daily start")).toBeNull();
+  });
+
+  it("counts the chosen function's cards under the chip in the heading", async () => {
+    render({
+      cases: [
+        open({ stageId: stageIds.working, asks: { verb: "decide", options: [{ key: "yes", label: "Yes", detail: "" }] } }),
+        open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working, title: "Script for the LEGO video", asks: { verb: "do", instruction: "x", confirmLabel: "y" } }),
+        open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: stageIds.working, title: "Notes for the Ford video" }),
+      ],
+    });
+    expect(await screen.findByRole("heading", { level: 2, name: "3 work items are on the board" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Waiting on you/ }));
+    expect(screen.getByRole("heading", { level: 2, name: "2 wait on you" })).toBeInTheDocument();
+  });
+
+  it("names the grouping it shows, with the current one pressed", async () => {
+    render({ cases: [open({ stageId: stageIds.working })] });
+    const byLane = await screen.findByRole("button", { name: "By lane" });
+    const byAgent = screen.getByRole("button", { name: "By agent" });
+    expect(byLane).toHaveAttribute("aria-pressed", "true");
+    expect(byAgent).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(byAgent);
+    expect(byLane).toHaveAttribute("aria-pressed", "false");
+    expect(byAgent).toHaveAttribute("aria-pressed", "true");
+  });
+
+  /** The summary is what the agent wrote, in Markdown. Rendered as plain text, its list dashes ran inline. */
+  it("renders a routine's summary as Markdown, clamped, with a link that opens the run's task", async () => {
+    const summary = "The record shows:\n\n- 3 published cards.\n- 2 cards wait on you.";
+    render({ runs: [routineRun({ createdAt: new Date().toISOString(), taskIdentifier: "MEMORY-12", taskStatus: "done", summary })] });
+    const runs = await screen.findByTestId("routine-runs");
+    // Jest replaces react-markdown with plain text, so the test reads the clamped box that holds the Markdown.
+    const said = within(runs).getByTestId("routine-summary");
+    expect(said).toHaveClass("line-clamp-3");
+    expect(within(said).getByTestId("markdown")).toHaveTextContent("- 3 published cards.");
+    expect(within(runs).getByRole("link", { name: "Open" })).toHaveAttribute("href", `/c/${company().slug}/tasks/MEMORY-12`);
+  });
+
+  it("opens a deliverable on its review page and any other card on its work item, and says so", async () => {
+    const card = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working, status: "open", resolvedAt: null, tasks: [] });
+    render({ cases: [open({ stageId: stageIds.working }), card] });
+    const links = await screen.findAllByTestId("board-card").then((cards) => cards.map((one) => within(one).getByRole("link").getAttribute("href")));
+    expect(links).toContain(`/c/${company().slug}/review/${card.id}`);
+    expect(links).toContain(`/c/${company().slug}/cases/${workProduct().id}`);
+    expect(screen.getByText("A deliverable opens its review page. Any other card opens its work item.")).toBeInTheDocument();
   });
 });

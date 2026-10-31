@@ -13,11 +13,13 @@ import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useSolution } from "@/lib/api/solutions";
 import { formatTime } from "@/lib/format";
 import { isDeliverable, isReviewable, useTeamWork, type TypeIndex } from "@/lib/team-work";
+import { reviewsItsOutput } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { Markdown } from "@/components/markdown";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { boardLanes, cardOf, foldVersions, identityFields, type BoardCard, type BoardLane } from "./board-lanes";
@@ -92,21 +94,6 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
     <PageContainer>
       <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: team.boardCount })}</h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">{t("byStage")}</p>
-        </div>
-        <button
-          type="button"
-          aria-pressed={grouped}
-          onClick={() => setGrouped((current) => !current)}
-          className={cn("rounded-md border px-3 py-1.5 text-[12.5px] font-medium transition-colors", grouped ? "border-foreground bg-foreground text-background" : "border-border text-foreground hover:bg-muted")}
-        >
-          {t("groupByAgent")}
-        </button>
-      </header>
-
       {withBoard.length > 1 ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByFunction")}>
           {withBoard.map((fn) => (
@@ -125,6 +112,8 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
         <EmptyState icon={Columns3} title={t("noStages")} description={t("noStagesDetail")} />
       ) : (
         <Board
+          key={chosen.id}
+          onGroup={setGrouped}
           company={{ id: company.id, slug: company.slug }}
           fn={chosen}
           stages={pipeline?.stages ?? []}
@@ -138,7 +127,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
         />
       )}
 
-      <RoutineWork companyId={company.id} functionIds={new Set(team.functions.map((fn) => fn.id))} />
+      <RoutineWork company={{ id: company.id, slug: company.slug }} functionIds={new Set(team.functions.map((fn) => fn.id))} />
     </PageContainer>
   );
 }
@@ -172,6 +161,7 @@ function Board({
   filter,
   onFilter,
   grouped,
+  onGroup,
 }: {
   company: { id: string; slug: string };
   fn: BusinessFunction;
@@ -184,6 +174,7 @@ function Board({
   filter: BoardFilter;
   onFilter: (next: BoardFilter) => void;
   grouped: boolean;
+  onGroup: (next: boolean) => void;
 }) {
   const t = useTranslations("taskBoard");
   const label = useActorLabel(company.id);
@@ -248,15 +239,40 @@ function Board({
 
   return (
     <div className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          {/* The heading counts the chosen function's cards under the chip the person pressed. */}
+          <h2 className="text-[20px] font-semibold text-foreground">{t(`heading.${filter}`, { count: shown.length })}</h2>
+          <p className="mt-1 text-[13px] text-muted-foreground">{reviewsItsOutput(fn) ? t("opensReview") : t("opensWorkItem")}</p>
+        </div>
+        <div className="flex rounded-md border border-border p-0.5" role="group" aria-label={t("grouping")}>
+          {([false, true] as const).map((byAgent) => (
+            <button
+              key={String(byAgent)}
+              type="button"
+              aria-pressed={grouped === byAgent}
+              onClick={() => onGroup(byAgent)}
+              className={cn("rounded px-3 py-1 text-[12.5px] font-medium transition-colors", grouped === byAgent ? "bg-foreground text-background" : "text-foreground hover:bg-muted")}
+            >
+              {byAgent ? t("byAgent") : t("byLane")}
+            </button>
+          ))}
+        </div>
+      </header>
+
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByState")}>
         {FILTERS.map((key) => (
           <Chip key={key} active={filter === key} onClick={() => onFilter(key)} label={t(`filter.${key}`)} count={cards.filter((card) => passes(card, key, types)).length} />
         ))}
       </div>
 
-      {/* Six stages do not fit a laptop at a readable width, so the columns scroll sideways and the page does not. The fade says so. */}
+      {/*
+       * Six stages do not fit a laptop at a readable width, so the columns scroll sideways and the page does not.
+       * The box is no taller than the window, so its scroll bar stays in sight. The lane headers stick to its top.
+       * A fade on each side says there is more. `px-px` keeps the first column's border inside the box.
+       */}
       <div className="relative">
-        <div className="-mx-6 overflow-x-auto px-6 pb-2 scroll-pl-6" data-testid="task-board">
+        <div className="max-h-[calc(100vh-12rem)] overflow-auto px-px pb-2" data-testid="task-board">
           <div className="flex min-w-max items-start gap-3">
             {lanes.map((lane) => (
               <Column
@@ -291,7 +307,8 @@ function Board({
             ))}
           </div>
         </div>
-        <div aria-hidden className="pointer-events-none absolute inset-y-0 -right-6 w-10 bg-gradient-to-l from-background to-transparent" />
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-background to-transparent" />
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent" />
       </div>
     </div>
   );
@@ -339,7 +356,7 @@ function Column({
         over && "ring-1 ring-primary/40",
       )}
     >
-      <div className="flex items-center gap-2 border-b border-border/60 pb-2.5">
+      <div className="sticky top-0 z-10 -mx-3 -mt-3 flex items-center gap-2 rounded-t-lg border-b border-border/60 bg-card px-3 pb-2.5 pt-3">
         <span className={cn("size-1.5 shrink-0 rounded-full", DOT[lane.tone])} aria-hidden />
         <h3 id={headingId} className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           {name}
@@ -371,7 +388,7 @@ function WorkCard({
   const t = useTranslations("taskBoard");
   const label = useActorLabel(company.id);
   const { item } = card;
-  // Work a person looks at opens in the review screen. Everything else opens on its own work item.
+  // A deliverable a person looks at opens in the review screen. Every other card opens its own work item. The subtitle says which.
   const href = isReviewable(item, types, fn) ? reviewHref(company.slug, item.id) : `/c/${company.slug}/cases/${item.id}`;
   const agentName = card.agentId ? label({ kind: "agent", id: card.agentId }) : null;
 
@@ -428,7 +445,8 @@ const startOfToday = (now: number): number => new Date(new Date(now).setHours(0,
  * A stage with nothing in it is read with this list: a routine that skipped is why no work started. Every run
  * says what it did, so a skip reads as a skip rather than as silence.
  */
-function RoutineWork({ companyId, functionIds }: { companyId: string; functionIds: ReadonlySet<string> }) {
+function RoutineWork({ company, functionIds }: { company: { id: string; slug: string }; functionIds: ReadonlySet<string> }) {
+  const companyId = company.id;
   const t = useTranslations("taskBoard");
   const ts = useTranslations("tasks.status");
   const routines = useRoutines(companyId);
@@ -452,8 +470,20 @@ function RoutineWork({ companyId, functionIds }: { companyId: string; functionId
             return (
               <li key={run.id} className="flex flex-wrap items-center gap-3 py-3">
                 <div className="min-w-[200px] flex-1">
-                  <div className="text-[13px] font-medium text-foreground">{run.routineName}</div>
-                  {said ? <p className="mt-0.5 text-[12px] text-muted-foreground">{said}</p> : null}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-medium text-foreground">{run.routineName}</span>
+                    {run.taskIdentifier ? (
+                      <Link href={`/c/${company.slug}/tasks/${run.taskIdentifier}`} className="text-[12px] font-medium text-primary hover:underline">
+                        {t("openRun")}
+                      </Link>
+                    ) : null}
+                  </div>
+                  {/* The agent writes Markdown. Three lines here; the task holds the rest. Markdown renders blocks, which `line-clamp` does not clamp, so the height does. */}
+                  {said ? (
+                    <div data-testid="routine-summary" className="mt-0.5 line-clamp-3 max-h-[51px] overflow-hidden">
+                      <Markdown className="gap-1 text-[12px] leading-[17px] text-muted-foreground">{said}</Markdown>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="shrink-0 text-right">
                   <div className="text-[12px] font-medium tabular-nums text-foreground">{formatTime(run.createdAt)}</div>

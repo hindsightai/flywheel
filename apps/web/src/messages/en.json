@@ -3720,8 +3720,15 @@
   },
   "taskBoard": {
     "title": "Task Board",
-    "heading": "{count, plural, =0 {Nothing is open} one {1 work item is open} other {# work items are open}}",
-    "byStage": "Every open work item, in the stage it sits in. A card opens the work item.",
+    "heading": {
+      "all": "{count, plural, =0 {Nothing is on the board} one {1 work item is on the board} other {# work items are on the board}}",
+      "waiting": "{count, plural, =0 {Nothing waits on you} one {1 waits on you} other {# wait on you}}",
+      "deliverables": "{count, plural, =0 {No deliverable is on the board} one {1 deliverable} other {# deliverables}}",
+      "products": "{count, plural, =0 {No work product is on the board} one {1 work product} other {# work products}}",
+      "blocked": "{count, plural, =0 {Nothing is blocked} one {1 is blocked} other {# are blocked}}"
+    },
+    "opensReview": "A deliverable opens its review page. Any other card opens its work item.",
+    "opensWorkItem": "A card opens its work item.",
     "filterByFunction": "Filter by business function",
     "filterByState": "Filter the board",
     "filter": {
@@ -3746,7 +3753,9 @@
       "changing": "Being changed",
       "published": "Published"
     },
-    "groupByAgent": "Group by agent",
+    "grouping": "Group the cards",
+    "byLane": "By lane",
+    "byAgent": "By agent",
     "nobody": "Nobody",
     "emptyColumn": "Empty.",
     "versions": "{count, plural, one {1 version} other {# versions}}",
@@ -3756,6 +3765,7 @@
     "noStagesDetail": "A function draws its stages when it starts. Open the team dashboard to see what it waits on.",
     "routineWork": "Routine work today",
     "noRuns": "No routine has run today.",
+    "openRun": "Open",
     "outcome": {
       "materialised": "Done",
       "skipped": "Skipped",
