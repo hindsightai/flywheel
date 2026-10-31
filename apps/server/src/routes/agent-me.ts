@@ -1,9 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, MISSION_DOCUMENT, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
+import { AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, MISSION_DOCUMENT, MISSION_MAX_CHARS, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import { ValidationError } from "../errors";
+import { ForbiddenError, ValidationError } from "../errors";
+import { leadOfPipeline } from "../repos/function-of-task";
 import type { AgentApiService } from "../services/agent-api";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
@@ -65,7 +66,7 @@ const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
 
 const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, or project not found") } });
-const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the mission with no reason"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary"), 404: errorResponse("Owner not found") } });
+const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the mission with no reason, or one too long"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, or the mission and not the team lead"), 404: errorResponse("Owner not found") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the company made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
 const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for a person: comment and move to in review", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
 const blockRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/block", tags, summary: "The agent cannot continue: one sentence why; the task becomes blocked and shows it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: BlockBody } } } }, responses: { 200: { description: "Blocked", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
@@ -112,9 +113,16 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     const { summary, ...body } = c.req.valid("json");
     const reason = summary && summary.length > 0 ? summary : undefined;
-    // Every change of the mission is a revision with its reason, so the person can read why the strategy moved.
-    if (body.ownerKind === "pipeline" && body.key === MISSION_DOCUMENT.key && !reason) {
-      throw new ValidationError("Say why the mission changed.", { fields: [{ path: "summary", message: "required for the mission" }] });
+    if (body.ownerKind === "pipeline" && body.key === MISSION_DOCUMENT.key) {
+      // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
+      const lead = body.ownerId ? await leadOfPipeline(deps.db, p.companyId, body.ownerId) : null;
+      if (lead !== p.agentId) throw new ForbiddenError("Only the team lead changes the mission. Tell the lead what should change.", { code: "forbidden" });
+      // The prompt shows at most this much of it, so a longer one would be cut on every run.
+      if (body.body.length > MISSION_MAX_CHARS) {
+        throw new ValidationError("The mission is too long. Keep it under 20,000 characters.", { fields: [{ path: "body", message: `at most ${MISSION_MAX_CHARS} characters` }] });
+      }
+      // Every change of the mission is a revision with its reason, so the person can read why the strategy moved.
+      if (!reason) throw new ValidationError("Say why the mission changed.", { fields: [{ path: "summary", message: "required for the mission" }] });
     }
     return c.json(await deps.agentApi.upsertDocument(p, { ...body, ...(reason ? { summary: reason } : {}) }), 200);
   });

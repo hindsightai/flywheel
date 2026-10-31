@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, caseTaskLinks, cases, tasks } from "@hindsight-os/db";
+import { agentApiKeys, caseTaskLinks, cases, tasks, teams } from "@hindsight-os/db";
 import { CaseAnswer, isNeedsYou } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -371,12 +371,21 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === linked!.taskId);
     expect(call, "a run on the BEGINS task").toBeDefined();
-    const prompt = call!.prompt;
+    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
+    const byLead = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID === team!.leadAgentId && c.env.HOS_TASK_ID);
+    const byOther = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID !== team!.leadAgentId && c.env.HOS_TASK_ID);
+    expect(byLead, "a run of the lead").toBeDefined();
+    expect(byOther, "a run of another agent").toBeDefined();
+    // Only the lead writes the mission. Every other agent tells the lead.
+    expect(byLead!.prompt).toContain(`ownerId ${made.pipelineId}, key "mission"`);
+    expect(byOther!.prompt).toContain("## Mission\nThe team's agents own this.");
+    expect(byOther!.prompt).toContain("Tell the team lead what should change.");
+    expect(byOther!.prompt).not.toContain(`ownerId ${made.pipelineId}, key "mission"`);
+    const prompt = byLead!.prompt;
     expect(prompt).toContain("## Mission\nThe team's agents own this.");
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Mission"));
     expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Why you were woken"));
     expect(prompt).toContain("#### Our strategy now");
-    expect(prompt).toContain(`ownerId ${made.pipelineId}, key "mission"`);
     const documents = prompt.slice(prompt.indexOf("## Documents"), prompt.indexOf("## How to work"));
     expect(documents).toContain("What the person told the team");
     expect(documents).not.toContain("(key: mission)");

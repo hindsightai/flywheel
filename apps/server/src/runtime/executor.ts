@@ -10,7 +10,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, pipelineOfFunction, scopeOfCall } from "../repos/function-of-task";
+import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
@@ -238,12 +238,13 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   /** The function's mission, read from its pipeline. Null when the function has no pipeline or no mission. */
-  async function missionOfFunction(functionId: string, agentId: string, companyId: string): Promise<{ body: string; pipelineId: string } | null> {
+  async function missionOfFunction(functionId: string, agentId: string, companyId: string): Promise<{ body: string; pipelineId: string; byLead: boolean } | null> {
     const pipelineId = await pipelineOfFunction(db, companyId, functionId);
     if (!pipelineId) return null;
     const d = (await listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === MISSION_DOCUMENT.key);
     const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
-    return d && rev ? { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId } : null;
+    if (!d || !rev) return null;
+    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId };
   }
 
   async function buildContext(run: RunRow, agent: AgentRow, company: CompanyRow) {
@@ -276,7 +277,7 @@ export function createExecutor(deps: ExecutorDeps) {
       else thread.push(entry);
     }
     const documents = [];
-    let mission: { body: string; pipelineId: string } | null = null;
+    let mission: { body: string; pipelineId: string; byLead: boolean } | null = null;
     const fn = task ? await functionOfTask(db, run.companyId, task.id) : null;
     if (task) {
       // The task's own documents, then the function's. The function's answers document is the one that
@@ -289,7 +290,7 @@ export function createExecutor(deps: ExecutorDeps) {
           if (!rev) continue;
           const body = deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId);
           // The function's mission has its own section, right after the rules. Documents does not repeat it.
-          if (kind === "pipeline" && d.key === MISSION_DOCUMENT.key) mission = { body, pipelineId: id };
+          if (kind === "pipeline" && d.key === MISSION_DOCUMENT.key) mission = { body, pipelineId: id, byLead: (await leadOfPipeline(db, run.companyId, id)) === run.agentId };
           else documents.push({ key: d.key, title: d.title, body });
         }
       }
@@ -336,6 +337,8 @@ export function createExecutor(deps: ExecutorDeps) {
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
     const rules = (await listActiveRules(db, run.companyId, scope.functionIds)).map((rule) => rule.text);
     // A check-in has no task. When the agent's team runs one function, the run still reads that function's mission.
+    // Each install makes one team for one function. A team that runs two or more functions gets no mission on a
+    // check-in, because the server cannot choose one.
     if (!task && scope.businessFunctionId) mission = await missionOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
     const built = buildRunPrompt({
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },

@@ -212,7 +212,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Makes the video end to end: script to voices, images, animation and the render.",
       charter: [
-        "You are a Editor of the {{team_name}} team. You make the video.",
+        "You are an Editor of the {{team_name}} team. You make the video.",
         "",
         "You take the approved script and hand over a finished cut: narration, images, motion and the render, at the",
         "resolution the channel publishes at. You check the file before you hand it over. A cut with a silent",

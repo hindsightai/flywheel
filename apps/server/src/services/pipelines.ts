@@ -554,7 +554,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    *
    * So each routine that would already have fired today is made due now, and the sweep picks it up on its next
    * tick. The window is the last 24 hours, which is what takes the daily routines and leaves the weekly ones
-   * alone: a weekly direction review on the day the channel is built reviews nothing.
+   * alone: a weekly review on the day the channel is built reviews nothing.
    *
    * It only ever moves a time backwards. A routine already due stays due, and the sweep's own advance is
    * untouched, so nothing here can push a schedule later or fire it twice.

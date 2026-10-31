@@ -112,7 +112,7 @@ const definition: SolutionInput = {
       "The Checker checks that a test measures what it says before live traffic sees it.",
       "The team keeps the arm that wins.",
       "The Analyst picks the next test from where visitors leave.",
-      "The test record holds every closed test, also the tests that changed nothing.",
+      "The test record holds every closed test. This includes the tests that changed nothing.",
     ],
   ),
   roles: [

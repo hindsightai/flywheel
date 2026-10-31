@@ -164,7 +164,7 @@ Eight, seven of them running. Cron plus timezone, which Hindsight already stores
 | --- | --- | --- | --- |
 | Daily shorts start | `15 8 * * *` | Producer | runs `plan-day`, posts the plan, starts today's videos at the cadence and the cap |
 | Daily report | `40 6 * * *` | Producer | reads Studio and the pipeline, posts the report |
-| Weekly direction | `40 14 * * 0` | Producer | scores the week, updates the mission, plans next week 70% exploit 30% explore |
+| Weekly review | `40 14 * * 0` | Producer | scores the week, updates the mission, plans next week 70% exploit 30% explore |
 | Topic backlog | `0 5 * * 1,3,5` | Researcher | writes the ranked topic list with demand evidence |
 | Channel scouting | `20 11 * * 1,4` | Researcher | records what is winning on six comparable channels |
 | Studio reading | `0 7,19 * * *` | Publisher | reads the lifetime numbers and records them |

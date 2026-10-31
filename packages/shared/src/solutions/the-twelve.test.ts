@@ -375,6 +375,10 @@ describe("the words an agent reads", () => {
     expect(JSON.stringify(SOLUTIONS[key])).not.toMatch(/\bBoss\b/);
   });
 
+  it.each(Object.keys(SOLUTIONS))("%s never writes \"a\" before a role that starts with a vowel", (key) => {
+    for (const role of SOLUTIONS[key]!.roles) expect(role.charter, `${key}/${role.key}`).not.toMatch(/\b[Aa] [AEIOU][a-z]/);
+  });
+
   it("the working rules never say Boss", () => {
     expect(HOW_YOU_WORK).not.toMatch(/\bBoss\b/);
   });

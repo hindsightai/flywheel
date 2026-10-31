@@ -379,6 +379,9 @@ export const MISSION_HEADINGS = ["What we are trying to achieve", "Our strategy 
 /** The key and the title of the function document that holds the mission. */
 export const MISSION_DOCUMENT = { key: "mission", title: "Mission" } as const;
 
+/** The longest mission an agent may write. The prompt shows at most this much of one. */
+export const MISSION_MAX_CHARS = 20_000;
+
 /**
  * A starting mission, from the two sections an entry writes.
  *

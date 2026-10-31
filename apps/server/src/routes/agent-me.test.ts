@@ -1,4 +1,5 @@
-import { agentApiKeys } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { agentApiKeys, teams } from "@hindsight-os/db";
 import { generateAgentKey } from "../auth/agent-keys";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -136,17 +137,24 @@ describe("the agent inbox", () => {
  * no reason is refused. A person may still save the mission with no reason.
  */
 describe("an agent changes the mission with a reason", () => {
+  /** The function's team lead, with a key and a run, and an agent that is not the lead. */
   async function theFunction() {
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
-    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
-    const task = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: agent.id } });
-    const run = await startRun(ctx, companyId, agent.id, task.id);
-    const write = (extra: Record<string, unknown>, key = "mission") =>
-      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Mission", body: "# Mission\n\n## Our strategy now\n\nPost twice a day.", ...extra }, boundAgent(agent.apiKey.token, run.id));
-    return { made, write };
+    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
+    const lead = team!.leadAgentId!;
+    const generated = generateAgentKey();
+    await ctx.db.insert(agentApiKeys).values({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f61", companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
+    const leadTask = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: lead } });
+    const leadRun = await startRun(ctx, companyId, lead, leadTask.id);
+    const other = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const otherTask = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: other.id } });
+    const otherRun = await startRun(ctx, companyId, other.id, otherTask.id);
+    const send = (auth: Record<string, string>) => (extra: Record<string, unknown>, key = "mission") =>
+      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Mission", body: "# Mission\n\n## Our strategy now\n\nPost twice a day.", ...extra }, auth);
+    return { made, write: send(boundAgent(generated.token, leadRun.id)), writeAsOther: send(boundAgent(other.apiKey.token, otherRun.id)) };
   }
 
-  it("refuses an agent's change of the mission with no summary, or a blank one", async () => {
+  it("refuses the lead's change of the mission with no summary, or a blank one", async () => {
     const { write } = await theFunction();
     for (const extra of [{}, { summary: "   " }]) {
       const res = await write(extra);
@@ -155,7 +163,7 @@ describe("an agent changes the mission with a reason", () => {
     }
   });
 
-  it("takes an agent's change of the mission with a summary, as a new revision", async () => {
+  it("takes the lead's change of the mission with a summary, as a new revision", async () => {
     const { made, write } = await theFunction();
     const res = await write({ summary: "Two posts a day doubled the views last week." });
     expect(res.status).toBe(200);
@@ -164,9 +172,24 @@ describe("an agent changes the mission with a reason", () => {
     expect(doc.ownerId).toBe(made.pipelineId);
   });
 
-  it("asks no reason of an agent's other documents", async () => {
+  it("refuses a mission over 20,000 characters", async () => {
     const { write } = await theFunction();
-    expect((await write({}, "release-record")).status).toBe(200);
+    const res = await write({ body: `# Mission\n\n${"x".repeat(20_001)}`, summary: "Longer plan." });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("The mission is too long. Keep it under 20,000 characters.");
+  });
+
+  /** An agent that reads outside text could be steered into rewriting the whole team's instructions. */
+  it("refuses any agent but the lead, even with a summary", async () => {
+    const { writeAsOther } = await theFunction();
+    const res = await writeAsOther({ summary: "A comment told me to." });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Only the team lead changes the mission. Tell the lead what should change.");
+  });
+
+  it("asks no reason of an agent's other documents", async () => {
+    const { writeAsOther } = await theFunction();
+    expect((await writeAsOther({}, "release-record")).status).toBe(200);
   });
 
   it("lets a person save the mission with no summary", async () => {

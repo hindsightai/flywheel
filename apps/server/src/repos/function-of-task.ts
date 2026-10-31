@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, caseTaskLinks, cases, deliverableTypes, kpis, measures, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, caseTaskLinks, cases, deliverableTypes, kpis, measures, routineRuns, routines, tasks, teams, type Executor } from "@hindsight-os/db";
 import { findSolution, type MeasureUnit } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
@@ -201,4 +201,15 @@ export async function pipelineOfFunction(db: Executor, companyId: string, functi
     .where(and(eq(businessFunctions.id, functionId), eq(businessFunctions.companyId, companyId)))
     .limit(1);
   return row?.pipelineId ?? null;
+}
+
+/** The lead agent of the team that owns the function whose pipeline this is. Null when there is none. */
+export async function leadOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ leadAgentId: teams.leadAgentId })
+    .from(businessFunctions)
+    .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
+    .where(and(eq(businessFunctions.pipelineId, pipelineId), eq(businessFunctions.companyId, companyId)))
+    .limit(1);
+  return row?.leadAgentId ?? null;
 }
