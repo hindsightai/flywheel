@@ -21,6 +21,12 @@ export interface NewRule {
   status: RuleStatus;
 }
 
+/** Two settings are the same when each of their keys holds the same value. No setting and an empty one are the same. */
+function sameSetting(a: RuleSetting | null, b: RuleSetting | null): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]) as Set<keyof RuleSetting>;
+  return [...keys].every((key) => a?.[key] === b?.[key]);
+}
+
 /** A blank reason is no reason. */
 const reasonOf = (reason: string | null | undefined): string | null => (reason?.trim() ? reason.trim() : null);
 
@@ -70,7 +76,7 @@ export function createRuleService(deps: RuleServiceDeps) {
    * Replace the current row of a rule with a new row, on the caller's transaction.
    *
    * A row that a later row replaced is refused with 409, and so is a dropped rule. The trust count moves to the
-   * new row when the act stays the same. A new act starts its count at zero.
+   * new row when the act stays the same. A new act starts its count at zero, and so does a drop.
    */
   async function replaceWithin(
     tx: Executor,
@@ -78,6 +84,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     id: string,
     actor: Actor,
     next: (old: repo.RuleRow) => Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status">,
+    trust: "carry" | "reset" = "carry",
   ): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
     if (old.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
@@ -85,16 +92,16 @@ export function createRuleService(deps: RuleServiceDeps) {
     const values = next(old);
     const now = new Date();
     // The guard on `retired_at` makes a second change of the same row fail here, and not split the history.
-    if (!(await repo.retireRule(tx, old.id, now))) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
-    const sameAct = values.act === old.act;
+    if (!(await repo.retireRule(tx, companyId, old.id, now))) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
+    const carry = trust === "carry" && values.act === old.act;
     const row = await repo.insertRule(tx, {
       id: newId(),
       companyId,
       businessFunctionId: old.businessFunctionId,
       ...values,
-      cleanInARow: sameAct ? old.cleanInARow : 0,
-      changesAsked: sameAct ? old.changesAsked : 0,
-      lastOfferedAt: sameAct ? old.lastOfferedAt : null,
+      cleanInARow: carry ? old.cleanInARow : 0,
+      changesAsked: carry ? old.changesAsked : 0,
+      lastOfferedAt: carry ? old.lastOfferedAt : null,
       replacesRuleId: old.id,
       createdByKind: actor.kind,
       createdById: actor.id,
@@ -103,19 +110,19 @@ export function createRuleService(deps: RuleServiceDeps) {
   }
 
   async function changeWithin(tx: Executor, companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
-    return replaceWithin(tx, companyId, id, actor, (old) => ({
-      text: change.text ?? old.text,
-      reason: reasonOf(change.reason),
-      act: change.act === undefined ? old.act : change.act,
-      setting: change.setting === undefined ? old.setting : change.setting,
+    return replaceWithin(tx, companyId, id, actor, (old) => {
+      const text = change.text ?? old.text;
+      const act = change.act === undefined ? old.act : change.act;
+      const setting = change.setting === undefined ? old.setting : change.setting;
+      // A change that changes nothing would write a row, and on a proposal it would accept it without a word.
+      if (text === old.text && act === old.act && sameSetting(setting, old.setting)) throw new ValidationError("Change at least one part of the rule.", { ruleId: id });
       // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
-      source: "person",
-      status: "active",
-    }));
+      return { text, reason: reasonOf(change.reason), act, setting, source: "person", status: "active" };
+    });
   }
 
   async function dropWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
-    return replaceWithin(tx, companyId, id, actor, (old) => ({ text: old.text, reason: reasonOf(reason), act: old.act, setting: old.setting, source: old.source, status: "dropped" }));
+    return replaceWithin(tx, companyId, id, actor, (old) => ({ text: old.text, reason: reasonOf(reason), act: old.act, setting: old.setting, source: old.source, status: "dropped" }), "reset");
   }
 
   async function acceptWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
@@ -166,7 +173,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     /** An agent proposes a rule. It waits for a person to accept it or drop it. */
     propose(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
       const reason = reasonOf(body.reason);
-      if (!reason) throw new ValidationError("Say why you propose this rule", { field: "reason" });
+      if (!reason) throw new ValidationError("Say why you propose this rule.", { field: "reason" });
       return db.transaction(async (tx) => {
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
         const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason, act: body.act ?? null, setting: body.setting ?? null, source: "proposed", status: "proposed" }, actor);

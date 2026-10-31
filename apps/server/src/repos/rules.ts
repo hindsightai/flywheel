@@ -69,11 +69,11 @@ export async function listCurrentRules(db: Executor, companyId: string, business
 }
 
 /** Set `retiredAt` on the current row. Null when a later row already replaced it. */
-export async function retireRule(db: Executor, id: string, at: Date): Promise<RuleRow | null> {
+export async function retireRule(db: Executor, companyId: string, id: string, at: Date): Promise<RuleRow | null> {
   const [row] = await db
     .update(rules)
     .set({ retiredAt: at, updatedAt: at })
-    .where(and(eq(rules.id, id), isNull(rules.retiredAt)))
+    .where(and(eq(rules.companyId, companyId), eq(rules.id, id), isNull(rules.retiredAt)))
     .returning();
   return row ?? null;
 }

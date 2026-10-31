@@ -87,7 +87,10 @@ export type RuleChange = z.infer<typeof RuleChange>;
  *
  * The reason is required. The server checks it, so a missing or blank reason gets one plain sentence back.
  */
-export const RuleProposal = RuleCreate.meta({ id: "RuleProposal" });
+export const RuleProposal = RuleCreate.meta({
+  id: "RuleProposal",
+  description: "An agent proposes a rule. The server requires `reason`: a proposal with no reason, or a blank one, gets 400.",
+});
 
 /** A person drops or accepts a rule, and may say why. */
 export const RuleReason = z.object({ reason: RuleReasonText.nullable().optional() }).meta({ id: "RuleReason" });

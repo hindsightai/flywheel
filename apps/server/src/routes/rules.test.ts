@@ -88,6 +88,37 @@ describe("a person changes a rule", () => {
     }
   });
 
+  it("refuses a change that changes nothing", async () => {
+    const rule = await created({ text: "Never post on a Sunday.", act: "spend", setting: { recipientsOver: 10 } });
+    for (const change of [{}, { text: "Never post on a Sunday.", act: "spend", setting: { recipientsOver: 10 } }, { reason: "No reason to change it." }]) {
+      const res = await ctx.request("PATCH", `${base()}/${rule.id}`, change);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toBe("Change at least one part of the rule.");
+    }
+    expect(await history(rule.id)).toHaveLength(1);
+  });
+
+  it("refuses a change that changes nothing on a proposal, and the proposal stays proposed", async () => {
+    const token = await anAgentKey();
+    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
+    for (const change of [{}, { text: "Post twice a day." }]) {
+      const res = await ctx.request("PATCH", `${base()}/${proposal.id}`, change);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toBe("Change at least one part of the rule.");
+    }
+    expect((await listed()).map((row) => [row.id, row.status])).toEqual([[proposal.id, "proposed"]]);
+  });
+
+  it("lets one of two changes at the same time through, and refuses the other", async () => {
+    const rule = await created({ text: "Never post on a Sunday." });
+    const responses = await Promise.all([
+      ctx.request("PATCH", `${base()}/${rule.id}`, { text: "Never post on a Saturday." }),
+      ctx.request("PATCH", `${base()}/${rule.id}`, { text: "Never post on a Monday." }),
+    ]);
+    expect(responses.map((res) => res.status).sort()).toEqual([200, 409]);
+    expect(await history(rule.id)).toHaveLength(2);
+  });
+
   it("refuses a change to a rule that a later row replaced", async () => {
     const first = await created({ text: "Never post on a Sunday." });
     await ctx.request("PATCH", `${base()}/${first.id}`, { text: "Never post on a Saturday or a Sunday." });
@@ -142,7 +173,7 @@ describe("an agent proposes a rule", () => {
     for (const reason of [undefined, "", "   "]) {
       const res = await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", ...(reason === undefined ? {} : { reason }) }, asAgent(token));
       expect(res.status).toBe(400);
-      expect((await res.json()).error.message).toBe("Say why you propose this rule");
+      expect((await res.json()).error.message).toBe("Say why you propose this rule.");
     }
     expect(await listed()).toEqual([]);
   });
