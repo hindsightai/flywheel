@@ -703,6 +703,7 @@
     "agents": "Agents",
     "someone": "Someone",
     "unknownAgent": "Unknown agent",
+    "agentOfTeam": "{agent} · {team}",
     "columns": {
       "identifier": "ID",
       "title": "Title",
@@ -1912,6 +1913,7 @@
     },
     "rows": {
       "reportsTo": "reports to {name}",
+      "noTeam": "Not in a team",
       "noHarness": "no harness",
       "noShell": "No shell",
       "noShellMeans": "This agent cannot run a command, so it cannot download, hash or build anything",

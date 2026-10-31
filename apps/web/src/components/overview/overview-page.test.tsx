@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, cmo, company, ids, me, overview, overviewSeries, task, writer } from "@/test/fixtures";
+import { agent, api, cmo, company, ids, liveRunItem, me, overview, overviewSeries, task, writer } from "@/test/fixtures";
+import { team, teamIds } from "@/components/teams/test-fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { OverviewPage } from "./overview-page";
@@ -35,6 +36,30 @@ describe("OverviewPage", () => {
     expect(within(tiles[0] as HTMLElement).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
     expect(tiles[1]).toHaveTextContent(/Finished/);
     expect(screen.getByRole("link", { name: "7 more runs this week" })).toHaveAttribute("href", "/c/acme/audit?tab=runs");
+  });
+
+  /** Task 3.2: the overview shows every team, so a tile names the agent's team after its role. */
+  it("names each agent in the strip by its role, with its team when there is more than one team", async () => {
+    const roles = [
+      { id: ids.cmo, name: "Analyst" },
+      { id: ids.writer, name: "Writer" },
+    ];
+    const data = { ...overview(), recentRuns: roles.map((role, index) => liveRunItem({ run: { ...liveRunItem().run, id: index === 0 ? ids.run1 : ids.run2 }, agent: { id: role.id, name: role.name, slug: role.name.toLowerCase() } })) };
+    const people = { path: `${base}/agents`, body: { items: roles.map((role) => agent({ id: role.id, name: role.name, title: role.name })) } };
+    const teams = (count: number) => ({ path: `${base}/teams`, body: { items: [team({ id: teamIds.video, name: "Battlecards", agentIds: [ids.cmo, ids.writer] }), team({ id: teamIds.marketing, name: "Run social media", slug: "run-social-media-team", agentIds: [] })].slice(0, count) } });
+
+    mockFetch([people, teams(1), ...routes(data)]);
+    const first = renderWithProviders(<OverviewPage />, { company: company() });
+    let strip = await screen.findByRole("list", { name: "Agents" });
+    expect(within(strip).getByText("Analyst")).toBeInTheDocument();
+    expect(within(strip).getByText("Writer")).toBeInTheDocument();
+    first.unmount();
+
+    mockFetch([people, teams(2), ...routes(data)]);
+    renderWithProviders(<OverviewPage />, { company: company() });
+    strip = await screen.findByRole("list", { name: "Agents" });
+    expect(await within(strip).findByText("Analyst · Battlecards")).toBeInTheDocument();
+    expect(within(strip).getByText("Writer · Battlecards")).toBeInTheDocument();
   });
 
   it("renders four tiles with the line under each that says what the number is made of", async () => {

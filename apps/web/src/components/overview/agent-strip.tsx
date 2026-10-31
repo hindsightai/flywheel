@@ -6,10 +6,14 @@ import { cn, Identity, RelativeTime, RunStatusGlyph, SectionLabel, TaskStatusGly
 import { Link } from "@/i18n/navigation";
 import { isLiveStatus } from "@/lib/api/runs";
 import { useElapsed } from "@/components/runs/live-run-block";
+import { useAgentLabel } from "@/components/actor-chip";
 
 /** One card: who, then what they are on or just did, then when. Pulses while live. */
-function RunTile({ item, slug }: { item: LiveRun; slug: string }) {
+function RunTile({ item, slug, companyId }: { item: LiveRun; slug: string; companyId: string }) {
   const t = useTranslations("overview.strip");
+  // The overview shows every team, so the label names the agent's team when there is more than one.
+  const label = useAgentLabel(companyId, { withTeam: true });
+  const name = label(item.agent) ?? item.agent.name;
   const tr = useTranslations("runs.status");
   const ts = useTranslations("tasks.status");
   const live = isLiveStatus(item.run.status);
@@ -17,12 +21,12 @@ function RunTile({ item, slug }: { item: LiveRun; slug: string }) {
   return (
     <Link
       href={`/c/${slug}/agents/${item.agent.id}/runs/${item.run.id}`}
-      aria-label={item.task ? t("ran", { agent: item.agent.name, task: item.task.identifier }) : t("checkedIn", { agent: item.agent.name })}
+      aria-label={item.task ? t("ran", { agent: name, task: item.task.identifier }) : t("checkedIn", { agent: name })}
       className={cn("flex flex-col gap-2 rounded-lg border bg-card p-3 transition-colors hover:bg-accent/60", live ? "border-status-run-running/40" : "border-border")}
     >
       <span className="flex items-center gap-2 text-[12px] font-medium text-foreground">
         <Identity id={item.agent.id} name={item.agent.name} size="sm" />
-        <span className="min-w-0 flex-1 truncate">{item.agent.name}</span>
+        <span className="min-w-0 flex-1 truncate">{name}</span>
         <RunStatusGlyph status={item.run.status} label={tr(item.run.status)} size="sm" />
       </span>
       {item.task ? (
@@ -45,7 +49,7 @@ function RunTile({ item, slug }: { item: LiveRun; slug: string }) {
  * P9 W3: the first thing on the dashboard is the company moving — the latest four runs, live first, each with who,
  * what, and when; and how many more there were this week. Empty when nothing has ever run.
  */
-export function AgentStrip({ runs, more, slug }: { runs: LiveRun[]; more: number; slug: string }) {
+export function AgentStrip({ runs, more, slug, companyId }: { runs: LiveRun[]; more: number; slug: string; companyId: string }) {
   const t = useTranslations("overview.strip");
   if (runs.length === 0) return null;
   return (
@@ -56,7 +60,7 @@ export function AgentStrip({ runs, more, slug }: { runs: LiveRun[]; more: number
       <ul aria-labelledby="overview-strip" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {runs.slice(0, 4).map((item) => (
           <li key={item.run.id}>
-            <RunTile item={item} slug={slug} />
+            <RunTile item={item} slug={slug} companyId={companyId} />
           </li>
         ))}
       </ul>

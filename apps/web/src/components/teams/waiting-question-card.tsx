@@ -4,6 +4,8 @@ import { useTranslations } from "next-intl";
 import type { WaitingQuestion } from "@hindsight-os/shared";
 import { Badge, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useAgentLabel } from "@/components/actor-chip";
+import { useCompany } from "@/components/company-context";
 
 /**
  * One question the team holds for the person.
@@ -14,6 +16,9 @@ import { Link } from "@/i18n/navigation";
 export function WaitingQuestionCard({ slug, question, functionName }: { slug: string; question: WaitingQuestion; functionName: string | null }) {
   const t = useTranslations("waiting");
   const href = `/c/${slug}/tasks/${question.taskIdentifier}`;
+  // The function's name follows the agent on this line, so the label leaves the team out.
+  const label = useAgentLabel(useCompany().id);
+  const agentName = question.agentId ? label({ id: question.agentId, name: question.agentName }) : null;
   return (
     <article data-testid="waiting-question" className="relative flex flex-col gap-2 rounded-lg border border-warning/40 bg-card p-3">
       <div className="flex items-start justify-between gap-2">
@@ -26,9 +31,9 @@ export function WaitingQuestionCard({ slug, question, functionName }: { slug: st
         <Badge variant="warning">{question.kind === "blocked" ? t("verbStuck") : t("verbDecide")}</Badge>
       </div>
       <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
-        {question.agentId && question.agentName ? <Identity id={question.agentId} name={question.agentName} size="xs" /> : null}
+        {question.agentId && agentName ? <Identity id={question.agentId} name={agentName} size="xs" /> : null}
         <span className="truncate">
-          {question.agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · <RelativeTime at={question.since} />
+          {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · <RelativeTime at={question.since} />
         </span>
       </p>
       <p className="truncate text-[12px] text-muted-foreground">{t("onTask", { identifier: question.taskIdentifier, title: question.taskTitle })}</p>

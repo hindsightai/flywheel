@@ -64,7 +64,7 @@ export function OverviewPage() {
   return (
     <PageContainer>
       <PageHeader title={t("title")} />
-      <AgentStrip runs={data.recentRuns} more={data.moreRuns} slug={company.slug} />
+      <AgentStrip runs={data.recentRuns} more={data.moreRuns} slug={company.slug} companyId={company.id} />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatTile label={t("agentsEnabled")} value={enabled} sub={t("agentsSub", { running: data.running, paused: data.agentsByStatus.paused, errors: data.errored })} icon={<Bot />} />
         {/*

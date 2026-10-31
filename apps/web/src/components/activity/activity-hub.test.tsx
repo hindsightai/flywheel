@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, company, ids } from "@/test/fixtures";
+import { agent, api, company, ids } from "@/test/fixtures";
+import { team, teamIds } from "@/components/teams/test-fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentActionsTab, TimelineTab } from "./activity-hub";
@@ -74,6 +75,17 @@ describe("the agent actions tab", () => {
     renderWithProviders(<AgentActionsTab />, { company: company() });
     expect(await screen.findByText("missing_claim")).toBeInTheDocument();
     expect(screen.getAllByText("Wren Ito")).toHaveLength(2);
+  });
+
+  /** Task 3.2: the log holds every team's agents, so an agent's team follows its role. */
+  it("names the agent's team after its role when there is more than one team", async () => {
+    mockFetch([
+      ...routes([action({ agentName: "Writer" })]),
+      { path: `${base}/agents`, body: { items: [agent({ id: ids.writer, name: "Writer", title: "Writer" })] } },
+      { path: `${base}/teams`, body: { items: [team({ id: teamIds.video, name: "Battlecards", agentIds: [ids.writer] }), team({ id: teamIds.marketing, name: "Run social media", slug: "run-social-media-team", agentIds: [] })] } },
+    ]);
+    renderWithProviders(<AgentActionsTab />, { company: company() });
+    expect(await screen.findByText("Writer · Battlecards")).toBeInTheDocument();
   });
 
   /**

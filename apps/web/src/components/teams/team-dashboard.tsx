@@ -12,6 +12,7 @@ import { useArtifacts } from "@/lib/api/artifacts";
 import { isReviewable, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -46,6 +47,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const agents = useAgents(company.id);
+  // The page header names the team, so an agent here is its name alone.
+  const agentLabel = useAgentLabel(company.id);
   const routines = useRoutines(company.id);
   const media = useDeliverableMedia(company.id);
   const handed = useArtifacts(company.id, {});
@@ -270,7 +273,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               <li key={routine.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="min-w-0">
                   <div className="truncate text-[13px] text-foreground">{routine.name}</div>
-                  <div className="truncate text-[12px] text-muted-foreground">{routine.agentName ?? t("nobodyOwns")}</div>
+                  <div className="truncate text-[12px] text-muted-foreground">{(routine.agentId ? agentLabel({ id: routine.agentId, name: routine.agentName }) : null) ?? t("nobodyOwns")}</div>
                 </div>
                 <div className="shrink-0 text-[12px] text-muted-foreground">{routine.enabled ? t("routineActive") : t("routinePaused")}</div>
               </li>

@@ -5,6 +5,7 @@ import type { Agent } from "@hindsight-os/shared";
 import { agent, api, blocked, cmo, company, harnessList, hired, ids, orgChart, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { team, teamIds } from "@/components/teams/test-fixtures";
 import { AgentsPage } from "./agents-page";
 
 const agentsPath = api(`/companies/${ids.company}/agents`);
@@ -33,12 +34,32 @@ describe("AgentsPage", () => {
     const row = await screen.findByRole("link", { name: /Wren Ito/ });
     expect(row).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
     expect(within(row).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
-    expect(row).toHaveTextContent("Engineer · Staff writer · reports to Casey Morgan");
+    expect(row).toHaveTextContent("Staff writer · reports to Casey Morgan");
+    expect(row).not.toHaveTextContent("Engineer · Staff writer");
     expect(await within(row).findByText("claude-opus-5 · Claude Code")).toBeInTheDocument();
     expect(within(row).getByText("3h")).toBeInTheDocument();
     expect(within(row).getByText("Active")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getByText("2 agents")).toBeInTheDocument();
+  });
+
+  /** Task 3.2: an agent is named by its role, so the list says once which team each agent works in. */
+  it("groups the agents by team, names each team once, and gives each agent one role label", async () => {
+    const analyst = agent({ id: ids.cmo, slug: "analyst", role: "pm", name: "Analyst", title: "Analyst" });
+    const scribe = writer({ name: "Writer", slug: "writer", title: "Writer", reportsToAgentId: null });
+    const loner = agent({ id: ids.retired, slug: "loner", role: "general", name: "Loner", title: "Generalist", status: "active" });
+    mockFetch([
+      { path: agentsPath, body: { items: [analyst, scribe, loner] } },
+      { path: api(`/companies/${ids.company}/teams`), body: { items: [team({ id: teamIds.video, name: "Battlecards", agentIds: [ids.cmo]}), team({ id: teamIds.marketing, name: "Run social media", slug: "run-social-media-team", agentIds: [ids.writer] })] } },
+      harnesses,
+    ]);
+    renderWithProviders(<AgentsPage />, { company: company() });
+    const battlecards = await screen.findByRole("list", { name: "Battlecards" });
+    expect(within(battlecards).getByRole("link", { name: /Analyst/ })).toHaveTextContent(/^.*Analyst.*$/);
+    expect(within(battlecards).queryByText(/Product manager|PM · /)).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Run social media" })).getByRole("link", { name: /Writer/ })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Not in a team" })).getByRole("link", { name: /Loner/ })).toBeInTheDocument();
+    expect(screen.getAllByText("Battlecards")).toHaveLength(1);
   });
 
   it("filters by state from the address and offers the org chart as a view", async () => {
@@ -227,7 +248,7 @@ describe("what an agent row says about itself", () => {
 
   it("marks an agent that cannot run a command", async () => {
     const noShell = rowFor({ harness: { kind: "claude_local", config: {} }, abilities: { runsCommands: false, readsWeb: true, fetchesFiles: false } });
-    const shell = rowFor({ name: "Builder", harness: { kind: "codex_local", config: {} }, abilities: { runsCommands: true, readsWeb: true, fetchesFiles: true } });
+    const shell = rowFor({ id: ids.writer, name: "Builder", harness: { kind: "codex_local", config: {} }, abilities: { runsCommands: true, readsWeb: true, fetchesFiles: true } });
     mockFetch([{ path: new RegExp("/agents"), body: { items: [noShell, shell] } }]);
     renderWithProviders(<AgentsPage />, { company: company() });
     const row = (await screen.findByText("Reader")).closest("a") as HTMLElement;
@@ -247,7 +268,7 @@ describe("what an agent row says about itself", () => {
    * the agent is not paused or retired, and the obvious reading of it is the other one.
    */
   it("marks the agents that are running right now, apart from the ones merely switched on", async () => {
-    const running = rowFor({ name: "Builder", runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: "2026-10-26T18:00:00.000Z", nextCheckInAt: null, runningRuns: 1 } });
+    const running = rowFor({ id: ids.writer, name: "Builder", runtime: { pausedAt: null, lastError: null, blockedReason: null, lastRunAt: "2026-10-26T18:00:00.000Z", nextCheckInAt: null, runningRuns: 1 } });
     const idle = rowFor({ name: "Reader" });
     mockFetch([{ path: new RegExp("/agents"), body: { items: [running, idle] } }]);
     renderWithProviders(<AgentsPage />, { company: company() });
@@ -261,7 +282,7 @@ describe("what an agent row says about itself", () => {
   });
 
   it("says what an agent is holding, and who they are when they are holding nothing", async () => {
-    const busy = rowFor({ name: "Builder", working: { taskId: ids.task1, identifier: "ACME-4", title: "Build the map template" } });
+    const busy = rowFor({ id: ids.writer, name: "Builder", working: { taskId: ids.task1, identifier: "ACME-4", title: "Build the map template" } });
     const idle = rowFor({ name: "Reader" });
     mockFetch([{ path: new RegExp("/agents"), body: { items: [busy, idle] } }]);
     renderWithProviders(<AgentsPage />, { company: company() });

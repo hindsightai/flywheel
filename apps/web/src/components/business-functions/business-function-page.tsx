@@ -12,6 +12,7 @@ import { useSolution } from "@/lib/api/solutions";
 import { useStops } from "@/lib/api/stops";
 import { isPublished, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
 import { listsAsRows, showsGallery } from "@/lib/traits";
+import { useAgentLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { PublishSlots } from "@/components/business-functions/publish-slots";
 import { useCompany } from "@/components/company-context";
@@ -47,6 +48,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const solution = useSolution(fn?.solutionKey ?? null);
   const pipeline = usePipeline(company.id, fn?.pipelineId ?? "");
   const agents = useAgents(company.id);
+  // The header names the team once, so an agent here is its name alone.
+  const agentLabel = useAgentLabel(company.id);
   // The stored stop, never the setting the solution declared. A person moves a stop on the settings screen, and
   // this page said every one until P5.3 read the row.
   const stops = useStops(company.id, fn?.id ?? "");
@@ -107,7 +110,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           <div className="flex flex-wrap gap-2">
             {teamAgents.map((agent: Agent) => (
               <Link key={agent.id} href={`/c/${company.slug}/agents/${agent.id}`} className="rounded-lg border border-border bg-card px-3 py-2 hover:border-foreground/30">
-                <div className="text-[13px] font-medium text-foreground">{agent.name}</div>
+                <div className="text-[13px] font-medium text-foreground">{agentLabel(agent)}</div>
                 <div className="text-[11px] text-muted-foreground">{agent.title}</div>
               </Link>
             ))}

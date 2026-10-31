@@ -9,6 +9,7 @@ import { Badge, Button, Card, CardContent, Input } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { agentActionsCsvHref, useAgentActions, useTimeline, useWriteNote } from "@/lib/api/audit";
 import { useCompany } from "@/components/company-context";
+import { useAgentLabel } from "@/components/actor-chip";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
@@ -93,6 +94,8 @@ export function AgentActionsTab() {
   const t = useTranslations("audit");
   const [result, setResult] = useState<AgentActionResultFilter>("all");
   const actions = useAgentActions(company.id, result);
+  // The log holds the agents of every team, so the label names the team when there is more than one.
+  const agentLabel = useAgentLabel(company.id, { withTeam: true });
   const items = actions.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
@@ -124,7 +127,7 @@ export function AgentActionsTab() {
             {items.map((action) => (
               <div key={action.id} className="flex items-center gap-3 px-[21px] py-2.5">
                 <span className="w-[112px] shrink-0 font-mono text-[12px] tabular-nums text-muted-foreground">{new Date(action.createdAt).toLocaleString()}</span>
-                <span className="w-[120px] shrink-0 truncate text-[13px] text-foreground">{action.agentName}</span>
+                <span className="w-[120px] shrink-0 truncate text-[13px] text-foreground">{agentLabel({ id: action.agentId, name: action.agentName })}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">{action.action}</span>
                 {action.taskIdentifier ? (
                   <Link href={`/c/${company.slug}/tasks/${action.taskIdentifier}`} className="shrink-0 font-mono text-[12px] text-primary hover:underline">
