@@ -270,8 +270,8 @@ says so: "Checked by the agents and by review".
 - [ ] **Step 2:** Build it. Remove Settings → Stops and every link to it. Run the test and `pnpm lint:words`. Commit
   `feat(web): a team's rules`.
 
-**Part 1 passes when** a battlecards install shows its rules, a card waits at its rule, and an agent that tries to
-change a rule gets refused. Walk it in the browser and write what you saw in the commit message of Task 1.7.
+**Part 1 passes when** a battlecards install shows its rules in the browser, and a card waits at its rule. The 403 on
+an agent's rule change is shown by the test of Task 1.2. Write what you saw in the commit message of Task 1.7.
 
 ---
 
@@ -330,8 +330,6 @@ change a rule gets refused. Walk it in the browser and write what you saw in the
     the person tells you something new, or when the numbers show a strategy works or fails. Give the reason."
   - The mission does not appear again under `## Documents`.
   - An agent's `upsert_document` on key `mission` with no `summary` gets 400 "Say why the mission changed".
-  - The mission section also says: "When you start work nobody asked for, name the number it moves with `moves` on
-    `create_task`." (Task 4.5 adds `moves`.)
 - [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat(runtime): the mission leads every run`.
 
 ### Task 2.4: Restore a revision
@@ -464,7 +462,7 @@ The six ways a person must act, and where each lives:
 
 ### Task 3.3: Done on a deliverable sends it out
 
-**Files:** `apps/server/src/services/tasks.ts`, `apps/server/src/services/rules.ts`, `apps/server/src/services/approval-effects.ts`, `packages/shared/src/api/approvals.ts`, tests `apps/server/src/services/rule-holds.test.ts`, `apps/server/src/routes/tasks.test.ts`
+**Files:** `apps/server/src/services/tasks.ts`, `apps/server/src/services/rules.ts`, `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/approvals.ts:165` (reads `effect.caseId`), `packages/shared/src/api/approvals.ts`, tests `apps/server/src/services/rule-holds.test.ts`, `apps/server/src/routes/tasks.test.ts`
 
 - [ ] **Step 1: Failing tests.** An agent marks a deliverable task done. With a hold rule, the task stays open and a
   request to approve appears on it. The person approves. The task is done, its resolution is set, and Published work
@@ -559,25 +557,9 @@ The six ways a person must act, and where each lives:
 - [ ] **Step 1:** Delete the screens and every link to them. Run the web suite and `pnpm lint:words`. Expect PASS.
   Commit `feat(web): no case screens`.
 
-Run this task before Task 3.14.
+Task 3.19 drops the case routes, after every screen that called them is gone.
 
-### Task 3.14: Drop cases
-
-**Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0026_drop_cases.sql`, `packages/shared/src/api/cases.ts` (keep only stage and transition types, move them to `packages/shared/src/api/stages.ts`), `apps/server/src/services/pipelines.ts`, `apps/server/src/routes/pipelines.ts`, `apps/server/src/routes/params.ts`, `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
-
-- [ ] **Step 0:** Run this task after Task 3.13, so no screen calls a route this task removes.
-- [ ] **Step 1:** Drop `cases`, `case_events`, `case_blockers`, `case_task_links`, `case_labels`, `case_attachments`,
-  `pipeline_automation_executions`, the `case` document owner kind, the `cases` folder kind and
-  `companies.nextCaseNumber`.
-- [ ] **Step 2:** Delete the case functions from `pipelines.ts`. Keep stage and transition editing. Delete the case
-  routes and `CompanyScopedCaseParam`. Remove the case schemas from `openapi.test.ts`.
-- [ ] **Step 3:** Delete `routes/pipelines.test.ts` cases, `case-work-items.test.ts` and `case-answer.test.ts` once
-  Tasks 3.1 to 3.7 hold every behaviour they tested. List any behaviour with no new test, and stop if the list is not
-  empty.
-- [ ] **Step 4:** Run the full server suite once. Expect PASS, except the known flaky `wakes.test.ts` case. Run
-  `pnpm typecheck`. Commit `refactor: drop cases`.
-
-### Task 3.15: The `approve` request, and the rule hold uses it
+### Task 3.14: The `approve` request, and the rule hold uses it
 
 **Files:** `packages/db/src/schema.ts` (`interactionKind`, `task_interactions`), migration `0024_approve_request.sql`, `packages/shared/src/api/interactions.ts`, `apps/server/src/services/interactions.ts`, `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/rules.ts`; tests in `routes/` for interactions, `services/rule-holds.test.ts`
 
@@ -586,7 +568,7 @@ Run this task before Task 3.14.
 - [ ] **Step 2:** Add `approve` with an optional `effect`. Move `runEffect` to run on an accepted `approve` request.
   Run the tests. Expect PASS. Commit `feat: the approve request`.
 
-### Task 3.16: The agent's own requests
+### Task 3.15: The agent's own requests
 
 **Files:** `apps/server/src/services/agent-api.ts` (`requestReview`, `blockTask`), the `request_approval` route in `routes/agent-governance.ts`, `apps/server/src/services/waiting.ts`; tests `routes/agent-me.test.ts`, `routes/waiting.test.ts`
 
@@ -597,7 +579,7 @@ Run this task before Task 3.14.
   - `GET /waiting` returns pending requests only, each with its task, its verb and its age.
 - [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: an agent's requests are approve or answer`.
 
-### Task 3.17: A held tool call or hire waits on a task
+### Task 3.16: A held tool call or hire waits on a task
 
 **Files:** `apps/server/src/services/tool-invocations.ts`, the hire path (`grep -rn "hire_agent" apps/server/src/services | grep -v test`), `apps/server/src/services/rules.ts`; their tests
 
@@ -606,7 +588,7 @@ Run this task before Task 3.14.
   happens at once.
 - [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: a held call or hire waits on a task`.
 
-### Task 3.18: Waiting on you
+### Task 3.17: Waiting on you
 
 **Files:** `apps/web/src/components/teams/waiting-page.tsx`, `waiting-card.tsx`, `waiting-question-card.tsx`, `approval-chain.tsx`, `components/tasks/interaction-card.tsx`, `task-conversation.tsx`, delete `components/approvals/*`, `components/decisions/*`, `tasks/task-decisions.tsx`, the `approvals/[approvalId]` and `decisions/queues/[key]` routes; tests beside each; `apps/web/src/messages/en.json`
 
@@ -615,15 +597,31 @@ Run this task before Task 3.14.
 - [ ] **Step 2:** Build it. Delete the approval and decision screens. Run the web suite and `pnpm lint:words`. Commit
   `feat(web): waiting on you`.
 
-### Task 3.19: Drop approvals and decisions
+### Task 3.18: Drop approvals and decisions
 
-**Files:** `packages/db/src/schema.ts`, migration `0025_drop_approvals_decisions.sql`, `apps/server/src/services/approvals.ts`, `repos/approvals.ts`, `routes/approvals.ts`, `services/decisions.ts`, `routes/decisions.ts`, `routes/agent-governance.ts`, `services/attention.ts`, `packages/agent-mcp/src/catalog.ts`, `routes/openapi.test.ts`
+**Files:** `packages/db/src/schema.ts`, migration `0025_drop_approvals_decisions.sql`, `apps/server/src/services/approvals.ts`, `repos/approvals.ts`, `routes/approvals.ts`, `services/decisions.ts`, `routes/decisions.ts`, `routes/agent-governance.ts`, `services/attention.ts`, `services/inbox.ts`, `services/tool-action-requests.ts`, `services/audit.ts`, `repos/facts.ts`, `services/agents.ts` (`ApprovalSeam`), `app.ts`, `packages/agent-mcp/src/catalog.ts`, `routes/openapi.test.ts`. Before you start, run `grep -rln "approvals\|decisions" apps/server/src packages | grep -v test` and add every file it finds
 
-- [ ] **Step 1:** Run this task after Task 3.18, so no screen calls a dropped route. Drop `approvals`,
+- [ ] **Step 1:** Run this task after Task 3.17, so no screen calls a dropped route. Drop `approvals`,
   `task_approvals`, `approval_comments` and the seven `decision_*` tables. Remove `raise_decision`, `get_decisions`
   and `get_approval_context`, with their routes.
 - [ ] **Step 2:** Run the full server suite once, then the web suite. Expect PASS. Commit
   `refactor: one store for what a person must act on`.
+
+### Task 3.19: Drop cases
+
+**Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0026_drop_cases.sql`, `packages/shared/src/api/cases.ts` (keep only stage and transition types, move them to `packages/shared/src/api/stages.ts`), `apps/server/src/services/pipelines.ts`, `apps/server/src/routes/pipelines.ts`, `apps/server/src/routes/params.ts`, `apps/server/src/services/documents.ts:50` (the `case` owner kind), `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
+
+- [ ] **Step 0:** Run this task last in Part 3. By then no screen and no service reads a case.
+- [ ] **Step 1:** Drop `cases`, `case_events`, `case_blockers`, `case_task_links`, `case_labels`, `case_attachments`,
+  `pipeline_automation_executions`, the `case` document owner kind, the `cases` folder kind and
+  `companies.nextCaseNumber`.
+- [ ] **Step 2:** Delete the case functions from `pipelines.ts`. Keep stage and transition editing. Delete the case
+  routes and `CompanyScopedCaseParam`. Remove the case schemas from `openapi.test.ts`.
+- [ ] **Step 3:** Delete `routes/pipelines.test.ts` cases, `apps/server/src/routes/case-work-items.test.ts` and `apps/server/src/routes/case-answer.test.ts` once
+  Tasks 3.1 to 3.7 hold every behaviour they tested. List any behaviour with no new test, and stop if the list is not
+  empty.
+- [ ] **Step 4:** Run the full server suite once. Expect PASS, except the known flaky `wakes.test.ts` case. Run
+  `pnpm typecheck`. Commit `refactor: drop cases`.
 
 **Part 3 passes when** a battlecards install has no CASE identifiers anywhere on screen, each card is one task, and
 "Waiting on you" holds every request the run made. Walk it in the browser.
@@ -671,8 +669,8 @@ Run this task before Task 3.14.
 **Files:** create `apps/web/src/components/teams/team-progress.tsx`, test `team-progress.test.tsx`, a read route `GET /api/v1/companies/{companyId}/business-functions/{id}/progress` in `apps/server/src/routes/business-functions.ts`, test beside it
 
 - [ ] **Step 1: Failing server test.** The route returns, per measure, one point per day, and the changes in that
-  window: mission revisions (Task 2.3), rule changes (Task 1.2), charter revisions (Task 2.8), and new deliverable
-  types and routines (Task 6.2), each with its time and reason. Given a choice name, it also returns the median per
+  window: mission revisions (Task 2.3), rule changes (Task 1.2) and charter revisions (Task 2.8), each with its time
+  and reason. Task 6.2 adds new deliverable types and routines to this list. Given a choice name, it also returns the median per
   value of that choice, with the sample size.
 - [ ] **Step 2: Failing web test.** One chart per measure, with a marker per change. A marker opens the reason.
 - [ ] **Step 3:** Implement both. Load the `dataviz` skill before the chart. Run the tests. Commit
@@ -685,7 +683,9 @@ Run this task before Task 3.14.
 - [ ] **Step 1: Failing test.** An agent creates a root task that no person asked for. Without `moves` (a measure key
   of its function) it gets 400 "Name the number this moves". With it, the task shows "Moves: <measure>". A child of a
   person's task needs no `moves`.
-- [ ] **Step 2:** Implement. Commit `feat: initiative names the number it moves`.
+- [ ] **Step 2:** Implement. Add one sentence to the mission section of the prompt (Task 2.3): "When you start work
+  nobody asked for, name the number it moves with `moves` on `create_task`." Update `prompt.test.ts`. Commit
+  `feat: initiative names the number it moves`.
 
 ### Task 4.6: A strategy test
 
@@ -726,7 +726,7 @@ the team page draws it.
 
 ### Task 5.2: Events retained with stable ids
 
-**Files:** `apps/server/src/services/memory.ts`, its callers in `services/tasks.ts`, `services/supervision.ts`, the approval decide path, the deliverable send-out effect, the documents service, `services/facts.ts`; test `apps/server/src/services/memory.test.ts`
+**Files:** `apps/server/src/services/memory.ts`, its callers in `services/tasks.ts`, `services/supervision.ts`, the accept of an `approve` request in `services/interactions.ts` (Task 3.14), the deliverable send-out effect, the documents service, `services/facts.ts`; test `apps/server/src/services/memory.test.ts`
 
 - [ ] **Step 1: Failing tests.** Each event retains once, with this id and tag. A second call with the same id
   replaces it.
@@ -818,8 +818,8 @@ send-back reasons, and the next card's prompt carries it.
 **Files:** `packages/agent-mcp/src/catalog.ts` (new tools `declare_deliverable_type`, which calls `POST /api/v1/companies/{companyId}/business-functions/{id}/deliverable-types`, and `create_routine`, which calls the create route in `apps/server/src/routes/routines.ts`), `apps/server/src/auth/agent-surface.ts`, tests `catalog.test.ts`, `routes/business-functions.test.ts`, `routes/routines.test.ts`
 
 - [ ] **Step 1: Failing test.** The lead of a team declares a deliverable type with fields and choices, and a
-  routine with a schedule, each with a reason. A non-lead gets 403. Both changes come back from the progress route of
-  Task 4.4.
+  routine with a schedule, each with a reason. A non-lead gets 403. Add both kinds of change to the progress route
+  of Task 4.4, and test that they come back.
 - [ ] **Step 2:** Implement. Commit `feat: a team's lead shapes its work`.
 
 **Part 6 passes when** a person starts from nothing, asks for "a weekly summary of what our competitors shipped",
