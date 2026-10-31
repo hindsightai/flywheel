@@ -1,4 +1,4 @@
-import { HOW_YOU_WORK, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { HOW_YOU_WORK, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 export interface PromptInput {
   /** `solutionRoleKey` is the solution role the agent was hired for. Null or absent for an agent hired by hand. */
@@ -56,6 +56,8 @@ export interface PromptInput {
         caseId: string | null;
         caseIdentifier: string | null;
         deliverables?: Array<{ id: string; label: string; completedBy: string | null; filedBy?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
+        /** Task 6.6: the function's count reports, as the server counted them for this run. */
+        counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
       }
     | null
     | undefined;
@@ -250,6 +252,9 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       if (fn.caseIdentifier && fn.caseId) lines.push(`- This task does work item ${fn.caseIdentifier}. Read it with read_case_context, caseId ${fn.caseId}.`);
       lines.push('- What the person told the team, and the team\'s own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.');
       if (fn.pipelineId) lines.push(`- More documents: list_documents with ownerKind "pipeline" and ownerId ${fn.pipelineId}.`);
+      // Task 6.6: the server's own counts. An agent that counted lines in its own document reported 0 after 3.
+      const counts = fn.counts ?? [];
+      if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);
       // A document is work product. Only a work item of a declared type reaches Published work, and only the
       // resolve of one is the act a stop guards. So the prompt hands over the two ids that filing one takes.
       // Only the role that files a type reads these lines. Run three's Watcher read them and filed its baseline

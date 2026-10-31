@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { PUBLISHED_COUNT_KEYS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReportSource } from "@hindsight-os/shared";
+import type { Fact, FactRecord, Measure, MeasureDefine, ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -19,81 +19,8 @@ export interface FactServiceDeps {
   browsers?: { readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> };
 }
 
-/**
- * Three counts over our own rows, and the measure keys each one serves.
- *
- * A solution names a number in its own words, and the measure key is the slug of that name. So one count
- * serves many keys: "Tickets resolved" and "Articles published" are both the resolved work items of one
- * function. The key lists are here rather than in the solutions, because the count is what this server can
- * really do and the name is what a reader of that function calls it.
- *
- * Adding a solution that counts one of these three is one line in one list.
- */
-/** P6.1: what one function finished, in that function's own words. The web reads the same list. */
-const RESOLVED_WORK_ITEMS = PUBLISHED_COUNT_KEYS;
-
-const APPROVED_WITH_NO_CHANGE = [
-  // Task 6.2: the share a person approved with no change asked, under the name each solution gives it.
-  "leads-approved-with-no-change",
-  "posts-approved-with-no-change",
-  "issues-approved-with-no-change",
-  "tickets-approved-with-no-change",
-  "invoices-approved-with-no-change",
-  "steps-approved-with-no-change",
-  "battlecards-approved-with-no-change",
-  // The old "no human touch" names. A function picked before the rename holds a measure under one of these
-  // keys, so each key stays here and reads the new count. Remove them only when no measure carries them.
-  "invoices-paid-with-no-human-touch",
-  "leads-worked-with-no-human-touch",
-  "posts-published-with-no-human-touch",
-  "issues-sent-with-no-human-touch",
-  "tickets-resolved-with-no-human-touch",
-  "invoices-approved-with-no-human-touch",
-  "steps-done-with-no-human-touch",
-  "battlecards-published-with-no-human-touch",
-];
-
-const DAYS_TO_FINISH = [
-  // P4.3 named the first. Every one is the median days from filing one work item to finishing it.
-  "days-from-close-to-cash",
-  "days-from-first-contact-to-a-meeting",
-  "days-from-idea-to-published-post",
-  "days-from-plan-to-sent",
-  "days-to-resolve-a-ticket",
-  "days-from-flag-to-published-page",
-  "days-from-receipt-to-approval",
-  "days-from-application-to-a-scheduled-interview",
-  "days-from-accepted-offer-to-ready",
-  "days-from-a-change-to-a-published-card",
-  "days-from-found-to-decided",
-];
-
-type Counter = (db: Database, companyId: string, functionId: string) => Promise<number>;
-
-/** Every key of one list, pointing at the one count that serves it. */
-function countFor(keys: readonly string[], counter: Counter): Record<string, Counter> {
-  return Object.fromEntries(keys.map((key) => [key, counter]));
-}
-
-/**
- * The counts this server can take from its own rows, by measure key.
- *
- * `recount` writes a fact from one of these. A measure whose key is not here is refused with a sentence,
- * because a count nobody wrote is not a zero. The YouTube solution calls none of them: its three numbers are
- * read on a page.
- *
- * Four of the numbers the catalog declares have no count, and that is deliberate. `amount-outstanding`,
- * `amount-approved-this-month` and `amount-committed` are sums over a money field an agent copied, and nothing
- * checks that figure against a bank. `open-rate` is a figure a sending tool has to report, and no sending tool
- * in `connectors/catalogue.json` carries a method. Question 6 of the storage spec's section 11 asks how a
- * REPORTS line names the facts it depends on, and it is open. So a recount of those four is refused with a
- * sentence, which is the honest answer.
- */
-const COUNTS: Record<string, Counter> = {
-  ...countFor(RESOLVED_WORK_ITEMS, (db, companyId, functionId) => repo.countResolvedCases(db, companyId, functionId)),
-  ...countFor(APPROVED_WITH_NO_CHANGE, (db, companyId, functionId) => repo.percentApprovedWithNoChange(db, companyId, functionId)),
-  ...countFor(DAYS_TO_FINISH, (db, companyId, functionId) => repo.medianDaysToResolve(db, companyId, functionId)),
-};
+/** The counts this server can take from its own rows, by measure key. `repos/facts.ts` holds the lists. */
+const COUNTS = repo.COUNTS;
 
 /**
  * The fact store: the measures a function reports, and the readings of them.

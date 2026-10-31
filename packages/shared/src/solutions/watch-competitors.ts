@@ -202,7 +202,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "analyst",
-      instruction: "Read the three numbers and write the week into the card record. Name the questions sellers asked that no card answers.",
+      instruction: "Take the counts from your prompt. Do not count by hand. Write the week into the card record with those counts. Name the questions sellers asked that no card answers.",
     },
   ],
   documents: [

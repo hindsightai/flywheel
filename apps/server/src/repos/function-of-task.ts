@@ -1,6 +1,7 @@
-import { and, eq } from "drizzle-orm";
-import { agents, businessFunctions, caseTaskLinks, cases, deliverableTypes, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
-import { findSolution } from "@hindsight-os/shared";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { agents, businessFunctions, caseTaskLinks, cases, deliverableTypes, kpis, measures, routineRuns, routines, tasks, type Executor } from "@hindsight-os/db";
+import { findSolution, type MeasureUnit } from "@hindsight-os/shared";
+import { COUNTS } from "./facts";
 
 export interface FunctionOfTask {
   functionId: string;
@@ -11,6 +12,14 @@ export interface FunctionOfTask {
   caseIdentifier: string | null;
   /** The types this function sends out, as the solution declared them. An agent files a work item of one of these. */
   deliverables: FunctionDeliverable[];
+  /** Task 6.6: the function's count reports, as the server counts them now. An agent reads these and counts nothing by hand. */
+  counts: FunctionCount[];
+}
+
+export interface FunctionCount {
+  name: string;
+  value: number;
+  unit: MeasureUnit;
 }
 
 export interface FunctionDeliverable {
@@ -74,5 +83,33 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   const produces = findSolution(fn.solutionKey)?.produces ?? [];
   const filerOf = (key: string) => produces.find((type) => type.key === key)?.filedBy ?? null;
   const deliverables = types.map((t) => ({ id: t.id, label: t.label, completedBy: t.completedBy, filedBy: filerOf(t.key), fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) }));
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: viaCase?.caseId ?? null, caseIdentifier: viaCase?.caseIdentifier ?? null, deliverables };
+  const counts = await countsOf(db, companyId, functionId);
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: viaCase?.caseId ?? null, caseIdentifier: viaCase?.caseIdentifier ?? null, deliverables, counts };
+}
+
+/**
+ * Task 6.6, B14: each count report of the function, counted now from our own rows.
+ *
+ * The Weekly review said "0 published cards" after 3 were published: the Analyst counted lines in its own
+ * document. The server holds the number, so the prompt carries it. A report this server cannot count is left
+ * out. A zero in its place would read as a count.
+ */
+async function countsOf(db: Executor, companyId: string, functionId: string): Promise<FunctionCount[]> {
+  const rows = await db
+    .select({ key: measures.key, name: measures.name, unit: measures.unit })
+    .from(measures)
+    // In the order the function's tiles show them. A measure with no KPI row comes last.
+    .leftJoin(kpis, eq(kpis.measureId, measures.id))
+    .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.source, "count")))
+    .orderBy(sql`${kpis.position} asc nulls last`, asc(measures.key));
+  const counts: FunctionCount[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const counter = COUNTS[row.key];
+    // A measure two KPIs read comes back twice from the join. It is one count.
+    if (seen.has(row.key)) continue;
+    seen.add(row.key);
+    if (counter) counts.push({ name: row.name, value: await counter(db, companyId, functionId), unit: row.unit });
+  }
+  return counts;
 }

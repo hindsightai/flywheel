@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, caseTaskLinks, cases, tasks } from "@hindsight-os/db";
+import { CaseCreate } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { functionOfTask } from "./function-of-task";
@@ -53,4 +54,33 @@ describe("the function a task works for", () => {
     const task = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, { kind: "user", id: ctx.operator.id });
     expect(await functionOfTask(ctx.db, companyId, task.id)).toBeNull();
   });
+
+  /**
+   * Task 6.6, B14: the function's counts, as the server takes them.
+   *
+   * Three battlecards are published and two setup questions are answered. The count is of battlecards only.
+   */
+  it("carries the counts the server takes for the function", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    const found = await functionOfTask(ctx.db, companyId, (await firstLinkedTask(made.businessFunctionId))!);
+    const battlecard = found!.deliverables[0]!.id;
+    for (const title of ["Paperclip", "Letta", "Zep"]) {
+      const card = await ctx.services.pipelines.createCase(companyId, CaseCreate.parse({ title, businessFunctionId: fn!.id, deliverableTypeId: battlecard, fields: { competitor: title, "what-changed": "Pricing" } }), operator);
+      await ctx.services.pipelines.resolve(companyId, card.id, "Published", operator);
+    }
+    const again = await functionOfTask(ctx.db, companyId, (await firstLinkedTask(made.businessFunctionId))!);
+    expect(again?.counts).toEqual([
+      { name: "Battlecards published", value: 3, unit: "count" },
+      { name: "Battlecards approved with no change", value: 0, unit: "percent" },
+      { name: "Days from a change to a published card", value: 0, unit: "count" },
+    ]);
+  });
 });
+
+/** A task linked to one of the function's work items: the first path `functionOfTask` takes. */
+async function firstLinkedTask(functionId: string): Promise<string | undefined> {
+  const [row] = await ctx.db.select({ taskId: caseTaskLinks.taskId }).from(caseTaskLinks).innerJoin(cases, eq(cases.id, caseTaskLinks.caseId)).where(eq(cases.businessFunctionId, functionId)).limit(1);
+  return row?.taskId;
+}

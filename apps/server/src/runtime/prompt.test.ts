@@ -356,4 +356,19 @@ describe("the shared directory", () => {
     expect(noShell).not.toContain("/w/_shared");
     expect(buildRunPrompt({ ...base, tools: "mcp" as const, abilities }).prompt).not.toContain("Your own directory is scratch");
   });
+
+  /** Task 6.6, B14: the Weekly review said "0 published cards" after 3. The server holds the count. */
+  it("gives the counts the server took today", () => {
+    const counts = [
+      { name: "Battlecards published", value: 3, unit: "count" as const },
+      { name: "Battlecards approved with no change", value: 50, unit: "percent" as const },
+    ];
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables: [], counts } });
+    expect(built.prompt).toContain("Counted by the server today: Battlecards published 3; Battlecards approved with no change 50%.");
+  });
+
+  it("gives no count line when the function has no count", () => {
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables: [], counts: [] } });
+    expect(built.prompt).not.toContain("Counted by the server");
+  });
 });
