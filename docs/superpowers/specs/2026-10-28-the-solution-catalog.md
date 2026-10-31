@@ -182,8 +182,8 @@ A solution declares routines only for the roles that start work.
 
 ### 5.1 MISSION
 
-An entry declares `mission`, a template with four headings: "What we are trying to achieve", "Our strategy now",
-"What we are testing" and "What we learned". Install writes it as the function document with key `mission`. On the
+An entry declares `mission`, a template with four headings. The headings are "What we are trying to achieve",
+"Our strategy now", "What we are testing" and "What we learned". Install writes it as the function document with key `mission`. On the
 live channel, the `direction` document held this. It was 43,059 bytes.
 
 The agents rewrite the mission as they learn, with no approval. Each change is a revision with its reason. The
@@ -240,9 +240,9 @@ told the team", and the mission names it.
 - a file store, required, to hold the finished video
 - verify a phone number on YouTube, which no agent can do
 
-**Work that starts with no answer.** This is the part I had wrong. The live organization shows one:
-the Producer can read the organization's existing connections before the tool question is asked, so the
-question offers what the organization already pays for first. Nothing about that needs the person.
+**Work that starts with no answer.** This is the part I had wrong. The live organization shows one.
+The Producer reads the organization's connections first. The tool question then offers those tools first. Nothing
+about that needs the person.
 
 So a solution declares starting work in three buckets, and the third may be empty.
 
@@ -331,7 +331,7 @@ to get them.**
 
 ## 9. What is not decided
 
-1. ~~**How does a solution ship instructions?**~~ Decided. A template with two holes, `function_name` and
+1. ~~**How does a solution ship instructions?**~~ Decided. A template with two variables, `function_name` and
    `team_name`, which the pick fills. Every other value comes from a setup question, and the mission names it.
    See section 2.1. Part 2 of `plans/2026-10-31-teams-that-learn.md` builds it, and closes decision D1.
 2. **Where do organization overrides live?** The live file has them pasted into the bottom of the agent

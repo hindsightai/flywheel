@@ -174,7 +174,7 @@ The test for a solution:
 2. It has a real trigger, real systems, and a real output.
 3. It decomposes into a KPI, the strategies that move it, and connectors that exist in our catalog.
 
-How a solution is written, and what it declares, is open. See section 7, question 2.
+Sections 1 and 7 of `2026-10-28-the-solution-catalog.md` define it.
 
 ### 5.2 Team dashboard
 
@@ -184,21 +184,21 @@ Top to bottom:
    These count tasks. Numbers from different platforms are never added together.
 2. **A cause bar** when something is wrong, naming the cause and linking to the fix.
 3. **Waiting on you.** A grid of what needs this person, mixed across functions and deliverable types.
-4. **Business functions.** One card per function, each with its own three KPIs, its own deliverable
-   type, and its own approver.
+4. **Business functions.** One card per function, each with its own three KPIs and its own deliverable
+   type.
 5. **Published work.** A grid with a platform chip on each card.
 6. **Routines.**
 
-The business function cards are the heart of this screen. Four cards side by side, showing different
-KPI names and different approvers, is what makes the model legible.
+The business function cards matter most on this screen. Four cards side by side show different KPI
+names. That makes the model legible.
 
 ### 5.3 Business function page
 
-Header carries the platform chip, the function name, and who approves its work.
+Header carries the platform chip and the function name.
 
 Then its own three KPIs with the date each was read. Then the agents. Then the strategy the team
 follows. Then the pipeline by stage. Then the commitment, such as publish slots. Then two columns:
-what the team learned and published work on the left, who approves what and connections on the right.
+what the team learned and published work on the left, and connections on the right.
 
 The function's other tasks appear here as a count, behind one link to the board.
 
@@ -222,8 +222,7 @@ Filter rows: by person, then by business function.
 Each task to approve shows which step it is at, as a chain:
 
 ```
-✓ Reviewer signed off  →  ● You approve       One step. You own this channel.
-✓ Technical Reviewer   →  ● DevRel Lead  →  ○ You     Three steps, it posts under your name.
+✓ Reviewer signed off  →  ● You approve
 ```
 
 Not every task here is a deliverable. A choice belongs here too, such as two functions wanting the same
@@ -241,8 +240,8 @@ Two buttons: approve, and ask for a change.
 
 ### 5.6 A task with a question
 
-A task with a request to answer. The question, a text box, and a send button. Below that, ways to get help if the
-person is not sure: research it, ask me questions, copy a channel I like.
+A task with a request to answer. The screen shows the question, a text box, and a send button. Below that are
+ways to get help. They are for a person who is not sure: research it, ask me questions, copy a channel I like.
 
 A trail on the right shows how the task got here, every step with a timestamp.
 
@@ -293,8 +292,9 @@ Settings has no Stops tab. Rules live on the team page, section 5.9.
 
 The team page is the Dashboard in the rail. Below the blocks of section 5.2 it holds four more, in this order.
 
-1. **Rules.** Every rule, in the person's words. Each rule shows where it came from: the catalog entry, a
-   guardrail, the person, or a proposal from the lead agent. A proposed rule shows Accept and Drop. Only the
+1. **Rules.** Every rule, in the person's words. Each rule shows where it came from. The source is the catalog
+   entry, a guardrail, the person, or a proposal from the lead agent. A rule may carry a setting, such as "publish
+   after 12 hours with no answer". A proposed rule shows Accept and Drop. Only the
    person adds, changes or drops a rule. A rule whose act the server holds says "The server holds this". Every
    other rule says "Checked by the agents and by review". "History" lists earlier versions.
 2. **Mission.** What the team is trying to achieve, and its strategy now. It has four headings: "What we are trying

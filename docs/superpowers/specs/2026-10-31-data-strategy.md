@@ -203,10 +203,9 @@ The design has one object, the task. Today's code still has two, so the code mus
 
 ## 6. Start from nothing
 
-There is no catalog entry for this today. Section 1 of `2026-10-28-the-ux-we-are-building.md` marks it deferred.
-With the five things, it needs no special design:
+There is no catalog entry for this today. With the five things, it needs no special design:
 
-- One agent, an empty mission, no rules, an empty memory.
+- One agent, an empty mission, the standard guardrails, an empty memory.
 - The person gives a task or an instruction.
 - The agent does it, writes the first mission, and creates more agents when the mission needs them.
 
