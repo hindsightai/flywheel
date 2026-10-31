@@ -110,6 +110,37 @@ describe("POST /api/v1/companies", () => {
     expect(me.memberships).toEqual([{ companyId: body.id, companySlug: "acme-video", companyName: "Acme Video", role: "owner" }]);
   });
 
+  /** Task 2.7: the organization's mission is a document, so it has revisions and a reason for each change. */
+  it("writes the organization's mission as a document, from the mission text", async () => {
+    const { body } = await create();
+    const docs = await ctx.services.documents.list(body.id, "company", body.id);
+    const mission = docs.find((doc) => doc.key === "mission");
+    expect(mission).toMatchObject({ ownerKind: "company", ownerId: body.id, key: "mission", title: "The organization's mission" });
+    const detail = await ctx.services.documents.get(body.id, mission!.id);
+    expect(detail.currentRevision).toMatchObject({ revisionNumber: 1, body: acme.mission });
+  });
+
+  it("writes a short template as the organization's mission when the mission text is empty", async () => {
+    const { body } = await create({ name: "Blank", slug: "blank" });
+    const mission = (await ctx.services.documents.list(body.id, "company", body.id)).find((doc) => doc.key === "mission")!;
+    const detail = await ctx.services.documents.get(body.id, mission.id);
+    expect(detail.currentRevision.body).toBe("# The organization's mission\n\n## What we are trying to achieve\n");
+  });
+
+  /** The bank's reflect mission reads the column. So a change of the document changes the column and the bank. */
+  it("keeps the mission column and the bank's reflect mission in step with the document", async () => {
+    const { body } = await create();
+    const mission = (await ctx.services.documents.list(body.id, "company", body.id)).find((doc) => doc.key === "mission")!;
+    const res = await ctx.request("PUT", `/api/v1/companies/${body.id}/documents/${mission.id}`, { body: "Ship two great videos a week" });
+    expect(res.status, await res.clone().text()).toBeLessThan(300);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${body.id}`)).json()).mission).toBe("Ship two great videos a week");
+    expect(ctx.hindsight.banks.get("hos-acme-video")?.reflectMission).toBe("Ship two great videos a week");
+    const restored = await ctx.request("POST", `/api/v1/companies/${body.id}/documents/${mission.id}/revisions/1/restore`, {});
+    expect(restored.status, await restored.clone().text()).toBeLessThan(300);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${body.id}`)).json()).mission).toBe(acme.mission);
+    expect(ctx.hindsight.banks.get("hos-acme-video")?.reflectMission).toBe(acme.mission);
+  });
+
   it("gives the company a month budget with a hard stop", async () => {
     const { body } = await create();
     const overview = await (await ctx.request("GET", `/api/v1/companies/${body.id}/budgets`)).json();

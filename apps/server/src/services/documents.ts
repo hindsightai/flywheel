@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { cases, newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
 import {
+  MISSION_MAX_CHARS,
+  ORGANIZATION_MISSION_DOCUMENT,
   Slug,
   slugify,
   type Document,
@@ -18,7 +20,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findCompanyById, lockCompany } from "../repos/companies";
+import { findCompanyById, lockCompany, updateCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
@@ -26,7 +28,15 @@ import { findTask } from "../repos/tasks";
 export interface DocumentServiceDeps {
   db: Database;
   log: Logger;
+  /**
+   * Runs after a change of the organization's mission commits. The app gives it the bank resync, so the
+   * bank's reflect mission follows the document.
+   */
+  onOrganizationMission?: ((companyId: string) => Promise<void>) | undefined;
 }
+
+/** True for the organization's own mission document. */
+const isOrganizationMission = (doc: { ownerKind: DocumentOwnerKind; key: string }): boolean => doc.ownerKind === "company" && doc.key === ORGANIZATION_MISSION_DOCUMENT.key;
 
 async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<boolean> {
   switch (ownerKind) {
@@ -71,6 +81,24 @@ export interface DocumentWriteOptions {
 
 export function createDocumentService(deps: DocumentServiceDeps) {
   const { db, log } = deps;
+
+  /**
+   * The mission column follows the organization's mission document, in the same transaction.
+   * The bank's reflect mission and older readers read the column.
+   */
+  async function keepMissionInStep(tx: Executor, doc: repo.DocumentRow, body: string): Promise<void> {
+    if (isOrganizationMission(doc)) await updateCompany(tx, doc.companyId, { mission: body.slice(0, MISSION_MAX_CHARS) });
+  }
+
+  /** After the commit, the bank follows. A Hindsight failure does not undo the document. The next change tries again. */
+  async function afterMissionChange(doc: repo.DocumentRow): Promise<void> {
+    if (!isOrganizationMission(doc) || !deps.onOrganizationMission) return;
+    try {
+      await deps.onOrganizationMission(doc.companyId);
+    } catch (err) {
+      log.warn("the bank's reflect mission did not follow the organization's mission", { companyId: doc.companyId, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -161,7 +189,12 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     /** Spec §5: the document, revision 1, and the current pointer in one transaction. */
     async create(companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
       await requireCompany(companyId);
-      const row = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
+      const row = await db.transaction(async (tx) => {
+        const created = await createWithin(tx, companyId, input, actor, options);
+        await keepMissionInStep(tx, created, input.body);
+        return created;
+      });
+      await afterMissionChange(row);
       return detail(db, row);
     },
 
@@ -192,8 +225,10 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         if (options.sourceTrust) await repo.setDocumentSourceTrust(tx, companyId, doc.id, options.sourceTrust);
         const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
         if (!current) throw new Error("document vanished under its own lock");
+        await keepMissionInStep(tx, current, input.body);
         return current;
       });
+      await afterMissionChange(row);
       return detail(db, row);
     },
 
@@ -225,9 +260,11 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         });
         const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
         if (!current) throw new Error("document vanished under its own lock");
+        await keepMissionInStep(tx, current, old.body);
         return current;
       });
       log.info("document revision restored", { companyId, documentId: id, revisionNumber });
+      await afterMissionChange(row);
       return detail(db, row);
     },
 
@@ -258,6 +295,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       });
       const after = await repo.setCurrentRevision(tx, row.id, revision.id);
       if (!after) throw new Error("document vanished under its own lock");
+      // The caller owns the transaction, so the bank does not follow here. The column does.
+      await keepMissionInStep(tx, after, body);
     },
 
     /** `PATCH`: title only, no revision (spec §5). */

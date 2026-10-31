@@ -1,6 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyMemory, type CompanyPatch, type User } from "@hindsight-os/shared";
+import { BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type User } from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -23,6 +24,8 @@ export interface CompanyServiceDeps {
    * policy spends without a ceiling and nothing tells the Boss until the bill arrives.
    */
   budgets: { createWithin(tx: Executor, companyId: string, input: BudgetPolicyUpsert): Promise<unknown> };
+  /** Every organization gets its mission as a document, in the same transaction that makes it. */
+  documents: { createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor): Promise<unknown> };
 }
 
 /** Spec §7: one bank per company, id fixed at creation and stored on the row. */
@@ -108,6 +111,9 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         await repo.addMember(tx, id, user.id, "owner");
         await deps.environments.ensureLocal(id, tx);
         await deps.budgets.createWithin(tx, id, BudgetPolicyUpsert.parse({ scopeKind: "company", scopeId: id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }));
+        // The mission text becomes revision 1. With no text, a short template gives a team lead a place to start.
+        const body = input.mission.trim().length > 0 ? input.mission : ORGANIZATION_MISSION_TEMPLATE;
+        await deps.documents.createWithin(tx, id, { ownerKind: "company", ownerId: id, key: ORGANIZATION_MISSION_DOCUMENT.key, title: ORGANIZATION_MISSION_DOCUMENT.title, body, summary: "Started with the organization." }, { kind: "user", id: user.id });
         return inserted;
       });
       log.info("company created", { companyId: row.id, slug: row.slug, bankId });
@@ -144,6 +150,16 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       const row = await repo.updateCompany(db, id, changes);
       if (!row) throw new NotFoundError("Company not found", { companyId: id });
       return repo.toCompany(row);
+    },
+
+    /**
+     * The bank's reflect mission follows the mission column.
+     *
+     * The document service calls this after a change of the organization's mission document.
+     */
+    async syncBankMission(id: string): Promise<void> {
+      const current = await load(id);
+      await hindsight.ensureBank({ bankId: current.hindsightBankId ?? bankIdFor(current.slug), reflectMission: current.mission, disposition: current.settings.disposition });
     },
 
     async remove(id: string, options: { deleteBank: boolean }): Promise<void> {

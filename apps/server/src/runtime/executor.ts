@@ -1,5 +1,5 @@
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, MISSION_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, MISSION_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -10,7 +10,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall } from "../repos/function-of-task";
+import { functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
@@ -247,6 +247,14 @@ export function createExecutor(deps: ExecutorDeps) {
     return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId };
   }
 
+  /** The organization's mission. Null for an organization made before the mission was a document. */
+  async function missionOfOrganization(companyId: string, agentId: string): Promise<{ body: string; byLead: boolean } | null> {
+    const d = (await listDocumentsByOwner(db, companyId, "company", companyId)).find((row) => row.key === ORGANIZATION_MISSION_DOCUMENT.key);
+    const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
+    if (!d || !rev) return null;
+    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), byLead: await leadsATeam(db, companyId, agentId) };
+  }
+
   async function buildContext(run: RunRow, agent: AgentRow, company: CompanyRow) {
     const task = run.taskId ? await findTask(db, run.companyId, run.taskId) : null;
     const wake = run.wakeId ? await findWake(db, run.wakeId) : null;
@@ -365,6 +373,7 @@ export function createExecutor(deps: ExecutorDeps) {
       skills,
       rules,
       mission,
+      organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",

@@ -285,7 +285,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // create transaction: no field to fill, no name to invent, and no behaviour change for a company that never
   // opens the page.
   const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets, localBrowserLauncher: browserLocal?.launcher ?? null });
-  const companies = createCompanyService({ db: deps.db, hindsight: deps.hindsight, log: deps.log, hindsightUiUrl: config.hindsightUiUrl, environments, budgets: { createWithin: (tx, companyId, input) => budgets.createWithin(tx, companyId, input) } });
+  const companies = createCompanyService({
+    db: deps.db,
+    hindsight: deps.hindsight,
+    log: deps.log,
+    hindsightUiUrl: config.hindsightUiUrl,
+    environments,
+    budgets: { createWithin: (tx, companyId, input) => budgets.createWithin(tx, companyId, input) },
+    // Late binding: the document service is built below.
+    documents: { createWithin: (tx, companyId, input, actor) => documents.createWithin(tx, companyId, input, actor) },
+  });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never
   // part of the session the UI polls.
@@ -368,7 +377,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // built above this line — no holder needed, only the order.
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
-  const documents = createDocumentService({ db: deps.db, log: deps.log });
+  // The bank's reflect mission follows the organization's mission document.
+  const documents = createDocumentService({ db: deps.db, log: deps.log, onOrganizationMission: (companyId) => companies.syncBankMission(companyId) });
   // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
   // project and company services, where an operator patch could reach them.
   const budgets = createBudgetService({

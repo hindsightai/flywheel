@@ -23,6 +23,7 @@ import {
 import {
   BUNDLE_SCHEMA,
   CompanyBundle,
+  ORGANIZATION_MISSION_DOCUMENT,
   slugify,
   type ExportRequest,
   type ImportRequest,
@@ -301,6 +302,8 @@ export function createPortabilityService(deps: PortabilityDeps) {
       for (const p of pipelinesList) owners.push({ ownerKind: "pipeline", ownerId: p.id, ref: p.key });
       for (const owner of owners) {
         for (const doc of await deps.documents.list(companyId, owner.ownerKind, owner.ownerId)) {
+          // The company row carries the mission. The new organization writes it as its own document at create.
+          if (owner.ownerKind === "company" && doc.key === ORGANIZATION_MISSION_DOCUMENT.key) continue;
           const detail = await deps.documents.get(companyId, doc.id);
           documents.push({ ownerKind: owner.ownerKind, ownerRef: owner.ref, key: doc.key, title: doc.title, body: detail.currentRevision.body });
         }

@@ -194,7 +194,8 @@ describe("import", () => {
     expect(pipelines[0].transitions).toHaveLength(1);
     expect(pipelines[0].transitions[0]).toMatchObject({ fromStageId: expect.any(String), toStageId: expect.any(String) });
     const docs = await (await ctx.request("GET", `/api/v1/companies/${target}/documents?ownerKind=company&ownerId=${target}`)).json();
-    expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook"]);
+    // The new organization writes its own mission document at create. The bundle does not carry one.
+    expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook", "The organization's mission"]);
     const recorded: ImportJob = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs/${result.jobId}`)).json();
     expect(recorded).toMatchObject({ status: "applied", targetCompanyId: target });
     expect(recorded.result?.tasks).toHaveLength(2);

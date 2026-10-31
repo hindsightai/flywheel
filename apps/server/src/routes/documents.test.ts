@@ -80,7 +80,8 @@ describe("GET .../documents", () => {
     const res = await ctx.request("GET", `${base()}?ownerKind=task&ownerId=${task.id}`);
     expect(res.status).toBe(200);
     expect((await res.json()).items.map((d: { title: string }) => d.title)).toEqual(["Alpha", "Zeta"]);
-    expect((await (await ctx.request("GET", `${base()}?ownerKind=company&ownerId=${companyId}`)).json()).items).toHaveLength(1);
+    // Every organization starts with its mission document, so the company owns two.
+    expect((await (await ctx.request("GET", `${base()}?ownerKind=company&ownerId=${companyId}`)).json()).items.map((d: { title: string }) => d.title)).toEqual(["Direction", "The organization's mission"]);
     expect((await ctx.request("GET", base())).status).toBe(400);
     expect((await ctx.request("GET", `${base()}?ownerKind=task&ownerId=${UNKNOWN_ID}`)).status).toBe(404);
     expect((await ctx.request("GET", `/api/v1/companies/${UNKNOWN_ID}/documents?ownerKind=task&ownerId=${task.id}`)).status).toBe(404);

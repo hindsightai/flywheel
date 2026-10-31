@@ -213,3 +213,9 @@ export async function leadOfPipeline(db: Executor, companyId: string, pipelineId
     .limit(1);
   return row?.leadAgentId ?? null;
 }
+
+/** True when the agent leads at least one team in the organization. */
+export async function leadsATeam(db: Executor, companyId: string, agentId: string): Promise<boolean> {
+  const [row] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agentId))).limit(1);
+  return row !== undefined;
+}

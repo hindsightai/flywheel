@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, caseTaskLinks, cases, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, caseTaskLinks, cases, documents, tasks, teams } from "@hindsight-os/db";
 import { CaseAnswer, isNeedsYou } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -404,6 +404,36 @@ describe("result contract", () => {
     const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
     expect(call, "a check-in of the Producer").toBeDefined();
     expect(call!.prompt).toContain("## Mission\nThe team's agents own this.");
+  });
+  /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
+  it("the prompt of a function's task carries the organization's mission after the rules and before the team's mission", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const org = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")!;
+    await ctx.services.documents.revise(companyId, org.id, { body: "# The organization's mission\n\n## What we are trying to achieve\n\nWin the market.", summary: "The person named the market." }, actor);
+    await run();
+    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.companyId, companyId));
+    const byLead = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID === team!.leadAgentId && c.env.HOS_TASK_ID);
+    const byOther = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID !== team!.leadAgentId && c.env.HOS_TASK_ID);
+    expect(byLead, "a run of the lead").toBeDefined();
+    expect(byOther, "a run of another agent").toBeDefined();
+    const prompt = byLead!.prompt;
+    expect(prompt).toContain("## The organization's mission\nEvery team works toward this. A team lead may change it, with the reason.");
+    expect(prompt).toContain("#### What we are trying to achieve\n\nWin the market.");
+    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## The organization's mission"));
+    expect(prompt.indexOf("## The organization's mission")).toBeLessThan(prompt.indexOf("## Mission\n"));
+    expect(prompt).toContain('ownerKind "company", key "mission"');
+    expect(byOther!.prompt).toContain("## The organization's mission\n");
+    expect(byOther!.prompt).toContain("Tell your lead what should change.");
+    expect(byOther!.prompt).not.toContain('ownerKind "company", key "mission"');
+  });
+  it("an organization with no mission document runs with no organization's mission section", async () => {
+    await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "company"), eq(documents.key, "mission")));
+    await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call).toBeDefined();
+    expect(call.prompt).not.toContain("## The organization's mission");
   });
   it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
     const asker = await hireAgent(ctx, companyId, { name: "Asker", title: "A", harness: { kind: "fake", config: {} } });
