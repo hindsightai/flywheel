@@ -146,6 +146,26 @@ and the choices that caused it.
 | Setup answers kept in a case resolution, which the prompt does not read | Rules, and the first version of the mission |
 | `{{team_name}}` left unfilled in all 8 installed charters (open decision D1) | The mission names the team. Charters need no variables. |
 
+### 4.1 Why cases and tasks were split
+
+**In Paperclip.** Issues were the only object for work. Two later additions brought the case:
+
+- Pipelines, 2026-06-26 (`43b005b70`, #7903): items that move through stages, with review gates and blockers.
+- Cases, 2026-07-09 (`5c85ae64a`, #9198), experimental, behind the `enableCases` flag. Its stated problem: content
+  work "can span many execution issues", so the final artifact is hard to find after the thread moves on. It names
+  the other option, to keep artifacts in issues and documents, and says that "keeps the data model smaller".
+
+**In Hotsauce.** Commit `a4af4af` (2026-10-22) copied cases and pipelines from Paperclip, as one table where
+Paperclip has two. The P2 plan (2026-10-28, archived) then made the case the work item. Its reason: the `cases`
+table already had fields, a field list checked on write, named stages and legal moves, and the `tasks` table had
+none of them. So the reason was the columns that existed that week. No product need asked for two objects.
+
+**What run four shows.** The long-lived artifact, Paperclip's reason, is not used either. CASE-7 and CASE-10 are both
+"Battlecard: Mem0". Each refresh made a new case.
+
+**So:** give tasks the fields, a type and stages, and delete cases. A long-lived artifact is then a parent task, and
+each refresh is a child task under it.
+
 ## 5. The largest pieces of work to get there
 
 The design has one object, the task. Today's code still has two, so the code must change:
@@ -153,7 +173,7 @@ The design has one object, the task. Today's code still has two, so the code mus
 - **Cases into tasks.** 85 source files and 53 test files name cases today. Ten tables point at a case, among them
   `facts.case_id` and `commitment_slots`. Pipelines, stages, case events, blockers, labels and attachments hang on
   cases. Six agent tools work on cases: `file_case`, `claim_case`, `move_case`, `block_case`, `resolve_case` and
-  `read_case_context`. Each must move to tasks, and the existing case rows must be copied into tasks.
+  `read_case_context`. Each must move to tasks. The existing data is thrown away, so nothing is copied.
 - **Rules the server enforces** need a way to match a sentence to a controlled act. A rule could pick the act from a
   list when the person writes it.
 - **Initiative costs money.** The budgets that exist today still apply. Agents need no further limit unless the
