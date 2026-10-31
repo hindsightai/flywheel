@@ -146,10 +146,14 @@ and the choices that caused it.
 | Setup answers kept in a case resolution, which the prompt does not read | Rules, and the first version of the mission |
 | `{{team_name}}` left unfilled in all 8 installed charters (open decision D1) | The mission names the team. Charters need no variables. |
 
-## 5. What stays hard
+## 5. The largest pieces of work to get there
 
-- **Merging cases into tasks** touches the most code. Measures and commitment slots point at cases today
-  (`facts.case_id`, `commitment_slots`). Pipelines and stages hang on cases.
+The design has one object, the task. Today's code still has two, so the code must change:
+
+- **Cases into tasks.** 85 source files and 53 test files name cases today. Ten tables point at a case, among them
+  `facts.case_id` and `commitment_slots`. Pipelines, stages, case events, blockers, labels and attachments hang on
+  cases. Six agent tools work on cases: `file_case`, `claim_case`, `move_case`, `block_case`, `resolve_case` and
+  `read_case_context`. Each must move to tasks, and the existing case rows must be copied into tasks.
 - **Rules the server enforces** need a way to match a sentence to a controlled act. A rule could pick the act from a
   list when the person writes it.
 - **Initiative costs money.** The budgets that exist today still apply. Agents need no further limit unless the
