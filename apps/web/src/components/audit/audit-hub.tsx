@@ -13,7 +13,7 @@ import { useRuns } from "@/lib/api/runs";
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
 import { useActorLabel } from "@/components/actor-chip";
-import { AgentActionsTab, TimelineTab } from "@/components/activity/activity-hub";
+import { AgentActionsTab, EventFeed } from "@/components/activity/activity-hub";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { BudgetSection } from "@/components/budgets/budget-section";
 import { useCompany } from "@/components/company-context";
@@ -24,14 +24,15 @@ import { LearningsPage } from "@/components/learnings/learnings-page";
 import { CardSkeleton, TableSkeleton } from "@/components/page-skeleton";
 import { RunList } from "@/components/runs/run-list";
 import { StatusPage } from "@/components/status/status-page";
+import { WorkTimeline } from "@/components/audit/work-timeline";
 
 const TABS = ["activity", "runs", "costs", "budgets", "timeline", "actions", "learnings", "watch"] as const;
 type Tab = (typeof TABS)[number];
 const ANY = "any";
 
 /**
- * P9 W7: everything that happened, in one place with eight tabs. Activity is today's tiles, the latest runs and the
- * feed; Runs is the full list with filters; Costs, Budgets, Timeline, Agent actions, Learnings and Watch are the
+ * P9 W7: everything that happened, in one place with eight tabs. Activity is today's tiles, the latest runs, the
+ * feed, the note box and the events of the organization; Timeline is each agent's runs over days; Runs is the full list with filters; Costs, Budgets, Timeline, Agent actions, Learnings and Watch are the
  * pages that used to be their own addresses (they still are: each redirects here). The tab is the address.
  */
 export function AuditHub() {
@@ -64,7 +65,7 @@ export function AuditHub() {
         {tab === "runs" ? <RunsTab /> : null}
         {tab === "costs" ? <CostsPage embedded /> : null}
         {tab === "budgets" ? <BudgetSection companyId={company.id} scopeKind="company" scopeId={company.id} /> : null}
-        {tab === "timeline" ? <TimelineTab /> : null}
+        {tab === "timeline" ? <WorkTimeline /> : null}
         {tab === "actions" ? <AgentActionsTab /> : null}
         {tab === "learnings" ? <LearningsPage embedded /> : null}
         {tab === "watch" ? <StatusPage embedded /> : null}
@@ -73,7 +74,7 @@ export function AuditHub() {
   );
 }
 
-/** Today's tiles, the 20 newest runs, and the activity feed. */
+/** Today's tiles, the 20 newest runs, the activity feed, and the note box with the events of the organization. */
 function ActivityTab() {
   const company = useCompany();
   const t = useTranslations("activity");
@@ -118,6 +119,10 @@ function ActivityTab() {
             );
           })}
         </ul>
+      </section>
+      <section className="flex flex-col gap-3">
+        <SectionLabel>{t("events")}</SectionLabel>
+        <EventFeed />
       </section>
     </div>
   );

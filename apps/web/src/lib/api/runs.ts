@@ -8,6 +8,11 @@ export interface RunFilters {
   agentId?: string | undefined;
   taskId?: string | undefined;
   status?: RunStatus[] | undefined;
+  /** Runs created at or after this instant (ISO). */
+  from?: string | undefined;
+  /** Runs created before this instant (ISO). */
+  to?: string | undefined;
+  limit?: number | undefined;
 }
 
 export const TAIL_BYTES = 64 * 1024;
@@ -19,6 +24,9 @@ export function buildRunListSearch(filters: RunFilters, cursor?: string): string
   if (filters.agentId) params.set("agentId", filters.agentId);
   if (filters.taskId) params.set("taskId", filters.taskId);
   for (const status of filters.status ?? []) params.append("status", status);
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (filters.limit) params.set("limit", String(filters.limit));
   if (cursor) params.set("cursor", cursor);
   const search = params.toString();
   return search ? `?${search}` : "";

@@ -126,6 +126,10 @@ export interface RunFilter {
   agentId?: string;
   taskId?: string;
   status?: readonly RunStatus[];
+  /** Created at or after. */
+  from?: Date;
+  /** Created before. */
+  to?: Date;
 }
 
 export async function listRuns(db: Executor, companyId: string, filter: RunFilter, limit: number, beforeId?: string): Promise<RunRow[]> {
@@ -133,8 +137,20 @@ export async function listRuns(db: Executor, companyId: string, filter: RunFilte
   if (filter.agentId) conditions.push(eq(runs.agentId, filter.agentId));
   if (filter.taskId) conditions.push(eq(runs.taskId, filter.taskId));
   if (filter.status && filter.status.length > 0) conditions.push(inArray(runs.status, [...filter.status]));
+  if (filter.from) conditions.push(gte(runs.createdAt, filter.from));
+  if (filter.to) conditions.push(lt(runs.createdAt, filter.to));
   if (beforeId) conditions.push(lt(runs.id, beforeId));
   return db.select().from(runs).where(and(...conditions)).orderBy(desc(runs.id)).limit(limit);
+}
+
+/** The tasks these runs worked on, for the company runs list. `fromRoutine` is true when a routine made the task. */
+export async function taskRefsFor(db: Executor, companyId: string, taskIds: readonly string[]): Promise<{ id: string; identifier: string; title: string; fromRoutine: boolean }[]> {
+  if (taskIds.length === 0) return [];
+  const rows = await db
+    .select({ id: tasks.id, identifier: tasks.identifier, title: tasks.title, routineRunId: tasks.routineRunId })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, [...taskIds])));
+  return rows.map((row) => ({ id: row.id, identifier: row.identifier, title: row.title, fromRoutine: row.routineRunId !== null }));
 }
 
 export async function listLiveRuns(db: Executor, companyId: string, limit: number): Promise<{ run: RunRow; agent: AgentRow; task: TaskRow | null }[]> {

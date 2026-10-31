@@ -1,4 +1,4 @@
-import { HeartbeatPolicy, DEFAULT_HEARTBEAT_POLICY, WakeReason, RunStatus, RunListQuery, WakeupCreate, RunLogRange } from "./runtime";
+import { HeartbeatPolicy, DEFAULT_HEARTBEAT_POLICY, WakeReason, RunStatus, RunListQuery, WakeupCreate, RunLogRange, runStartedBy } from "./runtime";
 
 describe("HeartbeatPolicy", () => {
   it("fills Paperclip's defaults: enabled, no timer, on demand, one run at a time, skip idle timers, no caps", () => {
@@ -52,5 +52,18 @@ describe("wake and run enums", () => {
     expect(RunListQuery.safeParse({ limit: 500 }).success).toBe(false);
     expect(RunLogRange.parse({})).toEqual({ offset: 0, limitBytes: 256000 });
     expect(RunLogRange.safeParse({ limitBytes: 2_000_000 }).success).toBe(false);
+  });
+});
+
+describe("runStartedBy", () => {
+  it("calls a run from a routine, a timer, a check-in or a scheduled wake automatic", () => {
+    expect(runStartedBy("timer", false)).toBe("automatic");
+    expect(runStartedBy("scheduled", false)).toBe("automatic");
+    expect(runStartedBy("supervision", false)).toBe("automatic");
+    expect(runStartedBy("assigned", true)).toBe("automatic");
+  });
+
+  it("calls a run from an assignment, a comment, a mention or a person asked", () => {
+    for (const reason of ["assigned", "commented", "mentioned", "manual", "question_answered", "task_closed_by_other"] as const) expect(runStartedBy(reason, false)).toBe("asked");
   });
 });

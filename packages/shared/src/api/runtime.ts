@@ -83,6 +83,17 @@ export const WakeReason = z.enum([
 ]);
 export type WakeReason = z.infer<typeof WakeReason>;
 
+/**
+ * The wake reasons nobody asked for at that moment: a clock, a check-in, the supervisor's sweep, or the runtime
+ * itself. A run on a task a routine made is automatic whatever the reason.
+ */
+const AUTOMATIC_REASONS: ReadonlySet<WakeReason> = new Set<WakeReason>(["timer", "scheduled", "supervision", "continuation", "retry", "recovery", "children_completed", "dependency_cleared"]);
+
+/** Whether a run is "automatic" or "asked": the timeline colours each run by this. */
+export function runStartedBy(reason: WakeReason, fromRoutine: boolean): "automatic" | "asked" {
+  return fromRoutine || AUTOMATIC_REASONS.has(reason) ? "automatic" : "asked";
+}
+
 export const WakeStatus = z.enum(["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export type WakeStatus = z.infer<typeof WakeStatus>;
 
@@ -239,12 +250,23 @@ export const RunListQuery = z.object({
   agentId: Id.optional(),
   taskId: Id.optional(),
   status: z.preprocess((v) => (typeof v === "string" ? [v] : v), z.array(RunStatus).min(1)).optional(),
+  /** Runs created at or after this time. */
+  from: z.iso.datetime().optional(),
+  /** Runs created before this time. */
+  to: z.iso.datetime().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z.string().min(1).optional(),
 });
 export type RunListQuery = z.infer<typeof RunListQuery>;
 
-export const RunList = z.object({ items: z.array(Run), nextCursor: z.string().nullable() }).meta({ id: "RunList" });
+/** The task a listed run worked on. `fromRoutine` is true when a routine made the task. */
+export const RunTaskRef = z.object({ id: Id, identifier: z.string(), title: z.string(), fromRoutine: z.boolean() }).meta({ id: "RunTaskRef" });
+export type RunTaskRef = z.infer<typeof RunTaskRef>;
+/** A run in a list. The company runs list fills `task`. Other lists leave it out. */
+export const RunListItem = Run.extend({ task: RunTaskRef.nullable().optional() }).meta({ id: "RunListItem" });
+export type RunListItem = z.infer<typeof RunListItem>;
+
+export const RunList = z.object({ items: z.array(RunListItem), nextCursor: z.string().nullable() }).meta({ id: "RunList" });
 export type RunList = z.infer<typeof RunList>;
 
 /** The run with the agent and task the dashboard card needs, no second query. */

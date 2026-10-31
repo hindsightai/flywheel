@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { newId, runs, tasks } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -35,6 +37,22 @@ describe("run routes", () => {
     expect(byTask.items.map((r: { id: string }) => r.id)).toEqual([a.id]);
     const forTask = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/runs`)).json();
     expect(forTask.items.map((r: { id: string }) => r.id)).toEqual([c.id, a.id]);
+  });
+
+  it("lists the runs created between from and to, each with its task and whether a routine made the task", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Daily digest" })) as { id: string; identifier: string };
+    await ctx.db.update(tasks).set({ routineRunId: newId() }).where(eq(tasks.id, task.id));
+    const early = await mk(null, "completed");
+    const inside = await mk(task.id, "completed");
+    const late = await mk(null, "completed");
+    const at = async (id: string, iso: string) => ctx.db.update(runs).set({ createdAt: new Date(iso) }).where(eq(runs.id, id));
+    await at(early.id, "2026-10-20T10:00:00.000Z");
+    await at(inside.id, "2026-10-21T10:00:00.000Z");
+    await at(late.id, "2026-10-23T10:00:00.000Z");
+    const body = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?from=2026-10-21T00:00:00.000Z&to=2026-10-22T00:00:00.000Z`)).json();
+    expect(body.items.map((r: { id: string }) => r.id)).toEqual([inside.id]);
+    expect(body.items[0].task).toEqual({ id: task.id, identifier: task.identifier, title: "Daily digest", fromRoutine: true });
+    expect((await ctx.request("GET", `/api/v1/companies/${companyId}/runs?from=yesterday`)).status).toBe(400);
   });
 
   it("live runs are queued and running runs with their agent and task", async () => {

@@ -83,6 +83,21 @@ describe("AuditHub", () => {
     expect(screen.getByRole("link", { name: "Costs" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("shows each agent's runs on the timeline tab", async () => {
+    globalThis.__hosTestSearch = "tab=timeline";
+    mockFetch([...routes(), { path: /\/runs\?/, body: { items: [{ ...run(), task: null }], nextCursor: null } }]);
+    renderWithProviders(<AuditHub />, { company: company() });
+    expect(await screen.findAllByTestId("timeline-row")).toHaveLength(1);
+    expect(screen.queryByLabelText("Note")).toBeNull();
+  });
+
+  it("keeps the note box and the feed of runs, tasks and hires on the activity tab", async () => {
+    mockFetch([...routes(), { path: /\/timeline(\?|$)/, body: { items: [{ kind: "run", id: ids.run1, at: "2026-10-22T00:00:00.000Z", summary: "run completed on ACME-1", actorName: "Wren Ito", href: null }], nextCursor: null } }]);
+    renderWithProviders(<AuditHub />, { company: company() });
+    expect(await screen.findByLabelText("Note")).toBeInTheDocument();
+    expect(await screen.findByText("run completed on ACME-1")).toBeInTheDocument();
+  });
+
   describe("the agent actions tab", () => {
     const action = (overrides: Record<string, unknown> = {}) => ({
       id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f51",

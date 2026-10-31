@@ -4,7 +4,7 @@ import { agent, api, company, ids } from "@/test/fixtures";
 import { team, teamIds } from "@/components/teams/test-fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { AgentActionsTab, TimelineTab } from "./activity-hub";
+import { AgentActionsTab, EventFeed } from "./activity-hub";
 
 const base = api(`/companies/${ids.company}`);
 
@@ -32,12 +32,12 @@ const entry = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-describe("the timeline tab", () => {
+describe("the event feed", () => {
   const routes = (items = [entry()], extra: MockRoute[] = []): MockRoute[] => [...extra, { path: new RegExp("/timeline(\\?|$)"), body: { items, nextCursor: null } }];
 
   it("shows one feed across kinds, with a link where the entry has one", async () => {
     mockFetch(routes([entry(), entry({ kind: "run", id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f62", summary: "run failed on ACME-1", actorName: "Wren Ito" })]));
-    renderWithProviders(<TimelineTab />, { company: company() });
+    renderWithProviders(<EventFeed />, { company: company() });
     expect(await screen.findByText("ACME-1 created: Ship it")).toBeInTheDocument();
     expect(screen.getByText("run failed on ACME-1")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "ACME-1 created: Ship it" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
@@ -45,14 +45,14 @@ describe("the timeline tab", () => {
 
   it("renders a note as plain text, because a note has nowhere to go", async () => {
     mockFetch(routes([entry({ kind: "note", summary: "Standup moved to 10.", href: null })]));
-    renderWithProviders(<TimelineTab />, { company: company() });
+    renderWithProviders(<EventFeed />, { company: company() });
     expect(await screen.findByText("Standup moved to 10.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Standup moved to 10." })).toBeNull();
   });
 
   it("writes a note and clears the box", async () => {
     const calls = mockFetch(routes([], [{ method: "POST", path: `${base}/timeline/notes`, status: 201, body: entry({ kind: "note", summary: "Noted", href: null }) }]));
-    renderWithProviders(<TimelineTab />, { company: company() });
+    renderWithProviders(<EventFeed />, { company: company() });
     const box = await screen.findByLabelText("Note");
     await userEvent.type(box, "Standup moved to 10.");
     await userEvent.click(screen.getByRole("button", { name: "Add note" }));
@@ -62,7 +62,7 @@ describe("the timeline tab", () => {
 
   it("says nothing happened rather than showing an empty frame", async () => {
     mockFetch(routes([]));
-    renderWithProviders(<TimelineTab />, { company: company() });
+    renderWithProviders(<EventFeed />, { company: company() });
     expect(await screen.findByText("Nothing yet")).toBeInTheDocument();
   });
 });

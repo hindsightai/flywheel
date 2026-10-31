@@ -375,10 +375,15 @@ export function createRunService(deps: RunServiceDeps) {
       if (query.agentId) filter.agentId = query.agentId;
       if (query.taskId) filter.taskId = query.taskId;
       if (query.status) filter.status = query.status;
+      if (query.from) filter.from = new Date(query.from);
+      if (query.to) filter.to = new Date(query.to);
       const rows = await repo.listRuns(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
-      return { items: await withBilling(page), nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
+      const refs = await repo.taskRefsFor(db, companyId, [...new Set(page.flatMap((row) => (row.taskId ? [row.taskId] : [])))]);
+      const byId = new Map(refs.map((ref) => [ref.id, ref]));
+      const items = (await withBilling(page)).map((run) => ({ ...run, task: run.taskId ? (byId.get(run.taskId) ?? null) : null }));
+      return { items, nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
     },
 
     /** P9 W3: the latest runs whatever their state, live first, with who and on what — the dashboard strip. */

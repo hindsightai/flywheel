@@ -22,7 +22,7 @@ import { TableSkeleton } from "@/components/page-skeleton";
  * Paged with a timestamp cursor rather than an offset, which is what makes reading it while work happens
  * safe: an action arriving between pages cannot show one row twice and hide another.
  */
-export function TimelineTab() {
+export function EventFeed() {
   const company = useCompany();
   const t = useTranslations("timeline");
   const timeline = useTimeline(company.id);

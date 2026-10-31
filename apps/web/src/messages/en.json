@@ -577,7 +577,8 @@
       "retry": "Retry",
       "recovery": "After restart",
       "question_answered": "Answered",
-      "task_closed_by_other": "Task closed"
+      "task_closed_by_other": "Task closed",
+      "supervision": "Supervisor sweep"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",
@@ -638,6 +639,7 @@
     "noRuns": "No runs yet",
     "noRunsHint": "Assign a task to an agent and its run appears here.",
     "feed": "Recent activity",
+    "events": "Notes and events",
     "tabs": "Activity views",
     "tab": {
       "runs": "Runs",
@@ -2483,6 +2485,28 @@
     "loading": "Loading…"
   },
   "audit": {
+    "work": {
+      "from": "From",
+      "to": "To",
+      "started": {
+        "asked": "Asked",
+        "automatic": "Automatic"
+      },
+      "totals": {
+        "runs": "Runs",
+        "agents": "Agents",
+        "runTime": "Run time",
+        "tokens": "Tokens"
+      },
+      "unknownAgent": "Agent no longer listed",
+      "noTask": "No task",
+      "range": "{start} to {end}",
+      "since": "From {start}, still running",
+      "mark": "{task}. {range}. {result}. {started}: {why}.",
+      "more": "Showing the newest {count} runs. Pick fewer days to see the rest.",
+      "empty": "No runs in these days",
+      "emptyHint": "Pick other days, or assign a task to an agent."
+    },
     "hub": {
       "title": "Audit",
       "tabs": "Audit views",
