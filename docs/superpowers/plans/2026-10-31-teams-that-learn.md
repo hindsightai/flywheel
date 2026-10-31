@@ -175,27 +175,27 @@ A rule with no act kind is in the prompt only. So is any act in the browser. Rev
 
 **Files:** create `packages/shared/src/domain/guardrails.ts`, test `packages/shared/src/domain/guardrails.test.ts`, export from `packages/shared/src/index.ts`
 
-- [ ] **Step 1: Failing test.** `STANDARD_GUARDRAILS` has six entries. Each has a sentence under 20 words and an act
+- [x] **Step 1: Failing test.** `STANDARD_GUARDRAILS` has six entries. Each has a sentence under 20 words and an act
   kind from `ACT_KINDS`. Guardrail 1's setting is `{ recipientsOver: 10 }`. No sentence contains a banned word.
-- [ ] **Step 2:** Write `ACT_KINDS` (the nine kinds above, as a Zod enum `ActKind`), `RuleSetting` (an object with
+- [x] **Step 2:** Write `ACT_KINDS` (the nine kinds above, as a Zod enum `ActKind`), `RuleSetting` (an object with
   optional `recipientsOver`, `publishAfterHours`, `sampleOneIn`), and `STANDARD_GUARDRAILS`.
-- [ ] **Step 3:** Run `pnpm --filter @hindsight-os/shared test guardrails`. Expect PASS. Commit
+- [x] **Step 3:** Run `pnpm --filter @hindsight-os/shared test guardrails`. Expect PASS. Commit
   `feat(shared): the standard guardrails`.
 
 ### Task 1.2: The rules table and service
 
 **Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0017_rules.sql`, create `apps/server/src/repos/rules.ts`, `apps/server/src/services/rules.ts`, `apps/server/src/routes/rules.ts`, test `apps/server/src/routes/rules.test.ts`, `packages/shared/src/api/rules.ts`
 
-- [ ] **Step 1: Failing tests** in `rules.test.ts`:
+- [x] **Step 1: Failing tests** in `rules.test.ts`:
   - A person creates a rule. It lists as `active`, source `person`.
   - A person changes its sentence. The list shows the new sentence. The history shows both, oldest first.
   - An agent's key gets 403 on create, change and drop.
   - An agent proposes a rule. It lists as `proposed`. A person accepts it and it becomes `active`.
-- [ ] **Step 2:** Add the `rules` table with the columns in "What a rule is", plus `cleanInARow`, `changesAsked`,
+- [x] **Step 2:** Add the `rules` table with the columns in "What a rule is", plus `cleanInARow`, `changesAsked`,
   `lastOfferedAt` from `stops`, and `replacesRuleId`. Index on organization and function.
-- [ ] **Step 3:** Write the repo, the service and the routes: list, history, create, change, drop, accept, propose
+- [x] **Step 3:** Write the repo, the service and the routes: list, history, create, change, drop, accept, propose
   (agents only). Register the routes and the OpenAPI schemas. Add them to `apps/server/src/routes/openapi.test.ts`.
-- [ ] **Step 4:** Run the test file. Expect PASS. Run `pnpm typecheck`, read the exit code. Commit
+- [x] **Step 4:** Run the test file. Expect PASS. Run `pnpm typecheck`, read the exit code. Commit
   `feat(server): rules, with their history`.
 
 ### Task 1.3: The catalog declares rules
