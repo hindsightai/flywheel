@@ -38,13 +38,14 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
 };
 
 describe("TeamDashboard", () => {
-  it("counts work items in the three team tiles and says so", async () => {
+  it("counts work items in the three team tiles", async () => {
     render();
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
     expect(screen.getByText("Published this week").parentElement).toHaveTextContent("1");
     expect(screen.getByText("Waiting on a person").parentElement).toHaveTextContent("1");
     expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 of 1");
-    expect(screen.getByText(/This row counts work items/)).toBeInTheDocument();
+    // P14: the note about the data model is gone.
+    expect(screen.queryByText(/This row counts work items/)).toBeNull();
   });
 
   /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
@@ -295,6 +296,8 @@ describe("TeamDashboard", () => {
       render();
       const bar = await screen.findByTestId("cause-bar");
       expect(bar).toHaveTextContent("1 work item waits for a person");
+      // P14: the bar says what the team does next.
+      expect(bar).toHaveTextContent("The team waits for your answer before it publishes.");
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
   });

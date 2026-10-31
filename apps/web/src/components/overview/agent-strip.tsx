@@ -47,14 +47,14 @@ function RunTile({ item, slug, companyId }: { item: LiveRun; slug: string; compa
 
 /**
  * P9 W3: the first thing on the dashboard is the company moving — the latest four runs, live first, each with who,
- * what, and when; and how many more there were this week. Empty when nothing has ever run.
+ * what, and when; and a link that counts every run this week. Empty when nothing has ever run.
  */
 export function AgentStrip({ runs, more, slug, companyId }: { runs: LiveRun[]; more: number; slug: string; companyId: string }) {
   const t = useTranslations("overview.strip");
   if (runs.length === 0) return null;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="overview-strip">
-      <SectionLabel id="overview-strip" action={more > 0 ? <Link href={`/c/${slug}/audit?tab=runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("more", { count: more })}</Link> : null}>
+      <SectionLabel id="overview-strip" action={more > 0 ? <Link href={`/c/${slug}/audit?tab=runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("more", { count: runs.length + more })}</Link> : null}>
         {t("heading")}
       </SectionLabel>
       <ul aria-labelledby="overview-strip" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

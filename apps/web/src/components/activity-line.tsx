@@ -89,12 +89,12 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
       const outcome = RunOutcome.safeParse(activity.data.outcome);
       const cents = asNumber(activity.data.costCents);
       // A subscription paid for the run, so the cents the adapter reported are a list price nobody is charged. The
-      // ledger books such a run as `included` at zero, and this line says the same thing the tile and the rail say.
+      // ledger books such a run as `included` at zero. The line shows no cost for it.
       const included = RunBilling.safeParse(activity.data.billing).data === "subscription";
       detail = (
         <span className="inline-flex items-center gap-1.5">
           {outcome.success ? <span>{to(outcome.data)}</span> : null}
-          {included ? <span>· {t("costIncluded")}</span> : cents !== null ? <span className="tabular-nums">· {formatMoney(cents)}</span> : null}
+          {!included && cents !== null ? <span className="tabular-nums">· {formatMoney(cents)}</span> : null}
         </span>
       );
       break;

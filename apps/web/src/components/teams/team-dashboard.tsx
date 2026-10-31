@@ -124,7 +124,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         <StatTile label={t("waitingOnAPerson")} value={team.waitingCount} sub={t("waitingSub", { approver })} icon={<Clock />} iconBadgeClassName="bg-warning/10 text-warning" />
         <StatTile label={t("functionsRunning")} value={`${team.runningCount} of ${team.functions.length}`} sub={stopped.length > 0 ? t("functionsStopped", { count: stopped.length }) : t("functionsSub", { paused: team.pausedFunctions.length })} icon={<Workflow />} />
       </div>
-      <p className="-mt-2 text-[11px] text-muted-foreground">{t("countsNote")}</p>
 
       {/* One reason, and one fix. The bar for work that waits on a person is drawn only when nothing else stops the team. */}
       {why ? <WhyNothingRunsBar why={why} /> : <CauseBar slug={company.slug} team={team} />}

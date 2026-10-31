@@ -45,7 +45,8 @@ describe("OverviewPage", () => {
     expect(tiles[0]).toHaveTextContent(/Working for 4\ds/);
     expect(within(tiles[0] as HTMLElement).getByRole("img", { name: "Wren Ito" })).toHaveAttribute("data-identity-palette");
     expect(tiles[1]).toHaveTextContent(/Finished/);
-    expect(screen.getByRole("link", { name: "7 more runs this week" })).toHaveAttribute("href", "/c/acme/audit?tab=runs");
+    // P22: the link counts every run this week: the 2 tiles and the 7 more.
+    expect(screen.getByRole("link", { name: "9 runs this week" })).toHaveAttribute("href", "/c/acme/audit?tab=runs");
   });
 
   /** Task 3.2: the overview shows every team, so a tile names the agent's team after its role. */

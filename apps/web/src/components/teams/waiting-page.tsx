@@ -72,8 +72,6 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
-          {/* The person filter waits on named approvers, which the UX spec section 7 puts out of scope. One person approves everything today. */}
-          <p className="mt-1 text-[13px] text-muted-foreground">{t("oneApprover")}</p>
         </div>
         {pending.length > 0 ? <ApproveAll companyId={company.id} steps={pending} /> : null}
       </header>

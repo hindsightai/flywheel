@@ -201,6 +201,8 @@ describe("WaitingPage", () => {
     expect(within(card).getByRole("img", { name: "Producer" })).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "On ACME-12, Daily start" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
     expect(screen.getByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
+    // P15: a note to the developer is not shown to the person.
+    expect(screen.queryByText(/Named approvers are later work/)).toBeNull();
   });
 
   /** P3: a blocked agent wrote 20 lines of raw text, and the card grew three times taller than its neighbours. */

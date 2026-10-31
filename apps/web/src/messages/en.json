@@ -205,7 +205,7 @@
       "noTask": "Checked in",
       "workingFor": "Working for {elapsed}",
       "finished": "Finished",
-      "more": "{count, plural, one {1 more run this week} other {# more runs this week}}"
+      "more": "{count, plural, one {1 run this week} other {# runs this week}}"
     },
     "charts": {
       "runs": "Run activity",
@@ -771,14 +771,13 @@
       "outcome": {
         "advanced": "made progress",
         "blocked": "got blocked",
-        "needs_followup": "asked for follow-up",
+        "needs_followup": "asked for a follow-up",
         "completed": "finished the task",
         "failed": "failed",
         "no_progress": "made no progress"
       },
       "unassigned": "Unassigned",
       "none": "None",
-      "costIncluded": "included in your plan",
       "browserEvent": {
         "opened": "opened a browser",
         "closed": "closed the browser",
@@ -3307,7 +3306,6 @@
     "functionsRunning": "Functions running",
     "functionsStopped": "{count, plural, one {1 agent stopped} other {# agents stopped}}",
     "functionsSub": "{paused, plural, =0 {None paused} one {1 paused} other {# paused}}",
-    "countsNote": "This row counts work items. Each function reads its own numbers from its own platform, so no two platforms are added here.",
     "waitingForYou": "Waiting for you",
     "approvedNotPublished": "{count, plural, one {# card approved by the team, not yet sent for your approval} other {# cards approved by the team, not yet sent for your approval}}",
     "seeAll": "See all",
@@ -3351,7 +3349,7 @@
       "paused": "Open the function"
     },
     "causeWaiting": "{count, plural, one {1 work item waits for a person} other {# work items wait for a person}}",
-    "causeWaitingDetail": "Nothing goes out until you answer. A slot that passes is never made up.",
+    "causeWaitingDetail": "The team waits for your answer before it publishes.",
     "openQueue": "Open the queue",
     "waitingSince": "Waiting since",
     "publishedColumn": "Published",
@@ -3441,7 +3439,6 @@
   "waiting": {
     "title": "Waiting on a person",
     "heading": "{count, plural, =0 {Nothing waits on you} one {1 thing waits on you} other {# things wait on you}}",
-    "oneApprover": "One person approves everything today. Named approvers are later work.",
     "filterByFunction": "Filter by business function",
     "everyFunction": "Every function",
     "noFunction": "No business function",
