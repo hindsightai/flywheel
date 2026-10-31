@@ -85,6 +85,25 @@ describe("TeamDashboard", () => {
     expect(question.compareDocumentPosition(screen.getAllByTestId("waiting-card")[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  /** P2: the question sat alone in a row and the work items started on the next one. One grid holds both. */
+  it("puts the question and the work items in one grid", async () => {
+    const item = (id: string) => waitingItem({ case: deliverable({ id, status: "open", resolvedAt: null }) });
+    render({
+      groups: [
+        waitingGroup({
+          items: [item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a02")],
+          questions: [
+            { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01", kind: "questions", title: "Which competitors?", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61", taskIdentifier: "ACME-12", taskTitle: "Daily start", agentId: ids.cmo, agentName: "Producer", caseId: null, since: "2026-10-30T03:08:00.000Z" },
+          ],
+        }),
+      ],
+    });
+    const question = await screen.findByTestId("waiting-question");
+    const grid = screen.getByTestId("waiting-grid");
+    expect(question.parentElement).toBe(grid);
+    for (const card of screen.getAllByTestId("waiting-card")) expect(card.parentElement).toBe(grid);
+  });
+
   /** The work product is in the same company and never counts as published. */
   it("counts a deliverable as published and leaves the work product out", async () => {
     render({ cases: [deliverable(), workProduct({ status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z" })] });

@@ -58,8 +58,7 @@ describe("TasksPage", () => {
     await user.click(screen.getByRole("button", { name: "Board view" }));
     const todo = screen.getByRole("region", { name: "Todo" });
     expect(within(todo).getByRole("link", { name: /ACME-1/ })).toBeInTheDocument();
-    // Done starts folded, because a company here is mostly finished work; it opens on a click.
-    await user.click(screen.getByRole("button", { name: /^Done: / }));
+    // P5: a lane that holds tasks is open, Done included.
     expect(within(screen.getByRole("region", { name: "Done" })).getByRole("link", { name: /OPS-1/ })).toBeInTheDocument();
     expect(window.localStorage.getItem("hos-tasks-view")).toBe("board");
     first.unmount();
@@ -187,24 +186,17 @@ describe("TasksPage", () => {
     expect(within(within(todo).getByRole("link", { name: /ACME-1/ })).getByText("Someone Else is busy")).toBeInTheDocument();
   });
 
-  /**
-   * Finished work folds; work in flight does not.
-   *
-   * A company here finishes most of its work within the hour. The live board read Triage 0, Backlog 0, Todo 0,
-   * In review 0, Cancelled 0, In progress 5, Blocked 1, Done 44, so the one wide open lane was the forty-four
-   * cards nobody needed to read. Folding on "what needs a person" was the wrong cut: it would have hidden the
-   * five in flight, which is the thing the Boss is looking for.
-   */
-  it("folds the finished lanes and leaves work in flight open", async () => {
+  /** P5: the Done lane folded while it held 6 tasks. Only an empty lane folds, and it opens on a click. */
+  it("folds only the empty lanes, and keeps Done open while it holds tasks", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("hos-tasks-view", "board");
     mockFetch(routes());
     renderWithProviders(<TasksPage />, { company: company() });
     expect(await screen.findByRole("region", { name: "Todo" })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Done" })).toBeNull();
-    // It is a fold, not a filter: the lane opens on a click.
-    await user.click(screen.getByRole("button", { name: /^Done: / }));
     expect(within(screen.getByRole("region", { name: "Done" })).getByRole("link", { name: /OPS-1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cancelled" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Cancelled: / }));
+    expect(screen.getByRole("region", { name: "Cancelled" })).toBeInTheDocument();
   });
 
   it("folds the quiet lanes from the toolbar and remembers it", async () => {

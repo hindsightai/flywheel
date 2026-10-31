@@ -93,6 +93,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const questions = team.waiting.flatMap((group) => group.questions.map((question) => ({ question, functionName: group.businessFunctionName })));
   const questionsShown = questions.slice(0, WAITING_ON_THE_DASHBOARD);
   const waitingShown = ordered.slice(0, Math.max(0, WAITING_ON_THE_DASHBOARD - questionsShown.length));
+  const waitingAsRows = waitingShown.some((row) => listsAsRows(row.fn));
+  const questionCards = questionsShown.map((row) => <WaitingQuestionCard key={row.question.id} slug={company.slug} question={row.question} functionName={row.functionName} />);
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const handedOver = teamHandOvers(team, handed.data?.items ?? []);
   const teamRoutines = routines.data?.items ?? [];
@@ -148,27 +150,32 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         {waitingItems.length === 0 && questions.length === 0 ? (
           <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
         ) : null}
-        {questionsShown.length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {questionsShown.map((row) => (
-              <WaitingQuestionCard key={row.question.id} slug={company.slug} question={row.question} functionName={row.functionName} />
-            ))}
-          </div>
-        ) : null}
-        {waitingShown.length === 0 ? null : waitingShown.some((row) => listsAsRows(row.fn)) ? (
-          <WorkTable
-            atLabel={t("waitingSince")}
-            rows={waitingShown.map((row) => ({
-              item: row.item.case,
-              href: waitingHref(company.slug, row.item, isReviewable(row.item.case, types, row.fn)),
-              functionName: row.functionName,
-              state: askLabel(row.item, tw),
-              waitingOn: waitsOutside(row.fn) ? waitingOn(row.item.case) : null,
-              at: waitingSince(row.item.case),
-            }))}
-          />
+        {/*
+          P2: one grid for what waits, questions first, so a lone question does not hold a row to itself. A
+          function with many alike work items lists them as a table, and its questions keep a grid above it.
+        */}
+        {questionsShown.length === 0 && waitingShown.length === 0 ? null : waitingAsRows ? (
+          <>
+            {questionsShown.length > 0 ? (
+              <div data-testid="waiting-grid" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {questionCards}
+              </div>
+            ) : null}
+            <WorkTable
+              atLabel={t("waitingSince")}
+              rows={waitingShown.map((row) => ({
+                item: row.item.case,
+                href: waitingHref(company.slug, row.item, isReviewable(row.item.case, types, row.fn)),
+                functionName: row.functionName,
+                state: askLabel(row.item, tw),
+                waitingOn: waitsOutside(row.fn) ? waitingOn(row.item.case) : null,
+                at: waitingSince(row.item.case),
+              }))}
+            />
+          </>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div data-testid="waiting-grid" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {questionCards}
             {waitingShown.map((row) => (
               <WaitingCard
                 key={row.item.case.id}

@@ -55,6 +55,14 @@ describe("TaskBoard", () => {
     expect(screen.getByRole("region", { name: "Blocked" })).toBeInTheDocument();
   });
 
+  /** P5: the Done column folded into a rail while it held 6 tasks. Only an empty column folds. */
+  it("keeps a Done column that holds tasks open, and folds the empty ones", () => {
+    mockFetch(routes());
+    renderWithProviders(<TaskBoard tasks={[task(), task({ id: ids.task2, identifier: "ACME-2", status: "done" })]} slug="acme" companyId={ids.company} />, { company: company() });
+    expect(screen.getByRole("region", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancelled: 0" })).toBeInTheDocument();
+  });
+
   it("with warm lanes, keeps only In review and Blocked open", () => {
     mockFetch(routes());
     renderWithProviders(<TaskBoard tasks={[task(), secondTask(), thirdTask()]} slug="acme" companyId={ids.company} lanes="warm" />, { company: company() });

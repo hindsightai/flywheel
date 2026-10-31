@@ -7,7 +7,7 @@ import { Button, cn, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useMoveTask } from "@/lib/api/tasks";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
-import { BOARD_PAGE, FINISHED_STATUSES, WARM_STATUSES, type BoardLanes } from "@/lib/task-view";
+import { BOARD_PAGE, WARM_STATUSES, type BoardLanes } from "@/lib/task-view";
 import { ActorMark, useActorLabel } from "@/components/actor-chip";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
 
@@ -89,9 +89,8 @@ export function TaskBoard({ tasks, slug, companyId, lanes = "all" }: TaskBoardPr
       <div className="flex min-w-max items-start gap-3">
         {columns.map(({ status, items }) => {
           // With warm lanes the two that wait on a person stay open even when empty, so there is somewhere to drop a card.
-          // Finished lanes fold with the empty ones: they are history, and on a company here they are most of
-          // the board. Work in flight stays open, which is the thing the Boss is looking for.
-          const folded = !opened.has(status) && (lanes === "warm" ? !WARM_STATUSES.includes(status) : items.length === 0 || FINISHED_STATUSES.includes(status));
+          // P5: otherwise only an empty lane folds. A folded Done lane that held 6 tasks hid the team's finished work.
+          const folded = !opened.has(status) && (lanes === "warm" ? !WARM_STATUSES.includes(status) : items.length === 0);
           const headingId = `board-${status}`;
           const tone = TONE[status];
           if (folded) {
