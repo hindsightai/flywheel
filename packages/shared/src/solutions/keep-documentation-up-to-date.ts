@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Keep documentation up to date: notice what the product changed, rewrite the page, publish it.
@@ -81,6 +81,20 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every page for my approval before it goes out.", act: "send_out_deliverable" },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Keep every page true to the product as it is now.",
+      "Fix a flagged page the week it is flagged, and close the open documentation issues.",
+    ],
+    [
+      "The Watcher reads every merged change and files one piece of work for each page it made wrong.",
+      "The Documentation lead orders the rewrites, with the pages a new reader meets first at the top.",
+      "The Writer rewrites each page and runs every example in it.",
+      "The Reviewer checks each rewrite against the product and runs the examples again.",
+      "The team checks every page that nobody checked in 90 days.",
+    ],
+  ),
   roles: [
     {
       key: "lead",

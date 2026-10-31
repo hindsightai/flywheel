@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Run social media: write the posts, get them read before they go out, and publish them at the slot.
@@ -83,6 +83,21 @@ const definition: SolutionInput = {
     { text: "Hold every post for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you reply to a comment." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Keep the accounts active, with one post every day.",
+      "Publish each idea the same week, in posts the person approves with no change.",
+    ],
+    [
+      "The Planner plans the week: the subjects, the networks and the slots.",
+      "The Planner fills three slots each day.",
+      "The Writer writes each post for the network the Planner names.",
+      "The Reviewer reads every post against the voice guide before it goes out.",
+      "The Publisher publishes the post at its slot and records it.",
+      "Each week the team repeats what worked and tests something new.",
+    ],
+  ),
   roles: [
     {
       key: "planner",

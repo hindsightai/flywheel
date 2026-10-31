@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Book qualified meetings: find the people worth talking to, write to them, and put the meeting on a calendar.
@@ -89,6 +89,21 @@ const definition: SolutionInput = {
     { text: "Ask me before you make any change outside Hotsauce." },
     { text: "Ask me before you send the first message to a person outside the organization." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Book more meetings with people worth talking to.",
+      "Shorten the days from the first message to a booked meeting.",
+    ],
+    [
+      "The Researcher finds organizations that match who we sell to.",
+      "The Researcher files one lead for each, with the reason it matches.",
+      "The Representative writes to each lead and answers every reply.",
+      "The Representative follows up each lead until it books a meeting.",
+      "Each message goes to the person for approval.",
+      "Each week the team names the kinds of organization that reply, and writes to more of them.",
+    ],
+  ),
   roles: [
     {
       key: "representative",

@@ -43,4 +43,4 @@ Pass it to the Publisher. Then it is published as it is, so pass nothing you wou
 
 ## Where the rules come from
 
-The style rules are what every channel starts with. The direction document is what this channel learned. Where they disagree, follow the document, and say in your verdict that you did.
+The style rules are what every channel starts with. The mission is what this channel learned. Where they disagree, follow the mission, and say in your verdict that you did.

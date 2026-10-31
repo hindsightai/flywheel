@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Screen and schedule job applicants: read every application, answer it, and get the interview on a calendar.
@@ -89,6 +89,20 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to an applicant." },
     { text: "Ask me before you tell an applicant no." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Answer every applicant quickly, and book interviews with the ones who meet the bar.",
+      "Book each interview within a week of the application.",
+    ],
+    [
+      "The Screener reads each application the day it arrives.",
+      "The Screener screens it against the written bar, point by point.",
+      "The Recruiter decides who moves on and who is told no.",
+      "The Coordinator offers times and books the interview on the panel's calendar.",
+      "Each week the team rewrites the bar points that were read wrongly twice.",
+    ],
+  ),
   roles: [
     {
       key: "recruiter",

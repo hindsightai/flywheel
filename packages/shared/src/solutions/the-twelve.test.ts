@@ -312,6 +312,63 @@ describe("the twelve solutions", () => {
   });
 });
 
+/**
+ * Task 2.2: an entry declares its mission.
+ *
+ * The mission is what the team is trying to achieve and its strategy now. The agents rewrite it. An entry
+ * writes the first two sections. The team fills the other two as it tests and learns.
+ */
+describe("the mission each entry declares", () => {
+  const HEADINGS = ["## What we are trying to achieve", "## Our strategy now", "## What we are testing", "## What we learned"];
+  const BANNED = /\b(objectives?|key results?|assumptions?|org proposals?|workstreams?|chief of staff|compan(y|ies))\b/i;
+
+  /** The text under each `## ` heading, keyed by the heading. */
+  function sections(mission: string): Map<string, string> {
+    const out = new Map<string, string>();
+    let heading: string | null = null;
+    for (const line of mission.split("\n")) {
+      if (line.startsWith("## ")) {
+        heading = line;
+        out.set(heading, "");
+      } else if (heading) out.set(heading, `${out.get(heading)}${line}\n`);
+    }
+    for (const [key, text] of out) out.set(key, text.trim());
+    return out;
+  }
+
+  it.each(Object.keys(SOLUTIONS))("%s opens with the title and has exactly the four headings", (key) => {
+    const mission = SOLUTIONS[key]!.mission;
+    expect(mission.split("\n")[0]).toBe("# Mission");
+    expect(mission.split("\n").filter((line) => /^#{1,2} /.test(line))).toEqual(["# Mission", ...HEADINGS]);
+  });
+
+  it.each(Object.keys(SOLUTIONS))("%s writes the purpose and the strategy, and leaves the tests and the lessons empty", (key) => {
+    const parts = sections(SOLUTIONS[key]!.mission);
+    expect(parts.get("## What we are trying to achieve")!.length).toBeGreaterThan(0);
+    expect(parts.get("## Our strategy now")!.length).toBeGreaterThan(0);
+    expect(parts.get("## What we are testing")).toBe("");
+    expect(parts.get("## What we learned")).toBe("");
+  });
+
+  it.each(Object.keys(SOLUTIONS))("%s writes short sentences, with no em dash, no hole and no word the product removed", (key) => {
+    const mission = SOLUTIONS[key]!.mission;
+    expect(mission).not.toContain("—");
+    expect(mission).not.toContain("{{");
+    expect(mission).not.toMatch(BANNED);
+    const prose = mission.split("\n").filter((line) => line.length > 0 && !line.startsWith("#"));
+    for (const sentence of prose.join(" ").split(/(?<=\.)\s+/)) {
+      expect(sentence.split(/\s+/).length, `${key}: ${sentence}`).toBeLessThan(20);
+    }
+  });
+
+  /** The install writes the mission as its own document. A declared document with the same key would collide. */
+  it.each(Object.keys(SOLUTIONS))("%s declares no other document called mission or direction", (key) => {
+    const keys = SOLUTIONS[key]!.documents.map((document) => document.key);
+    expect(keys).not.toContain("mission");
+    expect(keys).not.toContain("direction");
+  });
+});
+
 /** P18: an agent reads every string of an entry, and the working rules. None of them calls the person "the Boss". */
 describe("the words an agent reads", () => {
   it.each(Object.keys(SOLUTIONS))("%s never says Boss", (key) => {

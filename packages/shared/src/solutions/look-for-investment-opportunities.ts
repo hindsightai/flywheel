@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Look for investment opportunities: find them, screen them against the written rules, and write the memo.
@@ -116,6 +116,20 @@ const definition: SolutionInput = {
     { text: "Hold every memo for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you send the first message to a business." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Find the businesses worth investing in early.",
+      "Decide on each one quickly, with a memo and a recommendation.",
+    ],
+    [
+      "The Scout reads the sources for businesses in our sectors and files one opportunity for each.",
+      "The Analyst screens each opportunity against the written rules, point by point.",
+      "The Analyst writes a memo for each one that passes, with a source for every claim.",
+      "The Principal makes the call and records the reason.",
+      "Each week the team keeps the sources that produce good ones and stops reading the others.",
+    ],
+  ),
   roles: [
     {
       key: "principal",

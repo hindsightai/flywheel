@@ -4,6 +4,7 @@ import {
   composeRoleCharter,
   anyStrategyOn,
   fillVariables,
+  MISSION_DOCUMENT,
   findSolution,
   hiresOf,
   type Hire,
@@ -305,7 +306,7 @@ export function teamSlugFor(functionSlug: string): string {
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
  * 9. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
- * 10. The documents, owned by the pipeline, each with the template the solution ships.
+ * 10. The mission, then the documents, owned by the pipeline, each with the template the solution ships.
  * 11. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
  */
 export function createSolutionService(deps: SolutionServiceDeps) {
@@ -625,6 +626,18 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     const documentIds: string[] = [];
+    /*
+     * The mission first: what the team is trying to achieve and its strategy now.
+     *
+     * The team's agents own it and rewrite it. Every run reads it right after the rules.
+     */
+    const mission = await deps.documents.createWithin(
+      tx,
+      companyId,
+      { ownerKind: "pipeline", ownerId: pipeline.id, key: MISSION_DOCUMENT.key, title: MISSION_DOCUMENT.title, body: fillVariables(solution.mission, values), summary: `Started by ${solution.identity.name}` },
+      actor,
+    );
+    documentIds.push(mission.id);
     for (const document of solution.documents) {
       // Owned by the pipeline: documents have no business function owner kind, and the pipeline is the
       // function's own row in every table that names an owner.

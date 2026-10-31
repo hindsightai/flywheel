@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Turn visitors into customers: run one test at a time on the pages people already land on.
@@ -100,6 +100,21 @@ const definition: SolutionInput = {
     { text: "Ask me before you start a test on live traffic." },
     { text: "Ask me before you keep the winning arm and remove the other." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Turn more of the visitors the site already has into signups.",
+      "Grow the visitor to signup rate and the number of signups.",
+    ],
+    [
+      "The team runs one test at a time on the pages people land on.",
+      "Each test has a question, two arms, the number that decides it, and a window.",
+      "The Checker checks that a test measures what it says before live traffic sees it.",
+      "The team keeps the arm that wins.",
+      "The Analyst picks the next test from where visitors leave.",
+      "The test record holds every closed test, also the tests that changed nothing.",
+    ],
+  ),
   roles: [
     {
       key: "analyst",

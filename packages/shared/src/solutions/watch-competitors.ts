@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Watch competitors and keep battlecards current: read what they changed, rewrite the card, publish it.
@@ -79,6 +79,21 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Give sellers one current battlecard for each competitor.",
+      "Publish each competitor change the same day the team reads it.",
+    ],
+    [
+      "The Watcher reads each competitor's public pages twice a week.",
+      "The Watcher files one piece of work for each change worth a rewrite.",
+      "The Analyst orders the rewrites and decides which changes need no card.",
+      "The Writer rewrites the card, gives a source for every claim, and publishes it after sign-off.",
+      "Every card says where we lose.",
+      "The team checks every card that nobody checked in 90 days.",
+    ],
+  ),
   roles: [
     {
       key: "analyst",

@@ -1,10 +1,10 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Run a YouTube channel: the first entry in the catalog.
  *
  * Every value here comes from the channel the Boss runs today. Six agents, eleven skills, eight routines,
- * four documents and seven work items on day one.
+ * three documents and the mission, and seven work items on day one.
  *
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the server block, the handle, the subject and the tool paths of the live channel
@@ -125,6 +125,37 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" },
   ],
+  /**
+   * The mission the team starts with. It holds what the direction document held.
+   *
+   * The next topics, the script direction and the channel upkeep are parts of the strategy. What the team
+   * tests and what it learned have their own sections, which start empty.
+   */
+  mission: startingMission(
+    [
+      "Grow the channel's views, watch time and engagement.",
+      "Publish a video at every slot this channel set, with every claim sourced.",
+      "The answers in \"What the person told the team\" name the handle, subject, format and goal.",
+    ],
+    [
+      "The Researcher ranks topics by the evidence that people want them.",
+      "The Producer picks what gets made, and in what order.",
+      "Each week, seven in ten videos repeat what works. Three in ten test something new.",
+      "Every claim in a video comes from the fact sheet, and every claim there has a source.",
+      "",
+      "### Next topics",
+      "",
+      "None yet. The Producer writes them here from the Researcher's ranked list.",
+      "",
+      "### Script direction",
+      "",
+      "The style rules in the channel playbook apply until this section changes them.",
+      "",
+      "### Channel upkeep",
+      "",
+      "The Publisher records each change to the channel page in the channel changes document.",
+    ],
+  ),
   roles: [
     {
       key: "producer",
@@ -135,14 +166,14 @@ const definition: SolutionInput = {
       models: ["opus"],
       effort: "high",
       lead: true,
-      job: "Owns the channel: direction, briefs, script approval, final sign-off, the numbers and the daily report.",
+      job: "Owns the channel: the mission, briefs, script approval, final sign-off, the numbers and the daily report.",
       charter: [
         "You are the Producer of the {{team_name}} team. You own the channel.",
         "The person's answers in \"What the person told the team\" name its handle, its subject, its format and its goal.",
         "",
         "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
         "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
-        "the direction document current: next topics, what you tested, what you learned, and what the channel needs.",
+        "the mission current: the strategy, the next topics, what you test, what you learned, and what the channel needs.",
         "",
         "You hold the cadence this channel set. A slot that passes with nothing approved is written down with its",
         "reason and never made up. Stop starting new videos while the finished ones wait.",
@@ -200,7 +231,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Watches every finished cut before it goes out, against the style rules and the direction document.",
+      job: "Watches every finished cut before it goes out, against the style rules and the mission.",
       charter: [
         "You are the Reviewer of the {{team_name}} team. You watch every cut before it goes out.",
         "",
@@ -208,8 +239,8 @@ const definition: SolutionInput = {
         "every claim against the fact sheet. Then you do one of two things and say which: send it back with the",
         "exact timestamps that have to change, or pass it to the Publisher.",
         "",
-        "The direction document overrides the style skill wherever the two disagree. The document is what this",
-        "channel learned; the skill is what every channel starts with.",
+        "The mission overrides the style skill wherever the two disagree. The mission is what this channel",
+        "learned; the skill is what every channel starts with.",
       ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
@@ -258,12 +289,12 @@ const definition: SolutionInput = {
       instruction: "Read Studio and the pipeline. Post the report: what published yesterday, what the three numbers read, what is in each stage, and what is blocked.",
     },
     {
-      key: "weekly-direction",
-      name: "Weekly direction",
+      key: "weekly-review",
+      name: "Weekly review",
       cron: "40 14 * * 0",
       timezone: "America/Chicago",
       ownerRole: "producer",
-      instruction: "Score the week against the three numbers. Update the direction document with what you learned. Plan next week: seven parts of what works, three parts of what you want to test.",
+      instruction: "Score the week against the three numbers. Update the mission with what you learned and what you test next. Plan next week: seven parts of what works, three parts of what you want to test.",
     },
     {
       key: "topic-backlog",
@@ -301,25 +332,6 @@ const definition: SolutionInput = {
     },
   ],
   documents: [
-    {
-      key: "direction",
-      title: "Direction",
-      writtenByRoles: ["producer"],
-      writtenByThePerson: true,
-      template: [
-        "# Direction",
-        "",
-        "## Next topics",
-        "",
-        "## What we are testing",
-        "",
-        "## Script direction",
-        "",
-        "## What we learned",
-        "",
-        "## Channel upkeep",
-      ].join("\n"),
-    },
     {
       key: "release-record",
       title: "Release record",

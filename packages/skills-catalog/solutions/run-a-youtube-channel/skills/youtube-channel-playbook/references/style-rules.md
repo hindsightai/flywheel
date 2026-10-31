@@ -22,6 +22,6 @@ Write each decision as something a reviewer can check. "Fast paced" cannot be ch
 
 ## Changing them
 
-A rule changes when the numbers say the old one was wrong, and the change goes in the direction document with the reading that caused it.
+A rule changes when the numbers say the old one was wrong, and the change goes in the mission with the reading that caused it.
 
 One change at a time. Change the opening and the pace in the same week and nobody can say which one moved the number.

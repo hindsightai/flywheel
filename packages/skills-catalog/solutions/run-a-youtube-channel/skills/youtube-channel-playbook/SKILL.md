@@ -16,9 +16,9 @@ Four references sit beside this file. Read the one for the work in front of you.
 - `references/packaging.md`: the title, the thumbnail and the description, and how each is judged.
 - `references/stages-of-a-video.md`: the stages one video moves through, and what leaves each one.
 
-## The direction document outranks this skill
+## The mission outranks this skill
 
-The team keeps a direction document. It holds the next topics, what the team is testing, and what it learned. Where this skill and that document disagree, follow the document, and say in your comment that you did.
+The team keeps a mission. Its strategy holds the next topics, the script direction and the channel upkeep. It also holds what the team is testing and what it learned. Where this skill and the mission disagree, follow the mission, and say in your comment that you did.
 
 ## Slots
 
@@ -34,6 +34,6 @@ A claim nobody can source is cut before the script leaves the script stage. A vi
 
 ## What one person decides
 
-The person who owns the channel decides the subject and the direction. The team decides nothing about what the channel is for.
+The person who owns the channel decides the subject. The team decides nothing about what the channel is for.
 
 Ask before changing the subject, the format or the cadence. All three are in the registry, and the registry says who writes it.

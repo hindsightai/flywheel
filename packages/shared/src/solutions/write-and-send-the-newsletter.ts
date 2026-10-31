@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Write and send the newsletter: one issue on a cadence, read by a person before it goes.
@@ -86,6 +86,20 @@ const definition: SolutionInput = {
     { text: "Hold every issue for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you add or remove people from the list." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Send one issue to the list every week, and get readers to open it.",
+      "Write issues the person approves with no change.",
+    ],
+    [
+      "The Editor plans each issue: what it carries, in what order, and what the reader does at the end.",
+      "The Writer writes the issue, subject line first.",
+      "The Reviewer reads every issue and checks the list it goes to.",
+      "The Editor sends the approved issue on send day.",
+      "Each week the team compares the subject lines readers opened with the ones they did not.",
+    ],
+  ),
   roles: [
     {
       key: "editor",

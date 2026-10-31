@@ -47,7 +47,7 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "outputs", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "mission", "outputs", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });

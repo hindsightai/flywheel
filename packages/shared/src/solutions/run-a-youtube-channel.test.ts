@@ -7,7 +7,7 @@ import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
  * The catalog entry, against the schema and against the spec's own figures.
  *
  * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
- * figure moved when one does: five agents, eleven skills, seven routines, four documents, two work items.
+ * figure moved when one does: five agents, eleven skills, seven routines, three documents and the mission, two work items.
  */
 describe("run a YouTube channel", () => {
   it("parses against the schema", () => {
@@ -56,7 +56,7 @@ describe("run a YouTube channel", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.routines.filter((routine) => routine.enabled)).toHaveLength(7);
     expect(byKey.get("daily-start")).toMatchObject({ cron: "15 8 * * *", ownerRole: "producer" });
     expect(byKey.get("daily-report")).toMatchObject({ cron: "40 6 * * *", ownerRole: "producer" });
-    expect(byKey.get("weekly-direction")).toMatchObject({ cron: "40 14 * * 0", ownerRole: "producer" });
+    expect(byKey.get("weekly-review")).toMatchObject({ name: "Weekly review", cron: "40 14 * * 0", ownerRole: "producer" });
     expect(byKey.get("topic-backlog")).toMatchObject({ cron: "0 5 * * 1,3,5", ownerRole: "researcher" });
     expect(byKey.get("channel-scouting")).toMatchObject({ cron: "20 11 * * 1,4", ownerRole: "researcher" });
     expect(byKey.get("studio-reading")).toMatchObject({ cron: "0 7,19 * * *", ownerRole: "publisher" });
@@ -102,10 +102,25 @@ describe("run a YouTube channel", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.steps.at(-1)?.next).toEqual([]);
   });
 
-  it("keeps four documents, and says who writes each", () => {
-    expect(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => doc.key)).toEqual(["direction", "release-record", "channel-changes", "targets"]);
+  /**
+   * Task 2.2: the direction document was the mission in all but name. Its parts are now the strategy's.
+   *
+   * Nothing the agents read names a direction document any more, so no agent writes one.
+   */
+  it("folds the direction document into the mission", () => {
+    const mission = RUN_A_YOUTUBE_CHANNEL.mission;
+    const strategy = mission.slice(mission.indexOf("## Our strategy now"), mission.indexOf("## What we are testing"));
+    expect(strategy).toContain("### Next topics");
+    expect(strategy).toContain("### Script direction");
+    expect(strategy).toContain("### Channel upkeep");
+    const agentText = [...RUN_A_YOUTUBE_CHANNEL.roles.flatMap((role) => [role.job, role.charter]), ...RUN_A_YOUTUBE_CHANNEL.routines.flatMap((routine) => [routine.name, routine.instruction])];
+    for (const text of agentText) expect(text).not.toMatch(/direction/i);
+    expect(RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter).toMatch(/mission/);
+  });
+
+  it("keeps three documents, and says who writes each", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => doc.key)).toEqual(["release-record", "channel-changes", "targets"]);
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => [doc.key, doc]));
-    expect(byKey.get("direction")).toMatchObject({ writtenByRoles: ["producer"], writtenByThePerson: true });
     expect(byKey.get("release-record")).toMatchObject({ writtenByRoles: ["publisher"] });
     expect(byKey.get("channel-changes")).toMatchObject({ writtenByRoles: ["publisher"] });
     expect(byKey.get("targets")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });

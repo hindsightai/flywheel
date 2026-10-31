@@ -275,13 +275,21 @@ describe("picking a solution", () => {
     expect(owners).toEqual(new Set(["Producer", "Researcher", "Publisher"]));
   });
 
-  it("keeps the four declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
+  it("keeps the mission, the three declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
     const rows = await ctx.db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerId, made.pipelineId)));
-    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "direction", "release-record", "targets"]);
+    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "mission", "release-record", "targets"]);
     for (const row of rows) expect(row.ownerKind).toBe("pipeline");
-    const detail = await ctx.services.documents.get(companyId, made.documentIds[0]!);
+    const detail = await ctx.services.documents.get(companyId, made.documentIds[1]!);
     expect(detail.currentRevision.revisionNumber).toBe(1);
-    expect(detail.currentRevision.body).toContain("# Direction");
+    expect(detail.currentRevision.body).toContain("# Release record");
+  });
+
+  /** Task 2.2: the entry's mission is the function's document `mission`, the first one the install writes. */
+  it("writes the entry's mission as the function document called Mission", async () => {
+    const mission = await ctx.services.documents.get(companyId, made.documentIds[0]!);
+    expect(mission).toMatchObject({ key: "mission", title: "Mission", ownerKind: "pipeline", ownerId: made.pipelineId });
+    expect(mission.currentRevision.revisionNumber).toBe(1);
+    expect(mission.currentRevision.body).toBe(RUN_A_YOUTUBE_CHANNEL.mission);
   });
 
   /** P3 Task 2.3: the numbers a function reports are rows, written by the same transaction. */
@@ -427,7 +435,8 @@ describe("a case solution beside the video one", () => {
     expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, cases: 13 });
     expect(cash.agentIds).toHaveLength(2);
     expect(cash.routineIds).toHaveLength(4);
-    expect(cash.documentIds).toHaveLength(4);
+    // The mission, the three declared documents and the answers.
+    expect(cash.documentIds).toHaveLength(5);
     // Two asks, four connector slots and one piece of work that needs nobody's answer.
     expect(cash.caseIds).toHaveLength(7);
   });
@@ -574,18 +583,18 @@ describe("the rules a pick writes", () => {
  * solution shows here as the figure that moved.
  */
 const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, rules: 7, holds: 1, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 10, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 8, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
+  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 8, measures: 3, rules: 7, holds: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 10, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 5, skills: 10, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 8, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 5, skills: 9, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 5, skills: 9, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 5, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 5, skills: 9, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**

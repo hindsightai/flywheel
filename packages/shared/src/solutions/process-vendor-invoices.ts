@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Process vendor invoices: read the invoice, match it, get it approved, and schedule the payment.
@@ -102,6 +102,21 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to a vendor." },
     { text: "Ask me before you approve an invoice for payment." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Pay every vendor invoice once and on time.",
+      "Pay only for what was ordered and delivered.",
+      "Get each invoice approved the week it arrives.",
+    ],
+    [
+      "The Clerk reads each invoice into a row and matches it to the order and the delivery.",
+      "The Clerk files every difference with its amount.",
+      "The Clerk looks for second copies, so that no invoice is paid twice.",
+      "The Controller sends each matched invoice for approval, with a recommendation.",
+      "The Controller schedules each approved invoice for the day its terms name.",
+    ],
+  ),
   roles: [
     {
       key: "controller",

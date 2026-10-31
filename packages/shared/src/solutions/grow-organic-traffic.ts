@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Grow organic traffic: write pages people find in search, and report what search sent.
@@ -83,6 +83,21 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Bring more visitors to the site from search, at no cost for each visitor.",
+      "Grow the clicks from search, and move each page up the search results.",
+    ],
+    [
+      "The Researcher ranks search terms by the evidence that people search them.",
+      "The Editor picks three pages each week from the ranked terms, and writes the outline for each one.",
+      "The Writer writes each page against the outline and the style guide.",
+      "The Reviewer reads every draft before it goes out.",
+      "The team rewrites the pages on page two of the results until they rank on page one.",
+      "The team stops writing for terms that send no clicks.",
+    ],
+  ),
   roles: [
     {
       key: "editor",

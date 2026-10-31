@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Onboard new employees: everything a new person needs, ready before their first day.
@@ -85,6 +85,20 @@ const definition: SolutionInput = {
     { text: "Ask me before you make any change in a system the organization runs." },
     { text: "Ask me before you send the first message to the new person." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Have every new person ready on the first day, with accounts, equipment, meetings and reading.",
+      "Start the setup the day the offer is accepted.",
+    ],
+    [
+      "The Coordinator works the checklist for each new hire every day.",
+      "The Coordinator raises each account that needs a person to grant it.",
+      "Seven days before a start, the team names what is still missing.",
+      "After each first week, the team asks the new person what was missing.",
+      "The team adds each missing item to the checklist.",
+    ],
+  ),
   roles: [
     {
       key: "lead",

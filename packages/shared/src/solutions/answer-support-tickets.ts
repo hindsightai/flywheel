@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Answer support tickets: one ticket at a time, answered inside the window and closed on the record.
@@ -91,6 +91,21 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to a customer." },
     { text: "Ask me before you promise a refund or a credit." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Answer every ticket inside the window the team promises, and close it the same day.",
+      "Find what the tickets keep being about.",
+    ],
+    [
+      "The Triager reads every new ticket, gives it a topic, and files it.",
+      "The Responder answers from the answer book, oldest ticket first, and closes the ticket.",
+      "The Support lead decides what the team may say and promise.",
+      "Each week the team names the topics that came back.",
+      "The team adds answers to the answer book for those topics.",
+      "The team says what the product must change to stop each topic.",
+    ],
+  ),
   roles: [
     {
       key: "lead",

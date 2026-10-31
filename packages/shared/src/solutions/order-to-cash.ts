@@ -1,4 +1,4 @@
-import { Solution, type SolutionInput } from "../api/solutions";
+import { Solution, startingMission, type SolutionInput } from "../api/solutions";
 
 /**
  * Order to cash: the second entry in the catalog, and the one that tests the shape.
@@ -103,6 +103,20 @@ const definition: SolutionInput = {
     { text: "Ask me before you send any email." },
     { text: "Ask me before you write off a debt." },
   ],
+  /** The mission the team starts with. The team writes what it tests and what it learned. */
+  mission: startingMission(
+    [
+      "Turn every closed deal into cash as soon as possible.",
+      "Shorten the days from close to cash, and reduce the amount outstanding.",
+    ],
+    [
+      "The CRM watcher files one piece of work for each closed deal.",
+      "The Collector sends the first invoice email inside two business days of the close.",
+      "The Collector chases every deal past its due date, as the collection policy says.",
+      "Each week the team writes the aged debt document.",
+      "The team names the deals to escalate, and the debts to ask the person about writing off.",
+    ],
+  ),
   roles: [
     {
       key: "collector",

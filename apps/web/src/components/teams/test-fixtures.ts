@@ -349,6 +349,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     skills: [],
     routines: [],
     documents: [{ key: "channel-recipe", title: "The channel recipe", writtenByRoles: ["editor"], writtenByTeamLead: false, writtenByThePerson: true, template: "" }],
+    mission: "# Mission",
     strategies: [],
     outputs: [],
     firstOutputWithin: "",

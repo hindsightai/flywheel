@@ -371,6 +371,25 @@ export const SolutionDocument = z
   .meta({ id: "SolutionDocument" });
 export type SolutionDocument = z.infer<typeof SolutionDocument>;
 
+// ---- MISSION ----
+
+/** The four sections every mission has, in order, under the title `# Mission`. */
+export const MISSION_HEADINGS = ["What we are trying to achieve", "Our strategy now", "What we are testing", "What we learned"] as const;
+
+/** The key and the title of the function document that holds the mission. */
+export const MISSION_DOCUMENT = { key: "mission", title: "Mission" } as const;
+
+/**
+ * A starting mission, from the two sections an entry writes.
+ *
+ * The entry writes what the team is trying to achieve and its strategy now. The two other sections start
+ * empty: the team writes them as it tests and learns. Each argument is a list of lines.
+ */
+export function startingMission(achieve: string[], strategy: string[]): string {
+  const [purpose, now, testing, learned] = MISSION_HEADINGS;
+  return ["# Mission", "", `## ${purpose}`, "", ...achieve, "", `## ${now}`, "", ...strategy, "", `## ${testing}`, "", `## ${learned}`, ""].join("\n");
+}
+
 // ---- STARTING WORK ----
 
 /** A question only a person can answer. It becomes a work item owed to a person. */
@@ -492,6 +511,12 @@ export const Solution = z
     skills: z.array(SolutionSkill).max(40).default([]),
     routines: z.array(SolutionRoutine).max(40).default([]),
     documents: z.array(SolutionDocument).max(20).default([]),
+    /**
+     * What the team is trying to achieve and its strategy now, as a document template.
+     *
+     * The install writes it as the function document `mission`. The agents own it and rewrite it.
+     */
+    mission: z.string().min(1).max(50_000),
     startingWork: SolutionStartingWork,
   })
   .superRefine((solution, ctx) => {
@@ -538,6 +563,7 @@ export const Solution = z
       for (const key of routine.reads) if (!reportKeys.has(key)) at(["routines", index, "reads"], `No number called ${key}`);
     });
     solution.documents.forEach((doc, index) => {
+      if (doc.key === MISSION_DOCUMENT.key) at(["documents", index, "key"], "The mission is its own part, not a document");
       for (const role of doc.writtenByRoles) if (!roleKeys.has(role)) at(["documents", index, "writtenByRoles"], `No role called ${role}`);
     });
     solution.startingWork.begins.forEach((begin, index) => {
