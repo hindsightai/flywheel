@@ -1,12 +1,13 @@
 # What is live here
 
-One plan. Seven specs. Three mocks. Everything else is in `archive/`.
+One plan. Eight specs. Three mocks. Everything else is in `archive/`.
 
 | File | What it is |
 | --- | --- |
-| `plans/2026-10-31-routines-that-run-and-work-you-can-trace.md` | The plan. Nine parts. Work from this and nothing else. |
-| `specs/2026-10-31-delegation-audit-routines-hotsauce-vs-paperclip.md` | The comparison the plan acts on. Section 5 lists recommendations 1 to 9. |
-| `specs/2026-10-30-memory-battlecards-run-three.md` | The run the plan acts on. Section 2 names the publish faults. Section 5 lists the catalog faults. Section 7 lists R1 to R6. |
+| `plans/2026-10-31-teams-that-learn.md` | The plan. Eight parts, 0 to 7. Work from this and nothing else. |
+| `specs/2026-10-31-data-strategy.md` | What the plan builds and why: mission, rules, agents, tasks and memory. Section 8 checks it against two real teams. |
+| `specs/2026-10-31-delegation-audit-routines-hotsauce-vs-paperclip.md` | The comparison the archived plan `2026-10-31-routines-that-run-and-work-you-can-trace.md` acted on. Section 5 lists recommendations 1 to 9. |
+| `specs/2026-10-30-memory-battlecards-run-three.md` | The run the archived plan `2026-10-31-routines-that-run-and-work-you-can-trace.md` acted on. Section 2 names the publish faults. Section 5 lists the catalog faults. Section 7 lists R1 to R6. |
 | `specs/2026-10-30-hotsauce-ui-walkthrough.md` | Every screen walked. Findings B1 to B19, P1 to P31, T1 to T14. |
 | `specs/2026-10-30-battlecards-hotsauce-vs-paperclip.md` | Run two and its section 11. The archived plan `2026-10-30-a-team-that-runs-on-day-one.md` acted on it. |
 | `specs/2026-10-30-paperclip-vs-hotsauce-one-job.md` | The earlier walk. Defects D1 to D15, all landed by the archived mocks plan. |
@@ -20,8 +21,8 @@ Open the mocks in a browser. They are the visual source of truth.
 
 ## The archive
 
-`archive/plans/` holds 36 plans and `archive/specs/` holds 12 specs from the roadmaps that ran from 18 October to
-29 October 2026. `archive/RESUME.md` is the hand-off note of the roadmap before that. `archive/research/` holds
+`archive/plans/` holds 40 plans and `archive/specs/` holds 12 specs from the roadmaps that ran from 18 October to
+31 October 2026. `archive/RESUME.md` is the hand-off note of the roadmap before that. `archive/research/` holds
 screenshots.
 
 **Read an archived file only to learn why some code is the way it is. Never take work from one.** Their phase

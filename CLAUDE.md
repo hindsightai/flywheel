@@ -4,15 +4,20 @@ These are not suggestions. Check every output against them before you send it.
 
 ## Read this first
 
-We are rebuilding the product around a solution catalog of business processes, to the screens in the
-mocks. Before you plan, write code, or judge whether a screen is right, read, in this order:
+Hotsauce is an agentic operating system. Agents run real business functions. They get better on their own as they
+work, from their own results and from what a person tells them. Memory drives that. The test: a person picks the
+YouTube channel entry and spends 15 minutes on setup. A month later the channel has 100,000 views a day, after
+steady growth. The agents chose what to try, measured it, and kept what works.
 
-- `docs/superpowers/README.md`: what is live. One plan, seven specs, three mocks.
-- `docs/superpowers/plans/2026-10-31-routines-that-run-and-work-you-can-trace.md`: the plan. Work from it
-  and nothing else.
+Before you plan, write code, or judge whether a screen is right, read, in this order:
+
+- `docs/superpowers/README.md`: what is live. One plan, eight specs, three mocks.
+- `docs/superpowers/plans/2026-10-31-teams-that-learn.md`: the plan. Work from it and nothing else.
+- `docs/superpowers/specs/2026-10-31-data-strategy.md`: what the plan builds and why. Five things hold all the data
+  a person needs: mission, rules, agents, tasks and memory.
 - `docs/superpowers/specs/2026-10-31-delegation-audit-routines-hotsauce-vs-paperclip.md`: the comparison the
-  plan acts on.
-- `docs/superpowers/specs/2026-10-30-memory-battlecards-run-three.md`: the run the plan acts on.
+  last plan acted on.
+- `docs/superpowers/specs/2026-10-30-memory-battlecards-run-three.md`: the run the last plan acted on.
 - `docs/superpowers/specs/2026-10-30-hotsauce-ui-walkthrough.md`: every screen, and what is wrong on it.
 - `docs/superpowers/specs/mocks/`: three HTML mocks. Open them in a browser. They are the visual
   source of truth.

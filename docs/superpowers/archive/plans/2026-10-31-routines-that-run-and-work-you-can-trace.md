@@ -280,6 +280,8 @@ The route `GET /companies/{companyId}/runs/{id}/tasks` exists (`apps/server/src/
 
 ### Task 9.1: Variables are filled (archived plan, Task 11.1)
 
+**Closed by Part 2 of `2026-10-31-teams-that-learn.md`.**
+
 Decision D1 is still open: fill `{{variables}}` at pick time, or read them at run time. **Stop if it is not decided.** Then do Task 11.1 of the archived plan as written.
 
 ### Task 9.2: The comparison runs, again
