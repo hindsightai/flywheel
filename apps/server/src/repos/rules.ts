@@ -1,0 +1,78 @@
+import { and, asc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { rules, type Executor } from "@hindsight-os/db";
+import type { Rule } from "@hindsight-os/shared";
+
+export type RuleRow = typeof rules.$inferSelect;
+export type NewRuleRow = typeof rules.$inferInsert;
+
+export function toRule(row: RuleRow): Rule {
+  return {
+    id: row.id,
+    companyId: row.companyId,
+    businessFunctionId: row.businessFunctionId,
+    text: row.text,
+    act: row.act,
+    setting: row.setting,
+    source: row.source,
+    status: row.status,
+    cleanInARow: row.cleanInARow,
+    changesAsked: row.changesAsked,
+    lastOfferedAt: row.lastOfferedAt?.toISOString() ?? null,
+    replacesRuleId: row.replacesRuleId,
+    retiredAt: row.retiredAt?.toISOString() ?? null,
+    createdBy: { kind: row.createdByKind, id: row.createdById },
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function insertRule(db: Executor, row: NewRuleRow): Promise<RuleRow> {
+  const [inserted] = await db.insert(rules).values(row).returning();
+  if (!inserted) throw new Error("insert into rules returned no row");
+  return inserted;
+}
+
+/** One row, by its id. Always scoped by organization: another organization's rule is not found. */
+export async function findRule(db: Executor, companyId: string, id: string): Promise<RuleRow | null> {
+  const [row] = await db
+    .select()
+    .from(rules)
+    .where(and(eq(rules.companyId, companyId), eq(rules.id, id)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The row that replaces this row, or null when this row is the current one. */
+export async function findReplacement(db: Executor, companyId: string, id: string): Promise<RuleRow | null> {
+  const [row] = await db
+    .select()
+    .from(rules)
+    .where(and(eq(rules.companyId, companyId), eq(rules.replacesRuleId, id)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * The current rows that are active or proposed.
+ *
+ * With a function, the list holds that function's rules and the rules for every team. Without one, it holds all.
+ */
+export async function listCurrentRules(db: Executor, companyId: string, businessFunctionId?: string): Promise<RuleRow[]> {
+  const where: SQL[] = [eq(rules.companyId, companyId), isNull(rules.retiredAt), inArray(rules.status, ["active", "proposed"])];
+  if (businessFunctionId) where.push(or(isNull(rules.businessFunctionId), eq(rules.businessFunctionId, businessFunctionId))!);
+  return db
+    .select()
+    .from(rules)
+    .where(and(...where))
+    .orderBy(asc(rules.createdAt), asc(rules.id));
+}
+
+/** Set `retiredAt` on the current row. Null when a later row already replaced it. */
+export async function retireRule(db: Executor, id: string, at: Date): Promise<RuleRow | null> {
+  const [row] = await db
+    .update(rules)
+    .set({ retiredAt: at, updatedAt: at })
+    .where(and(eq(rules.id, id), isNull(rules.retiredAt)))
+    .returning();
+  return row ?? null;
+}

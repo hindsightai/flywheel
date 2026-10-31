@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, ApprovalEffect, ApprovalSubject, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, SourceTrust, StopSetting } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, ApprovalEffect, ApprovalSubject, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SourceTrust, StopSetting } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -257,6 +257,27 @@ export const kpiCombine = hos.enum("kpi_combine", ["latest", "sum", "average", "
  * against it, so a value added on one side and not the other fails the suite.
  */
 export const stopSetting = hos.enum("stop_setting", ["every_one", "a_sample", "never"]);
+
+// ---- Rules ----
+/**
+ * The acts the server can hold for a rule. Kept in step with ACT_KINDS in packages/shared/src/domain/guardrails.ts.
+ * The migrate test checks the type against it.
+ */
+export const actKind = hos.enum("act_kind", [
+  "send_out_deliverable",
+  "outside_tool_write",
+  "message_many",
+  "spend",
+  "delete_outside",
+  "account_change",
+  "accept_terms",
+  "new_kind_of_act",
+  "hire_agent",
+]);
+/** Kept in step with RULE_SOURCES in packages/shared/src/api/rules.ts. The migrate test checks it. */
+export const ruleSource = hos.enum("rule_source", ["entry", "guardrail", "person", "proposed"]);
+/** Kept in step with RULE_STATUSES in packages/shared/src/api/rules.ts. The migrate test checks it. */
+export const ruleStatus = hos.enum("rule_status", ["active", "proposed", "dropped"]);
 
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -5398,5 +5419,49 @@ export const stops = hos.table(
     index("stops_company_idx").on(t.companyId),
     /** One in one is `every_one` by another name, and one in zero is a division by zero. */
     check("stops_sample_one_in_positive", sql`${t.sampleOneIn} > 1`),
+  ],
+);
+
+/**
+ * A rule: one sentence from the person that every agent obeys until the person changes it.
+ *
+ * A change never edits a row. It writes a new row that names the old one in `replacesRuleId`, and it sets
+ * `retiredAt` on the old one. So the history of a rule is its chain of rows, and the current row has no
+ * `retiredAt`. A drop and an accept are changes too: each writes a new row with the new status.
+ *
+ * `cleanInARow`, `changesAsked` and `lastOfferedAt` are the trust count the stop holds today.
+ */
+export const rules = hos.table(
+  "rules",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    /** Null means every team in the organization. */
+    businessFunctionId: uuid("business_function_id").references(() => businessFunctions.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    /** The act the server holds. Null means the rule is in the prompt only. */
+    act: actKind("act"),
+    setting: jsonb("setting").$type<RuleSetting>(),
+    source: ruleSource("source").notNull(),
+    status: ruleStatus("status").notNull(),
+    /** Approvals with no change asked, in a row. A change asked sets it back to zero. */
+    cleanInARow: integer("clean_in_a_row").notNull().default(0),
+    /** How many times a person asked for a change or refused. Never reset. */
+    changesAsked: integer("changes_asked").notNull().default(0),
+    /** When the product last offered to loosen this rule. Null until it has offered once. */
+    lastOfferedAt: tz("last_offered_at"),
+    /** The row this row replaces. Null on the first row of a rule. */
+    replacesRuleId: uuid("replaces_rule_id").references((): AnyPgColumn => rules.id, { onDelete: "cascade" }),
+    /** When a later row replaced this row. Null on the current row. */
+    retiredAt: tz("retired_at"),
+    createdByKind: actorKind("created_by_kind").notNull(),
+    createdById: uuid("created_by_id").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("rules_company_function_idx").on(t.companyId, t.businessFunctionId),
+    /** One row replaces a row once. A second row would split the history in two. */
+    uniqueIndex("rules_replaces_uq").on(t.replacesRuleId),
   ],
 );

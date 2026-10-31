@@ -1,0 +1,138 @@
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { z } from "@hono/zod-openapi";
+import { Rule, RuleChange, RuleCreate, RuleList, RuleProposal } from "@hindsight-os/shared";
+import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
+import type { AppEnv } from "../env";
+import type { RuleService } from "../services/rules";
+import { errorResponse } from "./responses";
+
+export interface RuleRouteDeps {
+  principal: PrincipalResolver;
+  rules: Pick<RuleService, "list" | "history" | "create" | "change" | "drop" | "accept" | "propose">;
+}
+
+const tags = ["Rules"];
+const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
+const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { "application/json": { schema } } } });
+const notFound = errorResponse("Organization or rule not found");
+const replaced = errorResponse("A later change replaced this rule, or the rule was dropped");
+const personOnly = errorResponse("An agent cannot change a rule");
+
+const CompanyParam = z.object({ companyId: z.uuid() });
+const RuleParam = z.object({ companyId: z.uuid(), id: z.uuid() });
+
+/**
+ * The current rules that are active or proposed.
+ *
+ * With `businessFunctionId`, the list holds that function's rules and the rules for every team.
+ */
+const listRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/rules",
+  tags,
+  summary: "The current rules, active or proposed; with a function, its rules and the rules for every team",
+  request: { params: CompanyParam, query: z.object({ businessFunctionId: z.uuid().optional() }) },
+  responses: { 200: json("Rules", RuleList), 400: errorResponse("Malformed id") },
+});
+
+/** Every row of one rule, oldest first. Any row of the chain names the whole chain. */
+const historyRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/rules/{id}/history",
+  tags,
+  summary: "Every row of one rule, oldest first",
+  request: { params: RuleParam },
+  responses: { 200: json("The rows of the rule", RuleList), 400: errorResponse("Malformed id"), 404: notFound },
+});
+
+/** A person writes a rule. It is active at once. The agent surface refuses an agent key here with 403. */
+const createRuleRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/rules",
+  tags,
+  summary: "A person writes a rule; it is active at once",
+  request: { params: CompanyParam, ...body(RuleCreate) },
+  responses: { 201: json("The rule", Rule), 400: errorResponse("Validation failed"), 403: personOnly, 404: errorResponse("Organization or business function not found") },
+});
+
+/** A person changes a rule. The server writes a new row and retires the old one. */
+const changeRoute = createRoute({
+  method: "patch",
+  path: "/api/v1/companies/{companyId}/rules/{id}",
+  tags,
+  summary: "A person changes a rule; the server writes a new row and retires the old one",
+  request: { params: RuleParam, ...body(RuleChange) },
+  responses: { 200: json("The new row", Rule), 400: errorResponse("Validation failed"), 403: personOnly, 404: notFound, 409: replaced },
+});
+
+/** A person drops a rule or a proposal. The history keeps a row with the status `dropped`. */
+const dropRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/rules/{id}/drop",
+  tags,
+  summary: "A person drops a rule or a proposal; the history keeps it as dropped",
+  request: { params: RuleParam },
+  responses: { 200: json("The dropped row", Rule), 403: personOnly, 404: notFound, 409: replaced },
+});
+
+/** A person accepts a proposal from an agent. The rule becomes active. */
+const acceptRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/rules/{id}/accept",
+  tags,
+  summary: "A person accepts a proposal from an agent; the rule becomes active",
+  request: { params: RuleParam },
+  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a proposal") },
+});
+
+/**
+ * An agent proposes a rule for its own organization.
+ *
+ * The proposal waits for a person. Only a person accepts it, and only then do the agents obey it.
+ */
+const proposeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/rules",
+  tags: ["Agent (rules)"],
+  summary: "propose_rule: an agent proposes a rule; it waits for a person to accept it",
+  request: body(RuleProposal),
+  responses: { 201: json("The proposal", Rule), 400: errorResponse("Validation failed"), 401: errorResponse("No agent key"), 404: errorResponse("The business function is not this organization's") },
+});
+
+export function ruleRoutes(deps: RuleRouteDeps) {
+  const app = new OpenAPIHono<AppEnv>();
+  const person = async (c: Parameters<typeof requireUser>[1]) => ({ kind: "user" as const, id: (await requireUser(deps.principal, c)).id });
+
+  app.openapi(listRoute, async (c) => {
+    const { companyId } = c.req.valid("param");
+    return c.json({ items: await deps.rules.list(companyId, c.req.valid("query").businessFunctionId) }, 200);
+  });
+  app.openapi(historyRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await deps.rules.history(companyId, id) }, 200);
+  });
+  app.openapi(createRuleRoute, async (c) => {
+    const actor = await person(c);
+    return c.json(await deps.rules.create(c.req.valid("param").companyId, c.req.valid("json"), actor), 201);
+  });
+  app.openapi(changeRoute, async (c) => {
+    const actor = await person(c);
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.rules.change(companyId, id, c.req.valid("json"), actor), 200);
+  });
+  app.openapi(dropRoute, async (c) => {
+    const actor = await person(c);
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.rules.drop(companyId, id, actor), 200);
+  });
+  app.openapi(acceptRoute, async (c) => {
+    const actor = await person(c);
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.rules.accept(companyId, id, actor), 200);
+  });
+  app.openapi(proposeRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.rules.propose(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }), 201);
+  });
+  return app;
+}

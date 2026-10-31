@@ -1,0 +1,184 @@
+import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { ActKind, Actor, Rule, RuleChange, RuleCreate, RuleSetting, RuleSource, RuleStatus } from "@hindsight-os/shared";
+import { ConflictError, NotFoundError } from "../errors";
+import type { Logger } from "../log";
+import { findFunction } from "../repos/business-functions";
+import * as repo from "../repos/rules";
+
+export interface RuleServiceDeps {
+  db: Database;
+  log: Logger;
+}
+
+/** What a new rule holds. The install writes rules with the source `entry` or `guardrail` through `createWithin`. */
+export interface NewRule {
+  businessFunctionId: string | null;
+  text: string;
+  act: ActKind | null;
+  setting: RuleSetting | null;
+  source: RuleSource;
+  status: RuleStatus;
+}
+
+/**
+ * Rules: one sentence from the person that every agent obeys until the person changes it.
+ *
+ * Only a person creates, changes, drops or accepts a rule. An agent proposes one, and the proposal waits for a
+ * person. The routes hold who may call what. This service holds the history.
+ *
+ * A change never edits a row. It writes a new row that names the old one, and it retires the old one. A drop
+ * and an accept are changes too. So the history of a rule is its chain of rows, oldest first.
+ */
+export function createRuleService(deps: RuleServiceDeps) {
+  const { db, log } = deps;
+
+  function ruleOr404(row: repo.RuleRow | null, id: string): repo.RuleRow {
+    if (!row) throw new NotFoundError("This organization has no rule with that id", { ruleId: id });
+    return row;
+  }
+
+  async function functionOr404(tx: Executor, companyId: string, businessFunctionId: string | null | undefined): Promise<string | null> {
+    if (!businessFunctionId) return null;
+    const found = await findFunction(tx, companyId, businessFunctionId);
+    if (!found) throw new NotFoundError("This organization has no business function with that id", { businessFunctionId });
+    return found.id;
+  }
+
+  /** Write the first row of a rule, on the caller's transaction. */
+  async function createWithin(tx: Executor, companyId: string, rule: NewRule, actor: Actor): Promise<Rule> {
+    const row = await repo.insertRule(tx, {
+      id: newId(),
+      companyId,
+      businessFunctionId: rule.businessFunctionId,
+      text: rule.text,
+      act: rule.act,
+      setting: rule.setting,
+      source: rule.source,
+      status: rule.status,
+      createdByKind: actor.kind,
+      createdById: actor.id,
+    });
+    return repo.toRule(row);
+  }
+
+  /**
+   * Replace the current row of a rule with a new row, on the caller's transaction.
+   *
+   * A row that a later row replaced is refused with 409, and so is a dropped rule. The trust count moves to the
+   * new row when the act stays the same. A new act starts its count at zero.
+   */
+  async function replaceWithin(
+    tx: Executor,
+    companyId: string,
+    id: string,
+    actor: Actor,
+    next: (old: repo.RuleRow) => Pick<NewRule, "text" | "act" | "setting" | "source" | "status">,
+  ): Promise<Rule> {
+    const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
+    if (old.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
+    if (old.status === "dropped") throw new ConflictError("This rule was dropped. Write a new rule.", { ruleId: id });
+    const values = next(old);
+    const now = new Date();
+    // The guard on `retired_at` makes a second change of the same row fail here, and not split the history.
+    if (!(await repo.retireRule(tx, old.id, now))) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
+    const sameAct = values.act === old.act;
+    const row = await repo.insertRule(tx, {
+      id: newId(),
+      companyId,
+      businessFunctionId: old.businessFunctionId,
+      ...values,
+      cleanInARow: sameAct ? old.cleanInARow : 0,
+      changesAsked: sameAct ? old.changesAsked : 0,
+      lastOfferedAt: sameAct ? old.lastOfferedAt : null,
+      replacesRuleId: old.id,
+      createdByKind: actor.kind,
+      createdById: actor.id,
+    });
+    return repo.toRule(row);
+  }
+
+  async function changeWithin(tx: Executor, companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
+    return replaceWithin(tx, companyId, id, actor, (old) => ({
+      text: change.text ?? old.text,
+      act: change.act === undefined ? old.act : change.act,
+      setting: change.setting === undefined ? old.setting : change.setting,
+      // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
+      source: "person",
+      status: "active",
+    }));
+  }
+
+  async function dropWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<Rule> {
+    return replaceWithin(tx, companyId, id, actor, (old) => ({ text: old.text, act: old.act, setting: old.setting, source: old.source, status: "dropped" }));
+  }
+
+  async function acceptWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<Rule> {
+    const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
+    if (old.status !== "proposed" || old.retiredAt) throw new ConflictError("This rule is not a proposal, so there is nothing to accept.", { ruleId: id, status: old.status });
+    return replaceWithin(tx, companyId, id, actor, (row) => ({ text: row.text, act: row.act, setting: row.setting, source: row.source, status: "active" }));
+  }
+
+  /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */
+  async function historyWithin(tx: Executor, companyId: string, id: string): Promise<Rule[]> {
+    let first = ruleOr404(await repo.findRule(tx, companyId, id), id);
+    while (first.replacesRuleId) {
+      const earlier = await repo.findRule(tx, companyId, first.replacesRuleId);
+      if (!earlier) break;
+      first = earlier;
+    }
+    const chain = [first];
+    for (let next = await repo.findReplacement(tx, companyId, first.id); next; next = await repo.findReplacement(tx, companyId, next.id)) chain.push(next);
+    return chain.map(repo.toRule);
+  }
+
+  return {
+    createWithin,
+    changeWithin,
+    dropWithin,
+    acceptWithin,
+    historyWithin,
+
+    /** The current rules that are active or proposed. With a function, its rules and the rules for every team. */
+    async list(companyId: string, businessFunctionId?: string): Promise<Rule[]> {
+      return (await repo.listCurrentRules(db, companyId, businessFunctionId)).map(repo.toRule);
+    },
+
+    history(companyId: string, id: string): Promise<Rule[]> {
+      return historyWithin(db, companyId, id);
+    },
+
+    /** A person writes a rule. It is active at once. */
+    create(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
+      return db.transaction(async (tx) => {
+        const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, act: body.act ?? null, setting: body.setting ?? null, source: "person", status: "active" }, actor);
+        log.info("a person wrote a rule", { companyId, ruleId: rule.id, businessFunctionId });
+        return rule;
+      });
+    },
+
+    /** An agent proposes a rule. It waits for a person to accept it or drop it. */
+    propose(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
+      return db.transaction(async (tx) => {
+        const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, act: body.act ?? null, setting: body.setting ?? null, source: "proposed", status: "proposed" }, actor);
+        log.info("an agent proposed a rule", { companyId, ruleId: rule.id, agentId: actor.id, businessFunctionId });
+        return rule;
+      });
+    },
+
+    change(companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
+      return db.transaction((tx) => changeWithin(tx, companyId, id, change, actor));
+    },
+
+    drop(companyId: string, id: string, actor: Actor): Promise<Rule> {
+      return db.transaction((tx) => dropWithin(tx, companyId, id, actor));
+    },
+
+    accept(companyId: string, id: string, actor: Actor): Promise<Rule> {
+      return db.transaction((tx) => acceptWithin(tx, companyId, id, actor));
+    },
+  };
+}
+
+export type RuleService = ReturnType<typeof createRuleService>;

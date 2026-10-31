@@ -1,0 +1,80 @@
+import { z } from "zod";
+import { ActKind, RuleSetting } from "../domain/guardrails";
+import { Id } from "../domain/slug";
+import { Actor } from "./actors";
+
+/**
+ * A rule: one sentence from the person that every agent obeys until the person changes it.
+ *
+ * A change writes a new row that names the row it replaces. So the history of a rule is its rows.
+ */
+
+/** Where a rule came from. `proposed` is a rule an agent proposed and a person accepted or has yet to answer. */
+export const RULE_SOURCES = ["entry", "guardrail", "person", "proposed"] as const;
+export const RuleSource = z.enum(RULE_SOURCES);
+export type RuleSource = z.infer<typeof RuleSource>;
+
+/** `proposed` waits for a person. `dropped` is a rule the person removed. */
+export const RULE_STATUSES = ["active", "proposed", "dropped"] as const;
+export const RuleStatus = z.enum(RULE_STATUSES);
+export type RuleStatus = z.infer<typeof RuleStatus>;
+
+/** The sentence. One sentence, so 500 characters is a wide limit. */
+const RuleText = z.string().trim().min(1).max(500);
+
+export const Rule = z
+  .object({
+    id: Id,
+    companyId: Id,
+    /** The function the rule applies to. Null means every team in the organization. */
+    businessFunctionId: Id.nullable(),
+    text: z.string(),
+    /** The act the server holds for this rule. Null means the rule is in the prompt only. */
+    act: ActKind.nullable(),
+    setting: RuleSetting.nullable(),
+    source: RuleSource,
+    status: RuleStatus,
+    /** Approvals with no change asked, in a row. A change asked sets it back to zero. */
+    cleanInARow: z.number().int(),
+    /** How many times a person asked for a change or refused. */
+    changesAsked: z.number().int(),
+    /** When the product last offered to loosen this rule. Null until it has offered once. */
+    lastOfferedAt: z.iso.datetime().nullable(),
+    /** The row this row replaces. Null on the first row of a rule. */
+    replacesRuleId: Id.nullable(),
+    /** When a later row replaced this row. Null on the current row. */
+    retiredAt: z.iso.datetime().nullable(),
+    createdBy: Actor,
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: "Rule" });
+export type Rule = z.infer<typeof Rule>;
+
+export const RuleList = z.object({ items: z.array(Rule) }).meta({ id: "RuleList" });
+export type RuleList = z.infer<typeof RuleList>;
+
+/** A person writes a rule. The server sets the source and the status. */
+export const RuleCreate = z
+  .object({
+    businessFunctionId: Id.nullable().optional(),
+    text: RuleText,
+    act: ActKind.nullable().optional(),
+    setting: RuleSetting.nullable().optional(),
+  })
+  .meta({ id: "RuleCreate" });
+export type RuleCreate = z.infer<typeof RuleCreate>;
+
+/** A person changes a rule. A field left out keeps its value from the row it replaces. */
+export const RuleChange = z
+  .object({
+    text: RuleText.optional(),
+    act: ActKind.nullable().optional(),
+    setting: RuleSetting.nullable().optional(),
+  })
+  .meta({ id: "RuleChange" });
+export type RuleChange = z.infer<typeof RuleChange>;
+
+/** An agent proposes a rule. The body is the body a person writes. Only the person makes it active. */
+export const RuleProposal = RuleCreate.meta({ id: "RuleProposal" });
+export type RuleProposal = z.infer<typeof RuleProposal>;

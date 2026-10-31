@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, MEMBER_ROLES, REPORT_SOURCES, STOP_SETTINGS } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, MEMBER_ROLES, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, STOP_SETTINGS, ACT_KINDS } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -525,6 +525,22 @@ describe("0006 one stop table", () => {
     expect(await columnNames("stops")).toEqual(
       expect.arrayContaining(["act_key", "act", "setting", "sample_one_in", "can_loosen_to", "clean_in_a_row", "changes_asked", "last_offered_at"]),
     );
+  });
+
+  /** A rule's act, source and status are Postgres types. Each one must hold the same labels as the shared list. */
+  it("carries the act kinds, the rule sources and the rule statuses the code can store", async () => {
+    const labelsOf = async (type: string) =>
+      (
+        await t.sql<{ enumlabel: string }[]>`
+        select e.enumlabel from pg_enum e
+        join pg_type ty on ty.oid = e.enumtypid
+        join pg_namespace n on n.oid = ty.typnamespace
+        where n.nspname = 'hindsight_os' and ty.typname = ${type}
+        order by e.enumsortorder`
+      ).map((row) => row.enumlabel);
+    expect(await labelsOf("act_kind")).toEqual([...ACT_KINDS]);
+    expect(await labelsOf("rule_source")).toEqual([...RULE_SOURCES]);
+    expect(await labelsOf("rule_status")).toEqual([...RULE_STATUSES]);
   });
 
   it("names each act once per function, and refuses a sample of one in one", async () => {

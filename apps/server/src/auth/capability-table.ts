@@ -106,6 +106,16 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * so no agent answers an offer the product makes to a person.
    */
   ["POST", "business-functions/{id}/stops/{actKey}/offer", "approvals:decide"],
+  /**
+   * Rules: a person creates, changes, drops and accepts a rule with `approvals:decide`.
+   *
+   * Rules take the place of stops, so they take the claim that moves a stop. No agent holds the claim, and the
+   * agent surface refuses an agent key on these routes before this table is read.
+   */
+  ["POST", "rules", "approvals:decide"],
+  ["PATCH", "rules/{id}", "approvals:decide"],
+  ["POST", "rules/{id}/drop", "approvals:decide"],
+  ["POST", "rules/{id}/accept", "approvals:decide"],
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],
