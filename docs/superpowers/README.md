@@ -1,10 +1,11 @@
 # What is live here
 
-One plan. Six specs. Three mocks. Everything else is in `archive/`.
+One plan. Seven specs. Three mocks. Everything else is in `archive/`.
 
 | File | What it is |
 | --- | --- |
-| `plans/2026-10-31-the-team-publishes-and-the-screens-tell-the-truth.md` | The plan. Twelve parts. Work from this and nothing else. |
+| `plans/2026-10-31-routines-that-run-and-work-you-can-trace.md` | The plan. Nine parts. Work from this and nothing else. |
+| `specs/2026-10-31-delegation-audit-routines-hotsauce-vs-paperclip.md` | The comparison the plan acts on. Section 5 lists recommendations 1 to 9. |
 | `specs/2026-10-30-memory-battlecards-run-three.md` | The run the plan acts on. Section 2 names the publish faults. Section 5 lists the catalog faults. Section 7 lists R1 to R6. |
 | `specs/2026-10-30-hotsauce-ui-walkthrough.md` | Every screen walked. Findings B1 to B19, P1 to P31, T1 to T14. |
 | `specs/2026-10-30-battlecards-hotsauce-vs-paperclip.md` | Run two and its section 11. The archived plan `2026-10-30-a-team-that-runs-on-day-one.md` acted on it. |
