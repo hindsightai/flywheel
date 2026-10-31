@@ -184,6 +184,10 @@
     "awaitingYou": "Awaiting you",
     "activity": "Recent activity",
     "allActivity": "View all",
+    "folded": {
+      "comments": "{count, plural, other {# comments on}}",
+      "updates": "{count, plural, other {# updates on}}"
+    },
     "recentTasks": "Recent tasks",
     "allTasks": "View all",
     "noTasks": "No tasks yet.",
@@ -216,7 +220,10 @@
       "lastDays": "Last {count} days",
       "noRuns": "No runs in this period",
       "noTasks": "No tasks created in this period",
-      "sinceStart": "Since this organization started"
+      "sinceStart": "Since this organization started",
+      "noFinishedRuns": "No finished runs",
+      "totals": "{runs, plural, one {# run} other {# runs}} and {tasks, plural, one {# task created} other {# tasks created}} since this organization started.",
+      "totalsRate": "{rate} of finished runs succeeded."
     },
     "noActivity": "No activity yet",
     "noActivityHint": "Hire an agent, then create a task and assign it. The feed starts with the first change.",

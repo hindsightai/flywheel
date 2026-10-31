@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { agent, api, cmo, company, ids, liveRunItem, me, overview, overviewSeries, task, writer } from "@/test/fixtures";
+import { activity, agent, api, cmo, company, ids, liveRunItem, me, overview, overviewSeries, task, taskSummary, writer } from "@/test/fixtures";
 import { team, teamIds } from "@/components/teams/test-fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -126,6 +126,18 @@ describe("OverviewPage", () => {
     expect(within(tasks).getByRole("link", { name: /ACME-1/ })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
   });
 
+  /** P26: ten rows of "Writer commented" read as noise. Consecutive rows of one kind on one task fold into one. */
+  it("folds consecutive comments by one agent on one task into one row", async () => {
+    const comment = (n: number) => ({ activity: activity({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a0${n}`, actor: { kind: "agent", id: ids.writer }, kind: "commented", data: {}, createdAt: `2026-10-18T12:0${n}:00.000Z` }), task: taskSummary(task()) });
+    mockFetch(routes(overview({ recentActivity: [comment(4), comment(3), comment(2), comment(1), { activity: activity(), task: taskSummary(task()) }] })));
+    renderWithProviders(<OverviewPage />, { company: company() });
+    const feed = await screen.findByRole("list", { name: "Recent activity" });
+    const rows = within(feed).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    await waitFor(() => expect(rows[0]).toHaveTextContent(/Wren Ito · 4 comments on/));
+    expect(within(rows[0] as HTMLElement).getByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+  });
+
   it("offers Hire agent and Create task from the empty feed and opens each dialog in place", async () => {
     const user = userEvent.setup();
     mockFetch([...routes(overview({ recentActivity: [], recentRuns: [], moreRuns: 0 }))]);
@@ -164,14 +176,29 @@ describe("OverviewPage", () => {
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/overview/series?days=1"), expect.anything()));
   });
 
-  /** The axis names the first, the middle and the last bucket. With one bucket those are the same day. */
-  it("names a single day once under each chart, not three times", async () => {
+  /** P25: one day drew one solid block per chart, and the success rate was a full green rectangle. */
+  it("draws no chart with fewer than three days, and says the totals in one line", async () => {
     const hoursOld = new Date(Date.now() - 3 * 3_600_000).toISOString();
     const oneDay = { days: [overviewSeries().days[2]!] };
     mockFetch([{ path: `${base}/overview/series?days=1`, body: oneDay }, ...routes()]);
     renderWithProviders(<OverviewPage />, { company: company({ createdAt: hoursOld }) });
-    // Three charts, one label each.
-    await waitFor(() => expect(screen.getAllByText("10/23")).toHaveLength(3));
+    const totals = await screen.findByTestId("overview-totals");
+    expect(totals).toHaveTextContent("5 runs and 3 tasks created since this organization started. 100% of finished runs succeeded.");
+    expect(screen.queryByTestId("overview-charts")).toBeNull();
+  });
+
+  /** P25: a day with no finished run has no success rate. It draws a gap, and a day at 0% draws a line. */
+  it("draws a gap for a day with no finished run, and a line for a day at zero", async () => {
+    const [first, second, third] = overviewSeries().days;
+    const days = [first!, second!, { ...third!, runs: { completed: 0, failed: 2, cancelled: 0 }, successRate: 0 }];
+    mockFetch([...routes().filter((route) => route.path !== `${base}/overview/series?days=14`), { path: `${base}/overview/series?days=14`, body: { days } }]);
+    renderWithProviders(<OverviewPage />, { company: company({ createdAt: "2026-01-01T00:00:00.000Z" }) });
+    const chart = await screen.findByRole("img", { name: "Success rate" });
+    const bars = chart.querySelectorAll("g");
+    expect(bars[1]?.querySelector("title")).toHaveTextContent("10/22: No finished runs");
+    expect(bars[1]?.querySelector("rect")).toBeNull();
+    expect(bars[2]?.querySelector("title")).toHaveTextContent("10/23: Success rate 0%");
+    expect(bars[2]?.querySelector("rect")).not.toBeNull();
   });
 
   /**

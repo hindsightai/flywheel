@@ -12,7 +12,8 @@ export interface SparkbarSeries {
 export interface SparkbarBucket {
   /** The x label for the first, middle and last bucket. */
   label: string;
-  values: Record<string, number>;
+  /** Null is a bucket with nothing to measure, such as a day with no finished run. It draws a gap. */
+  values: Record<string, number | null>;
 }
 
 export interface SparkbarProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -24,6 +25,8 @@ export interface SparkbarProps extends React.HTMLAttributes<HTMLDivElement> {
   max?: number | undefined;
   /** What to say when every bucket is zero. */
   empty: string;
+  /** What a bucket's tooltip says when its value is null. */
+  gap?: string | undefined;
 }
 
 /**
@@ -31,10 +34,13 @@ export interface SparkbarProps extends React.HTMLAttributes<HTMLDivElement> {
  * segment, bottom to top in the order given; the x axis names the first, the middle and the last bucket. The
  * numbers are in the `title` of each bar for anybody who wants them, and the whole chart is one accessible image.
  */
-export function Sparkbar({ title, subtitle, series, buckets, max, empty, className, ...props }: SparkbarProps) {
+export function Sparkbar({ title, subtitle, series, buckets, max, empty, gap: gapText, className, ...props }: SparkbarProps) {
   const totals = buckets.map((b) => series.reduce((sum, s) => sum + (b.values[s.key] ?? 0), 0));
+  // A ratio reads as a percentage. A count reads as itself.
+  const say = (v: number) => (max === 1 ? `${Math.round(v * 100)}%` : String(v));
   const top = max ?? Math.max(1, ...totals);
-  const allZero = totals.every((t) => t === 0);
+  // A ratio chart is empty when nothing was measured. A 0% day was measured.
+  const allZero = max !== undefined ? buckets.every((b) => series.every((s) => b.values[s.key] === null || b.values[s.key] === undefined)) : totals.every((t) => t === 0);
   const W = 100;
   const H = 40;
   const gap = 1.2;
@@ -60,12 +66,16 @@ export function Sparkbar({ title, subtitle, series, buckets, max, empty, classNa
             const x = i * (bw + gap);
             return (
               <g key={i}>
-                <title>{`${bucket.label}: ${series.map((s) => `${s.label} ${bucket.values[s.key] ?? 0}`).join(", ")}`}</title>
+                <title>{`${bucket.label}: ${series.map((s) => (bucket.values[s.key] === null ? (gapText ?? "") : `${s.label} ${say(bucket.values[s.key] ?? 0)}`)).join(", ")}`}</title>
                 {series.map((s) => {
-                  const v = bucket.values[s.key] ?? 0;
-                  const h = (v / top) * H;
+                  const raw = bucket.values[s.key];
+                  // A null value is a gap: nothing drawn.
+                  if (raw === null) return null;
+                  const v = raw ?? 0;
+                  // On a ratio chart a real zero draws a thin line, so 0% and "nothing to measure" look different.
+                  const h = max !== undefined && v === 0 && raw !== undefined ? 0.8 : (v / top) * H;
                   y -= h;
-                  return v > 0 ? <rect key={s.key} x={x} y={y} width={bw} height={h} fill={s.color} rx={0.6} /> : null;
+                  return h > 0 ? <rect key={s.key} x={x} y={y} width={bw} height={h} fill={s.color} rx={0.6} /> : null;
                 })}
               </g>
             );

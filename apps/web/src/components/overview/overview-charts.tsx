@@ -23,7 +23,8 @@ export function windowDays(createdAt: string, now: Date = new Date()): number {
  *
  * They were fixed at fourteen days. A company here is often two hours old, so all three drew one bar hard
  * against the right edge and thirteen days of white space, under a line that said "Last 14 days". The window is
- * now the company's own age, and the line says so when that is all of it.
+ * now the company's own age, and the line says so when that is all of it. With fewer than three days, one line
+ * of totals takes the place of the charts.
  */
 export function OverviewCharts({ companyId, createdAt }: { companyId: string; createdAt: string }) {
   const t = useTranslations("overview.charts");
@@ -42,6 +43,8 @@ export function OverviewCharts({ companyId, createdAt }: { companyId: string; cr
   }
   if (series.error) return <ErrorState error={series.error} onRetry={() => void series.refetch()} />;
   const days: OverviewSeries["days"] = series.data.days;
+  // P25: two days make two bars, and a bar chart of two bars says nothing a sentence does not.
+  if (days.length < 3) return <OverviewTotals days={days} />;
   // "Last 14 days" is a lie on a company that has not lived one; say what the window really is.
   const young = asked < 14;
   const subtitle = young ? t("sinceStart") : t("lastDays", { count: days.length });
@@ -79,9 +82,26 @@ export function OverviewCharts({ companyId, createdAt }: { companyId: string; cr
         subtitle={subtitle}
         empty={t("noRuns")}
         max={1}
+        gap={t("noFinishedRuns")}
         series={[{ key: "rate", label: t("successRate"), className: "text-status-done", color: "var(--status-done)" }]}
-        buckets={days.map((day) => ({ label: axis(day.date), values: { rate: day.successRate ?? 0 } }))}
+        buckets={days.map((day) => ({ label: axis(day.date), values: { rate: day.successRate } }))}
       />
     </div>
+  );
+}
+
+/** The totals of a young organization's days, in one line. The success rate counts finished runs, as the chart does. */
+function OverviewTotals({ days }: { days: OverviewSeries["days"] }) {
+  const t = useTranslations("overview.charts");
+  const sum = (pick: (day: OverviewSeries["days"][number]) => number) => days.reduce((total, day) => total + pick(day), 0);
+  const runs = sum((day) => day.runs.completed + day.runs.failed + day.runs.cancelled);
+  const tasks = sum((day) => Object.values(day.tasks).reduce((total, n) => total + n, 0));
+  const completed = sum((day) => day.runs.completed);
+  const finished = completed + sum((day) => day.runs.failed);
+  return (
+    <p data-testid="overview-totals" className="rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-foreground">
+      {t("totals", { runs, tasks })}
+      {finished > 0 ? ` ${t("totalsRate", { rate: `${Math.round((completed / finished) * 100)}%` })}` : null}
+    </p>
   );
 }

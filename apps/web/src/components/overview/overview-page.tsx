@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Activity, Bot, Coins, Gavel, ListChecks, Plus, UserPlus } from "lucide-react";
 import { useTranslations } from "next-intl";
+import type { Overview } from "@hindsight-os/shared";
 import { Button, Identity, RelativeTime, SectionLabel, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -124,8 +125,22 @@ export function OverviewPage() {
             />
           ) : (
             <ul aria-labelledby="overview-activity" className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
-              {data.recentActivity.slice(0, 10).map(({ activity, task }) => {
+              {foldActivity(data.recentActivity).slice(0, 10).map(({ item: { activity, task }, count }) => {
                 const actorName = actorLabel(activity.actor);
+                if (count > 1) {
+                  return (
+                    <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-3 py-2.5 last:border-b-0">
+                      {activity.actor?.kind === "agent" && actorName ? <Identity id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
+                      <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
+                        <span className="font-medium text-foreground">{actorName}</span> · {t(activity.kind === "commented" ? "folded.comments" : "folded.updates", { count })}{" "}
+                        <Link href={`${tasksHref}/${task.identifier}`} className="font-mono text-[12px] hover:underline">
+                          {task.identifier}
+                        </Link>
+                      </p>
+                      <RelativeTime at={activity.createdAt} className="shrink-0 text-[11px] text-muted-foreground" />
+                    </li>
+                  );
+                }
                 return (
                   <li key={activity.id} className="flex items-start gap-3 border-b border-border/40 px-3 py-2.5 last:border-b-0">
                     {activity.actor?.kind === "agent" && actorName ? <Identity id={activity.actor.id} name={actorName} size="xs" className="mt-0.5" /> : <span className="mt-0.5 size-5 shrink-0" aria-hidden />}
@@ -148,4 +163,27 @@ export function OverviewPage() {
       <NewTaskDialog open={taskOpen} onOpenChange={setTaskOpen} companyId={company.id} />
     </PageContainer>
   );
+}
+
+type FeedItem = Overview["recentActivity"][number];
+
+/**
+ * P26: consecutive rows by one actor, of one kind, on one task fold into one row with a count.
+ *
+ * Ten rows of "Writer commented" on one task said one thing ten times. The newest row of a run stands for it.
+ */
+export function foldActivity(items: readonly FeedItem[]): { item: FeedItem; count: number }[] {
+  const out: { item: FeedItem; count: number }[] = [];
+  for (const item of items) {
+    const last = out[out.length - 1];
+    const same =
+      last !== undefined &&
+      last.item.task.id === item.task.id &&
+      last.item.activity.kind === item.activity.kind &&
+      last.item.activity.actor?.kind === item.activity.actor?.kind &&
+      last.item.activity.actor?.id === item.activity.actor?.id;
+    if (same) last.count += 1;
+    else out.push({ item, count: 1 });
+  }
+  return out;
 }
