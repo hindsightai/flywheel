@@ -867,6 +867,8 @@
     "descriptionEmpty": "No description yet. Add what done looks like.",
     "fromSolution": "From the {name} entry",
     "how": "How",
+    "waitsFor": "Waits for",
+    "holdsUp": "Holds up",
     "edit": "Edit",
     "save": "Save",
     "saving": "Saving…",

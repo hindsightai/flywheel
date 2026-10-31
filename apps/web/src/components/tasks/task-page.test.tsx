@@ -312,6 +312,25 @@ describe("TaskPage", () => {
     expect(calls.some((c) => c.method === "DELETE" && c.url === `${base}/relations/${ids.relation}`)).toBe(true);
   });
 
+  /** Recommendation 3: the rail reads the order. Each task this one waits for, and each it holds up, with its status. */
+  it("lists what the task waits for and what it holds up, each a link with its status", async () => {
+    const detailOf = (t: ReturnType<typeof task>) => ({ ...t, parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null, origin: null, createdByRunId: null });
+    const withOrder = taskDetail({
+      relations: [
+        { id: ids.relation, companyId: ids.company, taskId: ids.task2, relatedTaskId: ids.task1, kind: "blocks", createdAt: at },
+        { id: ids.activity2, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task3, kind: "blocks", createdAt: at },
+      ],
+    });
+    mockFetch([...shared(), ...liveTask(withOrder), { path: `${base}/tasks/${ids.task2}`, body: detailOf(secondTask()) }, { path: `${base}/tasks/${ids.task3}`, body: detailOf(task({ id: ids.task3, identifier: "ACME-3", title: "Book the studio", status: "done" })) }]);
+    open();
+    const waits = await screen.findByRole("list", { name: "Waits for" });
+    expect(await within(waits).findByRole("link", { name: "ACME-2" })).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
+    expect(waits).toHaveTextContent("In review");
+    const holds = screen.getByRole("list", { name: "Holds up" });
+    expect(await within(holds).findByRole("link", { name: "ACME-3" })).toHaveAttribute("href", "/c/acme/tasks/ACME-3");
+    expect(holds).toHaveTextContent("Done");
+  });
+
   it("deletes the task after confirmation and returns to the list", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([...shared(), ...liveTask(), { method: "DELETE", path: `${base}/tasks/${ids.task1}` }]);

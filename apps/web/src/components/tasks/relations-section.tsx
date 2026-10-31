@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { TaskRelationKind, type TaskDetail, type TaskRelation } from "@hindsight-os/shared";
-import { Badge, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton } from "@hindsight-os/ui";
+import { Badge, IconButton, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCreateRelation, useDeleteRelation, useTasksByIds } from "@/lib/api/tasks";
 import { ContextPaneSection, PropertyRow } from "@/components/context-pane";
@@ -20,13 +20,52 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
   const create = useCreateRelation(companyId, task.id);
   const remove = useDeleteRelation(companyId);
   const [kind, setKind] = useState<TaskRelationKind>("blocks");
+  const ts = useTranslations("tasks.status");
   const otherIds = task.relations.map((relation) => (relation.taskId === task.id ? relation.relatedTaskId : relation.taskId));
   const others = useTasksByIds(companyId, otherIds);
+  const otherOf = new Map(task.relations.map((relation, index) => [relation.id, others[index]?.data]));
+  // The order reads from this task's side: a task that blocks this one is what it waits for, and a task it blocks is what it holds up.
+  const waitsFor = task.relations.filter((relation) => relation.kind === "blocks" && relation.relatedTaskId === task.id);
+  const holdsUp = task.relations.filter((relation) => relation.kind === "blocks" && relation.taskId === task.id);
+  const unordered = task.relations.filter((relation) => relation.kind !== "blocks");
 
-  const describe = (relation: TaskRelation): string => {
-    if (relation.kind === "blocks") return relation.taskId === task.id ? tr("blocks") : tr("blocked_by");
-    return tr(relation.kind);
-  };
+  const removeButton = (relation: TaskRelation, identifier: string | undefined) => (
+    <IconButton
+      aria-label={identifier ? `${t("removeRelation")} ${identifier}` : t("removeRelation")}
+      disabled={remove.isPending}
+      onClick={() => remove.mutate(relation.id, { onSuccess: () => toast.success(t("relationRemoved")) })}
+    >
+      <X />
+    </IconButton>
+  );
+
+  const order = (label: string, items: TaskRelation[]) =>
+    items.length === 0 ? null : (
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[12px] text-muted-foreground">{label}</span>
+        <ul aria-label={label} className="flex flex-col gap-1">
+          {items.map((relation) => {
+            const other = otherOf.get(relation.id);
+            return (
+              <li key={relation.id} className="flex items-center gap-2 text-[13px]">
+                {other ? (
+                  <>
+                    <TaskStatusGlyph status={other.status} label="" aria-hidden size="sm" />
+                    <Link href={`/c/${slug}/tasks/${other.identifier}`} className="shrink-0 font-mono text-[12px] text-primary hover:underline">
+                      {other.identifier}
+                    </Link>
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">{ts(other.status)}</span>
+                  </>
+                ) : (
+                  <Skeleton className="h-4 flex-1" />
+                )}
+                {removeButton(relation, other?.identifier)}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
 
   /*
    * The whole chain, not only the first hop.
@@ -58,15 +97,16 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
   const body = (
       <div className="flex flex-col gap-3">
         {chain}
-        {task.relations.length === 0 ? (
-          <span className="text-[13px] text-muted-foreground">{t("noRelations")}</span>
-        ) : (
+        {task.relations.length === 0 ? <span className="text-[13px] text-muted-foreground">{t("noRelations")}</span> : null}
+        {order(t("waitsFor"), waitsFor)}
+        {order(t("holdsUp"), holdsUp)}
+        {unordered.length === 0 ? null : (
           <ul className="flex flex-col gap-1.5">
-            {task.relations.map((relation, index) => {
-              const other = others[index]?.data;
+            {unordered.map((relation) => {
+              const other = otherOf.get(relation.id);
               return (
                 <li key={relation.id} className="flex items-center gap-2 text-[13px]">
-                  <Badge variant="outline">{describe(relation)}</Badge>
+                  <Badge variant="outline">{tr(relation.kind)}</Badge>
                   {other ? (
                     <Link href={`/c/${slug}/tasks/${other.identifier}`} className="min-w-0 flex-1 truncate font-mono text-[12px] text-primary hover:underline">
                       {other.identifier}
@@ -74,13 +114,7 @@ export function RelationsSection({ task, companyId, slug, bare = false }: { task
                   ) : (
                     <Skeleton className="h-4 flex-1" />
                   )}
-                  <IconButton
-                    aria-label={other ? `${t("removeRelation")} ${other.identifier}` : t("removeRelation")}
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(relation.id, { onSuccess: () => toast.success(t("relationRemoved")) })}
-                  >
-                    <X />
-                  </IconButton>
+                  {removeButton(relation, other?.identifier)}
                 </li>
               );
             })}
