@@ -107,7 +107,7 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
   const creator = task.createdBy ? label(task.createdBy) : null;
 
   return (
-    <ContextPane label={t("properties")} className="border-0 bg-transparent lg:sticky lg:top-14">
+    <ContextPane label={t("properties")} className="border-0 bg-transparent">
       <Tabs defaultValue="properties">
         <TabsList className="mb-2 h-8 w-full justify-start rounded-md">
           <TabsTrigger value="properties" className="h-6 text-[12px]">

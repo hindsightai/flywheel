@@ -228,7 +228,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           where the rail was, and closing it gives the rail back.
         */}
         {panel === "documents" ? (
-          <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2 lg:sticky lg:top-14 lg:w-[460px] xl:w-[560px]">
+          <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2 lg:sticky lg:top-14 lg:max-h-[calc(100vh-4.5rem)] lg:w-[460px] lg:overflow-y-auto xl:w-[560px]">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[13px] font-medium text-muted-foreground">{panelLabel.documents}</h2>
               <IconButton aria-label={t("closeDocuments")} title={t("closeDocuments")} onClick={() => setPanel(null)}>
@@ -239,7 +239,9 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" />
           </aside>
         ) : (
-          <div className={cn(!railOpen && "lg:hidden")}>
+          // The wrapper is what sticks. A sticky rail inside it could not move past the wrapper's own height, so the
+          // rail scrolled away with the thread and the right column read empty.
+          <div className={cn("lg:sticky lg:top-14 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto", !railOpen && "lg:hidden")}>
             <TaskRail task={task} companyId={companyId} slug={slug} />
           </div>
         )}

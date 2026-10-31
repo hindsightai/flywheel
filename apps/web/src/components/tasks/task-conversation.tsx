@@ -197,9 +197,13 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
       {/*
         Pinned to the bottom of the column: what stops the task and what is waiting for an answer, then the composer.
         Sticky rather than fixed so it never covers the rail and leaves with the column on a narrow screen.
+        The waiting cards scroll inside 40% of the window. Three approvals once filled more than the window, and the
+        thread above them could not be reached.
       */}
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
+        <div data-testid="task-waiting-strip" className="flex max-h-[40vh] flex-col gap-3 overflow-y-auto empty:hidden">
+          <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
+        </div>
         <CommentComposer companyId={companyId} taskId={task.id} liveRun={liveRun} assigneeName={assigneeName} />
       </div>
     </div>
