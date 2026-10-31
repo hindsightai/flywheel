@@ -1,4 +1,4 @@
-import type { Case, WaitingQueue } from "@hindsight-os/shared";
+import { ApprovalCreate, type Case, type WaitingQueue } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -220,6 +220,29 @@ describe("waiting on a person", () => {
     const answer = await ctx.services.waiting.list(companyId);
     const group = answer.groups.find((g) => g.businessFunctionId === channel.id);
     expect(group?.questions[0]).toMatchObject({ kind: "blocked", title: "The task names no competitors.", taskIdentifier: task.identifier, agentId: agent.id, agentName: agent.name });
+  });
+
+  /** The battlecards run on 2026-10-31: the Writer asked to publish two cards, and the page said "Nothing waits on you". */
+  it("lists an approval an agent asked for on a task, linked by the approval's id", async () => {
+    const channel = await makeFunction("Generated Genius AI", "generated-genius-ai");
+    const agent = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" })) as { id: string; name: string };
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const task = await ctx.services.tasks.create(
+      companyId,
+      { title: "Write the first card", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agent.id }, parentTaskId: null, projectId: null, dueDate: null },
+      actor,
+    );
+    const item = await ctx.services.pipelines.createCase(
+      companyId,
+      { title: "Write the first card", description: "", fields: {}, priority: 0, pipelineId: null, parentCaseId: null, labelIds: [], businessFunctionId: channel.id, deliverableTypeId: null, asks: null },
+      actor,
+    );
+    await ctx.services.pipelines.linkTask(companyId, item.id, task.id, "work", null);
+    const approval = await ctx.db.transaction((tx) => ctx.services.approvals.createWithin(tx, companyId, ApprovalCreate.parse({ title: "Publish Zep battlecard", taskIds: [task.id] }), { kind: "agent", id: agent.id }));
+
+    const answer = await ctx.services.waiting.list(companyId);
+    const group = answer.groups.find((g) => g.businessFunctionId === channel.id);
+    expect(group?.questions).toEqual([expect.objectContaining({ id: approval.id, kind: "approval", title: "Publish Zep battlecard", taskIdentifier: task.identifier, agentId: agent.id, agentName: agent.name })]);
   });
 
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {

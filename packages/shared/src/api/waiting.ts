@@ -42,15 +42,15 @@ export type WaitingItem = z.infer<typeof WaitingItem>;
 /**
  * A question the team holds for the person, on a task.
  *
- * Two sources, one row. An interaction an agent raised with `ask_user_questions`, or a task an agent stopped
- * on with a sentence. The person owes both, and the queue showed neither before this.
+ * Three sources, one row. An interaction an agent raised with `ask_user_questions`, a task an agent stopped
+ * on with a sentence, or an approval an agent asked for on a task. The person owes all three.
  */
 export const WaitingQuestion = z
   .object({
-    /** The interaction id, or the task id for a stopped task. */
+    /** The interaction id, the task id for a stopped task, or the approval id for an approval. */
     id: Id,
-    /** Every interaction kind, plus `blocked` for a task an agent stopped on. */
-    kind: z.enum([...InteractionKind.options, "blocked"]),
+    /** Every interaction kind, plus `blocked` for a task an agent stopped on and `approval` for an approval it asked for. */
+    kind: z.enum([...InteractionKind.options, "blocked", "approval"]),
     title: z.string(),
     taskId: Id,
     taskIdentifier: z.string(),

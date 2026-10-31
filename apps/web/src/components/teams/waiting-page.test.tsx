@@ -258,6 +258,38 @@ describe("WaitingPage", () => {
     expect(within(card).getByText("Blocked")).toBeInTheDocument();
   });
 
+  /** The battlecards run on 2026-10-31: the Writer asked to publish a card, and the person had no link to the approval. */
+  it("opens an approval an agent asked for on its own page, and asks the person to decide", async () => {
+    const approvalId = "01a19270-0000-7000-8000-000000000001";
+    mockFetch(
+      routes({
+        groups: [
+          waitingGroup({
+            items: [],
+            questions: [
+              {
+                id: approvalId,
+                kind: "approval",
+                title: "Publish Zep battlecard",
+                taskId: outputTaskId,
+                taskIdentifier: "ACME-12",
+                taskTitle: "Write the first card",
+                agentId: ids.writer,
+                agentName: "Wren Ito",
+                caseId: null,
+                since: "2026-10-30T03:08:00.000Z",
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("waiting-question");
+    expect(within(card).getByText("Decide")).toBeInTheDocument();
+    expect(within(card).getByRole("link")).toHaveAttribute("href", expect.stringContaining(`/approvals/${approvalId}`));
+  });
+
   /** The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation. */
   it("approves every deliverable that waits on the person, after a confirmation that names the count", async () => {
     const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43";

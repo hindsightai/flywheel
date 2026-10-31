@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { approvals, caseTaskLinks, taskApprovals, taskBlockers, tasks, type Database } from "@hindsight-os/db";
 import type { ApprovalStatus, Case, WaitingApprovalStep, WaitingGroup, WaitingQuestion, WaitingQueue } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -142,6 +142,32 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         agentId,
         agentName: nameOf(agentId),
         since: blocker.since.toISOString(),
+      });
+    }
+    // An approval an agent asked for on a task. A stop's publish approval is left out: its work item is listed
+    // above, with the approval as its chain. A tool call's approval is the tool layer's.
+    const asked = await db
+      .select({ approval: approvals, task: tasks })
+      .from(approvals)
+      .innerJoin(taskApprovals, eq(taskApprovals.approvalId, approvals.id))
+      .innerJoin(tasks, eq(tasks.id, taskApprovals.taskId))
+      .where(and(eq(approvals.companyId, companyId), eq(approvals.status, "pending"), isNull(approvals.effect), ne(approvals.kind, "tool_action")))
+      .orderBy(asc(approvals.createdAt), asc(approvals.id));
+    const seen = new Set<string>();
+    for (const { approval, task } of asked) {
+      if (seen.has(approval.id)) continue;
+      seen.add(approval.id);
+      const agentId = approval.requestedByKind === "agent" ? approval.requestedById : null;
+      await push({
+        id: approval.id,
+        kind: "approval",
+        title: approval.title,
+        taskId: task.id,
+        taskIdentifier: task.identifier,
+        taskTitle: task.title,
+        agentId,
+        agentName: nameOf(agentId),
+        since: approval.createdAt.toISOString(),
       });
     }
     // Oldest first within each function, whichever source a question came from.

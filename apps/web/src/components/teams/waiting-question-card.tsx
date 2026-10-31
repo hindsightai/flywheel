@@ -12,11 +12,12 @@ import { Markdown } from "@/components/markdown";
  * One question the team holds for the person.
  *
  * `day-zero.html#queue` draws it beside the work items: the kind, the sentence the agent wrote, who asked,
- * and one link. The person answers on the task, where the question card already lives.
+ * and one link. The person answers on the task, where the question card already lives. An approval opens on its own
+ * page, where the person decides it.
  */
 export function WaitingQuestionCard({ slug, question, functionName }: { slug: string; question: WaitingQuestion; functionName: string | null }) {
   const t = useTranslations("waiting");
-  const href = `/c/${slug}/tasks/${question.taskIdentifier}`;
+  const href = question.kind === "approval" ? `/c/${slug}/approvals/${question.id}` : `/c/${slug}/tasks/${question.taskIdentifier}`;
   // The function's name follows the agent on this line, so the label leaves the team out.
   const label = useAgentLabel(useCompany().id);
   const agentName = question.agentId ? label({ id: question.agentId, name: question.agentName }) : null;
