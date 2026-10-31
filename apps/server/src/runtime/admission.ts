@@ -44,6 +44,8 @@ const PERSON_WAKES: readonly WakeReason[] = ["commented", "mentioned", "question
 /** Continuations are capped at MAX_CONTINUATIONS by the executor, so they are never throttled (Decisions). */
 const THROTTLED: readonly WakeReason[] = ["assigned", "retry"];
 export const REWAKE_BASE_COOLDOWN_MS = 120_000;
+/** How long a closed-task wake held by a stop on the agent waits before admission asks again: 10 minutes. */
+export const CLOSED_TASK_RECHECK_MS = 10 * 60_000;
 export const REWAKE_MAX_COOLDOWN_MS = 30 * 60_000;
 export const REWAKE_STREAK_THRESHOLD = 2;
 
@@ -58,6 +60,15 @@ export function rewakeCooldownMs(streak: number): number {
  */
 export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   const agentParams = { agent: s.agent.name };
+  /*
+   * The wake about a closed task waits through a stop on the agent.
+   *
+   * It is the one wake that tells the filer to send on what it filed, and nothing else writes it again. So a pause,
+   * an error, a missing harness or on-demand wakes off keep it, and it is asked again after CLOSED_TASK_RECHECK_MS.
+   * The task is done, so the refusal writes no sentence on it.
+   */
+  const closedTaskWake = s.wake.reason === "task_closed_by_other";
+  const keepClosed = (code: BlockedReasonCode, params: BlockedReasonParams): AdmissionDecision => ({ kind: "refuse", code, params, keep: true, silent: true, agentLevel: true, notBefore: new Date(s.now.getTime() + CLOSED_TASK_RECHECK_MS) });
   if (s.agent.status === "retired") return { kind: "drop", why: "agent_gone" };
   /**
    * First, kept, and silent — with no `agentLevel` either, which is the part worth saying out loud.
@@ -75,12 +86,21 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     // Same fault, same fix: kept, but not due again until the month it is counted in has rolled.
     if (s.agent.pauseReason === "budget")
       return { kind: "refuse", code: "budget_hard_stop", params: { ...agentParams, scope: s.agent.name, window: "month" }, keep: true, agentLevel: true, notBefore: utcWindow("month", s.now).end };
+    if (closedTaskWake) return keepClosed("agent_paused", agentParams);
     return { kind: "refuse", code: "agent_paused", params: agentParams, keep: false, agentLevel: true };
   }
-  if (s.agent.lastError) return { kind: "refuse", code: "agent_error", params: { ...agentParams, detail: s.agent.lastError }, keep: false, agentLevel: true };
+  if (s.agent.lastError) {
+    if (closedTaskWake) return keepClosed("agent_error", { ...agentParams, detail: s.agent.lastError });
+    return { kind: "refuse", code: "agent_error", params: { ...agentParams, detail: s.agent.lastError }, keep: false, agentLevel: true };
+  }
   if (s.wake.reason === "timer" && !s.agent.heartbeat.enabled) return { kind: "refuse", code: "heartbeat_disabled", params: agentParams, keep: false, agentLevel: true };
+  // Enqueue refuses every other wake with on-demand wakes off. This one it keeps, so it is held here.
+  if (closedTaskWake && !s.agent.heartbeat.wakeOnDemand) return keepClosed("heartbeat_disabled", agentParams);
 
-  if (!s.harnessConfigured) return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
+  if (!s.harnessConfigured) {
+    if (closedTaskWake) return keepClosed("no_harness", agentParams);
+    return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
+  }
   if (s.task) {
     // The one wake about a closed task: the filer still has to send on what it filed from it.
     if ((s.task.status === "done" || s.task.status === "cancelled") && s.wake.reason !== "task_closed_by_other") return { kind: "drop", why: "task_closed" };
@@ -98,12 +118,13 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     // that run to end (the finalizer's kick claims it), without a sentence and without starting a second run on the same task.
     if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };
     if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
-    if (s.task.openBlockers.length > 0) {
+    // A blocker holds work that is still to do. The task is done, so it holds nothing the filer must do now.
+    if (s.task.openBlockers.length > 0 && !closedTaskWake) {
       // Paperclip's issue_dependencies_blocked leaves the issue `blocked`; an already-blocked task keeps its status.
       const open = s.task.status === "todo" || s.task.status === "in_progress";
       return { kind: "refuse", code: "dependency", params: { ...agentParams, blocker: s.task.openBlockers.join(", ") }, keep: false, ...(open ? { setStatus: "blocked" as const } : {}) };
     }
-    if (CHILDREN_GATED.includes(s.wake.reason) && s.task.openChildren > 0) return { kind: "refuse", code: "waiting_on_children", params: { ...agentParams, count: s.task.openChildren }, keep: false };
+    if (CHILDREN_GATED.includes(s.wake.reason) && !closedTaskWake && s.task.openChildren > 0) return { kind: "refuse", code: "waiting_on_children", params: { ...agentParams, count: s.task.openChildren }, keep: false };
   } else if (s.wake.reason === "timer" && s.agent.heartbeat.skipTimerWhenNoActionableWork && (s.actionableTasks ?? 0) === 0) {
     return { kind: "refuse", code: "nothing_actionable", params: agentParams, keep: false, agentLevel: true };
   }

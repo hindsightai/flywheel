@@ -181,7 +181,9 @@ export function createScheduler(deps: SchedulerDeps) {
     }
     if (decision.kind === "refuse") {
       if (decision.agentLevel) await deps.blockers.blockAgent(tx, { companyId: wake.companyId, agentId: agent.id, cause: decision.code, params: decision.params, mirrorToTasks: false });
-      if (wake.taskId && !decision.silent) {
+      // A done task carries no sentence: nothing on it waits.
+      const taskIsClosed = snap.task?.status === "done" || snap.task?.status === "cancelled";
+      if (wake.taskId && !decision.silent && !taskIsClosed) {
         await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: decision.code, params: decision.params, wakeId: wake.id });
         if (decision.setStatus) await deps.tasks.blockStatus(tx, wake.companyId, wake.taskId, { kind: "agent", id: agent.id });
       }

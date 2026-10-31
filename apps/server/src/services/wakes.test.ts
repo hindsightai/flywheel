@@ -169,6 +169,22 @@ describe("a closed-task wake that folds into an earlier wake", () => {
     expect(started.map((r) => r.invocationSource)).toEqual(["task_closed_by_other"]);
   });
 
+  it("a paused Writer keeps the closed-task wake, and the done task gets no sentence", async () => {
+    const { writer, task, close } = await aWriterWithACard();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${writer.id}/pause`, {});
+    // The assignment wake is gone with the pause. The close must still leave a wake for the Writer.
+    expect((await close()).status).toBe(200);
+    const kept = (await wakesFor(writer.id)).filter((w) => w.reason === "task_closed_by_other" && w.status !== "coalesced");
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.status).toBe("pending");
+    await ctx.runtime.tick();
+    const after = (await wakesFor(writer.id)).filter((w) => w.reason === "task_closed_by_other" && w.status !== "coalesced");
+    expect(after[0]?.status).toBe("pending");
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+    expect(detail.status).toBe("done");
+    expect(detail.blockedReason).toBeNull();
+  });
+
   it("a wake deferred behind a run comes back with the reason when the run ends", async () => {
     const { writer, task, close } = await aWriterWithACard();
     ctx.fakeAdapter.behave({ sleepMs: 60_000 });

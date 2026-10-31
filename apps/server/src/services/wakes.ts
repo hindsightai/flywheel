@@ -91,7 +91,10 @@ export function createWakeService(deps: WakeServiceDeps) {
       // Paperclip drops issue_comment_mentioned before anything else (queue.ts:2134); the receipt keeps it visible.
       if (input.reason === "mentioned") return ignore(tx, input, "mention_only");
       const refusal = refusalFor(agent, input.reason);
-      if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
+      // The closed-task wake is kept through a refusal. Admission holds it until the agent can run.
+      if (refusal && input.reason !== OUTLIVES_CLOSE) return refuse(tx, input, agent, refusal.code, refusal.params);
+      // A done task carries no sentence. Nothing on it waits, so a sentence there tells the person nothing true.
+      const taskIsOpen = input.taskId ? !isClosed(await findTask(tx, input.companyId, input.taskId)) : false;
 
       // A timed wake (schedule_wake's not_before) is admitted by the scheduler when it is due, not now: deferring it behind the
       // running run would drop its time and write a "deferred" sentence the agent never caused, and folding it into a pending
@@ -101,7 +104,7 @@ export function createWakeService(deps: WakeServiceDeps) {
         if (running && running.agentId === input.agentId) {
           const row = await insertWake(tx, baseRow(input, "deferred"));
           if (!row) return { kind: "duplicate" };
-          await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
+          if (taskIsOpen) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
           return { kind: "deferred", wake: toWakeupRequest(row) };
         }
         const pending = await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId);
@@ -111,7 +114,7 @@ export function createWakeService(deps: WakeServiceDeps) {
           await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, input.payload));
           if (input.reason === OUTLIVES_CLOSE) await updateWake(tx, pending.id, { reason: OUTLIVES_CLOSE });
           // A wake the scheduler parked (slot_full, throttled, a daily cap) keeps that sentence: it says why nothing moves; "folded into the next run" would not.
-          if (!pending.refusedCode) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
+          if (!pending.refusedCode && taskIsOpen) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
           return { kind: "coalesced", into: toWakeupRequest({ ...pending, coalescedCount: pending.coalescedCount + 1 }) };
         }
       }
@@ -190,6 +193,8 @@ export function createWakeService(deps: WakeServiceDeps) {
  * filer is never told to send on what it filed from the task.
  */
 const OUTLIVES_CLOSE: WakeReason = "task_closed_by_other";
+
+const isClosed = (task: { status: string } | null | undefined): boolean => task?.status === "done" || task?.status === "cancelled";
 
 /** Comment ids accumulate so the run prompt can show every comment that woke it. */
 function mergePayload(existing: Record<string, unknown>, incoming: Record<string, unknown> | undefined): Record<string, unknown> {
