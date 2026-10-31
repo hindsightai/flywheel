@@ -2,6 +2,7 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   SourceTrust,
+  StopDecision,
   Task,
   TaskActivity,
   TaskActivityKind,
@@ -46,6 +47,7 @@ import { validateActor } from "./actors";
 import type { BlockerService } from "./blockers";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import type { MemoryService } from "./memory";
+import { ANY_CHANGE } from "./stops";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
@@ -74,6 +76,8 @@ export interface TaskServiceDeps {
 /** The one thing the task service asks of the pipeline service: close this work item, on this transaction. */
 export interface CaseCloseSeam {
   resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void>;
+  /** The stop check on the act. The stop service is built later, so app.ts fills this in. */
+  checkWithin(tx: Executor, companyId: string, businessFunctionId: string, actKey: string, caseId: string | null): Promise<StopDecision>;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -247,7 +251,14 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function onDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
     if (deps.cases) {
       for (const item of await openWorkItemsOfTask(tx, companyId, closed.id)) {
-        await deps.cases.resolveCaseWithin(tx, companyId, item.id, `Finished on ${closed.identifier}.`, actor);
+        // An agent's close goes past the stop, as every act path does. A person's close is never stopped.
+        if (actor.kind === "agent" && (await deps.cases.checkWithin(tx, companyId, item.businessFunctionId, ANY_CHANGE, item.id)) === "wait") continue;
+        // A savepoint for each work item. A resolve that fails rolls back alone, and the person's close still lands.
+        try {
+          await tx.transaction((inner) => deps.cases!.resolveCaseWithin(inner, companyId, item.id, `Finished on ${closed.identifier}.`, actor));
+        } catch (err) {
+          log.warn("work item not resolved on task close", { companyId, taskId: closed.id, caseId: item.id, error: err instanceof Error ? err.message : String(err) });
+        }
       }
     }
     if (closed.assigneeKind !== "agent" || !closed.assigneeId) return;

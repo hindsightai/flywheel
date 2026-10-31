@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { cases as casesTable } from "@hindsight-os/db";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -116,6 +116,38 @@ describe("closing a task finishes its work item and wakes the filer", () => {
     expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
     await close(task.id);
     expect(await caseRow(work.id)).toMatchObject({ status: "resolved", resolution: `Finished on ${task.identifier}.` });
+  });
+
+  it("a done task leaves a pipeline work item open, because the stage moves it", async () => {
+    const task = await writerTask();
+    const pipeline = (await (await ctx.request("POST", `${base}/pipelines`, { key: "support", name: "Support", stages: [{ key: "triage", name: "Triage", position: 0 }] })).json()) as { id: string };
+    const work = (await (await ctx.request("POST", `${base}/pipelines/${pipeline.id}/cases`, { title: "The printer is on fire", businessFunctionId: functionId })).json()) as { id: string };
+    expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
+    await close(task.id, analystKey);
+    expect((await caseRow(work.id)).status).toBe("open");
+  });
+
+  it("a done task leaves its work item open when the stop on the function waits", async () => {
+    const task = await writerTask();
+    await ctx.services.stops.createWithin(ctx.db, companyId, functionId, { key: "any-change", act: "Any change", startsAt: "every_one", canLoosenTo: [] });
+    const work = (await (await ctx.request("POST", `${base}/cases`, { title: "Write the first cards", businessFunctionId: functionId })).json()) as { id: string };
+    expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
+    await close(task.id, analystKey);
+    expect((await caseRow(work.id)).status).toBe("open");
+  });
+
+  it("a work item that fails to resolve does not fail the close of the task", async () => {
+    const task = await writerTask();
+    const work = (await (await ctx.request("POST", `${base}/cases`, { title: "Write the first cards", businessFunctionId: functionId })).json()) as { id: string };
+    expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
+    await ctx.db.execute(sql.raw(`create or replace function hindsight_os.refuse_resolve() returns trigger language plpgsql as $$ begin if new.status = 'resolved' then raise exception 'refused for the test'; end if; return new; end $$`));
+    await ctx.db.execute(sql.raw(`create trigger refuse_resolve before update on hindsight_os.cases for each row execute function hindsight_os.refuse_resolve()`));
+    try {
+      await close(task.id);
+      expect((await caseRow(work.id)).status).toBe("open");
+    } finally {
+      await ctx.db.execute(sql.raw(`drop trigger refuse_resolve on hindsight_os.cases`));
+    }
   });
 
   it("a done task never resolves a deliverable linked to it", async () => {

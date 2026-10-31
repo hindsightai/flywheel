@@ -348,7 +348,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
   // The pipeline service is built after the tasks, so the seam starts empty and is filled in below.
-  const casesRef: CaseCloseSeam = { resolveCaseWithin: async () => undefined };
+  const casesRef: CaseCloseSeam = { resolveCaseWithin: async () => undefined, checkWithin: async () => "allow" };
   const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, cases: casesRef });
   tasksRef.current = tasks;
   /**
@@ -564,6 +564,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * solution service, and the case act paths read it before they act.
    */
   const stops = createStopService({ db: deps.db, log: deps.log, approvals });
+  casesRef.checkWithin = stops.checkWithin;
   /**
    * P5.2: saying yes does the act. A person approving a stopped act closes the work item it named, through the
    * same close the act path performs, and the decision counts on the stop. The approval service holds the

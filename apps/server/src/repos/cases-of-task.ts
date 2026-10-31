@@ -9,17 +9,32 @@ export interface OpenCaseOfTask {
 }
 
 /**
- * The open work items this task does that are not deliverables.
+ * The open first-work items this task does: a solution's BEGINS lines.
  *
- * Only a `work` link counts. A deliverable is left out: only its stop resolves it.
+ * A BEGINS work item has the shape the solution writes and nothing else writes. It is under a function. It is in no
+ * pipeline, so no stage moves it. It has no type, so it is not a deliverable. It asks nobody, so no answer closes
+ * it. Only a `work` link counts. A pipeline work item is left out: its stage automation made the task, and the
+ * stage moves the work item on.
  */
-export async function openWorkItemsOfTask(db: Executor, companyId: string, taskId: string): Promise<OpenCaseOfTask[]> {
-  return db
-    .select({ id: cases.id, identifier: cases.identifier, title: cases.title })
+export async function openWorkItemsOfTask(db: Executor, companyId: string, taskId: string): Promise<Array<OpenCaseOfTask & { businessFunctionId: string }>> {
+  const rows = await db
+    .select({ id: cases.id, identifier: cases.identifier, title: cases.title, businessFunctionId: cases.businessFunctionId })
     .from(caseTaskLinks)
     .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-    .where(and(eq(caseTaskLinks.taskId, taskId), eq(caseTaskLinks.role, "work"), eq(cases.companyId, companyId), eq(cases.status, "open"), isNull(cases.deliverableTypeId)))
+    .where(
+      and(
+        eq(caseTaskLinks.taskId, taskId),
+        eq(caseTaskLinks.role, "work"),
+        eq(cases.companyId, companyId),
+        eq(cases.status, "open"),
+        isNotNull(cases.businessFunctionId),
+        isNull(cases.pipelineId),
+        isNull(cases.deliverableTypeId),
+        isNull(cases.asks),
+      ),
+    )
     .orderBy(cases.createdAt);
+  return rows.map((row) => ({ ...row, businessFunctionId: row.businessFunctionId! }));
 }
 
 /**
