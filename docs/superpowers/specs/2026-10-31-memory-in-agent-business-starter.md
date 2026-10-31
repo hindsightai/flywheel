@@ -78,7 +78,7 @@ Each bank file sets:
 
 `apps/server/src/services/memory.ts`:
 
-- It saves a person's comment on an agent's task (`kind:feedback`) and the supervisor's findings, with no document id.
+- It saves what a person says on an agent's task, all as `kind:feedback` with no document id: a comment, a verdict on a task in review, and a reaction (`services/tasks.ts:643`, `:709`, `:766`). It also saves the supervisor's findings.
 - Before each run it recalls about 1,500 tokens, with the task's title and the first 500 characters of its
   description as the query. The result goes into the prompt.
 - It sets a reflect mission and a disposition on the bank (`services/companies.ts:88`). It sets no retain mission,
