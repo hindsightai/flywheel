@@ -239,14 +239,14 @@ A rule with no act kind is in the prompt only. So is any act in the browser. Rev
 
 **Files:** `apps/server/src/services/tool-invocations.ts` (line 252 already branches on `riskLevel` write and destructive), `apps/server/src/services/rules.ts`, the tool invocation test file (`grep -rln "tool-invocations" apps/server/src | grep test`)
 
-- [ ] **Step 1: Failing test.** A team with guardrail 6 calls a connector write tool for the first time. The call
+- [x] **Step 1: Failing test.** A team with guardrail 6 calls a connector write tool for the first time. The call
   waits on an approval. The person approves. The same tool runs with no approval on the next call. A read tool
   never waits.
-- [ ] **Step 2:** At call time, the gateway asks `rules.holdsToolCall(team, tool)`. Guardrail 6 holds the first
+- [x] **Step 2:** At call time, the gateway asks `rules.holdsToolCall(team, tool)`. Guardrail 6 holds the first
   write call of each tool. Guardrail 3 holds every call of a tool whose `riskLevel` is `destructive`. When the person
   approves a guardrail 6 hold, write a `trust_rule` tool policy, as Settings → Tools does today. A guardrail 3 hold
   never earns trust.
-- [ ] **Step 3:** Run the test. Expect PASS. Commit `feat(server): the first outside act of a kind waits once`.
+- [x] **Step 3:** Run the test. Expect PASS. Commit `feat(server): the first outside act of a kind waits once`.
 
 A tool's `riskLevel` says read, write or destructive. It does not say "sends to many", "spends" or "changes an
 account". So guardrails 1, 2, 4 and 5 stay in the prompt until a later plan adds those declarations. The rules screen
