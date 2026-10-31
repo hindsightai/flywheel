@@ -353,13 +353,13 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 **Files:** `apps/server/src/services/pipelines.ts` (where an answer lands in "What the person told the team"), `packages/agent-mcp/src/catalog.ts`, `packages/agent-mcp/src/catalog.test.ts`, `packages/skills-catalog/skills/working-a-case/SKILL.md`, test `apps/server/src/routes/solutions.test.ts`
 
-- [ ] **Step 1: Failing test.** When the last setup answer is saved, the lead agent gets a task "Write the mission and
+- [x] **Step 1: Failing test.** When the last setup answer is saved, the lead agent gets a task "Write the mission and
   propose rules". Its description names the answers document.
-- [ ] **Step 2:** Add the `propose_rule` agent tool in `packages/agent-mcp/src/catalog.ts`, calling the propose route
+- [x] **Step 2:** Add the `propose_rule` agent tool in `packages/agent-mcp/src/catalog.ts`, calling the propose route
   of Task 1.2. Update `packages/agent-mcp/src/catalog.test.ts`.
-- [ ] **Step 3:** Teach the method in the skill: read the answers, write the mission's first version with a reason,
+- [x] **Step 3:** Teach the method in the skill: read the answers, write the mission's first version with a reason,
   propose a rule only for a limit the person stated or a guardrail the work needs. No example output.
-- [ ] **Step 4:** Run the tests. Expect PASS. Commit `feat: the lead writes the mission and proposes rules`.
+- [x] **Step 4:** Run the tests. Expect PASS. Commit `feat: the lead writes the mission and proposes rules`.
 
 ### Task 2.6: The mission screen
 
