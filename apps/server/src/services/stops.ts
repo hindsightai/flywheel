@@ -5,6 +5,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/stops";
+import { findTaskOfRun } from "../repos/tasks";
 import type { ApprovalService } from "./approvals";
 
 export interface StopServiceDeps {
@@ -259,14 +260,17 @@ export function createStopService(deps: StopServiceDeps) {
   }
 
   /**
-   * The tasks doing this work item's work. The approval links to them, so the review queue shows the step.
+   * The tasks doing this work item's work, and the task the agent's run works on. The approval links to them, so the
+   * review queue shows the step, the run's task says what it waits for, and the approval wakes the agent on it.
    *
-   * No company in the query: `case_task_links` has no company column, and the caller has already read the
+   * No company in the link query: `case_task_links` has no company column, and the caller has already read the
    * work item under its company.
    */
-  async function taskIdsOf(tx: Executor, caseId: string): Promise<string[]> {
+  async function taskIdsOf(tx: Executor, caseId: string, companyId: string, runId: string | undefined): Promise<string[]> {
     const rows = await tx.select({ taskId: caseTaskLinks.taskId }).from(caseTaskLinks).where(eq(caseTaskLinks.caseId, caseId));
-    return rows.map((row) => row.taskId).slice(0, 20);
+    const runTaskId = runId ? await findTaskOfRun(tx, companyId, runId) : null;
+    const linked = rows.map((row) => row.taskId);
+    return (runTaskId && !linked.includes(runTaskId) ? [runTaskId, ...linked] : linked).slice(0, 20);
   }
 
   /**
@@ -295,6 +299,8 @@ export function createStopService(deps: StopServiceDeps) {
     if (decision !== "wait" || !stop) return decision;
 
     const sentence = `${stop.act} waits for a person. The stop is set to ${IN_WORDS[stop.setting]}.`;
+    // What the agent reads. It names no approval id: an agent copied the id into its task, and a person cannot use one.
+    const refusal = `${sentence} Your task shows the person this approval, and you are woken when they approve. Do not block your task for it. Go on with your other work items.`;
     // A second try waits for the approval the first opened. Two approvals for one act ask the person twice.
     const [open] = await db
       .select({ id: approvals.id, status: approvals.status })
@@ -303,7 +309,7 @@ export function createStopService(deps: StopServiceDeps) {
       .limit(1);
     // A try after a change asked is the change made. The same approval goes back to the person.
     if (open?.status === "revision_requested") await db.transaction((tx) => deps.approvals.reopenWithin(tx, companyId, open.id));
-    if (open) throw new ConflictError(`${sentence} It waits for approval ${open.id}.`, { code: "stopped", actKey, setting: stop.setting, approvalId: open.id, caseId });
+    if (open) throw new ConflictError(refusal, { code: "stopped", actKey, setting: stop.setting, approvalId: open.id, caseId });
     const effect: ApprovalEffect = { kind: "publish_deliverable", caseId };
     const approval = await db.transaction(async (tx) => {
       const opened = await deps.approvals.createWithin(
@@ -314,7 +320,7 @@ export function createStopService(deps: StopServiceDeps) {
           rationale: sentence,
           payload: { stopId: stop.id, actKey, caseId },
           subject: { kind: "task_action", action: stop.act, taskIdentifier: row.identifier, taskTitle: row.title, taskId: null },
-          taskIds: await taskIdsOf(tx, caseId),
+          taskIds: await taskIdsOf(tx, caseId, companyId, actor.runId),
           effect,
         },
         { kind: "agent", id: actor.id },
@@ -333,7 +339,7 @@ export function createStopService(deps: StopServiceDeps) {
       return opened;
     });
     log.info("an act waited at a stop", { companyId, caseId, businessFunctionId, actKey, setting: stop.setting, approvalId: approval.id });
-    throw new ConflictError(`${sentence} It waits for approval ${approval.id}.`, { code: "stopped", actKey, setting: stop.setting, approvalId: approval.id, caseId });
+    throw new ConflictError(refusal, { code: "stopped", actKey, setting: stop.setting, approvalId: approval.id, caseId });
   }
 
   return {

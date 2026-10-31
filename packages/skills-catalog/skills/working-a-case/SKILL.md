@@ -1,7 +1,7 @@
 ---
 name: working-a-case
 description: "How to file a case of the type you were told to make, pick up a case from a pipeline, move it through its stages, say who outside the company holds it, block it when it is stuck, and resolve it so the record says what happened."
-version: 4
+version: 5
 tags: [doctrine, cases]
 requires: [operating-principles]
 ---
@@ -54,7 +54,7 @@ A blocked case stays open and the queue shows the cause. Leave a case without a 
 
 Resolve it with `resolve_case` and a sentence saying how. Resolving a case of a type your function sends out sends it out.
 
-Some acts wait for a person. Then `resolve_case` is refused, and the refusal names the approval the person decides. Say on your task which approval it waits for, and stop. Do not resolve it again. The approval sends it out.
+Some acts wait for a person. Then `resolve_case` is refused, and the refusal says so. Your task shows the approval to the person, and you are woken when they approve. Do not block your task for it, and do not resolve that case again. The approval sends it out. Go on with your other cases.
 
 "Done" tells the reader nothing. Say what you did and what the person who asked for it now has.
 

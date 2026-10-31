@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, approvals as approvalsTable, caseEvents, stops as stopsTable } from "@hindsight-os/db";
 import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, Solution, type Case, type SolutionInput, type StopRecord } from "@hindsight-os/shared";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { stopsOf } from "./solutions";
 import { ANY_CHANGE, CLEAN_APPROVALS_BEFORE_AN_OFFER_20, FIRST_MESSAGE, QUIET_DAYS_AFTER_AN_OFFER_30, actKeyOf, offerFor, positionOf } from "./stops";
@@ -514,6 +514,41 @@ describe("a person deciding the act an agent was refused", () => {
     expect(wakes).toHaveLength(1);
     expect(wakes[0]).toMatchObject({ reason: "commented" });
     expect(wakes[0]?.payload).toMatchObject({ sentBack: { approvalId, caseId: video.id, identifier: video.identifier, note: "Cut the first ten seconds." } });
+  });
+
+  /**
+   * The battlecards run on 2026-10-31. The Writer was stopped while it worked on MEMORY-2, and the card had no task of
+   * its own. The approval linked to no task, so MEMORY-2 named no approval, and the approval woke the Writer on no task.
+   */
+  it("links the approval to the task the agent's run works on, says so on that task, and wakes the agent on it", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId);
+    const writer = (await hireAgent(ctx, companyId, { role: "designer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const task = await createTask(ctx, companyId, { title: "Write the first card", assignee: { kind: "agent", id: writer.id } });
+    const run = await startRun(ctx, companyId, writer.id, task.id);
+    const video = await aVideo(functionId, typeId);
+
+    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, boundAgent(writer.apiKey.token, run.id));
+    expect(res.status).toBe(409);
+    const refused = await res.json();
+    const approvalId = String(refused.error.details.approvalId);
+    expect(refused.error.message).not.toContain(approvalId);
+
+    const waiting = await (await ctx.request("GET", `${base()}/tasks/${task.id}`)).json();
+    expect(waiting.blockedReason).toMatchObject({ code: "approval_pending", params: { agent: "Writer", title: `Publish to YouTube: ${video.identifier}` } });
+
+    // The Writer blocked MEMORY-2 anyway, with the approval id as its reason. The approval keeps the task's sentence.
+    const blocked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: `The operator must clear approval ${approvalId}.` }, boundAgent(writer.apiKey.token, run.id));
+    expect(blocked.status).toBe(200);
+    const stillWaiting = await (await ctx.request("GET", `${base()}/tasks/${task.id}`)).json();
+    expect(stillWaiting.blockedReason).toMatchObject({ code: "approval_pending" });
+
+    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, {})).status).toBe(200);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, writer.id));
+    expect(wakes.find((wake) => wake.reason === "approval_approved")).toMatchObject({ taskId: task.id });
+    const after = await (await ctx.request("GET", `${base()}/tasks/${task.id}`)).json();
+    // The test's run is still open, so the wake waits for it to end. Neither the approval nor the agent's words hold the task.
+    expect(after.blockedReason).toMatchObject({ code: "deferred", params: { agent: "Writer" } });
   });
 
   /** The second try after a change asked. The person must see the card again, on the same approval. */

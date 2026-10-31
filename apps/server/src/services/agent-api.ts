@@ -5,6 +5,7 @@ import { toActor } from "../db/actors";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { listOpenApprovalsForTask } from "../repos/approvals";
 import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
@@ -347,6 +348,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * This always said `agent_blocked`, so an agent that used the tool exactly as its description offers — "and
      * optionally which tasks must finish first" — still put the task on the Boss's desk, labelled as something only
      * he could clear, when the answer was another agent finishing its own work.
+     *
+     * A task that an open approval already holds keeps the approval's sentence. That sentence names the approval and
+     * clears when the person decides. The agent's own words would hide it, and nothing would clear them.
      */
     async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[]): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
@@ -357,13 +361,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
       const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
       const who = agent?.name ?? "The agent";
+      const heldByApproval = (await listOpenApprovalsForTask(db, p.companyId, taskId)).some((row) => row.kind !== "tool_action");
       await db.transaction(async (tx) => {
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);
         const stall = open.length
           ? ({ cause: "dependency", params: { agent: who, blocker: open.map((b) => b.identifier).join(", ") } } as const)
           : ({ cause: "agent_blocked", params: { agent: who, detail } } as const);
-        await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
+        if (!heldByApproval) await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
       });
       await mergeMarks(db, p.runId, { blocked: true });
       return deps.tasks.getPlain(p.companyId, taskId);
