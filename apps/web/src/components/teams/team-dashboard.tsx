@@ -9,6 +9,7 @@ import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { useRoutines } from "@/lib/api/routines";
 import { useArtifacts } from "@/lib/api/artifacts";
+import { lateRoutinesOf } from "@/lib/late-routines";
 import { isReviewable, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -98,6 +99,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const handedOver = teamHandOvers(team, handed.data?.items ?? []);
   const teamRoutines = routines.data?.items ?? [];
+  const late = lateRoutinesOf(teamRoutines, team.functions);
   const stopped = stoppedAgents(team, agents.data ?? []);
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], routines.data?.items);
   const typeLabel = (item: Case) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
@@ -271,6 +273,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
       <section className="flex flex-col gap-3">
         <SectionLabel count={teamRoutines.length}>{t("routines")}</SectionLabel>
+        {late.length > 0 ? (
+          <Link href={`/c/${company.slug}/routines`} className="text-[13px] text-warning hover:underline">
+            {t("routinesMissed", { count: late.length })}
+          </Link>
+        ) : null}
         {teamRoutines.length === 0 ? (
           <EmptyState icon={Clock} title={t("noRoutines")} description={t("noRoutinesDetail")} />
         ) : (

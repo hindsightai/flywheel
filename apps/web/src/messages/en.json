@@ -84,6 +84,7 @@
     "teamWaiting": "Waiting on a person",
     "teamBoard": "Task Board",
     "teamPublished": "Published work",
+    "teamRoutines": "Routines",
     "paused": "paused",
     "settingUp": "setup"
   },
@@ -2851,8 +2852,9 @@
     "triggers": {
       "title": "What starts it",
       "empty": "Nothing starts this routine yet.",
-      "addSchedule": "Add a clock",
-      "addPublic": "Add an address",
+      "addSchedule": "Add a time",
+      "addPublic": "Add a web address that starts it",
+      "add": "Add",
       "every": "Every",
       "minutes": "minutes",
       "hours": "hours",
@@ -3602,6 +3604,7 @@
     "routines": "Routines",
     "noRoutines": "No routines run yet",
     "noRoutinesDetail": "A solution brings its own routines when you pick it.",
+    "routinesMissed": "{count, plural, one {# routine missed its time} other {# routines missed their time}}",
     "nobodyOwns": "Nobody owns it",
     "routineActive": "Active",
     "routinePaused": "Paused",

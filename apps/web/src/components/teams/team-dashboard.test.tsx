@@ -14,6 +14,7 @@ import {
   measureIds,
   oneOfEach,
   outputTaskId,
+  routine,
   sreFunction,
   stagedFunction,
   teamIds,
@@ -422,5 +423,24 @@ describe("TeamDashboard approved, not published", () => {
     render();
     await screen.findByText("Published this week");
     expect(screen.queryByText(/approved by the team, not yet sent/)).toBeNull();
+  });
+});
+
+describe("TeamDashboard routines that missed their time", () => {
+  const renderWith = (routines: ReturnType<typeof routine>[]) => {
+    mockFetch([{ path: api("/me"), body: me() }, { path: api(`/companies/${ids.company}/routines`), body: { items: routines } }, ...teamRoutes({ routines })]);
+    return renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+  };
+
+  it("says how many of the team's routines missed their time, and links the routines page", async () => {
+    renderWith([routine({ late: true, lateSince: "2026-10-30T03:02:16.000Z" }), routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc9", name: "Studio reading" })]);
+    const line = await screen.findByRole("link", { name: "1 routine missed its time" });
+    expect(line).toHaveAttribute("href", "/c/acme/routines");
+  });
+
+  it("draws no such line when every routine is on time", async () => {
+    renderWith([routine()]);
+    expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+    expect(screen.queryByText(/missed (its|their) time/)).toBeNull();
   });
 });

@@ -231,6 +231,8 @@ function Triggers({ routineId, triggers }: { routineId: string; triggers: Routin
   const rotate = useRotateRoutineSecret(company.id);
   const test = useTestRoutineTrigger(company.id);
   const [hours, setHours] = useState("24");
+  // The Every box is for a new interval only. Drawn under a daily clock, it read as part of that clock.
+  const [addingTime, setAddingTime] = useState(false);
   /**
    * The secret, held in this component and nowhere else.
    *
@@ -288,22 +290,36 @@ function Triggers({ routineId, triggers }: { routineId: string; triggers: Routin
         ) : null}
 
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex w-[120px] flex-col gap-1.5">
-            <Label htmlFor="trigger-hours">{t("triggers.every")}</Label>
-            <Input id="trigger-hours" type="number" min={1} value={hours} onChange={(event) => setHours(event.target.value)} />
-          </div>
-          <span className="pb-2 text-[13px] text-muted-foreground">{t("triggers.hours")}</span>
-          <Button
-            variant="outline"
-            disabled={add.isPending}
-            onClick={() => {
-              const parsed = Number.parseInt(hours, 10);
-              if (!Number.isFinite(parsed) || parsed < 1) return;
-              add.mutate({ routineId, input: { kind: "schedule", schedule: { kind: "interval", everyMinutes: parsed * 60 }, enabled: true } }, { onSuccess: () => toast.success(t("triggers.added")) });
-            }}
-          >
-            {t("triggers.addSchedule")}
-          </Button>
+          {addingTime ? (
+            <>
+              <div className="flex w-[120px] flex-col gap-1.5">
+                <Label htmlFor="trigger-hours">{t("triggers.every")}</Label>
+                <Input id="trigger-hours" type="number" min={1} value={hours} onChange={(event) => setHours(event.target.value)} />
+              </div>
+              <span className="pb-2 text-[13px] text-muted-foreground">{t("triggers.hours")}</span>
+              <Button
+                variant="outline"
+                disabled={add.isPending}
+                onClick={() => {
+                  const parsed = Number.parseInt(hours, 10);
+                  if (!Number.isFinite(parsed) || parsed < 1) return;
+                  add.mutate(
+                    { routineId, input: { kind: "schedule", schedule: { kind: "interval", everyMinutes: parsed * 60 }, enabled: true } },
+                    { onSuccess: () => (setAddingTime(false), toast.success(t("triggers.added"))) },
+                  );
+                }}
+              >
+                {t("triggers.add")}
+              </Button>
+              <Button variant="ghost" onClick={() => setAddingTime(false)}>
+                {t("cancel")}
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" onClick={() => setAddingTime(true)}>
+              {t("triggers.addSchedule")}
+            </Button>
+          )}
           <div className="flex-1" />
           <Button
             variant="outline"

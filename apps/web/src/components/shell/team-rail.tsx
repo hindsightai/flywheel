@@ -4,6 +4,8 @@ import { Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
+import { useRoutines } from "@/lib/api/routines";
+import { lateRoutinesOf } from "@/lib/late-routines";
 import { useTeamWork, type TeamWork } from "@/lib/team-work";
 import { catalogHref, functionHref, teamHref, teamNavHref, TEAM_ITEMS, type TeamNavCount, type TeamNavItem } from "@/components/nav-items";
 import { navRowClass } from "@/components/shell/nav-row";
@@ -19,6 +21,7 @@ export function TeamRail({ slug, companyId, collapsed }: { slug: string; company
   const t = useTranslations("nav");
   const pathname = usePathname();
   const { work } = useTeamWork(companyId);
+  const routines = useRoutines(companyId);
 
   if (collapsed) {
     return (
@@ -38,7 +41,7 @@ export function TeamRail({ slug, companyId, collapsed }: { slug: string; company
     <div className="hidden flex-col gap-0.5 md:flex">
       <RailLabel>{t("teamsSection")}</RailLabel>
       {work.map((team) => (
-        <TeamBlock key={team.team.id} slug={slug} work={team} pathname={pathname} />
+        <TeamBlock key={team.team.id} slug={slug} work={team} pathname={pathname} lateCount={lateRoutinesOf(routines.data?.items ?? [], team.functions).length} />
       ))}
       {/*
        * The last row of the teams block, as the UX spec's rail draws it.
@@ -69,9 +72,9 @@ function statusDotClass(work: TeamWork): string {
   return "bg-muted-foreground/40";
 }
 
-function TeamBlock({ slug, work, pathname }: { slug: string; work: TeamWork; pathname: string }) {
+function TeamBlock({ slug, work, pathname, lateCount }: { slug: string; work: TeamWork; pathname: string; lateCount: number }) {
   const t = useTranslations("nav");
-  const counts: Record<TeamNavCount, number> = { waiting: work.waitingCount, board: work.boardCount, published: work.published.length };
+  const counts: Record<TeamNavCount, number> = { waiting: work.waitingCount, board: work.boardCount, published: work.published.length, late: lateCount };
   // The rail hides a page the traits say is absent. A function that reviews no output fills no gallery.
   const rows = TEAM_ITEMS.filter((item) => !item.needsGallery || work.showsGallery);
   const teamPath = teamHref(slug, work.team.slug);
@@ -85,7 +88,7 @@ function TeamBlock({ slug, work, pathname }: { slug: string; work: TeamWork; pat
       </Link>
       <ul className="flex flex-col gap-0.5 pl-4">
         {rows.map((item) => (
-          <TeamRow key={item.id} slug={slug} teamSlug={work.team.slug} item={item} count={item.count === null ? null : counts[item.count]} pathname={pathname} label={t(item.id)} />
+          <TeamRow key={item.id} slug={slug} teamSlug={work.team.slug} item={item} count={item.count === null ? null : counts[item.count]} pathname={pathname} label={t(item.id)} warn={item.count === "late"} />
         ))}
         {work.functions.length > 0 ? (
           <li>
@@ -113,14 +116,14 @@ function TeamBlock({ slug, work, pathname }: { slug: string; work: TeamWork; pat
   );
 }
 
-function TeamRow({ slug, teamSlug, item, count, pathname, label }: { slug: string; teamSlug: string; item: TeamNavItem; count: number | null; pathname: string; label: string }) {
+function TeamRow({ slug, teamSlug, item, count, pathname, label, warn }: { slug: string; teamSlug: string; item: TeamNavItem; count: number | null; pathname: string; label: string; warn: boolean }) {
   const href = teamNavHref(slug, teamSlug, item);
   const active = pathname === href;
   return (
     <li>
       <Link href={href} aria-current={active ? "page" : undefined} className={navRowClass(active, false)}>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {count !== null && count > 0 ? <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span> : null}
+        {count !== null && count > 0 ? <span className={cn("shrink-0 text-[11px] tabular-nums", warn ? "text-warning" : "text-muted-foreground")}>{count}</span> : null}
       </Link>
     </li>
   );

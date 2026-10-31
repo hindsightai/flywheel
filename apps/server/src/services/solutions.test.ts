@@ -251,6 +251,12 @@ describe("picking a solution", () => {
     expect(pipeline?.businessFunctionId).toBe(made.businessFunctionId);
   });
 
+  /** Task 8.3: the subtitle read "From Run a YouTube channel. It runs for Run a YouTube channel." */
+  it("says once which function a routine runs for", async () => {
+    const built = await ctx.services.routines.list(companyId);
+    for (const routine of built) expect(routine.description, routine.name).toBe("Runs for Generated Genius AI.");
+  });
+
   it("gives each routine its cron, its timezone and the agent that starts it, and runs every one", async () => {
     const built = await ctx.services.routines.list(companyId);
     expect(built).toHaveLength(7);
@@ -508,7 +514,7 @@ describe("a case solution beside the video one", () => {
   /** No routine of either function posts a number it was told to read. */
   it("gives the case routines no numbers to post", async () => {
     const built = await ctx.services.routines.list(companyId);
-    const mine = built.filter((routine) => routine.description.includes("Send invoices and collect payment"));
+    const mine = built.filter((routine) => routine.businessFunctionId === cash.businessFunctionId);
     expect(mine.map((routine) => routine.name).sort()).toEqual(["Daily chase", "First invoice run", "Watch for closed deals", "Weekly debt review"]);
     for (const routine of mine) expect(routine.instructions).not.toContain("POST /api/v1/companies/{companyId}/facts");
   });

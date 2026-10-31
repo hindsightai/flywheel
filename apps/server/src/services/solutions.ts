@@ -624,7 +624,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         companyId,
         {
           name: fillVariables(routine.name, values),
-          description: `From ${solution.identity.name}. It runs for ${name}.`,
+          description: `Runs for ${name}.`,
           instructions: readingInstruction(fillVariables(routine.instruction, values), businessFunctionId, reads),
           taskTitle: `${fillVariables(routine.name, values)}: {date}`,
           agentId: owner,

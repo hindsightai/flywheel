@@ -5,7 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { businessFunction, oneOfEach, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { businessFunction, oneOfEach, routine, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -48,6 +48,7 @@ describe("Sidebar", () => {
       "/c/acme/teams/video-production/waiting",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
+      "/c/acme/routines",
       "/c/acme/f/generated-genius-ai",
       // The last row of the teams block, which the UX spec's rail draws as "Add a team". It opens the catalog,
       // because picking a solution is what makes a team.
@@ -79,6 +80,20 @@ describe("Sidebar", () => {
     const needsYou = within(nav).getByRole("link", { name: /Needs you/ });
     expect(await within(needsYou).findByText("1")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("1");
+  });
+
+  it("counts the team's late routines beside Routines", async () => {
+    mockFetch(routes({ routines: [routine({ late: true, lateSince: "2026-10-30T03:02:16.000Z" }), routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc9", name: "Studio reading" })] }));
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    const row = await within(nav).findByRole("link", { name: /Routines/ });
+    expect(row).toHaveAttribute("href", "/c/acme/routines");
+    expect(await within(row).findByText("1")).toBeInTheDocument();
   });
 
   /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */

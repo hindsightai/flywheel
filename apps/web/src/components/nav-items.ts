@@ -105,15 +105,15 @@ export const COMPANY_ITEMS: readonly NavItem[] = [
   { id: "settings", icon: Settings, group: "company", segment: "settings" },
 ];
 
-export type TeamNavId = "teamDashboard" | "teamWaiting" | "teamBoard" | "teamPublished";
+export type TeamNavId = "teamDashboard" | "teamWaiting" | "teamBoard" | "teamPublished" | "teamRoutines";
 
 /** Which number the row carries. Null for a row that carries none. */
-export type TeamNavCount = "waiting" | "board" | "published";
+export type TeamNavCount = "waiting" | "board" | "published" | "late";
 
 /**
  * One row under a team.
  *
- * Every team gets the same four rows, so the rows are data and the team supplies the path. A row is dropped
+ * Every team gets the same five rows, so the rows are data and the team supplies the path. A row is dropped
  * when the traits say its page is absent: `needsGallery` takes Published work away from a team whose
  * functions review no output, or declare no type that leaves the company. The rail hides such a page rather
  * than linking to an empty one.
@@ -123,7 +123,7 @@ export interface TeamNavItem {
   id: TeamNavId;
   /** Appended to the team's path, or used as the company path when `teamScoped` is false. */
   segment: string;
-  /** False for a row that opens a company-wide page. Every row is a team's own page today. */
+  /** False for a row that opens a company-wide page. Routines is one: the routines page lists the whole organization. */
   teamScoped: boolean;
   count: TeamNavCount | null;
   /** True for a row the rail drops when no function in the team draws a gallery. */
@@ -135,6 +135,8 @@ export const TEAM_ITEMS: readonly TeamNavItem[] = [
   { id: "teamWaiting", segment: "waiting", teamScoped: true, count: "waiting", needsGallery: false },
   { id: "teamBoard", segment: "board", teamScoped: true, count: "board", needsGallery: false },
   { id: "teamPublished", segment: "published", teamScoped: true, count: "published", needsGallery: true },
+  // Task 8.3: the count is the team's routines that missed their time.
+  { id: "teamRoutines", segment: "routines", teamScoped: false, count: "late", needsGallery: false },
 ];
 
 /** Pages with a route and a palette entry but no rail slot. Each is reached from the palette or from inside a page. */

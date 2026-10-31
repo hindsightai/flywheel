@@ -192,7 +192,7 @@ describe("one routine", () => {
   it("shows a new address's secret once, with the warning that it is the only time", async () => {
     mockFetch(routes());
     renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
-    await userEvent.click(await screen.findByRole("button", { name: "Add an address" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add a web address that starts it" }));
     expect(await screen.findByTestId("trigger-secret")).toHaveTextContent(SECRET);
     expect(screen.getByText("This is the only time the secret is shown. Copy it now.")).toBeInTheDocument();
   });
@@ -210,6 +210,22 @@ describe("one routine", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New secret" }));
     await waitFor(() => expect(calls.some((call) => call.url.endsWith("/rotate-secret"))).toBe(true));
     expect(await screen.findByTestId("trigger-secret")).toHaveTextContent(SECRET);
+  });
+
+  /** The "Every 24 hours" box sat under a daily clock and read as part of it. It shows only to add an interval. */
+  it("shows the Every box only when a person adds a time", async () => {
+    const calls = mockFetch(routes(routine({ triggers: [trigger({ schedule: { kind: "cron", expression: "15 8 * * *", timeZone: "America/Chicago" }, describes: "Every day at 08:15 (America/Chicago)" })] })));
+    renderWithProviders(<RoutinePage routineId={routineId} section="triggers" />, { company: company() });
+    await screen.findAllByText("Every day at 08:15 (America/Chicago)");
+    expect(screen.queryByLabelText("Every")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add a time" }));
+    const every = screen.getByLabelText("Every");
+    await userEvent.clear(every);
+    await userEvent.type(every, "6");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "POST" && call.url.endsWith("/triggers"))?.body).toEqual({ kind: "schedule", schedule: { kind: "interval", everyMinutes: 360 }, enabled: true }),
+    );
   });
 
   /** A schedule trigger has no secret, so it is not offered one to rotate. */
