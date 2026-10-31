@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { announcements, newId, tasks, taskInboxArchives } from "@hindsight-os/db";
+import { announcements, newId, routineTriggers, tasks, taskInboxArchives } from "@hindsight-os/db";
 import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -126,6 +126,51 @@ describe("badges and the attention feed", () => {
     expect(feed.items.some((item: { kind: string }) => item.kind === "blocked")).toBe(true);
     const whens = feed.items.map((item: { since: string }) => item.since);
     expect([...whens].sort()).toEqual(whens);
+  });
+});
+
+/** A routine the clock did not fire is a fault nobody sees on the routines page unless they open it. */
+describe("a routine the clock did not fire", () => {
+  type Item = { kind: string; id: string; title: string; href: string; since: string };
+  const missed = async () => ((await get("/attention")).items as Item[]).filter((item) => item.kind === "routine_missed");
+  const daily = { kind: "schedule", schedule: { kind: "cron", expression: "15 8 * * *", timeZone: "America/Chicago" } };
+  const make = async () =>
+    (await (await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Daily start", taskTitle: "Plan {date}", trigger: daily })).json()) as { id: string; triggers: { id: string }[] };
+  const dueAt = async (triggerId: string, at: Date) => ctx.db.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, triggerId));
+
+  it("adds one item when a trigger is due more than 15 minutes ago", async () => {
+    const routine = await make();
+    const triggerId = routine.triggers[0]?.id as string;
+    await dueAt(triggerId, new Date("2026-01-15T14:15:00.000Z"));
+    const items = await missed();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: triggerId, title: "Daily start did not fire at Jan 15, 08:15 CT.", href: `routines/${routine.id}`, since: "2026-01-15T14:15:00.000Z" });
+  });
+
+  it("adds nothing for a trigger due less than 15 minutes ago", async () => {
+    const routine = await make();
+    await dueAt(routine.triggers[0]?.id as string, new Date(Date.now() - 10 * 60_000));
+    expect(await missed()).toHaveLength(0);
+  });
+
+  it("clears when the trigger fires, whatever the outcome", async () => {
+    const routine = await make();
+    // The task this makes stays open, so the sweep's firing is a skip.
+    await ctx.request("POST", `/api/v1/companies/${companyId}/routines/${routine.id}/run`);
+    await dueAt(routine.triggers[0]?.id as string, new Date(Date.now() - 20 * 60_000));
+    expect(await missed()).toHaveLength(1);
+    await ctx.services.routines.sweep(new Date());
+    expect(await missed()).toHaveLength(0);
+  });
+
+  /** The trigger names another organization, so `fire` does not find the routine and throws. */
+  it("stays while the sweep tries and fails to fire the trigger", async () => {
+    const routine = await make();
+    const triggerId = routine.triggers[0]?.id as string;
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    await ctx.db.update(routineTriggers).set({ companyId: other, nextDueAt: new Date(Date.now() - 20 * 60_000) }).where(eq(routineTriggers.id, triggerId));
+    expect(await ctx.services.routines.sweep(new Date())).toEqual({ fired: 0 });
+    expect(await missed()).toHaveLength(1);
   });
 });
 

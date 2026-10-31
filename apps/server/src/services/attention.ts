@@ -5,6 +5,8 @@ import {
   approvals,
   joinRequests,
   resourceMemberships,
+  routineTriggers,
+  routines,
   runs,
   tasks,
   userInboxAgentPolicies,
@@ -48,6 +50,25 @@ export function createAttentionService(deps: AttentionServiceDeps) {
       .select({ id: runs.id, finishedAt: runs.finishedAt, agentId: runs.agentId })
       .from(runs)
       .where(and(eq(runs.companyId, companyId), inArray(runs.status, ["failed"])));
+  }
+
+  /**
+   * Enabled schedule triggers of enabled routines due more than 15 minutes ago. The sweep runs each tick, so a
+   * trigger still due then is one the clock could not fire. It clears when the sweep fires it, whatever the outcome.
+   */
+  async function missedRoutines(companyId: string): Promise<AttentionItem[]> {
+    const before = new Date(now().getTime() - MISSED_AFTER_MS);
+    const rows = await db
+      .select({ triggerId: routineTriggers.id, routineId: routines.id, name: routines.name, schedule: routineTriggers.schedule, nextDueAt: routineTriggers.nextDueAt })
+      .from(routineTriggers)
+      .innerJoin(routines, eq(routines.id, routineTriggers.routineId))
+      .where(and(eq(routines.companyId, companyId), eq(routines.enabled, true), eq(routineTriggers.enabled, true), eq(routineTriggers.kind, "schedule"), lte(routineTriggers.nextDueAt, before)));
+    return rows.map((row) => {
+      const dueAt = row.nextDueAt as Date;
+      const schedule = row.schedule as { kind?: string; timeZone?: string } | null;
+      const timeZone = schedule?.kind === "cron" && schedule.timeZone ? schedule.timeZone : "UTC";
+      return { kind: "routine_missed", id: row.triggerId, title: `${row.name} did not fire at ${formatDue(dueAt, timeZone)}.`, detail: "", since: dueAt.toISOString(), href: `routines/${row.routineId}` };
+    });
   }
 
   return {
@@ -117,6 +138,7 @@ export function createAttentionService(deps: AttentionServiceDeps) {
         .where(and(eq(joinRequests.companyId, companyId), eq(joinRequests.status, "pending")));
       for (const join of joins) items.push({ kind: "join_request", id: join.id, title: join.note || join.id, detail: "", since: join.createdAt.toISOString(), href: "settings/access" });
       for (const login of (await deps.browsers?.needingSignIn(companyId)) ?? []) items.push({ kind: "sign_in_needed", id: login.id, title: login.name, detail: "", since: login.since, href: `connectors/${login.connectionId}` });
+      items.push(...(await missedRoutines(companyId)));
       items.sort((a, b) => a.since.localeCompare(b.since));
       return { items };
     },
@@ -216,6 +238,16 @@ export function createAttentionService(deps: AttentionServiceDeps) {
       return this.memberships(companyId, userId);
     },
   };
+}
+
+/** A trigger due longer ago than this is one the clock could not fire. */
+const MISSED_AFTER_MS = 15 * 60_000;
+
+/** "Jan 15, 08:15 CT": the due time in the zone the schedule keeps. */
+function formatDue(at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone, timeZoneName: "shortGeneric" }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("month")} ${part("day")}, ${part("hour")}:${part("minute")} ${part("timeZoneName")}`;
 }
 
 /** A decision has no id of its own: it is whichever row behind it is waiting. */

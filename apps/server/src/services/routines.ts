@@ -651,11 +651,13 @@ export function createRoutineService(deps: RoutineServiceDeps) {
           .returning({ id: routineTriggers.id });
         if (claimed.length === 0) continue;
         // One trigger that throws must not stop the triggers after it. `fire` can throw before its own try.
+        // The due time goes back to what it was, so the trigger stays due and reaches the attention feed.
         try {
           await fire(trigger.companyId, trigger.routineId, { trigger: "schedule", triggerId: trigger.id, actor: null, at });
           fired += 1;
         } catch (err) {
           log.error("routine trigger could not fire", { companyId: trigger.companyId, routineId: trigger.routineId, triggerId: trigger.id, error: err instanceof Error ? err.message : String(err) });
+          await db.update(routineTriggers).set({ nextDueAt: trigger.nextDueAt, lastFiredAt: trigger.lastFiredAt }).where(eq(routineTriggers.id, trigger.id));
         }
       }
       return { fired };
