@@ -33,11 +33,10 @@ export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: 
         </TableHeader>
         <TableBody>
           {runs.map((run) => (
-            <TableRow key={run.id}>
+            // The started time is the one link. Its ::after covers the row, so a click anywhere on the row opens the run.
+            <TableRow key={run.id} className="relative cursor-pointer">
               <TableCell>
-                <Link href={`/c/${slug}/agents/${run.agentId}/runs/${run.id}`} className="inline-flex items-center gap-2 hover:underline">
-                  <RunStatusBadge status={run.status} />
-                </Link>
+                <RunStatusBadge status={run.status} />
               </TableCell>
               {agentNames ? (
                 <TableCell className="text-[13px]">
@@ -48,7 +47,11 @@ export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: 
                 </TableCell>
               ) : null}
               <TableCell className="text-[13px]">{t(`trigger.${run.invocationSource}`)}</TableCell>
-              <TableCell className="text-[13px] tabular-nums text-muted-foreground">{run.startedAt ? formatDateTime(run.startedAt) : "–"}</TableCell>
+              <TableCell className="text-[13px] tabular-nums text-muted-foreground">
+                <Link href={`/c/${slug}/agents/${run.agentId}/runs/${run.id}`} className="hover:underline after:absolute after:inset-0 after:content-['']">
+                  {run.startedAt ? formatDateTime(run.startedAt) : "–"}
+                </Link>
+              </TableCell>
               <TableCell className="text-[13px] tabular-nums">{duration(run)}</TableCell>
               <TableCell className="text-right text-[13px] tabular-nums">{run.effects?.comments ?? 0}</TableCell>
               {/* The ledger's amount, in the one money format: a run must not read as "$0.01" on its card and "1¢" in this row,

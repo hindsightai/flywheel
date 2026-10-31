@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { ids, run } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
+import { formatDateTime } from "@/lib/format";
 import { RunList } from "./run-list";
 
 const rowFor = (trigger: string): HTMLElement => screen.getByText(trigger).closest("tr") as HTMLTableRowElement;
@@ -21,5 +22,14 @@ describe("RunList", () => {
     renderWithProviders(<RunList runs={[run({ costCents: null, billedCents: null })]} slug="acme" hasMore={false} loadMore={() => {}} loading={false} />);
     expect(within(rowFor("Assigned")).getByText("–")).toBeInTheDocument();
     expect(screen.queryByText("$0.00")).toBeNull();
+  });
+
+  it("opens the run from the row's started time, with one link that covers the row", () => {
+    const one = run({ invocationSource: "assigned" });
+    renderWithProviders(<RunList runs={[one]} slug="acme" hasMore={false} loadMore={() => {}} loading={false} />);
+    const links = within(rowFor("Assigned")).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", `/c/acme/agents/${one.agentId}/runs/${one.id}`);
+    expect(links[0]).toHaveTextContent(formatDateTime(one.startedAt!));
   });
 });
