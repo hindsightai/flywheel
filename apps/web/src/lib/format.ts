@@ -38,6 +38,13 @@ export function formatMoney(cents: number): string {
   return money.format(cents / 100);
 }
 
+/** A whole count with separators. 41274 tokens read as "41,274". */
+const whole = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+export function formatCount(value: number): string {
+  return whole.format(value);
+}
+
 /** Up to one decimal, with separators. A count of 22140 reads as "22,140" and an average of 12.25 as "12.3". */
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 

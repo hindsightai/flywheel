@@ -96,61 +96,13 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
 
-  it("shows the company's browser cap and price and saves a change as a patch of settings.browsers with the rest carried along", async () => {
-    const user = userEvent.setup();
-    const calls = mockFetch([{ method: "PATCH", path: companyPath, body: (body: unknown) => company(body as Partial<ReturnType<typeof company>>) }]);
+  /** P9 and Task 8.3: no documents panel, and the browser limits live on their own page. */
+  it("shows no documents panel and no browser settings", () => {
+    const calls = mockFetch([]);
     renderWithProviders(<SettingsPage />, { company: company() });
-    const field = screen.getByLabelText("Open browsers at most");
-    expect(field).toHaveValue(2);
-    expect(field).toHaveAccessibleDescription("How many self-hosted browsers this organization may have open at once. The cloud sets this per plan.");
-    const price = screen.getByLabelText("Price per browser minute (cents)");
-    expect(price).toHaveValue(0);
-    expect(price).toHaveAccessibleDescription("Booked to the ledger for every minute a self-hosted browser is open. Zero books nothing.");
-    expect(screen.getByRole("button", { name: "Save limits" })).toBeDisabled();
-    await user.clear(field);
-    await user.type(field, "5");
-    await user.clear(price);
-    await user.type(price, "12");
-    await user.click(screen.getByRole("button", { name: "Save limits" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Browser settings saved"));
-    // The egress kind rides along untouched: the patch carries what the page read, so it cannot flip it.
-    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 5, pricePerMinuteCents: 12, egress: { kind: "none" } } } });
-  });
-
-  it("sets the egress proxy through its own route, never shows the address back, and clears it", async () => {
-    const user = userEvent.setup();
-    const egressPath = `${companyPath}/browser-egress`;
-    const calls = mockFetch([{ method: "PUT", path: egressPath, body: (body: unknown) => company({ settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: (body as { proxyUrl: string | null }).proxyUrl === null ? "none" : "proxy" } } } }) }]);
-    renderWithProviders(<SettingsPage />, { company: company() });
-    const field = screen.getByLabelText("Egress proxy");
-    expect(field).toHaveAttribute("type", "password");
-    expect(field).toHaveValue("");
-    expect(screen.getByTestId("settings-browsers-egress-state")).toHaveTextContent("Not set");
-    expect(screen.queryByRole("button", { name: "Clear proxy" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Save proxy" })).toBeDisabled();
-    await user.type(field, "http://egress-user:egress-pass@gateway.example.net:3128");
-    await user.click(screen.getByRole("button", { name: "Save proxy" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Egress proxy saved"));
-    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ proxyUrl: "http://egress-user:egress-pass@gateway.example.net:3128" });
-    // The address appears nowhere on the page once sent: the company answers only that one is set.
-    expect(document.body.textContent).not.toContain("egress-pass");
-    expect(document.body.textContent).not.toContain("gateway.example.net");
-
-    // The company as it comes back with one set (the test's company context is static, so it is rendered afresh):
-    // "Set", an empty field again, and a Clear that sends null.
-    cleanup();
-    renderWithProviders(<SettingsPage />, { company: company({ settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 }, browsers: { maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "proxy" } } } }) });
-    expect(screen.getByTestId("settings-browsers-egress-state")).toHaveTextContent("Set");
-    expect(screen.getByLabelText("Egress proxy")).toHaveValue("");
-    expect(document.body.textContent).not.toContain("gateway.example.net");
-    await user.click(screen.getByRole("button", { name: "Clear proxy" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Egress proxy cleared"));
-    expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({ proxyUrl: null });
-  });
-
-  it("mounts the company's documents panel", async () => {
-    mockFetch([{ path: `${companyPath}/documents?ownerKind=company&ownerId=${ids.company}`, body: { items: [] } }, { path: api("/me"), body: me() }, { path: `${companyPath}/agents`, body: { items: [] } }]);
-    renderWithProviders(<SettingsPage />, { company: company() });
-    expect(await screen.findByText("No documents yet")).toBeInTheDocument();
+    expect(screen.queryByText("No documents yet")).toBeNull();
+    expect(screen.queryByLabelText("Open browsers at most")).toBeNull();
+    expect(screen.queryByLabelText("Egress proxy")).toBeNull();
+    expect(calls.some((c) => c.url.includes("/documents"))).toBe(false);
   });
 });

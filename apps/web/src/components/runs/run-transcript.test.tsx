@@ -34,6 +34,17 @@ describe("RunTranscript", () => {
     expect(within(section).getByText("Completed")).toBeInTheDocument();
   });
 
+  /** P10: the summary sat at the top and again as the last paragraph. Token counts had no separators. */
+  it("shows the summary once and puts separators in the token counts", async () => {
+    mockFetch(routes());
+    const summarised = run({ summary: "Done.", usage: { inputTokens: 41274, outputTokens: 1203, cachedInputTokens: 253952, cacheWriteTokens: 0, model: null, provider: null } });
+    renderWithProviders(<RunTranscript run={summarised} companyId={ids.company} blockedReason={null} />);
+    const section = await screen.findByRole("region", { name: "Transcript" });
+    expect(await within(section).findByText("Reading the brief.")).toBeInTheDocument();
+    expect(within(section).getAllByText("Done.")).toHaveLength(1);
+    expect(section).toHaveTextContent("41,274 in · 1,203 out · 253,952 cached");
+  });
+
   it("switches to the raw log, which opens at once", async () => {
     const user = userEvent.setup();
     mockFetch([...routes(), { path: `${base}/runs/${ids.run1}/log?offset=0&limitBytes=65536`, body: { runId: ids.run1, offset: 0, content: "raw tool output", nextOffset: null, totalBytes: 15 } }]);

@@ -27,6 +27,16 @@ describe("RunPage", () => {
     expect(screen.queryByRole("group", { name: "No activity" })).toBeNull();
   });
 
+  /** P10: the run page had no header, so it did not stay put like every other page. */
+  it("has the same page header as every other page, with the agent and the task as crumbs", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    const header = await screen.findByTestId("page-header");
+    expect(within(header).getByRole("heading", { level: 1 })).toHaveTextContent("Agents");
+    expect(await within(header).findByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
+    expect(await within(header).findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+  });
+
   it("asks what to do about a silent run and snoozes it for 30 minutes", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([

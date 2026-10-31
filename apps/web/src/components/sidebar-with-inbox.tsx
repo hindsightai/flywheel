@@ -1,10 +1,13 @@
 "use client";
 
+import { cn } from "@hindsight-os/ui";
+import { usePathname } from "@/i18n/navigation";
 import { useCompanyBySlug } from "@/lib/api/companies";
 import { CompanyContext } from "@/components/company-context";
 import { useLiveRuns } from "@/lib/api/runs";
 import { Sidebar } from "@/components/shell/sidebar";
 import { LiveToasts } from "@/components/live-toasts";
+import { inSettings } from "@/components/nav-items";
 
 /**
  * The rail, with the company resolved and the live-run signal attached.
@@ -20,6 +23,9 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
    * already backs itself off to 15 s while nothing is live, which is what makes a poll on every page acceptable.
    */
   const live = useLiveRuns(companyId, { enabled: companyId !== "" });
+  // P8: settings has its own menu. Two sidebars took 485 px, so the rail leaves on a wide screen. Below `md` the
+  // settings menu is hidden, and the icon rail stays as the way around.
+  const settings = inSettings(slug, usePathname());
   /*
    * The rail sits outside `CompanyProvider`, which wraps only the page.
    *
@@ -29,7 +35,9 @@ export function SidebarWithInbox({ slug }: { slug: string }) {
    */
   return (
     <CompanyContext.Provider value={company.data ?? null}>
-      <Sidebar slug={slug} runningCount={live.data?.items.length ?? 0} />
+      <div data-testid="shell-rail" className={cn("flex h-full shrink-0", settings && "md:hidden")}>
+        <Sidebar slug={slug} runningCount={live.data?.items.length ?? 0} />
+      </div>
       {/*
         Mounted beside the sidebar because this is the one component that is on every page of a company and
         nowhere else — the same reason the inbox count lives here. It renders nothing; it listens.

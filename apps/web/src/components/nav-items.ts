@@ -59,6 +59,7 @@ export type NavId =
   | "secrets"
   | "environments"
   | "tools"
+  | "browsers"
   | "export"
   | "import"
   | "plugins"
@@ -163,6 +164,7 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
   { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
   { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "company" },
   { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "company" },
+  { id: "browsers", icon: Globe, group: "settings", segment: "settings/browsers", settingsGroup: "company" },
   { id: "export", icon: Download, group: "settings", segment: "settings/export", settingsGroup: "data" },
   { id: "import", icon: Upload, group: "settings", segment: "settings/import", settingsGroup: "data" },
   { id: "plugins", icon: Puzzle, group: "settings", segment: "settings/plugins", settingsGroup: "extend" },
@@ -197,3 +199,9 @@ export const catalogHref = (organizationSlug: string, category?: string): string
 
 /** One deliverable, open for review. */
 export const reviewHref = (slug: string, caseId: string): string => `/c/${slug}/review/${caseId}`;
+
+/** True on every page of an organization's settings area, where the settings menu stands in for the rail (P8). */
+export function inSettings(slug: string, pathname: string): boolean {
+  const root = companyHref(slug, "settings");
+  return pathname === root || pathname.startsWith(`${root}/`);
+}

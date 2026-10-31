@@ -1,16 +1,18 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { SubNav } from "@hindsight-os/ui";
+import { Identity, SubNav } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { companyHref, SETTINGS_GROUPS, SETTINGS_ITEMS } from "@/components/nav-items";
 
 /**
- * P9 W1: settings is a place with its own left nav, not a page with buttons. Four groups — the company, its data,
- * what extends it, the instance — and a way back to the company at the top. The pages inside keep their own
- * container and header; this only decides what sits to their left.
+ * P9 W1: settings is a place with its own left nav, not a page with buttons. Four groups: the organization, its
+ * data, what extends it, the instance. The pages inside keep their own container and header; this only decides
+ * what sits to their left.
+ *
+ * P8: on a wide screen the shell hides its rail here, so this is the one menu. The organization's name at the top
+ * opens its home page.
  */
 export function SettingsLayout({ children }: { children: React.ReactNode }) {
   const company = useCompany();
@@ -36,9 +38,11 @@ export function SettingsLayout({ children }: { children: React.ReactNode }) {
           className="sticky top-3"
           groups={groups}
           header={
-            <Link href={`/c/${company.slug}`} className="flex h-8 items-center gap-2 rounded-md px-3 text-[12px] text-muted-foreground hover:bg-accent/60 hover:text-foreground">
-              <ArrowLeft className="size-3.5" />
-              <span className="truncate">{t("backToCompany", { company: company.name })}</span>
+            <Link href={`/c/${company.slug}`} className="flex h-9 items-center gap-2 rounded-md px-2 text-[13px] font-medium text-foreground hover:bg-accent/60">
+              <span aria-hidden className="flex">
+                <Identity id={company.id} name={company.name} size="xs" />
+              </span>
+              <span className="truncate">{company.name}</span>
             </Link>
           }
         />

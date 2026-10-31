@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { describeToolCall, type BlockedReason, type Run, type RunEvent } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { isLiveStatus, useRunEvents } from "@/lib/api/runs";
-import { formatMoney } from "@/lib/format";
+import { formatCount, formatMoney } from "@/lib/format";
 import { useRunStream } from "@/lib/run-stream";
 import { BlockedReasonLine } from "@/components/blocked-reason";
 import { RunOutput } from "@/components/runs/run-output";
@@ -77,13 +77,20 @@ export function RunTranscript({ run, companyId, blockedReason }: { run: Run; com
   const stored = useRunEvents(companyId, run.id, { enabled: !live });
   const [mode, setMode] = useState<"nice" | "raw">("nice");
   const storedItems = stored.data?.items;
-  const blocks = useMemo(() => groupEvents(live ? stream.events : (storedItems ?? [])), [live, stream.events, storedItems]);
+  const grouped = useMemo(() => groupEvents(live ? stream.events : (storedItems ?? [])), [live, stream.events, storedItems]);
+  // P10: the summary is the agent's last paragraph. The header shows it, so the body leaves that paragraph out.
+  const blocks = useMemo(() => {
+    const summary = run.summary?.trim();
+    const last = grouped.findLastIndex((b) => b.kind === "text");
+    const lastBlock = grouped[last];
+    return summary && lastBlock?.kind === "text" && lastBlock.text.trim() === summary ? grouped.filter((_, index) => index !== last) : grouped;
+  }, [grouped, run.summary]);
   const usage = run.usage;
   return (
     <section aria-label={t("transcript")} className="flex flex-col gap-4">
       <header className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
         <RunStatusBadge status={run.status} />
-        {usage ? <span className="tabular-nums">{t("usageLine", { input: usage.inputTokens, output: usage.outputTokens, cached: usage.cachedInputTokens })}</span> : null}
+        {usage ? <span className="tabular-nums">{t("usageLine", { input: formatCount(usage.inputTokens), output: formatCount(usage.outputTokens), cached: formatCount(usage.cachedInputTokens) })}</span> : null}
         {run.billedCents !== null ? <span>· {formatMoney(run.billedCents)}</span> : null}
         {run.summary ? <span className="basis-full text-foreground">{run.summary}</span> : null}
         <span className="ml-auto inline-flex gap-1">

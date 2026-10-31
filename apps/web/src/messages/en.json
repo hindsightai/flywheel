@@ -68,7 +68,7 @@
       "extend": "Extend",
       "instance": "Instance"
     },
-    "backToCompany": "Back to {company}",
+    "browsers": "Browsers",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar",
     "running": "{count, plural, one {1 running} other {# running}}",
@@ -2202,9 +2202,6 @@
       "cancel": "Cancel",
       "deleted": "{name} deleted"
     },
-    "documents": {
-      "heading": "Documents"
-    },
     "plugins": "Plugins",
     "export": "Export",
     "import": "Import",
@@ -3375,8 +3372,6 @@
     "publishedCount": "{count, plural, =0 {Nothing published yet} one {1 published} other {# published}}",
     "slotsADay": "{count, plural, one {1 slot a day} other {# slots a day}}: {times}",
     "ratePromise": "{count} every {hours, plural, one {hour} other {# hours}}",
-    "rateADay": "{count} a day",
-    "rateAWeek": "{count} a week",
     "rateADay": "{count} a day",
     "rateAWeek": "{count} a week",
     "windowPromise": "An answer within {minutes, plural, one {1 minute} other {# minutes}}",

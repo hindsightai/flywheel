@@ -24,6 +24,22 @@ describe("SidebarWithInbox", () => {
     expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining("/sidebar-badges"), expect.anything());
   });
 
+  /** P8: settings drew two sidebars, 485 px wide together. On a settings page the settings menu is the one menu. */
+  it("hides the rail on a wide screen inside settings", async () => {
+    globalThis.__hosTestPathname = "/c/acme/settings/secrets";
+    mockFetch(routes());
+    renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
+    expect(await screen.findByTestId("shell-rail")).toHaveClass("md:hidden");
+    globalThis.__hosTestPathname = "/c/acme/tasks";
+  });
+
+  it("shows the rail outside settings", async () => {
+    globalThis.__hosTestPathname = "/c/acme/tasks";
+    mockFetch(routes());
+    renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
+    expect(await screen.findByTestId("shell-rail")).not.toHaveClass("md:hidden");
+  });
+
   it("shows the count beside Needs you", async () => {
     mockFetch(routes());
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
