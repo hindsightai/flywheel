@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { caseEvents, cases, facts, kpis, measures, type Executor } from "@hindsight-os/db";
+import { caseEvents, cases, deliverableTypes, facts, kpis, measures, type Executor } from "@hindsight-os/db";
 import type { Actor, Fact, Kpi, Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
@@ -128,12 +128,32 @@ export async function listFactsOfMeasure(db: Executor, companyId: string, measur
     .orderBy(desc(facts.readAt));
 }
 
-/** The work items of one function that are resolved. The one count P3 can take from our own rows. */
+/**
+ * Task 6.1: the work items a count of one function reads.
+ *
+ * A function that declares a deliverable type counts only work items of those types. Its setup questions
+ * and other work products are resolved work items too, and they are not what it publishes. A function that
+ * declares no deliverable type has nothing to tell them apart by, so it counts every work item it holds.
+ */
+function deliverablesOf(functionId: string) {
+  return sql`(
+    not exists (
+      select 1 from ${deliverableTypes}
+      where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
+    )
+    or ${cases.deliverableTypeId} in (
+      select ${deliverableTypes.id} from ${deliverableTypes}
+      where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
+    )
+  )`;
+}
+
+/** The resolved deliverables of one function. The one count P3 can take from our own rows. */
 export async function countResolvedCases(db: Executor, companyId: string, functionId: string): Promise<number> {
   const [row] = await db
     .select({ n: count() })
     .from(cases)
-    .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), eq(cases.status, "resolved")));
+    .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), eq(cases.status, "resolved"), deliverablesOf(functionId)));
   return row?.n ?? 0;
 }
 
@@ -182,7 +202,8 @@ export async function medianDaysToResolve(db: Executor, companyId: string, funct
     where ${cases.companyId} = ${companyId}
       and ${cases.businessFunctionId} = ${functionId}
       and ${cases.status} = 'resolved'
-      and ${cases.resolvedAt} is not null`);
+      and ${cases.resolvedAt} is not null
+      and ${deliverablesOf(functionId)}`);
   const days = rows[0]?.days;
   return days === null || days === undefined ? 0 : Math.round(Number(days));
 }

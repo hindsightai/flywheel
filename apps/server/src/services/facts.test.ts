@@ -129,6 +129,36 @@ describe("recording a fact", () => {
   });
 
   /**
+   * Task 6.1: a function that declares a deliverable type counts only work items of that type.
+   *
+   * Setup questions are resolved work items too. They are not battlecards, so they do not count.
+   */
+  it("counts only the work items of a declared deliverable type", async () => {
+    const team = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
+    const watching = await createBusinessFunction(ctx, companyId, {
+      teamId: team.id,
+      name: "Watch competitors",
+      slug: "watch-competitors",
+      deliverableTypes: [{ key: "battlecard", label: "Battlecard" }],
+    });
+    const battlecard = watching.deliverableTypes[0]!.id;
+    const measure = await ctx.services.facts.define(
+      companyId,
+      watching.id,
+      MeasureDefine.parse({ key: "battlecards-published", name: "Battlecards published", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
+    );
+    for (const title of ["Which competitors?", "Where do the cards go?"]) {
+      const question = await ctx.services.pipelines.createCase(companyId, caseIn(watching.id, title), operator);
+      await ctx.services.pipelines.resolve(companyId, question.id, "Answered", operator);
+    }
+    for (const title of ["Paperclip", "Acme", "Globex"]) {
+      const card = await ctx.services.pipelines.createCase(companyId, CaseCreate.parse({ title, businessFunctionId: watching.id, deliverableTypeId: battlecard }), operator);
+      await ctx.services.pipelines.resolve(companyId, card.id, "Published", operator);
+    }
+    expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 3, source: "count" });
+  });
+
+  /**
    * P4.3: the first of the two numbers order to cash counts.
    *
    * A work item a person approved, answered or commented on carries an event by that person. One of the two
