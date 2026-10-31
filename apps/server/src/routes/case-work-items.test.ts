@@ -135,6 +135,62 @@ describe("a work item and its business function", () => {
   });
 });
 
+describe("one open version per identity", () => {
+  /** The cards, with the competitor as the identity of each one. */
+  async function theCards() {
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Battlecards",
+      slug: "battlecards",
+      traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
+      deliverableTypes: [
+        {
+          key: "battlecard",
+          label: "Battlecard",
+          fields: [
+            { name: "competitor", kind: "text", required: true, identity: true },
+            { name: "what-changed", kind: "text" },
+          ],
+        },
+      ],
+    });
+    return { functionId: made.id, typeId: made.deliverableTypes[0]!.id };
+  }
+
+  /** Run three filed CASE-13 and CASE-14: a second Mem0 card and a second Zep card. */
+  it("updates the open card of the same competitor and answers 200 with reused", async () => {
+    const { functionId, typeId } = await theCards();
+    const card = (competitor: string, description: string) => ({ title: `${competitor} battlecard`, description, businessFunctionId: functionId, deliverableTypeId: typeId, fields: { competitor, "what-changed": description } });
+    const first = await ctx.request("POST", `${base()}/cases`, card("Mem0", "First card."));
+    expect(first.status).toBe(201);
+    const filed = (await first.json()) as Case & { reused?: boolean };
+    expect(filed.reused).toBeUndefined();
+
+    const again = await ctx.request("POST", `${base()}/cases`, card(" mem0 ", "Second card."));
+    expect(again.status).toBe(200);
+    const reused = (await again.json()) as Case & { reused?: boolean };
+    expect(reused).toMatchObject({ id: filed.id, reused: true, description: "Second card.", fields: { "what-changed": "Second card." } });
+    const events = await ctx.services.pipelines.events(companyId, filed.id);
+    expect(events.some((event) => event.kind === "note")).toBe(true);
+
+    const zep = await ctx.request("POST", `${base()}/cases`, card("Zep", "Zep card."));
+    expect(zep.status).toBe(201);
+    const open = await ctx.db.select().from(casesTable).where(eq(casesTable.deliverableTypeId, typeId));
+    expect(open).toHaveLength(2);
+  });
+
+  /** A published card is history. The next version of it is a new card. */
+  it("files a new card when the card of that competitor is resolved", async () => {
+    const { functionId, typeId } = await theCards();
+    const body = { title: "Mem0 battlecard", businessFunctionId: functionId, deliverableTypeId: typeId, fields: { competitor: "Mem0" } };
+    const first = await json<Case>("POST", "/cases", body);
+    await ctx.db.update(casesTable).set({ status: "resolved", resolvedAt: new Date() }).where(eq(casesTable.id, first.id));
+    const next = await ctx.request("POST", `${base()}/cases`, body);
+    expect(next.status).toBe(201);
+    expect(((await next.json()) as Case).id).not.toBe(first.id);
+  });
+});
+
 describe("a note on a work item", () => {
   /** A note is a comment on the work task, so the agent is woken for it. The timeline row alone wakes nobody. */
   it("posts the note to the work task's thread, and queues a wake for its agent", async () => {

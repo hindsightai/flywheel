@@ -82,7 +82,7 @@ const r = {
     request: { params: CompanyIdParam, query: z.object({ pipelineId: z.uuid().optional(), stageId: z.uuid().optional(), status: z.union([CaseStatus, z.literal("all")]).default("open"), claimed: z.enum(["true", "false"]).optional(), topLevel: z.enum(["true", "false"]).optional() }) },
     responses: { 200: json("Cases", CaseList), 404: notFound },
   }),
-  createCase: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases", tags, summary: "File a case, with or without a pipeline", request: { params: CompanyIdParam, ...body(CaseCreate) }, responses: { 201: json("Case", Case), 400: errorResponse("The intake form was not answered"), 404: notFound, 409: conflict } }),
+  createCase: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/cases", tags, summary: "File a case, with or without a pipeline", request: { params: CompanyIdParam, ...body(CaseCreate) }, responses: { 200: json("The open case of the same identity, updated", Case.extend({ reused: z.literal(true) })), 201: json("Case", Case), 400: errorResponse("The intake form was not answered"), 404: notFound, 409: conflict } }),
   getCase: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "One case, with its labels, blockers, linked tasks and where it may go next", request: { params: CompanyScopedCaseParam }, responses: { 200: json("Case", Case), 404: notFound } }),
   patchCase: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "Change a case", request: { params: CompanyScopedCaseParam, ...body(CasePatch) }, responses: { 200: json("Case", Case), 400: errorResponse("Validation failed"), 404: notFound } }),
   removeCase: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/cases/{id}", tags, summary: "Delete a case and its history", request: { params: CompanyScopedCaseParam }, responses: { 204: { description: "Gone" }, 404: notFound } }),
@@ -204,7 +204,11 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
       200,
     );
   });
-  app.openapi(r.createCase, async (c) => c.json(await pipelines.createCase(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 201));
+  /** A deliverable keeps one open version per identity. Filing it again updates that one and answers 200. */
+  app.openapi(r.createCase, async (c) => {
+    const filed = await pipelines.createCase(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c));
+    return filed.reused ? c.json({ ...filed, reused: true as const }, 200) : c.json(filed, 201);
+  });
   app.openapi(r.getCase, async (c) => {
     const { companyId, id } = await caseParam(c.req.valid("param"));
     return c.json(await pipelines.getCase(companyId, id), 200);

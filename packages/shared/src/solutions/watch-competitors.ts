@@ -41,7 +41,7 @@ const definition: SolutionInput = {
     key: "battlecard",
     label: "Battlecard",
     fields: [
-      { name: "competitor", kind: "text", required: true },
+      { name: "competitor", kind: "text", required: true, identity: true },
       { name: "what-changed", kind: "text", required: true },
       { name: "where-we-win", kind: "text", required: false },
       { name: "where-they-win", kind: "text", required: false },

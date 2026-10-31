@@ -675,12 +675,43 @@ export function createPipelineService(deps: PipelineServiceDeps) {
   }
 
   /**
+   * The open work item of this type whose identity field holds the same value. Null when the type has none.
+   *
+   * Run three filed a second Mem0 card while the first was open. The value is compared trimmed and in any case.
+   */
+  async function openOfSameIdentity(
+    tx: Executor,
+    companyId: string,
+    deliverableTypeId: string | null,
+    declared: DeliverableField[],
+    values: Record<string, unknown>,
+  ): Promise<{ id: string; fields: unknown; identity: string } | null> {
+    const identity = declared.find((field) => field.identity)?.name;
+    const value = identity ? values[identity] : undefined;
+    if (!deliverableTypeId || !identity || typeof value !== "string" || value.trim() === "") return null;
+    const [row] = await tx
+      .select({ id: cases.id, fields: cases.fields })
+      .from(cases)
+      .where(
+        and(
+          eq(cases.companyId, companyId),
+          eq(cases.deliverableTypeId, deliverableTypeId),
+          eq(cases.status, "open"),
+          sql`lower(btrim(${cases.fields} ->> ${identity})) = ${value.trim().toLowerCase()}`,
+        ),
+      )
+      .orderBy(asc(cases.createdAt))
+      .limit(1);
+    return row ? { ...row, identity } : null;
+  }
+
+  /**
    * One work item, on the caller's transaction.
    *
    * Everything `createCase` does except the stage automation, which makes a task and therefore a wake: that
    * runs after the transaction commits. The answer carries the first stage so the caller can run it.
    */
-  async function createCaseWithin(tx: Executor, companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<{ id: string; firstStage: StageRow | undefined }> {
+  async function createCaseWithin(tx: Executor, companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<{ id: string; firstStage: StageRow | undefined; reused?: true }> {
     let firstStage: StageRow | undefined;
     let form: IntakeField[] = [];
     if (input.pipelineId) {
@@ -700,6 +731,14 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     // Answers neither list asks for are dropped rather than refused; see `validateFields`.
     const kept = keepDeclared(form, declared, input.fields);
     if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId, tx);
+    const open = await openOfSameIdentity(tx, companyId, deliverableTypeId, declared, kept);
+    if (open) {
+      // The open one takes the new version. Its identity value stays as it was first written.
+      const fields = { ...(open.fields as Record<string, unknown>), ...kept, [open.identity]: (open.fields as Record<string, unknown>)[open.identity] };
+      await tx.update(cases).set({ description: input.description, fields, updatedAt: now() }).where(eq(cases.id, open.id));
+      await record(tx, companyId, open.id, "note", { body: `Filed again for the same ${open.identity}. This is the new version.` }, actor);
+      return { id: open.id, firstStage: undefined, reused: true };
+    }
     const id = newId();
     const identifier = await allocateIdentifier(tx, companyId, input.pipelineId);
     const wait = waitColumns(input, now()) ?? { waitingOn: null, waitingSince: null };
@@ -1034,12 +1073,13 @@ export function createPipelineService(deps: PipelineServiceDeps) {
      * checked against the pipeline's form and against the type's own field list first: a case missing a required
      * answer is one nobody can work.
      */
-    async createCase(companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<Case> {
+    async createCase(companyId: string, input: CaseCreate, actor: RequestActor | null): Promise<Case & { reused?: true }> {
       await requireCompany(companyId);
-      const { id, firstStage } = await db.transaction((tx) => createCaseWithin(tx, companyId, input, actor));
+      const { id, firstStage, reused } = await db.transaction((tx) => createCaseWithin(tx, companyId, input, actor));
       // Outside the transaction: the automation makes a task, and a task's creation enqueues a wake.
       if (firstStage) await runAutomation(companyId, id, firstStage, actor);
-      return oneCase(companyId, id);
+      const filed = await oneCase(companyId, id);
+      return reused ? { ...filed, reused } : filed;
     },
 
     async patchCase(companyId: string, caseId: string, input: CasePatch, actor: RequestActor | null): Promise<Case> {

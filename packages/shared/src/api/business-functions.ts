@@ -54,9 +54,21 @@ export const DeliverableField = z
     name: Slug,
     kind: FieldKind.default("text"),
     required: z.boolean().default(false),
+    /**
+     * True for the field that says which thing a work item is about, such as a card's competitor.
+     *
+     * A type keeps one open work item per value. Filing a second one with the same value updates the first.
+     */
+    identity: z.boolean().default(false),
   })
   .meta({ id: "DeliverableField" });
 export type DeliverableField = z.infer<typeof DeliverableField>;
+
+/** A type's field list. At most one field is the identity, so one value names one open work item. */
+export const DeliverableFields = z
+  .array(DeliverableField)
+  .max(60)
+  .refine((fields) => fields.filter((field) => field.identity).length <= 1, "Mark at most one field as the identity");
 
 export const DeliverableType = z
   .object({
@@ -80,7 +92,7 @@ export const DeliverableTypeCreate = z
   .object({
     key: Slug,
     label: z.string().trim().min(1).max(120),
-    fields: z.array(DeliverableField).max(60).default([]),
+    fields: DeliverableFields.default([]),
     completedBy: z.string().max(60).nullable().default(null),
     maxBytes: z.number().int().positive().nullable().default(null),
     isDeliverable: z.boolean().default(true),

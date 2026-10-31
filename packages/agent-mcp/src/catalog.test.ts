@@ -363,6 +363,11 @@ describe("the case tools (P4.1)", () => {
     expect(file.claims).toEqual(["cases:write"]);
   });
 
+  /** The server answers 200 with `reused` when an open card of the same identity takes the new version. */
+  it("tells the agent that filing a card that is already open updates it", () => {
+    expect(tool("file_case").description).toContain("Filing a card that is already open updates it.");
+  });
+
   it("a resolve that waits at a stop throws the server's sentence, which names the approval", async () => {
     const stopped = new ApiCallError(409, { error: { code: "stopped", message: "Publish a card waits for a person. It waits for approval ap1.", requestId: "r" } });
     const { api } = record(stopped);

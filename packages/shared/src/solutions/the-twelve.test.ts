@@ -194,6 +194,12 @@ describe("the twelve solutions", () => {
     expect(entry.firstOutputWithin).toBe("the same day");
   });
 
+  /** One open card per competitor. The competitor field says which card a new one replaces. */
+  it("watch-competitors names the competitor as the identity of a card", () => {
+    const entry = findSolution("watch-competitors")!;
+    expect(entry.tracks.fields.filter((field) => field.identity).map((field) => field.name)).toEqual(["competitor"]);
+  });
+
   /** Both lines read "What the person told the team", so both wait until setup is done. */
   it("watch-competitors holds its first work until the person has answered", () => {
     const entry = findSolution("watch-competitors")!;

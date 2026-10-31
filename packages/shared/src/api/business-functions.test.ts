@@ -26,7 +26,17 @@ describe("DeliverableType", () => {
       expect(DeliverableField.safeParse({ name: "duration-seconds", kind }).success, kind).toBe(true);
     }
     expect(DeliverableField.safeParse({ name: "duration-seconds", kind: "choice" }).success).toBe(false);
-    expect(DeliverableField.parse({ name: "sha256" })).toEqual({ name: "sha256", kind: "text", required: false });
+    expect(DeliverableField.parse({ name: "sha256" })).toEqual({ name: "sha256", kind: "text", required: false, identity: false });
+  });
+
+  /** Run three filed a second Mem0 card. The identity field says which open card a new one replaces. */
+  it("takes at most one identity field per type", () => {
+    const fields = [
+      { name: "competitor", identity: true },
+      { name: "what-changed", identity: true },
+    ];
+    expect(DeliverableTypeCreate.safeParse({ key: "battlecard", label: "Battlecard", fields: fields.slice(0, 1) }).success).toBe(true);
+    expect(DeliverableTypeCreate.safeParse({ key: "battlecard", label: "Battlecard", fields }).success).toBe(false);
   });
 
   /** Decision 3: the limit is the type's own. A type that names none leaves the deliverable ceiling in place. */

@@ -20,6 +20,8 @@ A document you wrote is not a case. Nobody outside the team sees a document unti
 
 File one case per finished piece. File it once: read what your function already holds before you file. A check that found no change files nothing. Say so on your task.
 
+Some types name one field as the identity, such as the competitor of a card. Filing a card that is already open updates it. The case keeps its identifier. Its description and fields become the new version. The answer carries `reused: true`. Resolve that case. Do not file a second one.
+
 ## Picking it up
 
 Read the case before you touch it. `read_case_context` answers the case, its current stage, the stages it may move to, its timeline, its documents and its children, in one read.
