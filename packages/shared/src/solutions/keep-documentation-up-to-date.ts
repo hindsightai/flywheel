@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose documentation describes a product from six releases ago.",
     category: "support",
     icon: "book",
-    variables: ["function_name", "team_name", "product"],
+    variables: ["function_name", "team_name"],
   },
   tracks: {
     key: "page",
@@ -93,8 +93,8 @@ const definition: SolutionInput = {
       lead: true,
       job: "Decides which pages get rewritten and in what order, and signs off what goes out.",
       charter: [
-        "You are the {{function_name}} Documentation lead of {{team_name}}. You own what the documentation for",
-        "{{product}} says.",
+        "You are the {{function_name}} Documentation lead of {{team_name}}. You own what the documentation says.",
+        "The person's answers in \"What the person told the team\" name the product and where the pages live.",
         "",
         "You read what the Watcher flagged and decide the order. A page on the path a new reader takes comes",
         "before a page three levels down, because a wrong first page loses the reader entirely.",
@@ -243,7 +243,7 @@ const definition: SolutionInput = {
       {
         key: "where-the-documentation-lives",
         title: "Where does the documentation live, and who reads it?",
-        detail: "The site, the repository the pages are in, and who the reader is. The Watcher cannot flag a page until it knows where the pages are, so nothing starts until this is here.",
+        detail: "The product the pages describe, the site, the repository the pages are in, and who the reader is. The Watcher cannot flag a page until it knows where the pages are, so nothing starts until this is here.",
         ask: { verb: "do", instruction: "Say where the documentation lives, which repository holds the pages, and who reads them.", confirmLabel: "Save the answer" },
         blocks: true,
       },

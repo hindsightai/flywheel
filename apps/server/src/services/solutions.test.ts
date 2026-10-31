@@ -24,7 +24,7 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const pick = (name = "Generated Genius AI") =>
-  ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name, variables: { team_name: "Media Network", handle: "@generatedgeniusai", subject: "how things work", format: "mostly Shorts", goal: "monetization" } }, { kind: "user", id: operatorId });
+  ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name, variables: { team_name: "Media Network" } }, { kind: "user", id: operatorId });
 
 /** What the company holds, as five counts. Read after a pick, and after a pick that failed. */
 async function counts() {
@@ -74,19 +74,19 @@ describe("picking a solution", () => {
   });
 
   /**
-   * Two work items, because only two things need a person.
+   * Four work items need a person.
    *
    * `companies/media-network/skills/new-channel/SKILL.md` says creating the channel, its handle and its
    * verification are not board steps. An agent does those under the business login. So the person supplies the
-   * one credential no agent has, and answers the one question nobody else can.
+   * one credential no agent has, and answers the three questions nobody else can.
    */
-  it("leaves one team, one function, five agents, seven routines and four work items", async () => {
-    // Four work items: the one question, the one account to connect, and the two lines of work that start
+  it("leaves one team, one function, five agents, seven routines and six work items", async () => {
+    // Six work items: the three questions, the one account to connect, and the two lines of work that start
     // with no answer at all.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 5, routines: 7, cases: 4 });
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 5, routines: 7, cases: 6 });
     expect(made.agentIds).toHaveLength(5);
     expect(made.routineIds).toHaveLength(7);
-    expect(made.caseIds).toHaveLength(4);
+    expect(made.caseIds).toHaveLength(6);
     expect(made.documentIds).toHaveLength(5);
   });
 
@@ -117,11 +117,11 @@ describe("picking a solution", () => {
     }
   });
 
-  it("owes both work items to a person: the one credential and the one question", async () => {
+  it("owes four work items to a person: the one credential and the three questions", async () => {
     const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
-    expect(rows.filter((row) => row.asks !== null)).toHaveLength(2);
+    expect(rows.filter((row) => row.asks !== null)).toHaveLength(4);
     const owed = rows.filter((row) => row.asks !== null).map((row) => row.title).sort();
-    expect(owed).toEqual(["Connect Google", "What should this channel be about?"]);
+    expect(owed).toEqual(["Connect Google", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
     // Every work item names the function, which is what the Waiting on a person queue groups by.
     for (const row of rows) expect(row.businessFunctionId).toBe(made.businessFunctionId);
   });
@@ -181,7 +181,7 @@ describe("picking a solution", () => {
     await ctx.services.solutions.instantiate(
       companyId,
       "run-a-youtube-channel",
-      { name: "GG", variables: { team_name: "Media Network", handle: "@gg", subject: "how things work", format: "mostly Shorts", goal: "monetization" }, harness: { kind: "fake", model: "haiku" } },
+      { name: "GG", variables: { team_name: "Media Network" }, harness: { kind: "fake", model: "haiku" } },
       { kind: "user", id: operatorId },
     );
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
@@ -201,7 +201,7 @@ describe("picking a solution", () => {
     await ctx.services.solutions.instantiate(
       companyId,
       "run-a-youtube-channel",
-      { name: "GG", variables: { team_name: "Media Network", handle: "@gg", subject: "how things work", format: "mostly Shorts", goal: "monetization" }, harness: { kind: "codex_local", model: null } },
+      { name: "GG", variables: { team_name: "Media Network" }, harness: { kind: "codex_local", model: null } },
       { kind: "user", id: operatorId },
     );
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
@@ -212,7 +212,8 @@ describe("picking a solution", () => {
   it("fills the holes in the charter, and keeps the shared working rules", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
     expect(producer?.charter).toContain("Generated Genius AI Producer of Media Network");
-    expect(producer?.charter).toContain("(@generatedgeniusai)");
+    // Task 2.1: the handle is an answer, so the charter points at the document that holds the answers.
+    expect(producer?.charter).toContain('"What the person told the team" name its handle');
     expect(producer?.charter).toContain("## How you work");
     expect(producer?.charter).not.toContain("{{");
   });
@@ -385,7 +386,7 @@ describe("a pick that fails part way through", () => {
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
     await pick();
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 10, routines: 14, cases: 8 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 10, routines: 14, cases: 12 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
   });
 
@@ -417,26 +418,26 @@ describe("a case solution beside the video one", () => {
     cash = await ctx.services.solutions.instantiate(
       companyId,
       "order-to-cash",
-      { name: "Collect what we are owed", variables: { team_name: "Finance", terms: "net 30" } },
+      { name: "Collect what we are owed", variables: { team_name: "Finance" } },
       { kind: "user", id: operatorId },
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, seven agents, eleven routines and ten work items", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, cases: 10 });
+  it("leaves two teams, two functions, seven agents, eleven routines and thirteen work items", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, cases: 13 });
     expect(cash.agentIds).toHaveLength(2);
     expect(cash.routineIds).toHaveLength(4);
     expect(cash.documentIds).toHaveLength(4);
-    // One ask, four connector slots and one piece of work that needs nobody's answer.
-    expect(cash.caseIds).toHaveLength(6);
+    // Two asks, four connector slots and one piece of work that needs nobody's answer.
+    expect(cash.caseIds).toHaveLength(7);
   });
 
   /** Both functions' work items are rows in `cases`, each naming the function that owns it. */
   it("keeps the work of both functions in cases, under the function that owns it", async () => {
     const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
-    expect(mine(video.businessFunctionId)).toBe(4);
-    expect(mine(cash.businessFunctionId)).toBe(6);
+    expect(mine(video.businessFunctionId)).toBe(6);
+    expect(mine(cash.businessFunctionId)).toBe(7);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
     for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
@@ -804,7 +805,7 @@ describe("the team starts working", () => {
     await ctx.services.pipelines.answer(companyId, question.id, CaseAnswer.parse({ note: "Business history, one minute each." }), { kind: "user", id: operatorId });
     const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
     const detail = await ctx.services.documents.get(companyId, docs.find((doc) => doc.key === "answers")!.id);
-    expect(detail.currentRevision.body).toContain("## What should this channel be about?");
+    expect(detail.currentRevision.body).toContain("## What is the channel about, and in what format?");
     expect(detail.currentRevision.body).toContain("Business history, one minute each.");
   });
 

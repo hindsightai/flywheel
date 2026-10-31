@@ -456,7 +456,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const taken = await functionSlugsTaken(tx, companyId);
     const { slug, ordinal } = freeSlug(slugFor(base, solution.key), taken);
     const name = ordinal === 1 ? base : `${base} ${ordinal}`;
-    const values = { ...input.variables, function_name: input.variables.function_name ?? name };
+    /*
+     * Task 2.1: the two holes the server can fill. The team and the function both take `name` below.
+     *
+     * Every other fact comes from the person, after the pick, in a setup answer. So no entry declares a third
+     * hole, and an installed text never shows "{{".
+     */
+    const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name };
 
     const teamId = await deps.teams.createWithin(tx, companyId, { name, slug: teamSlugFor(slug), leadAgentId: null, agentIds: [] });
 

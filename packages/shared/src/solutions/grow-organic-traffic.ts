@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
     category: "marketing",
     icon: "search",
-    variables: ["function_name", "team_name", "subject"],
+    variables: ["function_name", "team_name"],
   },
   tracks: {
     key: "article",
@@ -120,7 +120,8 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Ranks the search terms with evidence, and says which pages the site already has for each one.",
       charter: [
-        "You are the {{function_name}} Researcher of {{team_name}}. The site writes about {{subject}}.",
+        "You are the {{function_name}} Researcher of {{team_name}}.",
+        "The person's answers in \"What the person told the team\" name the subjects the site writes about.",
         "",
         "You rank the search terms. A term on your list carries the evidence that people search it, what already",
         "ranks for it, and how hard the top pages look to beat. Say plainly which terms the evidence supports and",

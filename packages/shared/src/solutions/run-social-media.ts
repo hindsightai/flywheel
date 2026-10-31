@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
     category: "marketing",
     icon: "share",
-    variables: ["function_name", "team_name", "networks", "subject"],
+    variables: ["function_name", "team_name"],
   },
   tracks: {
     key: "post",
@@ -97,7 +97,8 @@ const definition: SolutionInput = {
       charter: [
         "You are the {{function_name}} Planner of {{team_name}}. You own what these accounts say.",
         "",
-        "You decide each post: the subject, the network and the slot. We post about {{subject}} on {{networks}}.",
+        "You decide each post: the subject, the network and the slot.",
+        "The person's answers in \"What the person told the team\" name the networks and what we post about.",
         "A post written for one network and copied to another reads as copied, so say which network each idea is",
         "for before a Writer starts.",
         "",

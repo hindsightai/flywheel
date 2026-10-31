@@ -31,7 +31,7 @@ const definition: SolutionInput = {
     forWho: "Somebody with a list who has sent nothing for months.",
     category: "marketing",
     icon: "mail",
-    variables: ["function_name", "team_name", "subject", "list_name"],
+    variables: ["function_name", "team_name"],
   },
   tracks: {
     key: "issue",
@@ -100,7 +100,8 @@ const definition: SolutionInput = {
       charter: [
         "You are the {{function_name}} Editor of {{team_name}}. You own the newsletter.",
         "",
-        "The newsletter is about {{subject}} and it goes to {{list_name}}. You plan each issue before anybody",
+        "The person's answers in \"What the person told the team\" name the subject and the list.",
+        "You plan each issue before anybody",
         "writes: what it carries, in what order, and what the reader should do at the end.",
         "",
         "One issue a week. An issue that is not ready waits a week and is said to have waited, in the send record.",

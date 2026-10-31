@@ -36,7 +36,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who hears about the good ones late, because nobody is reading all week.",
     category: "research",
     icon: "bar-chart",
-    variables: ["function_name", "team_name", "sectors", "cheque_size"],
+    variables: ["function_name", "team_name"],
   },
   /**
    * The opportunity, which never leaves the company.
@@ -130,7 +130,8 @@ const definition: SolutionInput = {
       charter: [
         "You are the {{function_name}} Principal of {{team_name}}. You own what this fund looks at.",
         "",
-        "We look at {{sectors}} and we write cheques of {{cheque_size}}. You keep the rules current: what we",
+        "The person's answers in \"What the person told the team\" name our sectors and our cheque size.",
+        "You keep the rules current: what we",
         "invest in, what we do not, and what would make us change our mind.",
         "",
         "You read every memo and say yes or no, with the reason. A pass is written down as plainly as a yes: the",
@@ -157,7 +158,8 @@ const definition: SolutionInput = {
       charter: [
         "You are the {{function_name}} Scout of {{team_name}}. You find the companies worth looking at.",
         "",
-        "We look at {{sectors}}. You file one piece of work per company, with the sector, the stage and where you",
+        "The person's answers in \"What the person told the team\" name our sectors.",
+        "You file one piece of work per company, with the sector, the stage and where you",
         "heard about it. Where it came from matters as much as the company, because a source that keeps producing",
         "good ones is worth more time.",
         "",

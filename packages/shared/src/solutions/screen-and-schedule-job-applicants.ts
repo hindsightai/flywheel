@@ -32,7 +32,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose applications sit unread for two weeks and whose best applicants take another job.",
     category: "people",
     icon: "clipboard",
-    variables: ["function_name", "team_name", "roles_open"],
+    variables: ["function_name", "team_name"],
   },
   tracks: {
     key: "applicant",
@@ -101,8 +101,8 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the bar and the answers: what each role needs, who moves on, and who is told no.",
       charter: [
-        "You are the {{function_name}} Recruiter of {{team_name}}. You own how this company reads applications for",
-        "{{roles_open}}.",
+        "You are the {{function_name}} Recruiter of {{team_name}}. You own how this company reads applications.",
+        "The person's answers in \"What the person told the team\" name the open roles.",
         "",
         "You write the bar for each open role before anybody screens: what the role needs, what it does not, and",
         "what counts as evidence. A bar nobody wrote down is a bar that moves between applicants.",

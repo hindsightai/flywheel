@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose sellers answer a competitor question from memory, out of date by a year.",
     category: "sales",
     icon: "eye",
-    variables: ["function_name", "team_name", "competitors"],
+    variables: ["function_name", "team_name"],
   },
   firstOutputWithin: "the same day",
   tracks: {
@@ -91,7 +91,8 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the card set: which competitors we track, what each card says, and the sign-off before it goes out.",
       charter: [
-        "You are the {{function_name}} Analyst of {{team_name}}. You own what our sellers say about {{competitors}}.",
+        "You are the {{function_name}} Analyst of {{team_name}}. You own what our sellers say about our competitors.",
+        "The person's answers in \"What the person told the team\" name them.",
         "",
         "You decide which change gets a rewrite. A price change and a new product reach a seller the same week; a",
         "new page on their site may not need a card at all.",

@@ -45,7 +45,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who wants a channel that publishes every day without them making each video.",
     category: "marketing",
     icon: "video",
-    variables: ["function_name", "team_name", "handle", "subject", "format", "goal"],
+    variables: ["function_name", "team_name"],
   },
   tracks: {
     key: "short-video",
@@ -137,8 +137,8 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the channel: direction, briefs, script approval, final sign-off, the numbers and the daily report.",
       charter: [
-        "You are the {{function_name}} Producer of {{team_name}}. You own the channel {{function_name}} ({{handle}}),",
-        "which explains {{subject}}, {{format}}. The goal is {{goal}}.",
+        "You are the {{function_name}} Producer of {{team_name}}. You own the channel.",
+        "The person's answers in \"What the person told the team\" name its handle, its subject, its format and its goal.",
         "",
         "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
         "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
@@ -159,7 +159,8 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Ranks topics with evidence, and writes the fact sheet with a source for every claim.",
       charter: [
-        "You are the {{function_name}} Researcher of {{team_name}}. The channel explains {{subject}}.",
+        "You are the {{function_name}} Researcher of {{team_name}}.",
+        "The person's answers in \"What the person told the team\" name what the channel explains.",
         "",
         "You rank the topics. A topic on your list carries the evidence that somebody wants it: what is being",
         "searched, what is winning on comparable channels, and what nobody has covered well. Say plainly which",
@@ -353,7 +354,7 @@ const definition: SolutionInput = {
     asks: [
       {
         key: "what-the-channel-is-about",
-        title: "What should this channel be about?",
+        title: "What is the channel about, and in what format?",
         detail: "The subject, who it is for, and whether it is Shorts, long form or both. Everything the team makes comes from this answer, so nothing starts until it is here.",
         /*
          * A decide, not a do. The person says what they want in their own words, and the options are the help
@@ -368,6 +369,18 @@ const definition: SolutionInput = {
           ],
         },
         blocks: true,
+      },
+      {
+        key: "which-channel",
+        title: "Which channel, under which handle?",
+        detail: "The channel's name and its handle. If the channel does not exist yet, give the handle you want for it.",
+        ask: { verb: "do", instruction: "Say the channel's name and its handle.", confirmLabel: "Save the answer" },
+      },
+      {
+        key: "what-the-channel-should-reach",
+        title: "What do you want the channel to reach?",
+        detail: "The result you want, and by when. The Producer plans the videos against it.",
+        ask: { verb: "do", instruction: "Say what the channel should reach, and by when.", confirmLabel: "Save the answer" },
       },
     ],
     connections: [

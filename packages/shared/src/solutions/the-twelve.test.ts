@@ -298,6 +298,18 @@ describe("the twelve solutions", () => {
       expect(used.has("team_name"), solution.key).toBe(true);
     }
   });
+
+  /**
+   * Task 2.1: the server fills the team's name and the function's name, and nothing else.
+   *
+   * Every other hole waited for a value the web never sends. The person answers a setup question instead,
+   * and the answer lands in "What the person told the team".
+   */
+  it("declare no variable other than the function's name and the team's name", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      expect([...solution.identity.variables].sort(), solution.key).toEqual(["function_name", "team_name"]);
+    }
+  });
 });
 
 /** P18: an agent reads every string of an entry, and the working rules. None of them calls the person "the Boss". */

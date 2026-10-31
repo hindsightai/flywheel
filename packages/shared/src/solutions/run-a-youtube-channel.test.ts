@@ -112,17 +112,19 @@ describe("run a YouTube channel", () => {
   });
 
   /**
-   * Two pieces of setup, because only two need a person.
+   * Four pieces of setup: one sign-in and three answers.
    *
    * `new-channel/SKILL.md` on the live company: "Creating the channel, its handle and its verification are not
    * board steps." An agent with the seller browser and the vault makes the channel under the business Google
-   * login, and the video engine is already on the media runner. So the person signs in once and says what the
-   * channel is about.
+   * login, and the video engine is already on the media runner. So the person signs in once. The person also
+   * says what the channel is about, which handle it has or should have, and what it should reach. Only the
+   * first answer holds the work.
    */
-  it("asks a person one question and needs one account signed in", () => {
+  it("asks a person three questions and needs one account signed in", () => {
     const { asks, connections } = RUN_A_YOUTUBE_CHANNEL.startingWork;
-    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about"]);
-    expect(asks[0]?.blocks).toBe(true);
+    // Task 2.1: the handle and the goal are answers now. Before, they were holes the pick never filled.
+    expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about", "which-channel", "what-the-channel-should-reach"]);
+    expect(asks.map((ask) => ask.blocks)).toEqual([true, false, false]);
     expect(connections.map((connection) => connection.key)).toEqual(["google"]);
     expect(connections[0]?.options.map((option) => option.signInUrl)).toEqual(["https://accounts.google.com"]);
   });

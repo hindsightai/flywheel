@@ -40,7 +40,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
     category: "finance",
     icon: "wallet",
-    variables: ["function_name", "team_name", "terms"],
+    variables: ["function_name", "team_name"],
   },
   /**
    * The deal, which never leaves the company.
@@ -121,7 +121,8 @@ const definition: SolutionInput = {
         "contact and the portal. You draft the invoice. You submit it the way that customer takes invoices. Then you",
         "chase it on the days the collection policy names, and you stop when the bank says the money arrived.",
         "",
-        "Our terms are {{terms}}. The collection policy says when to chase, when to escalate and when to ask about a",
+        "The person's answers in \"What the person told the team\" name our terms.",
+        "The collection policy says when to chase, when to escalate and when to ask about a",
         "write off. The policy overrides anything you remember from another deal.",
         "",
         "Say who holds each deal. Name the party whenever you hand the work to somebody outside this company, and",
@@ -231,6 +232,12 @@ const definition: SolutionInput = {
      * that needs it.
      */
     asks: [
+      {
+        key: "our-payment-terms",
+        title: "What payment terms do we give customers?",
+        detail: "The days a customer has to pay. The Collector chases against these terms, and only a person can say what the organization agreed.",
+        ask: { verb: "do", instruction: "Say the payment terms we give customers.", confirmLabel: "Save the answer" },
+      },
       {
         key: "vendor-portal-sign-in",
         title: "Sign in to the customer's vendor portal and enter our bank details",

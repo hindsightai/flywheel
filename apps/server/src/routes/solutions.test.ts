@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, agentWakeupRequests, businessFunctions, tasks } from "@hindsight-os/db";
+import { accessRequests, agents, agentWakeupRequests, businessFunctions, cases, documentRevisions, documents, pipelineStages, pipelines, routines, rules, tasks } from "@hindsight-os/db";
+import { SOLUTIONS } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -58,8 +59,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.agentIds).toHaveLength(5);
     expect(body.routineIds).toHaveLength(7);
     expect(body.documentIds).toHaveLength(5);
-    // Two the person owes, and two the team starts on its own.
-    expect(body.caseIds).toHaveLength(4);
+    // Four the person owes, and two the team starts on its own.
+    expect(body.caseIds).toHaveLength(6);
     // The six standard guardrails and the one rule the entry declares.
     expect(body.ruleIds).toHaveLength(7);
     expect(typeof body.teamId).toBe("string");
@@ -183,4 +184,38 @@ describe("an answered setup", () => {
   /** A sign-in closes the last connect item. The function starts on that close, so its tasks start on it too. */
   it("starts the function's held tasks when a sign-in closes the last item", () => setUpAndClose("signed-in"));
   it("starts the function's held tasks when a resolve closes the last item", () => setUpAndClose("resolved"));
+});
+
+/**
+ * Task 2.1: every installed text is filled.
+ *
+ * The web picks with no variables. So a hole only the person can fill stays a hole, and the agent reads
+ * "{{team_name}}" in its own charter. After a pick of each entry, no text the team reads holds "{{".
+ */
+describe("every installed text is filled", () => {
+  async function textsLeft(): Promise<string[]> {
+    const pipelineIds = (await ctx.db.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.companyId, companyId))).map((row) => row.id);
+    const texts: string[] = [];
+    for (const row of await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))) texts.push(row.name, row.title ?? "", row.charter ?? "");
+    for (const row of await ctx.db.select().from(documents).where(eq(documents.companyId, companyId))) texts.push(row.title);
+    for (const row of await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.companyId, companyId))) texts.push(row.body);
+    for (const row of await ctx.db.select().from(routines).where(eq(routines.companyId, companyId))) texts.push(row.name, row.description, row.instructions, row.taskTitle);
+    for (const row of await ctx.db.select().from(cases).where(eq(cases.companyId, companyId))) texts.push(row.title, row.description ?? "");
+    for (const row of await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId))) texts.push(row.title, row.description ?? "");
+    for (const row of await ctx.db.select().from(rules).where(eq(rules.companyId, companyId))) texts.push(row.text);
+    for (const id of pipelineIds) for (const row of await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, id))) texts.push(row.name, row.description);
+    return texts.filter((text) => text.includes("{{"));
+  }
+
+  it.each(Object.keys(SOLUTIONS))("%s leaves no hole in any text after a pick with no variables", async (key) => {
+    const { res } = await instantiate({ name: "Battlecards" }, companyId, key);
+    expect(res.status).toBe(201);
+    expect(await textsLeft()).toEqual([]);
+  }, 60_000);
+
+  it("names the team in the lead's charter", async () => {
+    const { body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const [lead] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, body.agentIds[0])));
+    expect(lead?.charter).toContain("of Battlecards.");
+  });
 });
