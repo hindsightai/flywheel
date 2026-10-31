@@ -1,4 +1,4 @@
-import type { Agent, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { Agent, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
@@ -276,6 +276,35 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
   questions: [],
   ...overrides,
 });
+
+/**
+ * One of each thing that can sit in front of a person, and what each screen must count: 2.
+ *
+ * A deliverable held at a stop is in the queue, with no ask of its own. A question an agent asked on the task of
+ * a second work item is in the queue. A deliverable the person sent back waits on its agent, so the server
+ * leaves it out of the queue, and it is open on the board with no ask.
+ */
+export function oneOfEach(): { cases: Case[]; groups: WaitingGroup[] } {
+  const held = deliverable({ status: "open", resolvedAt: null, title: "Mem0 battlecard", tasks: [] });
+  const asked = workProduct({
+    title: "Read the Zep pages",
+    tasks: [{ taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61", taskIdentifier: "ACME-21", taskTitle: "Read the pages", taskStatus: "in_progress", role: "work", assignee: { kind: "agent", id: ids.cmo }, blocked: null }],
+  });
+  const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b31", identifier: "MEDA-390", title: "Letta battlecard", status: "open", resolvedAt: null, tasks: [] });
+  const question: WaitingQuestion = {
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b71",
+    kind: "questions",
+    title: "Which pages name the price?",
+    taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61",
+    taskIdentifier: "ACME-21",
+    taskTitle: "Read the pages",
+    agentId: ids.cmo,
+    agentName: "Producer",
+    caseId: asked.id,
+    since: at,
+  };
+  return { cases: [held, asked, sentBack], groups: [waitingGroup({ items: [waitingItem({ case: held })], questions: [question] })] };
+}
 
 export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
   id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f81",

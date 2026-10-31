@@ -12,6 +12,7 @@ import {
   kpiIds,
   kpiReading,
   measureIds,
+  oneOfEach,
   outputTaskId,
   sreFunction,
   stagedFunction,
@@ -44,6 +45,13 @@ describe("TeamDashboard", () => {
     expect(screen.getByText("Waiting on a person").parentElement).toHaveTextContent("1");
     expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 of 1");
     expect(screen.getByText(/This row counts work items/)).toBeInTheDocument();
+  });
+
+  /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
+  it("counts a held deliverable and a question as 2 on the tile, and leaves out the sent-back deliverable", async () => {
+    render(oneOfEach());
+    expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+    expect(screen.getByText("Waiting on a person").parentElement).toHaveTextContent("2");
   });
 
   /** A question an agent asked takes one of the four places, before the work items. */

@@ -1,5 +1,5 @@
-import { MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
-import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { MANAGER_MONTHLY_BUDGET_CENTS, type Case, type WaitingQueue } from "@hindsight-os/shared";
+import { boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -82,6 +82,46 @@ describe("GET .../overview", () => {
     expect(body.running).toBe(0);
     expect(body.budgetMonthCents).toBe(50_000);
     expect(typeof body.spendMonthCents).toBe("number");
+  });
+
+  /**
+   * The tile counts what the waiting queue holds: work items and questions. The rail counts the same queue.
+   * A deliverable sent back for a change waits on the agent, so neither counts it.
+   */
+  it("counts the waiting queue as pendingApprovals: a held deliverable and a question, and no sent-back deliverable", async () => {
+    const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor);
+    const fn = await json<{ deliverableTypes: Array<{ id: string; key: string }> }>("GET", `/business-functions/${made.businessFunctionId}`);
+    const battlecard = fn.deliverableTypes.find((t) => t.key === "battlecard")!;
+    const writer = (await hireAgent(ctx, companyId, { role: "general", name: "Card writer" })) as { id: string; apiKey: { token: string } };
+    const run = await startRun(ctx, companyId, writer.id, null);
+    // The pick files its setup work, and some of it asks the person. That is the count before this test adds to it.
+    const counted = async () => (await json<WaitingQueue>("GET", "/waiting")).groups.reduce((total, group) => total + group.items.length + group.questions.length, 0);
+    const before = await counted();
+    const stopAt = async (competitor: string) => {
+      const card = await json<Case>("POST", "/cases", { title: `${competitor} battlecard`, businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor, "what-changed": "The first card." } });
+      const refused = await ctx.request("POST", `${base()}/cases/${card.id}/resolve`, { resolution: "Ready." }, boundAgent(writer.apiKey.token, run.id));
+      return ((await refused.json()) as { error: { details: { approvalId: string } } }).error.details.approvalId;
+    };
+    await stopAt("Mem0");
+    const sentBack = await stopAt("Zep");
+    await ctx.request("POST", `${base()}/approvals/${sentBack}/request-revision`, { decisionNote: "Name the price." });
+
+    const task = await ctx.services.tasks.create(
+      companyId,
+      { title: "Daily start", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: writer.id }, parentTaskId: null, projectId: null, dueDate: null },
+      actor,
+    );
+    await ctx.services.interactions.ask(companyId, writer.id, task.id, null, {
+      kind: "questions",
+      title: "Which competitors?",
+      payload: { questions: [{ id: "who", prompt: "Which competitors?", selectionMode: "single", required: true, options: [], allowOther: true }] },
+    });
+
+    const queued = await counted();
+    expect(queued).toBe(before + 2);
+    expect((await overview()).pendingApprovals).toBe(queued);
   });
 
   it("buckets finished runs and created tasks by UTC day for the charts, every day present", async () => {

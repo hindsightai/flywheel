@@ -73,6 +73,8 @@ export interface TeamWork {
   waiting: WaitingGroup[];
   /** Work items and questions together. The dashboard tile and its section count this. */
   waitingCount: number;
+  /** The work items that wait on the person. The board puts these in its waiting lane. */
+  waitingCaseIds: Set<string>;
   /** Open work items in this team's functions. */
   boardCount: number;
   /** Finished deliverables, all time and in the last seven days. */
@@ -84,26 +86,56 @@ export interface TeamWork {
   showsGallery: boolean;
 }
 
+/** Where to count: the whole organization, one team, or one function. */
+export type WaitingScope = { kind: "organization" } | { kind: "team"; teamId: string; functionIds?: ReadonlySet<string> } | { kind: "function"; functionId: string };
+
+export interface WaitingOnPerson {
+  /** The groups of the queue inside the scope. */
+  groups: WaitingGroup[];
+  /** Work items and questions together. Every screen shows this number. */
+  count: number;
+  /** The work items that wait: each queued item, and each work item a queued question's task works on. The board marks these. */
+  caseIds: Set<string>;
+}
+
+/**
+ * What waits on the person, inside one scope.
+ *
+ * The server builds the queue. This function only filters it and counts it. The rail, the team tile, the
+ * board and the waiting page all read this, so they show the same number. A group with no team reaches a
+ * team through its function, when the caller names the team's functions.
+ */
+export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingScope): WaitingOnPerson {
+  const groups = (queue?.groups ?? []).filter((group) => {
+    if (scope.kind === "organization") return true;
+    if (scope.kind === "function") return group.businessFunctionId === scope.functionId;
+    return group.teamId === scope.teamId || (group.businessFunctionId !== null && (scope.functionIds?.has(group.businessFunctionId) ?? false));
+  });
+  const caseIds = new Set<string>();
+  for (const group of groups) {
+    for (const item of group.items) caseIds.add(item.case.id);
+    for (const question of group.questions) if (question.caseId) caseIds.add(question.caseId);
+  }
+  return { groups, count: groups.reduce((total, group) => total + group.items.length + group.questions.length, 0), caseIds };
+}
+
 /** Split the company's work by team. Pure, so the dashboard and the rail read the same numbers. */
 export function splitByTeam(input: { teams: readonly Team[]; functions: readonly BusinessFunction[]; cases: readonly Case[]; queue: WaitingQueue | undefined; now: number }): TeamWork[] {
   const { teams, functions, cases, queue, now } = input;
-  const teamOfFunction = new Map(functions.map((fn) => [fn.id, fn.teamId]));
   const types = indexTypes(functions);
   return teams.map((team) => {
     const own = functions.filter((fn) => fn.teamId === team.id);
     const ownIds = new Set(own.map((fn) => fn.id));
     const items = cases.filter((item) => item.businessFunctionId !== null && ownIds.has(item.businessFunctionId));
-    const groups = (queue?.groups ?? []).filter((group) => {
-      const teamId = group.teamId ?? (group.businessFunctionId ? teamOfFunction.get(group.businessFunctionId) : null);
-      return teamId === team.id;
-    });
+    const waiting = waitingOnPerson(queue, { kind: "team", teamId: team.id, functionIds: ownIds });
     const published = items.filter((item) => isPublished(item, types));
     return {
       team,
       functions: own,
       items,
-      waiting: groups,
-      waitingCount: groups.reduce((total, group) => total + group.items.length + group.questions.length, 0),
+      waiting: waiting.groups,
+      waitingCount: waiting.count,
+      waitingCaseIds: waiting.caseIds,
       boardCount: items.filter((item) => item.status === "open").length,
       published,
       publishedThisWeek: publishedSince(items, types, now),

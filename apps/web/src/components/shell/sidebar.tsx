@@ -8,6 +8,7 @@ import { Link, usePathname } from "@/i18n/navigation";
 import { useRecentTasks } from "@/lib/recent-tasks";
 import { setPaletteOpen } from "@/lib/palette-store";
 import { useWaiting } from "@/lib/api/teams";
+import { waitingOnPerson } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
 import { companyHref, COMPANY_ITEMS, RAIL_ITEMS, type NavItem } from "@/components/nav-items";
 import { TeamRail } from "@/components/shell/team-rail";
@@ -35,7 +36,7 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   const [taskOpen, setTaskOpen] = useState(false);
   // What the person owes, counted from the queue the Needs you row opens. The two can never disagree.
   const queue = useWaiting(company?.id ?? "");
-  const needsYou = (queue.data?.groups ?? []).reduce((total, group) => total + group.items.length + group.questions.length, 0);
+  const needsYou = waitingOnPerson(queue.data, { kind: "organization" }).count;
 
   // ⌘⇧N / Ctrl+Shift+N from anywhere in the company opens the quick composer.
   useEffect(() => {

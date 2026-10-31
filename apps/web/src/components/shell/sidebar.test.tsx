@@ -5,7 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { businessFunction, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { businessFunction, oneOfEach, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -13,12 +13,12 @@ function PaletteState() {
   return <output data-testid="palette-open">{String(usePaletteOpen())}</output>;
 }
 
-const routes = () => [
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api("/companies"), body: { items: [company()] } },
   { path: api("/me"), body: me() },
   { path: api("/auth/session"), body: session() },
   { path: api(`/companies/${company().id}/plugins`), body: { items: [] } },
-  ...teamRoutes(),
+  ...teamRoutes(extra),
 ];
 
 describe("Sidebar", () => {
@@ -77,6 +77,20 @@ describe("Sidebar", () => {
     const needsYou = within(nav).getByRole("link", { name: /Needs you/ });
     expect(await within(needsYou).findByText("1")).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("1");
+  });
+
+  /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
+  it("counts a held deliverable and a question as 2, and leaves out the sent-back deliverable", async () => {
+    mockFetch(routes(oneOfEach()));
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    const nav = screen.getByRole("navigation", { name: "Navigation" });
+    expect(await within(within(nav).getByRole("link", { name: /Needs you/ })).findByText("2")).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("2");
   });
 
   /** Spec section 3: a function that was never going to fill a gallery gets no row for one. */

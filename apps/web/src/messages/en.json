@@ -194,8 +194,8 @@
     "includedRuns": "{count, plural, one {# run included in your plan} other {# runs included in your plan}}",
     "unlimited": "No monthly budget set",
     "ofBudget": "of {budget} budget",
-    "pendingApprovals": "Pending approvals",
-    "approvalsSub": "Waiting for your decision",
+    "pendingApprovals": "Waiting on you",
+    "approvalsSub": "Work items and questions",
     "strip": {
       "heading": "Agents",
       "ran": "{agent} ran {task}",

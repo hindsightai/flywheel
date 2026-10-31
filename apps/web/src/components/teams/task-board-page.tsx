@@ -126,6 +126,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
           fn={chosen}
           stages={pipeline?.stages ?? []}
           items={team.items}
+          waiting={team.waitingCaseIds}
           types={types}
           agentIds={team.team.agentIds}
           filter={filter}
@@ -162,6 +163,7 @@ function Board({
   fn,
   stages,
   items,
+  waiting,
   types,
   agentIds,
   filter,
@@ -172,6 +174,8 @@ function Board({
   fn: BusinessFunction;
   stages: readonly PipelineStage[];
   items: readonly Case[];
+  /** The work items the waiting queue holds. The chip and the lane count these, as the rail does. */
+  waiting: ReadonlySet<string>;
   types: TypeIndex;
   agentIds: readonly string[];
   filter: BoardFilter;
@@ -197,7 +201,7 @@ function Board({
   const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id && (fn.status === "setting_up" || item.status === "open")), [items, fn.id, fn.status]);
   // A moved item loses its next stages: the ones it carries belong to the stage it left. A second drag waits for the refetch.
   const placed = useMemo(() => mine.map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]!, nextStages: [] } : item)), [mine, moved]);
-  const cards = useMemo(() => placed.map(cardOf), [placed]);
+  const cards = useMemo(() => placed.map((item) => cardOf(item, waiting)), [placed, waiting]);
   const shown = useMemo(() => cards.filter((card) => passes(card, filter, types)), [cards, filter, types]);
   const lanes = useMemo(() => (grouped ? agentLanes(shown, agentIds, label, t("nobody")) : boardLanes({ status: fn.status, stages, cards: shown })), [grouped, shown, agentIds, label, t, fn.status, stages]);
   const byId = useMemo(() => new Map(shown.map((card) => [card.id, card])), [shown]);

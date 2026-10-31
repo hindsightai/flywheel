@@ -7,7 +7,7 @@ const ask = { verb: "do", instruction: "Sign in.", confirmLabel: "Done" } as con
 const stages = pipeline().stages;
 
 /** The lanes take cards. The screen makes them once; here each test starts from items. */
-const lanesOf = (input: { status: BusinessFunctionStatus; stages: readonly PipelineStage[]; items: readonly Case[] }) => boardLanes({ status: input.status, stages: input.stages, cards: input.items.map(cardOf) });
+const lanesOf = (input: { status: BusinessFunctionStatus; stages: readonly PipelineStage[]; items: readonly Case[] }) => boardLanes({ status: input.status, stages: input.stages, cards: input.items.map((item) => cardOf(item)) });
 
 describe("the board's lanes", () => {
   it("is the four setup lanes while the function sets up", () => {

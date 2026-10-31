@@ -55,8 +55,8 @@ describe("OverviewPage", () => {
     expect(screen.getByText("Month spend")).toBeInTheDocument();
     expect(screen.getByText("$12.34")).toBeInTheDocument();
     expect(screen.getByText("No monthly budget set")).toBeInTheDocument();
-    expect(screen.getByText("Pending approvals")).toBeInTheDocument();
-    expect(screen.getByText("Waiting for your decision")).toBeInTheDocument();
+    expect(screen.getByText("Waiting on you")).toBeInTheDocument();
+    expect(screen.getByText("Work items and questions")).toBeInTheDocument();
   });
 
   it("names the budget when the company has one", async () => {

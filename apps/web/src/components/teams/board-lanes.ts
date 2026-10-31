@@ -37,25 +37,27 @@ const MOVING = new Set(["todo", "in_progress", "in_review"]);
 /**
  * Where a work item stands. The board and the setup progress bar both read this, so they agree.
  *
- * The ask comes first because the person owes it. Then the task: blocked when its status says so or a reason
+ * What the person owes comes first. The board names it from the waiting queue: a work item the queue holds, or
+ * one whose task asks a question. A deliverable held at a stop asks nothing itself, and a sent-back one is not
+ * in the queue. Without a queue, the work item's own ask decides. Then the task: blocked when its status says so or a reason
  * code says so, because the dependency gate sets the status with no reason. A resolved item and a cancelled
  * item are both settled here: the board has a lane for them. `setupCounts` skips a cancelled item because its
  * bar counts progress, and a cancelled item is not progress.
  */
-function stateOf(item: Case, work: CaseTaskLink | null): CardState {
+function stateOf(item: Case, work: CaseTaskLink | null, waiting: ReadonlySet<string> | undefined): CardState {
   if (item.status !== "open") return "settled";
-  if (item.asks) return "waiting";
+  if (waiting ? waiting.has(item.id) : item.asks) return "waiting";
   if (!work) return "idle";
   if (work.blocked || work.taskStatus === "blocked") return "blocked";
   if (MOVING.has(work.taskStatus)) return "agent";
   return "idle";
 }
 
-/** One card from one work item. */
-export function cardOf(item: Case): BoardCard {
+/** One card from one work item. `waiting` is the queue's work items, from `waitingOnPerson`. */
+export function cardOf(item: Case, waiting?: ReadonlySet<string>): BoardCard {
   const work = item.tasks.find((link) => link.role === "work") ?? item.tasks[0] ?? null;
   const blocked = work?.blocked ?? null;
-  const state = stateOf(item, work);
+  const state = stateOf(item, work, waiting);
   const detail = blocked ? (blocked.params as { detail?: unknown }).detail : null;
   return {
     id: item.id,

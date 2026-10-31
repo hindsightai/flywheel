@@ -1,13 +1,20 @@
+import type { Case } from "@hindsight-os/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { stageIds } from "@/components/cases/test-fixtures";
 import { api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, outputTaskId, routineRun, stagedFunction, teamRoutes, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, oneOfEach, outputTaskId, routineRun, stagedFunction, teamRoutes, waitingGroup, waitingItem, workProduct } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "./task-board-page";
 
-const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ functions: [stagedFunction()], ...extra })];
+/**
+ * The server puts every open work item with an ask in the queue. A test that names no queue gets that one,
+ * so the board reads the queue as it does in the product.
+ */
+const queueOf = (cases: readonly Case[] | undefined) => [waitingGroup({ items: (cases ?? []).filter((item) => item.status === "open" && item.asks).map((item) => waitingItem({ case: item })) })];
+
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ functions: [stagedFunction()], groups: queueOf(extra.cases), ...extra })];
 
 const render = (extra: Parameters<typeof teamRoutes>[0] = {}, more: MockRoute[] = []) => {
   const calls = mockFetch([...more, ...routes(extra)]);
@@ -85,6 +92,17 @@ describe("TaskBoardPage", () => {
     await userEvent.click(screen.getByRole("button", { name: /Waiting on you/ }));
     expect(screen.getByText("Fact sheet for the Ford video")).toBeInTheDocument();
     expect(screen.queryByText("Script for the LEGO video")).toBeNull();
+  });
+
+  /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
+  it("counts the queue on the waiting chip: a held deliverable and a question's card, and no sent-back card", async () => {
+    render(oneOfEach());
+    expect(await screen.findByText("Letta battlecard")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Waiting on you/ })).toHaveTextContent("2");
+    const lane = screen.getByRole("region", { name: "Waiting on you" });
+    expect(within(lane).getByText("Mem0 battlecard")).toBeInTheDocument();
+    expect(within(lane).getByText("Read the Zep pages")).toBeInTheDocument();
+    expect(within(lane).queryByText("Letta battlecard")).toBeNull();
   });
 
   it("says a work item waits on a person, and on which verb", async () => {

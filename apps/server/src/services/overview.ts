@@ -7,18 +7,19 @@ import { countCompanyRunsInWindow, countRunsByDay } from "../repos/runs";
 import { listRecentActivity, toTaskActivity } from "../repos/task-activity";
 import { countTasksByCreatedDay, countTasksByStatus, toTaskSummary } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
-import type { ApprovalService } from "./approvals";
 import type { BudgetService } from "./budgets";
 import type { CostService } from "./costs";
 import type { InboxService } from "./inbox";
+import type { WaitingService } from "./waiting";
 
 export interface OverviewServiceDeps {
   db: Database;
   inbox: InboxService;
   runs: RunService;
   costs: CostService;
-  approvals: ApprovalService;
   budgets: BudgetService;
+  /** What waits on the person. The tile counts it the same way as the rail and the team screens. */
+  waiting: Pick<WaitingService, "list">;
 }
 
 const DAY_MS = 86_400_000;
@@ -37,7 +38,7 @@ export function utcDay(at: Date): string {
 }
 
 export function createOverviewService(deps: OverviewServiceDeps) {
-  const { db, inbox, runs, costs, approvals, budgets } = deps;
+  const { db, inbox, runs, costs, waiting, budgets } = deps;
   return {
     /** Spec §6 plus P9 W3: counts, the inbox size, the month's spend against the company's policy, the latest runs, the 20 most recent activity rows. */
     async get(companyId: string, user: User): Promise<Overview> {
@@ -53,7 +54,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
         runs.recent(companyId, OVERVIEW_RECENT_RUNS),
         countCompanyRunsInWindow(db, companyId, new Date(now.getTime() - 7 * DAY_MS), now),
         costs.summary(companyId, {}),
-        approvals.list(companyId, "pending"),
+        waiting.list(companyId),
         budgets.overview(companyId, { scopeKind: "company", scopeId: companyId }),
       ]);
       const monthly = budget.policies.find((policy) => policy.scopeKind === "company" && policy.isActive && policy.windowKind === "month");
@@ -65,7 +66,8 @@ export function createOverviewService(deps: OverviewServiceDeps) {
         recentActivity: recent.map((row) => ({ activity: toTaskActivity(row.activity), task: toTaskSummary(row.task) })),
         running: new Set(live.items.filter((item) => item.run.status === "running").map((item) => item.agent.id)).size,
         errored,
-        pendingApprovals: pending.items.length,
+        // The work items and the questions of the waiting queue. The rail sums the same queue, so the two agree.
+        pendingApprovals: pending.groups.reduce((total, group) => total + group.items.length + group.questions.length, 0),
         spendMonthCents: Math.round(spend.costCents),
         unpricedRunsMonth: spend.unpricedEventCount,
         includedRunsMonth: spend.includedEventCount,
