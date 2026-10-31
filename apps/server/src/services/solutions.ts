@@ -67,7 +67,7 @@ export interface SolutionServiceDeps {
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
-  pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin" | "createCaseWithin" | "linkTaskWithin">;
+  pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin" | "createCaseWithin" | "linkTaskWithin" | "assignMissionWithin">;
   agents: Pick<AgentService, "hireWithin">;
   /** The task a BEGINS line becomes. Work with no task is work no agent is ever woken for. */
   tasks: Pick<TaskService, "createWithin">;
@@ -706,6 +706,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         taskIds.push(task.id);
         await deps.pipelines.linkTaskWithin(tx, companyId, created.id, task.id, "work", actor);
       }
+    }
+
+    // Task 2.5: with nothing to ask, no answer comes to start the mission. So the lead writes it now.
+    if (!owesThePerson) {
+      const task = await deps.pipelines.assignMissionWithin(tx, companyId, businessFunctionId);
+      if (task) taskIds.push(task.id);
     }
 
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });

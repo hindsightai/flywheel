@@ -258,6 +258,38 @@ describe("WaitingPage", () => {
     expect(within(card).getByText("Blocked")).toBeInTheDocument();
   });
 
+  /** Task 2.5: the lead proposes a rule from the setup answers. The person decides it in the team's Rules block. */
+  it("shows a proposed rule with its text and the agent's reason, and links it to the team's rules", async () => {
+    mockFetch(
+      routes({
+        groups: [
+          waitingGroup({
+            items: [],
+            rules: [
+              {
+                id: "01a19270-0000-7000-8000-0000000000a1",
+                kind: "rule",
+                text: "Never name a customer in a card.",
+                reason: "The person said so in the setup answers.",
+                agentId: ids.writer,
+                agentName: "Wren Ito",
+                teamSlug: "video-production",
+                since: "2026-10-31T03:08:00.000Z",
+              },
+            ],
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("waiting-rule");
+    expect(within(card).getByText("Never name a customer in a card.")).toBeInTheDocument();
+    expect(within(card).getByText("The person said so in the setup answers.")).toBeInTheDocument();
+    expect(within(card).getByText("Proposed rule")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/teams/video-production#rules");
+    expect(screen.getByText("1 thing waits on you")).toBeInTheDocument();
+  });
+
   /** The battlecards run on 2026-10-31: the Writer asked to publish a card, and the person had no link to the approval. */
   it("opens an approval an agent asked for on its own page, and asks the person to decide", async () => {
     const approvalId = "01a19270-0000-7000-8000-000000000001";

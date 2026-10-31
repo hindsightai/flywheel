@@ -175,7 +175,12 @@ const definition: SolutionInput = {
       toolsDenied: DENIED_TO_CLERK,
     },
   ],
-  skills: [...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })), ...CONTROLLER_SKILLS.map((slug) => ({ slug, roles: ["controller"] }))],
+  skills: [
+    // Task 2.5: the lead writes the mission from the answers and proposes rules.
+    { slug: "setting-the-mission", roles: ["controller"] },
+    ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
+    ...CONTROLLER_SKILLS.map((slug) => ({ slug, roles: ["controller"] })),
+  ],
   routines: [
     {
       key: "read-new-invoices",

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle
 import {
   agents,
   approvals,
+  businessFunctions,
   caseBlockers,
   caseEvents,
   caseLabels,
@@ -18,6 +19,7 @@ import {
   routineTriggers,
   routines,
   tasks,
+  teams,
   type Database,
   type Executor,
 } from "@hindsight-os/db";
@@ -55,7 +57,7 @@ import type {
   TaskCommentCreate,
   TaskCreate,
 } from "@hindsight-os/shared";
-import { findSolution, skippedResolution } from "@hindsight-os/shared";
+import { MISSION_DOCUMENT, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -68,12 +70,26 @@ import type { Logger } from "../log";
 
 const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 
+/** Task 2.5: the lead's first task once the person has answered. The method is in the skill setting-the-mission. */
+const MISSION_TASK_TITLE = "Write the mission and propose rules";
+
+function missionTaskDescription(businessFunctionId: string, pipelineId: string): string {
+  return [
+    'Read the document "What the person told the team". It holds every answer the person gave.',
+    `Write the first version of the document "${MISSION_DOCUMENT.title}" from those answers. Say what the team is trying to achieve and its strategy now.`,
+    `The document has ownerKind "pipeline", ownerId ${pipelineId} and key "${MISSION_DOCUMENT.key}". Put the reason for the change in the summary.`,
+    `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
+    "Propose a check the work needs only when no rule covers it. Do not repeat a rule the team already has.",
+    "Only the person makes a proposal a rule. Follow the skill setting-the-mission.",
+  ].join("\n\n");
+}
+
 export interface PipelineServiceDeps {
   db: Database;
   log: Logger;
   /** The task service's own transactional create: a case's work is an ordinary task. A note on the case is a comment on that task. */
   tasks: {
-    createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>;
+    createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>;
     addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor): Promise<TaskComment>;
     /** The same comment on the caller's transaction. It wakes the assignee and does not publish or retain. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
@@ -539,7 +555,42 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
       else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
     }
+    await assignMissionWithin(tx, companyId, businessFunctionId);
     return true;
+  }
+
+  /**
+   * Task 2.5: the lead writes the mission and proposes rules from the person's answers.
+   *
+   * It runs once per function. The last answer calls it as the function starts, and a later answer finds the
+   * function running and does not come here. A function that asks the person nothing gets it at install.
+   * A function with no pipeline has no mission document, and a team with no lead has nobody to write it.
+   */
+  async function assignMissionWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
+    const [row] = await tx
+      .select({ pipelineId: businessFunctions.pipelineId, leadAgentId: teams.leadAgentId })
+      .from(businessFunctions)
+      .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
+      .limit(1);
+    if (!row?.pipelineId || !row.leadAgentId) return null;
+    return deps.tasks.createWithin(
+      tx,
+      companyId,
+      {
+        title: MISSION_TASK_TITLE,
+        description: missionTaskDescription(businessFunctionId, row.pipelineId),
+        status: "todo",
+        priority: 0,
+        assignee: { kind: "agent", id: row.leadAgentId },
+        parentTaskId: null,
+        projectId: null,
+        dueDate: null,
+      },
+      null,
+      // The product wrote this task. The person did not, so the system signs it.
+      { createdBy: SYSTEM_ACTOR },
+    );
   }
 
   /** A day, in milliseconds. The window a starting function catches up over. */
@@ -855,6 +906,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     putTransitionsWithin,
     setPipelineFunctionWithin,
     createCaseWithin,
+    assignMissionWithin,
 
     /**
      * Link a task to a work item, on the caller's transaction.

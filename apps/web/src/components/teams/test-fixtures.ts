@@ -279,6 +279,7 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
   teamId: teamIds.video,
   items: [waitingItem()],
   questions: [],
+  rules: [],
   ...overrides,
 });
 

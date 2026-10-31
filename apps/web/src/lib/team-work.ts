@@ -136,7 +136,7 @@ export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingS
     for (const item of group.items) caseIds.add(item.case.id);
     for (const question of group.questions) if (question.caseId) caseIds.add(question.caseId);
   }
-  return { groups, count: groups.reduce((total, group) => total + group.items.length + group.questions.length, 0), caseIds };
+  return { groups, count: groups.reduce((total, group) => total + group.items.length + group.questions.length + group.rules.length, 0), caseIds };
 }
 
 /**

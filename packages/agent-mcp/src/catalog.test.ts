@@ -22,6 +22,7 @@ describe("tool catalog", () => {
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",
       "read_case_context", "claim_case", "move_case", "block_case", "resolve_case", "file_case",
+      "propose_rule",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -70,6 +71,27 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
+  });
+
+  /** Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. */
+  it("propose_rule proposes a rule with a reason, and says only the person makes it a rule", async () => {
+    const propose = CATALOG.find((t) => t.name === "propose_rule")!;
+    expect(propose.sideEffect).toBe("write");
+    expect(propose.description).toContain("Only the person makes it a rule.");
+    expect(propose.description).toMatch(/limit the person stated/);
+    expect(propose.description).toMatch(/guardrail/);
+    const shape = z.object(propose.input);
+    // The reason is required, and the act is one of the act kinds the server holds.
+    expect(shape.safeParse({ text: "Send nothing before 09:00." }).success).toBe(false);
+    expect(shape.safeParse({ text: "Send nothing before 09:00.", reason: "The person said so.", act: "not_an_act" }).success).toBe(false);
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof propose.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await propose.call(shape.parse({ text: "Send nothing before 09:00.", reason: "The person said so.", act: "send_out_deliverable", businessFunctionId: "f1" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/rules", body: { text: "Send nothing before 09:00.", reason: "The person said so.", act: "send_out_deliverable", businessFunctionId: "f1" } }]);
   });
 
   it("keeps the generic request last", () => {

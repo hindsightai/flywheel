@@ -2619,6 +2619,10 @@
         "done": "{agent} raised a decision",
         "tried": "{agent} tried to raise a decision"
       },
+      "proposeRule": {
+        "done": "{agent} proposed a rule",
+        "tried": "{agent} tried to propose a rule"
+      },
       "requestCredential": {
         "done": "{agent} asked for a credential",
         "tried": "{agent} tried to ask for a credential"
@@ -3738,6 +3742,8 @@
     "waitingSince": "Waiting since",
     "verbConnect": "Connect",
     "verbStuck": "Blocked",
+    "verbRule": "Proposed rule",
+    "decideRule": "Accept or remove it in the team's rules",
     "anAgent": "An agent",
     "onTask": "On {identifier}, {title}",
     "approveAll": "Approve all {count} of yours",

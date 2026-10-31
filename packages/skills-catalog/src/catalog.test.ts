@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "working-a-case"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "setting-the-mission", "suggesting-improvements", "supervising-the-company", "working-a-case"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -32,6 +32,24 @@ describe("the shipped skills", () => {
   it("tell an agent to give the order when it delegates", () => {
     const delegation = shippedSkills().find((skill) => skill.slug === "delegation-and-handoffs");
     expect(delegation?.files[0]?.body).toContain("blockedByTaskIds");
+  });
+
+  /** Task 2.5: the lead writes the mission from the answers. Every entry gives its lead the skill that teaches how. */
+  it("give setting-the-mission to the lead of every catalog entry, and to nobody else", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      const lead = solution.roles.find((role) => role.lead)?.key;
+      const declared = solution.skills.filter((skill) => skill.slug === "setting-the-mission");
+      expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
+    }
+  });
+
+  /** The skill teaches the method. It holds no mission and no rule an agent could copy. */
+  it("teach setting the mission as a method, with no sample to copy", () => {
+    const body = shippedSkills().find((skill) => skill.slug === "setting-the-mission")!.files[0]!.body;
+    expect(body).toContain("What the person told the team");
+    expect(body).toContain("propose_rule");
+    expect(body).toMatch(/Do not propose a rule that says what a guardrail says/);
+    expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
   });
 
   /** Nothing in the shipped set names the product it was modelled on, and nothing names the memory system. */
@@ -138,10 +156,10 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  it("goes to at least one role, and the twelve each declare between four and eleven", () => {
+  it("goes to at least one role, and the twelve each declare between four and twelve", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(11);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(12);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
       // Every role holds the operating principles. It is what the rest of the skills assume.

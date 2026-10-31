@@ -268,6 +268,8 @@ const definition: SolutionInput = {
     },
   ],
   skills: [
+    // Task 2.5: the lead writes the mission from the answers and proposes rules.
+    { slug: "setting-the-mission", roles: ["producer"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...VIDEO_SKILLS.map((slug) => ({ slug, roles: [...VIDEO_ROLES] })),
   ],

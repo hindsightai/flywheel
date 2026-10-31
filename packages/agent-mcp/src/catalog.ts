@@ -1,4 +1,4 @@
-import { AGENT_ROLES, CLAIMS, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -198,6 +198,20 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
    * agent that makes a deliverable files one. The run prompt names the function id and each type id.
    */
   define({ name: "file_case", title: "File a work item", description: "File one work item under your business function. Give deliverableTypeId when the work is something the function sends out: your prompt names each type, its id and its fields. Fill every required field. The description is the deliverable itself, in full, as the reader receives it. Never a note about the work. File one per finished piece, then resolve_case sends it out. Filing a card that is already open updates it. The answer then carries reused: true. A check that changed nothing files nothing.", input: { title: z.string().min(1).max(200), description: z.string().max(50_000).default(""), businessFunctionId: Id, deliverableTypeId: Id.optional(), fields: z.record(z.string(), z.unknown()).default({}) }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, "/cases"), a) }),
+  /*
+   * Task 2.5: the lead proposes rules from the person's answers. The proposal waits in Waiting on you until the
+   * person accepts it or removes it. The server refuses a proposal with no reason.
+   */
+  define({
+    name: "propose_rule",
+    title: "Propose a rule",
+    description:
+      "Propose one rule for your team. Only the person makes it a rule. It waits on the person until they accept it or remove it. Propose only a limit the person stated in words, or a check the work needs that no rule or guardrail covers. Never restate a guardrail or a rule the team already has. Write the rule as one sentence. Give the reason: what the person said, or what the work needs. Give act only when the rule holds one kind of act. Give businessFunctionId for your team's function. Leave it out for a rule for every team.",
+    input: { text: z.string().min(1).max(500), reason: z.string().min(1).max(1000), act: z.enum(ACT_KINDS).optional(), businessFunctionId: Id.optional() },
+    claims: ["governance:approvals:request"],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/rules", a),
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

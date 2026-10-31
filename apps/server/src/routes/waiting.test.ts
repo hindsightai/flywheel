@@ -1,5 +1,5 @@
 import { ApprovalCreate, type Case, type WaitingQueue } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -243,6 +243,29 @@ describe("waiting on a person", () => {
     const answer = await ctx.services.waiting.list(companyId);
     const group = answer.groups.find((g) => g.businessFunctionId === channel.id);
     expect(group?.questions).toEqual([expect.objectContaining({ id: approval.id, kind: "approval", title: "Publish Zep battlecard", taskIdentifier: task.identifier, agentId: agent.id, agentName: agent.name })]);
+  });
+
+  /** Task 2.5: the lead proposes a rule from the setup answers. Only the person makes it a rule, so it waits on them. */
+  it("lists a proposed rule as its own kind, with its text and the agent's reason, until a person accepts or drops it", async () => {
+    const channel = await makeFunction("Generated Genius AI", "generated-genius-ai");
+    const agent = (await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst" })) as { id: string; name: string; apiKey: { token: string } };
+    const propose = async (text: string) => {
+      const res = await ctx.request("POST", "/api/v1/agents/me/rules", { businessFunctionId: channel.id, text, reason: "The person said it in their answer." }, asAgent(agent.apiKey.token));
+      expect(res.status, await res.clone().text()).toBe(201);
+      return (await res.json()) as { id: string };
+    };
+    const first = await propose("Never name a customer in a card.");
+    const second = await propose("Send no card before 09:00.");
+
+    const group = (await ctx.services.waiting.list(companyId)).groups.find((g) => g.businessFunctionId === channel.id);
+    expect(group?.rules).toEqual([
+      expect.objectContaining({ id: first.id, kind: "rule", text: "Never name a customer in a card.", reason: "The person said it in their answer.", agentId: agent.id, agentName: agent.name, teamSlug: "media-network" }),
+      expect.objectContaining({ id: second.id, kind: "rule", text: "Send no card before 09:00." }),
+    ]);
+
+    expect((await ctx.request("POST", `${base()}/rules/${first.id}/accept`)).status).toBe(200);
+    expect((await ctx.request("POST", `${base()}/rules/${second.id}/drop`)).status).toBe(200);
+    expect(await queue()).toEqual({ groups: [] });
   });
 
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {

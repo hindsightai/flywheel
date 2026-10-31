@@ -64,6 +64,29 @@ export const WaitingQuestion = z
   .meta({ id: "WaitingQuestion" });
 export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
 
+/**
+ * A rule an agent proposed, which waits for the person to accept it or drop it.
+ *
+ * Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. The person
+ * decides it in the Rules block of the team page, so the row carries the team's slug.
+ */
+export const WaitingRule = z
+  .object({
+    /** The id of the proposed rule. */
+    id: Id,
+    kind: z.literal("rule"),
+    text: z.string(),
+    /** Why the agent proposed it. The server refuses a proposal with no reason. */
+    reason: z.string().nullable(),
+    agentId: Id.nullable(),
+    agentName: z.string().nullable(),
+    /** The team page that holds the Rules block. Null for a rule proposed for every team. */
+    teamSlug: Slug.nullable(),
+    since: z.iso.datetime(),
+  })
+  .meta({ id: "WaitingRule" });
+export type WaitingRule = z.infer<typeof WaitingRule>;
+
 export const WaitingGroup = z
   .object({
     /** Null for a work item filed under no function. Those are grouped together and listed last. */
@@ -75,6 +98,8 @@ export const WaitingGroup = z
     items: z.array(WaitingItem),
     /** What the team asks the person under this function, oldest first. */
     questions: z.array(WaitingQuestion),
+    /** The rules an agent proposed under this function, oldest first. */
+    rules: z.array(WaitingRule),
   })
   .meta({ id: "WaitingGroup" });
 export type WaitingGroup = z.infer<typeof WaitingGroup>;

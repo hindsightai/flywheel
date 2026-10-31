@@ -34,8 +34,10 @@ describe("run a YouTube channel", () => {
 
   it("gives eleven skills to the four roles that make or judge a video, and eight to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(11);
-    for (const role of ["producer", "editor", "reviewer"]) expect(skillsOf(role)).toHaveLength(11);
+    // Twelve declared: the eleven, and setting-the-mission for the Producer, who leads.
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(12);
+    expect(skillsOf("producer")).toHaveLength(12);
+    for (const role of ["editor", "reviewer"]) expect(skillsOf(role)).toHaveLength(11);
     for (const role of ["researcher", "publisher"]) {
       expect(skillsOf(role)).toHaveLength(8);
       expect(skillsOf(role)).not.toContain("motion-design");

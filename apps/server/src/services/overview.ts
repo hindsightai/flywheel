@@ -66,8 +66,8 @@ export function createOverviewService(deps: OverviewServiceDeps) {
         recentActivity: recent.map((row) => ({ activity: toTaskActivity(row.activity), task: toTaskSummary(row.task) })),
         running: new Set(live.items.filter((item) => item.run.status === "running").map((item) => item.agent.id)).size,
         errored,
-        // The work items and the questions of the waiting queue. The rail sums the same queue, so the two agree.
-        pendingApprovals: pending.groups.reduce((total, group) => total + group.items.length + group.questions.length, 0),
+        // The work items, the questions and the proposed rules of the waiting queue. The rail sums the same queue, so the two agree.
+        pendingApprovals: pending.groups.reduce((total, group) => total + group.items.length + group.questions.length + group.rules.length, 0),
         spendMonthCents: Math.round(spend.costCents),
         unpricedRunsMonth: spend.unpricedEventCount,
         includedRunsMonth: spend.includedEventCount,

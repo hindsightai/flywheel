@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { approvals, caseTaskLinks, taskApprovals, taskBlockers, tasks, type Database } from "@hindsight-os/db";
-import type { ApprovalStatus, Case, WaitingApprovalStep, WaitingGroup, WaitingQuestion, WaitingQueue } from "@hindsight-os/shared";
+import { approvals, caseTaskLinks, rules, taskApprovals, taskBlockers, tasks, teams, type Database } from "@hindsight-os/db";
+import type { ApprovalStatus, Case, WaitingApprovalStep, WaitingGroup, WaitingQuestion, WaitingQueue, WaitingRule } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { NotFoundError } from "../errors";
 import { listAgents } from "../repos/agents";
@@ -22,7 +22,7 @@ export interface WaitingServiceDeps {
  * One read of one question: what does a person owe. A work item owes a person when it carries an ask. So the
  * queue is the open work items whose `asks` is set, and those an act waits on at a rule, grouped by the function
  * that owns them. Beside them sit the questions the team asks: a pending interaction, or a task an agent stopped
- * on. Each one is grouped under the function its task works for.
+ * on. Each one is grouped under the function its task works for. Beside those sit the rules an agent proposed.
  *
  * This does not replace `services/inbox.ts`, which computes a similar list from six sources. P5 looked at the
  * two and kept both. The inbox answers what needs the operator across the whole company, including four
@@ -175,6 +175,43 @@ export function createWaitingService(deps: WaitingServiceDeps) {
     return byFunction;
   }
 
+  /**
+   * The rules agents proposed, by function, oldest first.
+   *
+   * Task 2.5: a proposal is a rule only when the person accepts it. Until then the person owes a decision. The
+   * current row of a proposal has status `proposed`. An accept or a drop retires that row, so it leaves the list.
+   */
+  async function proposedRules(companyId: string, functions: Array<{ id: string; teamId: string | null }>): Promise<Map<string | null, WaitingRule[]>> {
+    const byFunction = new Map<string | null, WaitingRule[]>();
+    const rows = await db
+      .select()
+      .from(rules)
+      .where(and(eq(rules.companyId, companyId), eq(rules.status, "proposed"), isNull(rules.retiredAt)))
+      .orderBy(asc(rules.createdAt), asc(rules.id));
+    if (rows.length === 0) return byFunction;
+    const agentName = new Map((await listAgents(db, companyId)).map((agent) => [agent.id, agent.name]));
+    const teamSlug = new Map((await db.select({ id: teams.id, slug: teams.slug }).from(teams).where(eq(teams.companyId, companyId))).map((team) => [team.id, team.slug]));
+    const teamOf = new Map(functions.map((fn) => [fn.id, fn.teamId]));
+    for (const row of rows) {
+      const agentId = row.createdByKind === "agent" ? row.createdById : null;
+      const teamId = row.businessFunctionId ? (teamOf.get(row.businessFunctionId) ?? null) : null;
+      const key = row.businessFunctionId ?? null;
+      const list = byFunction.get(key) ?? [];
+      list.push({
+        id: row.id,
+        kind: "rule",
+        text: row.text,
+        reason: row.reason,
+        agentId,
+        agentName: agentId ? (agentName.get(agentId) ?? null) : null,
+        teamSlug: teamId ? (teamSlug.get(teamId) ?? null) : null,
+        since: row.createdAt.toISOString(),
+      });
+      byFunction.set(key, list);
+    }
+    return byFunction;
+  }
+
   return {
     /**
      * Every work item a person owes, grouped by business function.
@@ -203,11 +240,14 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       );
       const itemsOf = (rows: Case[]) => rows.map((row) => ({ case: row, chain: chain.get(row.id) ?? [] }));
       const asked = await questions(companyId);
+      const functions = await listFunctions(db, companyId);
+      const proposed = await proposedRules(companyId, functions);
       const groups: WaitingGroup[] = [];
-      for (const row of await listFunctions(db, companyId)) {
+      for (const row of functions) {
         const mine = owed.filter((item) => item.businessFunctionId === row.id);
         const askedHere = asked.get(row.id) ?? [];
-        if (mine.length === 0 && askedHere.length === 0) continue;
+        const rulesHere = proposed.get(row.id) ?? [];
+        if (mine.length === 0 && askedHere.length === 0 && rulesHere.length === 0) continue;
         groups.push({
           businessFunctionId: row.id,
           businessFunctionName: row.name,
@@ -216,12 +256,14 @@ export function createWaitingService(deps: WaitingServiceDeps) {
           teamId: row.teamId,
           items: itemsOf(mine),
           questions: askedHere,
+          rules: rulesHere,
         });
       }
       const loose = owed.filter((item) => item.businessFunctionId === null);
       const askedLoose = asked.get(null) ?? [];
-      if (loose.length > 0 || askedLoose.length > 0) {
-        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, items: itemsOf(loose), questions: askedLoose });
+      const rulesLoose = proposed.get(null) ?? [];
+      if (loose.length > 0 || askedLoose.length > 0 || rulesLoose.length > 0) {
+        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, items: itemsOf(loose), questions: askedLoose, rules: rulesLoose });
       }
       return { groups };
     },

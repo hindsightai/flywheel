@@ -206,7 +206,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                 slug={company.slug}
                 fn={fn}
                 published={team.published.filter((item: Case) => item.businessFunctionId === fn.id).length}
-                waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.items.length + group.questions.length, 0)}
+                waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.items.length + group.questions.length + group.rules.length, 0)}
                 approver={approver}
               />
             ))}

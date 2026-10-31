@@ -59,11 +59,11 @@ describe("order to cash", () => {
     expect(byKey.get("crm-watcher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1, lead: false });
   });
 
-  /** Nine skills, every one in the general catalog. This solution ships no trade skill of its own. */
-  it("gives nine skills to the Collector and five to the CRM watcher", () => {
+  /** Ten skills, every one in the general catalog. This solution ships no trade skill of its own. */
+  it("gives ten skills to the Collector and five to the CRM watcher", () => {
     const skillsOf = (role: string) => ORDER_TO_CASH.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    expect(ORDER_TO_CASH.skills).toHaveLength(9);
-    expect(skillsOf("collector")).toEqual(["operating-principles", "working-a-case", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"]);
+    expect(ORDER_TO_CASH.skills).toHaveLength(10);
+    expect(skillsOf("collector")).toEqual(["setting-the-mission", "operating-principles", "working-a-case", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "asking-the-operator", "review-protocol", "metrics-and-ledger", "hosted-browser"]);
     expect(skillsOf("crm-watcher")).toEqual(["operating-principles", "working-a-case", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault"]);
   });
 

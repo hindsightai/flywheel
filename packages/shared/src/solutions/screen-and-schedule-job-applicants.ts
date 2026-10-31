@@ -184,6 +184,8 @@ const definition: SolutionInput = {
   ],
   /** Nine lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
+    // Task 2.5: the lead writes the mission from the answers and proposes rules.
+    { slug: "setting-the-mission", roles: ["recruiter"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...RECRUITER_SKILLS.map((slug) => ({ slug, roles: ["recruiter"] })),
     // Both roles that write to an applicant. The Screener never messages anybody.

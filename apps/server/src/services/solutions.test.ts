@@ -93,12 +93,12 @@ describe("picking a solution", () => {
   /**
    * P4.1: the SKILLS lines.
    *
-   * Eleven skills. Seven come from the general catalog and teach a method. Four ship with this solution and
+   * Twelve skills. Eight come from the general catalog and teach a method. Four ship with this solution and
    * teach the trade, so they are not in the catalog every company gets. Every instance of a named role holds
    * the skill.
    */
-  it("installs the eleven skills it declares and gives each one to every instance of the roles it names", async () => {
-    expect(made.skillIds).toHaveLength(11);
+  it("installs the twelve skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(12);
     const held = await ctx.services.skills.audit(companyId);
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
@@ -106,8 +106,10 @@ describe("picking a solution", () => {
 
     expect([...bySlug.keys()].sort()).toEqual([
       "accounts-and-vault", "delegation-and-handoffs", "memory-protocol", "metrics-and-ledger", "motion-design",
-      "operating-principles", "review-protocol", "script-craft", "visual-review", "working-a-case", "youtube-channel-playbook",
+      "operating-principles", "review-protocol", "script-craft", "setting-the-mission", "visual-review", "working-a-case", "youtube-channel-playbook",
     ]);
+    // Task 2.5: only the lead writes the mission, so only the lead holds the skill that teaches how.
+    expect(holders("setting-the-mission")).toEqual(["Producer"]);
     // The seven every role gets, including the playbook this solution ships.
     expect(holders("operating-principles")).toEqual(["Editor", "Producer", "Publisher", "Researcher", "Reviewer"]);
     expect(holders("youtube-channel-playbook")).toHaveLength(5);
@@ -496,9 +498,9 @@ describe("a case solution beside the video one", () => {
     expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, cash.pipelineId))).toHaveLength(5);
   });
 
-  /** Nine skills, every one from the general catalog. This solution ships no trade skill of its own. */
-  it("installs the nine general skills the case solution declares", async () => {
-    expect(cash.skillIds).toHaveLength(9);
+  /** Ten skills, every one from the general catalog. This solution ships no trade skill of its own. */
+  it("installs the ten general skills the case solution declares", async () => {
+    expect(cash.skillIds).toHaveLength(10);
     const held = await ctx.services.skills.audit(companyId);
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
@@ -583,18 +585,18 @@ describe("the rules a pick writes", () => {
  * solution shows here as the figure that moved.
  */
 const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 8, measures: 3, rules: 7, holds: 1, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 10, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 5, skills: 10, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 8, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 5, skills: 9, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 5, skills: 9, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 5, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 5, skills: 9, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
+  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 9, measures: 3, rules: 7, holds: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 11, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 5, skills: 11, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 5, skills: 11, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 9, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 10, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 5, skills: 10, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 5, skills: 10, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**
@@ -881,6 +883,41 @@ describe("work that reads the answers", () => {
     }
   });
 
+  /**
+   * Task 2.5: the answers write the mission and the rules.
+   *
+   * The lead reads what the person said and writes the mission's first version. It proposes the rules the person
+   * stated. The last answer gives it that task, once.
+   */
+  const MISSION_TASK = "Write the mission and propose rules";
+  const missionTasks = async (made: SolutionInstantiated) => {
+    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, MISSION_TASK)));
+    return { leadAgentId: team?.leadAgentId ?? null, rows };
+  };
+
+  it("gives the lead one task to write the mission and propose rules when the last answer is saved", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    expect((await missionTasks(made)).rows).toHaveLength(0);
+
+    await settle();
+    const { leadAgentId, rows } = await missionTasks(made);
+    expect(leadAgentId).not.toBeNull();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ assigneeKind: "agent", assigneeId: leadAgentId, status: "todo" });
+    expect(rows[0]?.description).toContain('"What the person told the team"');
+    expect(rows[0]?.description).toContain('"Mission"');
+    expect(rows[0]?.description).toMatch(/reason/i);
+    expect(rows[0]?.description).toContain(made.businessFunctionId);
+    expect(await wakesOf(rows[0]!.id)).toHaveLength(1);
+
+    // The person changes an answer. The function is already running, so the lead gets no second task.
+    const [answered] = await ctx.db.select().from(cases).where(and(eq(cases.businessFunctionId, made.businessFunctionId), eq(cases.status, "resolved")));
+    await ctx.services.pipelines.reopen(companyId, answered!.id, actor());
+    await ctx.services.pipelines.resolve(companyId, answered!.id, "Changed my mind.", actor());
+    expect((await missionTasks(made)).rows).toHaveLength(1);
+  });
+
   /** Nothing owed at the pick means no answer ever arrives to release the work. So it is never held. */
   it("does not hold the work of a function that asks the person nothing", async () => {
     // The same entry with nothing to ask. It keeps its key, because the skills it ships are found by the key.
@@ -893,6 +930,10 @@ describe("work that reads the answers", () => {
         expect(task.status, task.title).toBe("todo");
         expect(await wakesOf(task.id), task.title).toHaveLength(1);
       }
+      // No answer will come, so the lead writes the mission at once.
+      const { leadAgentId, rows } = await missionTasks(made);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ assigneeId: leadAgentId, status: "todo" });
     } finally {
       SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
     }

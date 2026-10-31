@@ -193,6 +193,8 @@ const definition: SolutionInput = {
   ],
   /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
   skills: [
+    // Task 2.5: the lead writes the mission from the answers and proposes rules.
+    { slug: "setting-the-mission", roles: ["planner"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...PLANNER_SKILLS.map((slug) => ({ slug, roles: ["planner"] })),
     ...PUBLISHER_SKILLS.map((slug) => ({ slug, roles: ["publisher"] })),

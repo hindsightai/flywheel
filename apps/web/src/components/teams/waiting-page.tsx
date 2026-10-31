@@ -18,7 +18,7 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
-import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
+import { WaitingQuestionCard, WaitingRuleCard } from "@/components/teams/waiting-question-card";
 import { WorkTable } from "@/components/teams/work-table";
 
 /**
@@ -27,7 +27,8 @@ import { WorkTable } from "@/components/teams/work-table";
  * One queue. It holds setup work on day zero and finished deliverables after that, because both are work
  * items with an ask. There is no separate setup table and no separate setup screen. Each row shows which
  * approval step it is at, so a person can tell one step from three. The questions the team's agents ask sit
- * in the same queue, under the function each task works for, before that function's work items.
+ * in the same queue, under the function each task works for, before that function's work items. The rules an
+ * agent proposed follow the questions.
  *
  * `teamSlug` narrows it to one team; without it the queue is the whole company, which is what the Needs you
  * row at the top of the rail opens.
@@ -60,7 +61,7 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   }
 
   const groups: WaitingGroup[] = teams.flatMap((team) => team.waiting);
-  const sizeOf = (group: WaitingGroup) => group.items.length + group.questions.length;
+  const sizeOf = (group: WaitingGroup) => group.items.length + group.questions.length + group.rules.length;
   const total = groups.reduce((count, group) => count + sizeOf(group), 0);
   const shown = functionId === null ? groups : groups.filter((group) => group.businessFunctionId === functionId);
   const pending = groups.flatMap((group) => group.items).flatMap((item) => item.chain).filter((step) => step.status === "pending");
@@ -107,6 +108,13 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {group.questions.map((question) => (
                     <WaitingQuestionCard key={question.id} slug={company.slug} question={question} functionName={group.businessFunctionName} />
+                  ))}
+                </div>
+              ) : null}
+              {group.rules.length > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {group.rules.map((rule) => (
+                    <WaitingRuleCard key={rule.id} slug={company.slug} rule={rule} functionName={group.businessFunctionName} />
                   ))}
                 </div>
               ) : null}
