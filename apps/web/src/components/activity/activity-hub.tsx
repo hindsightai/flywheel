@@ -4,11 +4,12 @@ import { useState } from "react";
 import { Download, History, ShieldAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { AGENT_ACTION_RESULTS, type AgentActionResultFilter } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Input } from "@hindsight-os/ui";
+import { AGENT_ACTION_RESULTS, type AgentAction, type AgentActionResultFilter } from "@hindsight-os/shared";
+import { Badge, Button, Card, CardContent, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { agentActionsCsvHref, useAgentActions, useTimeline, useWriteNote } from "@/lib/api/audit";
-import { AgentActionSentence } from "@/components/audit/agent-action-sentence";
+import { useAgents } from "@/lib/api/agents";
+import { fetchAllAgentActions, useAgentActions, useTimeline, useWriteNote, type AgentActionFilters } from "@/lib/api/audit";
+import { AgentActionSentence, useAgentActionText, useOnBehalfOf } from "@/components/audit/agent-action-sentence";
 import { useCompany } from "@/components/company-context";
 import { useAgentLabel } from "@/components/actor-chip";
 import { EmptyState } from "@/components/empty-state";
@@ -94,26 +95,72 @@ export function AgentActionsTab() {
   const company = useCompany();
   const t = useTranslations("audit");
   const [result, setResult] = useState<AgentActionResultFilter>("all");
-  const actions = useAgentActions(company.id, result);
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const [fromDay, setFromDay] = useState("");
+  const [toDay, setToDay] = useState("");
+  const [saving, setSaving] = useState(false);
+  const filters: AgentActionFilters = {
+    result,
+    ...(agentId ? { agentId } : {}),
+    // A day is the reader's own day: from its first instant, to the first instant of the day after `to`.
+    ...(fromDay ? { from: startOfDay(fromDay, 0) } : {}),
+    ...(toDay ? { to: startOfDay(toDay, 1) } : {}),
+  };
+  const actions = useAgentActions(company.id, filters);
+  const agents = useAgents(company.id);
   // The log holds the agents of every team, so the label names the team when there is more than one.
   const agentLabel = useAgentLabel(company.id, { withTeam: true });
   const items = actions.data?.pages.flatMap((page) => page.items) ?? [];
+  const behalfOf = useOnBehalfOf(company.id, items);
+  const textOf = useAgentActionText();
+  const nameOf = (action: AgentAction) => agentLabel({ id: action.agentId, name: action.agentName }) ?? action.agentName;
+
+  const download = async () => {
+    setSaving(true);
+    try {
+      const rows = await fetchAllAgentActions(company.id, filters);
+      const header = [t("csv.when"), t("csv.agent"), t("csv.what"), t("csv.result"), t("csv.behalf"), t("csv.task"), t("csv.run")];
+      const body = rows.map((action) => [action.createdAt, nameOf(action), textOf(action, nameOf(action)), action.result === "allowed" ? t("allowed") : t("refused"), behalfOf(action.onBehalfOf), action.taskIdentifier, action.runId]);
+      const url = URL.createObjectURL(new Blob([[header, ...body].map(csvRow).join("\n")], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "agent-actions.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("downloadFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {AGENT_ACTION_RESULTS.map((candidate) => (
           <Button key={candidate} variant={candidate === result ? "secondary" : "ghost"} size="sm" onClick={() => setResult(candidate)} aria-pressed={candidate === result}>
             {t(`filter.${candidate}`)}
           </Button>
         ))}
+        <Select value={agentId ?? ANY} onValueChange={(value) => setAgentId(value === ANY ? null : value)}>
+          <SelectTrigger aria-label={t("filterAgent")} className="h-8 w-44">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>{t("anyAgent")}</SelectItem>
+            {(agents.data ?? []).map((agent) => (
+              <SelectItem key={agent.id} value={agent.id}>
+                {agent.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Input type="date" aria-label={t("from")} value={fromDay} onChange={(event) => setFromDay(event.target.value)} className="h-8 w-36" />
+        <Input type="date" aria-label={t("to")} value={toDay} onChange={(event) => setToDay(event.target.value)} className="h-8 w-36" />
         <div className="flex-1" />
-        {/* A plain link: the browser saves the file, and the page never holds ten thousand rows twice. */}
-        <Button variant="outline" size="sm" asChild>
-          <a href={agentActionsCsvHref(company.id)} download>
-            <Download className="size-3.5" />
-            {t("download")}
-          </a>
+        <Button variant="outline" size="sm" onClick={() => void download()} disabled={saving}>
+          <Download className="size-3.5" />
+          {t("download")}
         </Button>
       </div>
       {actions.isPending ? (
@@ -125,13 +172,28 @@ export function AgentActionsTab() {
       ) : (
         <Card>
           <CardContent className="flex flex-col divide-y divide-border/40 p-0">
-            {items.map((action) => (
-              <div key={action.id} className="flex items-center gap-3 px-[21px] py-2.5">
-                <span className="w-[112px] shrink-0 font-mono text-[12px] tabular-nums text-muted-foreground">{new Date(action.createdAt).toLocaleString()}</span>
-                <AgentActionSentence action={action} agent={agentLabel({ id: action.agentId, name: action.agentName }) ?? action.agentName} slug={company.slug} />
-                <Badge variant={action.result === "allowed" ? "neutral" : "destructive"}>{action.result === "allowed" ? t("allowed") : t("refused")}</Badge>
-              </div>
-            ))}
+            {items.map((action) => {
+              const behalf = behalfOf(action.onBehalfOf);
+              return (
+                <div key={action.id} className="flex items-center gap-3 px-[21px] py-2.5">
+                  <span className="w-[112px] shrink-0 font-mono text-[12px] tabular-nums text-muted-foreground">{new Date(action.createdAt).toLocaleString()}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <AgentActionSentence action={action} agent={nameOf(action)} slug={company.slug} />
+                    {behalf ? (
+                      <span data-testid="agent-action-behalf" className="truncate text-[12px] text-muted-foreground">
+                        {t("onBehalfOf", { who: behalf })}
+                      </span>
+                    ) : null}
+                  </span>
+                  {action.runId ? (
+                    <Link href={`/c/${company.slug}/agents/${action.agentId}/runs/${action.runId}`} className="shrink-0 text-[12px] text-primary hover:underline">
+                      {t("viewRun")}
+                    </Link>
+                  ) : null}
+                  <Badge variant={action.result === "allowed" ? "neutral" : "destructive"}>{action.result === "allowed" ? t("allowed") : t("refused")}</Badge>
+                </div>
+              );
+            })}
           </CardContent>
         </Card>
       )}
@@ -142,4 +204,23 @@ export function AgentActionsTab() {
       ) : null}
     </div>
   );
+}
+
+const ANY = "any";
+
+/** The first instant of a reader's local day, `days` after the given date, as an ISO instant. */
+function startOfDay(day: string, days: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year ?? 1970, (month ?? 1) - 1, (date ?? 1) + days).toISOString();
+}
+
+/** A CSV cell, safe in a spreadsheet: a leading =, +, -, @, tab or return reads as text, not as a formula. */
+function csvRow(values: readonly unknown[]): string {
+  return values
+    .map((value) => {
+      const text = value === null || value === undefined ? "" : String(value);
+      const defused = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+      return `"${defused.replace(/"/g, '""')}"`;
+    })
+    .join(",");
 }

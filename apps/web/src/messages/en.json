@@ -2660,7 +2660,7 @@
       "validation_failed": "the request was not valid",
       "bad_argument": "the request was not valid",
       "not_found": "the thing it named does not exist",
-      "conflict": "the request clashed with the current state",
+      "conflict": "the request did not agree with the current state",
       "forbidden": "the agent may not do this",
       "missing_claim": "the agent does not have the permission for this",
       "outside_boundary": "the target is outside what the agent may touch",
@@ -2673,6 +2673,28 @@
     },
     "refusedStatus": "the server answered {status}",
     "aTask": "a task",
+    "onBehalfOf": "on behalf of {who}",
+    "behalf": {
+      "you": "You",
+      "clock": "the clock",
+      "routine": "the {name} routine",
+      "entry": "the {name} entry"
+    },
+    "viewRun": "View run",
+    "filterAgent": "Agent",
+    "anyAgent": "Any agent",
+    "from": "From",
+    "to": "To",
+    "downloadFailed": "The CSV could not be made",
+    "csv": {
+      "when": "When",
+      "agent": "Agent",
+      "what": "What happened",
+      "result": "Result",
+      "behalf": "On behalf of",
+      "task": "Task",
+      "run": "Run"
+    },
     "refused": "Refused",
     "allowed": "Allowed"
   },

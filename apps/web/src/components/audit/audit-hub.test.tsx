@@ -94,13 +94,15 @@ describe("AuditHub", () => {
       runId: ids.run1,
       taskId: ids.task1,
       taskIdentifier: "MYORGA-79",
+      onBehalfOf: { kind: "person", by: { kind: "user", id: ids.operator } },
       createdAt: "2026-10-22T00:00:00.000Z",
       ...overrides,
     });
     const show = (items: ReturnType<typeof action>[]) => {
       globalThis.__hosTestSearch = "tab=actions";
-      mockFetch([{ path: new RegExp("/audit/agent-actions"), body: { items, nextCursor: null } }, { path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } }, ...routes()]);
+      const calls = mockFetch([{ path: new RegExp("/audit/agent-actions"), body: { items, nextCursor: null } }, { path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } }, ...routes()]);
       renderWithProviders(<AuditHub />, { company: company() });
+      return calls;
     };
 
     it("reads a reassign as Producer reassigned MYORGA-79", async () => {
@@ -123,6 +125,57 @@ describe("AuditHub", () => {
       const sentences = (messages as unknown as { audit: { sentence: Record<string, { done?: string; tried?: string }> } }).audit.sentence;
       const missing = Object.values(AGENT_ACTION_SENTENCES).filter((key) => !sentences[key]?.done?.includes("{agent}") || !sentences[key]?.tried?.includes("{agent}"));
       expect(missing).toEqual([]);
+    });
+
+    it("says on whose behalf the agent acted, and opens the run", async () => {
+      show([action()]);
+      await waitFor(() => expect(screen.getByTestId("agent-action-behalf")).toHaveTextContent("on behalf of You"));
+      expect(screen.getByRole("link", { name: "View run" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
+    });
+
+    it("says the clock for a run a timer started, and nothing when nothing says", async () => {
+      show([action({ onBehalfOf: { kind: "clock" } }), action({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f52", onBehalfOf: null, runId: null })]);
+      await waitFor(() => expect(screen.getAllByTestId("agent-action-behalf").map((cell) => cell.textContent)).toEqual(["on behalf of the clock"]));
+      expect(screen.getAllByRole("link", { name: "View run" })).toHaveLength(1);
+    });
+
+    it("filters by agent and by date through the server's query string, and keeps the Refused filter", async () => {
+      const user = userEvent.setup();
+      const calls = show([action()]);
+      await user.click(await screen.findByRole("combobox", { name: "Agent" }));
+      await user.click(await screen.findByRole("option", { name: "Producer" }));
+      await waitFor(() => expect(calls.some((c) => c.url.includes(`agentId=${ids.writer}`))).toBe(true));
+      await user.type(screen.getByLabelText("From"), "2026-10-20");
+      await waitFor(() => expect(calls.some((c) => c.url.includes(`from=${encodeURIComponent(new Date(2026, 9, 20).toISOString())}`))).toBe(true));
+      await user.type(screen.getByLabelText("To"), "2026-10-21");
+      await waitFor(() => expect(calls.some((c) => c.url.includes(`to=${encodeURIComponent(new Date(2026, 9, 22).toISOString())}`))).toBe(true));
+      await user.click(screen.getByRole("button", { name: "Refused" }));
+      await waitFor(() => expect(calls.some((c) => c.url.includes("result=refused") && c.url.includes(`agentId=${ids.writer}`))).toBe(true));
+    });
+
+    it("downloads a CSV with the sentence, the run and on whose behalf", async () => {
+      const user = userEvent.setup();
+      let saved: Blob | null = null;
+      const create = jest.fn((blob: Blob) => {
+        saved = blob;
+        return "blob:agent-actions";
+      });
+      Object.assign(URL, { createObjectURL: create, revokeObjectURL: jest.fn() });
+      const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      show([action(), action({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f52", action: "POST /agents/me/tasks/{id}/block", status: 400, result: "validation_failed", onBehalfOf: { kind: "clock" } })]);
+      await waitFor(() => expect(screen.getAllByTestId("agent-action-sentence")).toHaveLength(2));
+      await user.click(screen.getByRole("button", { name: /Download CSV/ }));
+      await waitFor(() => expect(click).toHaveBeenCalled());
+      const text = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(saved as unknown as Blob);
+      });
+      const lines = text.split("\n");
+      expect(lines[0]).toBe('"When","Agent","What happened","Result","On behalf of","Task","Run"');
+      expect(lines[1]).toBe(`"2026-10-22T00:00:00.000Z","Producer","Producer reassigned MYORGA-79","Allowed","You","MYORGA-79","${ids.run1}"`);
+      expect(lines[2]).toContain('"Producer tried to block MYORGA-79. Refused: the request was not valid.","Refused","the clock"');
+      click.mockRestore();
     });
   });
 });

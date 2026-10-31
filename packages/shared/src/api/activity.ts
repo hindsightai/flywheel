@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ActivityFeedItem } from "./overview";
+import { Actor } from "./actors";
 import { Run } from "./runtime";
 
 /** The company Activity hub: recent runs, today's run and cost counts, and the activity feed. Costs beyond the two numbers are P3. */
@@ -20,6 +21,20 @@ export type ActivityHub = z.infer<typeof ActivityHub>;
  * trying something it is not allowed to do is the most interesting thing in this log, and it should read as
  * such without anybody interpreting a 403.
  */
+/**
+ * On whose behalf the run acted: the origin of the run's task (a person, a routine or a catalog entry).
+ * A run with no task that a timer or a schedule started acted for the clock. Null when nothing says.
+ */
+export const AgentActionOnBehalfOf = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("person"), by: Actor }),
+    z.object({ kind: z.literal("routine"), routine: z.object({ id: Id, name: z.string() }) }),
+    z.object({ kind: z.literal("entry"), solution: z.object({ key: z.string(), name: z.string() }) }),
+    z.object({ kind: z.literal("clock") }),
+  ])
+  .meta({ id: "AgentActionOnBehalfOf" });
+export type AgentActionOnBehalfOf = z.infer<typeof AgentActionOnBehalfOf>;
+
 export const AgentAction = z
   .object({
     id: Id,
@@ -31,6 +46,7 @@ export const AgentAction = z
     runId: Id.nullable(),
     taskId: Id.nullable(),
     taskIdentifier: z.string().nullable(),
+    onBehalfOf: AgentActionOnBehalfOf.nullable().default(null),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "AgentAction" });
@@ -42,6 +58,16 @@ export type AgentActionList = z.infer<typeof AgentActionList>;
 export const AGENT_ACTION_RESULTS = ["all", "allowed", "refused"] as const;
 export const AgentActionResultFilter = z.enum(AGENT_ACTION_RESULTS);
 export type AgentActionResultFilter = z.infer<typeof AgentActionResultFilter>;
+
+/** The filters the agent actions read takes. `from` is inclusive and `to` is exclusive. */
+export const AgentActionQuery = z.object({
+  result: AgentActionResultFilter.default("all"),
+  agentId: Id.optional(),
+  taskId: Id.optional(),
+  from: z.iso.datetime().optional(),
+  to: z.iso.datetime().optional(),
+});
+export type AgentActionQuery = z.infer<typeof AgentActionQuery>;
 
 export const TIMELINE_KINDS = ["task", "run", "approval", "agent", "decision", "note"] as const;
 export const TimelineKind = z.enum(TIMELINE_KINDS);

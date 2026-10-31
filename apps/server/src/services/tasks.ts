@@ -46,6 +46,7 @@ import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
+import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import type { MemoryService } from "./memory";
@@ -89,8 +90,6 @@ export interface ChannelPublishSeam {
 
 const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
 
-/** The origin walk follows at most this many runs back. A longer chain answers no origin. */
-const MAX_ORIGIN_STEPS = 5;
 const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 
 interface ActivityEvent {
@@ -356,31 +355,6 @@ export function createTaskService(deps: TaskServiceDeps) {
    * transaction, so the detail is a single snapshot: a concurrent re-parent or relation change
    * cannot show up in one part of the response and not another.
    */
-  /**
-   * Who asked for the task. The walk follows `createdByRunId` to the task that run worked on, and repeats.
-   * It stops at a person, a routine or a catalog entry. It answers null for an agent that worked on no task.
-   */
-  async function originOf(tx: Executor, companyId: string, row: repo.TaskRow, fromSolution: { key: string; name: string } | null): Promise<TaskOrigin | null> {
-    const via: Actor[] = [];
-    let current: repo.TaskRow | null = row;
-    for (let steps = 0; current && steps <= MAX_ORIGIN_STEPS; steps++) {
-      if (current.routineRunId) {
-        const routine = await repo.findRoutineOfRun(tx, companyId, current.routineRunId);
-        return routine ? { kind: "routine", routine, run: current.routineRunId, via } : null;
-      }
-      if (current.createdByKind === "user" && current.createdById) return { kind: "person", by: { kind: "user", id: current.createdById }, via, run: row.createdByRunId };
-      if (current.createdByKind === "system") {
-        const solution = current.id === row.id ? fromSolution : await solutionOfTask(tx, companyId, current.id);
-        return solution ? { kind: "entry", solution, via } : null;
-      }
-      if (current.createdByKind !== "agent" || !current.createdById || !current.createdByRunId) return null;
-      via.unshift({ kind: "agent", id: current.createdById });
-      const taskId = await repo.findTaskOfRun(tx, companyId, current.createdByRunId);
-      current = taskId ? await repo.findTask(tx, companyId, taskId) : null;
-    }
-    return null;
-  }
-
   async function detail(companyId: string, find: (tx: Executor) => Promise<repo.TaskRow | null>, missing: Record<string, unknown>): Promise<TaskDetail> {
     return db.transaction(
       async (tx) => {

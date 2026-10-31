@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ActivityHub, AgentActionList, AgentActionResultFilter, CompanyNote, Timeline, TimelineEntry } from "@hindsight-os/shared";
+import { ActivityHub, AgentActionList, AgentActionQuery, CompanyNote, Timeline, TimelineEntry } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ActivityService } from "../services/activity";
@@ -26,7 +26,7 @@ const auditRoute = createRoute({
   summary: "What agents did, newest first; result=refused is the interesting one",
   request: {
     params: CompanyIdParam,
-    query: z.object({ result: AgentActionResultFilter.default("all"), limit: z.coerce.number().int().min(1).max(200).default(50), cursor: z.string().optional() }),
+    query: AgentActionQuery.extend({ limit: z.coerce.number().int().min(1).max(200).default(50), cursor: z.string().optional() }),
   },
   responses: { 200: json("Actions", AgentActionList), 404: notFound },
 });
@@ -73,8 +73,8 @@ export function activityRoutes(deps: { activity: ActivityService; audit: AuditSe
 
   app.openapi(auditRoute, async (c) => {
     const { companyId } = c.req.valid("param");
-    const { result, limit, cursor } = c.req.valid("query");
-    return c.json(await deps.audit.agentActions(companyId, { result, limit, ...(cursor ? { cursor } : {}) }), 200);
+    const { cursor, ...filters } = c.req.valid("query");
+    return c.json(await deps.audit.agentActions(companyId, { ...filters, ...(cursor ? { cursor } : {}) }), 200);
   });
 
   /**

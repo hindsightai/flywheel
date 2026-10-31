@@ -119,7 +119,7 @@ export const queryKeys = {
   foldersRoot: (companyId: string) => ["company", companyId, "folders"] as const,
   folders: (companyId: string, kind: string) => ["company", companyId, "folders", kind] as const,
   // P6b W5: the audit hub.
-  agentActions: (companyId: string, result: string) => ["company", companyId, "agent-actions", result] as const,
+  agentActions: (companyId: string, filters: object) => ["company", companyId, "agent-actions", filters] as const,
   timeline: (companyId: string) => ["company", companyId, "timeline"] as const,
   // P6b W6: the gallery. The filters are in the key, so a filter change is a different query.
   artifactsRoot: (companyId: string) => ["company", companyId, "artifacts"] as const,

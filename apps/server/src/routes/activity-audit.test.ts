@@ -77,6 +77,32 @@ describe("what agents did", () => {
     for (const line of csv.split("\n").slice(1)) expect(line.startsWith('"')).toBe(true);
   });
 
+  it("filters by agent, task, result and time", async () => {
+    const other = (await hireAgent(ctx, companyId, { role: "engineer", name: "Ola" })) as { id: string; apiKey: { token: string } };
+    const task = (await createTask(ctx, companyId, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const onTask = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
+    const before = new Date().toISOString();
+    await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Free" }, inRun);
+    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "waiting" }, onTask);
+    await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Other" }, boundAgent(other.apiKey.token, (await startRun(ctx, companyId, other.id, null)).id));
+    const list = async (query: string) => (await (await ctx.request("GET", `${base()}/audit/agent-actions?${query}`)).json()).items as { agentId: string; taskId: string | null; result: string }[];
+    expect((await list(`agentId=${agent.id}`)).map((item) => item.agentId)).toEqual([agent.id, agent.id]);
+    expect((await list(`taskId=${task.id}`)).map((item) => item.taskId)).toEqual([task.id]);
+    expect(await list(`agentId=${other.id}&result=refused`)).toEqual([]);
+    expect(await list(`to=${encodeURIComponent(before)}`)).toEqual([]);
+    expect(await list(`from=${encodeURIComponent(before)}`)).toHaveLength(3);
+    expect((await ctx.request("GET", `${base()}/audit/agent-actions?from=yesterday`)).status).toBe(400);
+  });
+
+  it("says on whose behalf the run acted: the person who asked for its task, or the clock", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Sub" }, boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id));
+    await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Daily" }, boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, null, "timer")).id));
+    await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "By hand" }, inRun);
+    const items = (await (await ctx.request("GET", `${base()}/audit/agent-actions`)).json()).items as { onBehalfOf: unknown }[];
+    expect(items.map((item) => item.onBehalfOf)).toEqual([null, { kind: "clock" }, { kind: "person", by: { kind: "user", id: ctx.operator.id } }]);
+  });
+
 
 });
 

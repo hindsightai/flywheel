@@ -99,14 +99,4 @@ describe("the agent actions tab", () => {
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("result=refused"), expect.anything()));
     expect(screen.getByRole("button", { name: "Refused" })).toHaveAttribute("aria-pressed", "true");
   });
-
-  /** A plain download link: the page never holds ten thousand rows twice. */
-  it("offers the CSV as a download rather than fetching it", async () => {
-    mockFetch(routes());
-    renderWithProviders(<AgentActionsTab />, { company: company() });
-    const link = await screen.findByRole("link", { name: /Download CSV/ });
-    expect(link).toHaveAttribute("download");
-    expect(link).toHaveAttribute("href", `/api/v1/companies/${ids.company}/audit/agent-actions.csv`);
-    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining(".csv"), expect.anything());
-  });
 });

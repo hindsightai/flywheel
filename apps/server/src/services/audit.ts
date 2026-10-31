@@ -1,8 +1,20 @@
-import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { agentActionAudit, agents, approvals, companyNotes, newId, runs, taskActivity, tasks, users, type Database } from "@hindsight-os/db";
-import type { AgentAction, AgentActionResultFilter, TimelineEntry } from "@hindsight-os/shared";
+import type { AgentAction, AgentActionOnBehalfOf, AgentActionResultFilter, TimelineEntry, WakeReason } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
+import { originOfTask } from "./task-origin";
+
+/** A run with no task that one of these started acted for the clock. */
+const CLOCK_WAKES: readonly WakeReason[] = ["timer", "scheduled"];
+
+export interface AgentActionFilters {
+  result: AgentActionResultFilter;
+  agentId?: string | undefined;
+  taskId?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+}
 
 export interface AuditServiceDeps {
   db: Database;
@@ -41,23 +53,45 @@ export function createAuditService(deps: AuditServiceDeps) {
      * The refusals filter is the reason this endpoint is interesting: an agent repeatedly trying something
      * it is not allowed to do is the signal, and a log where it sits among ten thousand successes hides it.
      */
-    async agentActions(companyId: string, options: { result: AgentActionResultFilter; limit: number; cursor?: string | undefined }): Promise<{ items: AgentAction[]; nextCursor: string | null }> {
+    async agentActions(companyId: string, options: AgentActionFilters & { limit: number; cursor?: string | undefined }): Promise<{ items: AgentAction[]; nextCursor: string | null }> {
       await requireCompany(companyId);
       const conditions = [eq(agentActionAudit.companyId, companyId)];
       if (options.result === "allowed") conditions.push(eq(agentActionAudit.result, "allowed"));
       if (options.result === "refused") conditions.push(ne(agentActionAudit.result, "allowed"));
       if (options.cursor) conditions.push(lt(agentActionAudit.createdAt, new Date(options.cursor)));
+      if (options.agentId) conditions.push(eq(agentActionAudit.agentId, options.agentId));
+      if (options.taskId) conditions.push(eq(agentActionAudit.taskId, options.taskId));
+      if (options.from) conditions.push(gte(agentActionAudit.createdAt, new Date(options.from)));
+      if (options.to) conditions.push(lt(agentActionAudit.createdAt, new Date(options.to)));
       const rows = await db
-        .select({ audit: agentActionAudit, agentName: agents.name, taskIdentifier: tasks.identifier })
+        .select({ audit: agentActionAudit, agentName: agents.name, taskIdentifier: tasks.identifier, runTaskId: runs.taskId, wake: runs.invocationSource })
         .from(agentActionAudit)
         .innerJoin(agents, eq(agents.id, agentActionAudit.agentId))
         .leftJoin(tasks, eq(tasks.id, agentActionAudit.taskId))
+        .leftJoin(runs, eq(runs.id, agentActionAudit.runId))
         .where(and(...conditions))
         .orderBy(desc(agentActionAudit.createdAt))
         .limit(options.limit + 1);
       const page = rows.slice(0, options.limit);
+      // One origin walk per task on the page, not per row: a run writes many rows on the same task.
+      const origins = new Map<string, Promise<AgentActionOnBehalfOf | null>>();
+      const onBehalfOf = (taskId: string | null, wake: WakeReason | null): Promise<AgentActionOnBehalfOf | null> => {
+        if (!taskId) return Promise.resolve(wake && CLOCK_WAKES.includes(wake) ? { kind: "clock" } : null);
+        let found = origins.get(taskId);
+        if (!found) {
+          found = originOfTask(db, companyId, taskId).then((origin) => {
+            if (!origin) return null;
+            if (origin.kind === "person") return { kind: "person", by: origin.by };
+            if (origin.kind === "routine") return { kind: "routine", routine: origin.routine };
+            return { kind: "entry", solution: origin.solution };
+          });
+          origins.set(taskId, found);
+        }
+        return found;
+      };
+      const behalf = await Promise.all(page.map(({ audit, runTaskId, wake }) => onBehalfOf(audit.taskId ?? runTaskId, wake)));
       return {
-        items: page.map(({ audit, agentName, taskIdentifier }) => ({
+        items: page.map(({ audit, agentName, taskIdentifier }, index) => ({
           id: audit.id,
           agentId: audit.agentId,
           agentName,
@@ -67,6 +101,7 @@ export function createAuditService(deps: AuditServiceDeps) {
           runId: audit.runId,
           taskId: audit.taskId,
           taskIdentifier,
+          onBehalfOf: behalf[index] ?? null,
           createdAt: audit.createdAt.toISOString(),
         })),
         nextCursor: rows.length > options.limit ? (page[page.length - 1]?.audit.createdAt.toISOString() ?? null) : null,
