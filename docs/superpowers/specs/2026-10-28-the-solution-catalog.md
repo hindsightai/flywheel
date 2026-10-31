@@ -1,32 +1,33 @@
 # The solution catalog
 
-Written 28 October 2026.
+Written 28 October 2026. Brought in line with `2026-10-31-data-strategy.md` on 31 October 2026.
 
 A person picks one entry from this catalog and a team starts running. This file says what an entry
 has to contain for that to work, and fills the first entry in with real values.
 
-The first entry is the YouTube channel the Boss runs today. Everything below was read from the live
-Media Network company on localhost:3100, not invented.
+The first entry is the YouTube channel Chris Latimer runs today. Everything below was read from the live
+Media Network organization in Paperclip, on localhost:3100. Nothing is invented.
 
-Read `2026-10-28-what-the-product-stores.md` first.
+Read `archive/specs/2026-10-28-what-the-product-stores.md` first.
 
 ---
 
 ## 1. The parts of a solution
 
-Thirteen. The first eight were already in `what-the-product-stores.md`. The last five come from
-reading what it actually takes to run the channel.
+Fourteen. Seven come from `what-the-product-stores.md`. MISSION and RULES replace its STOPS AT. The last
+five come from reading what it actually takes to run the channel.
 
 | Part | What it holds |
 | --- | --- |
 | IDENTITY | name, one sentence, who it is for |
 | TRACKS | the thing the function follows, with its fields |
-| PRODUCES | what leaves the company, with its fields. Zero or more |
+| PRODUCES | what leaves the organization, with its fields. Zero or more |
 | BEHAVES LIKE | the seven yes or no answers |
 | STEPS | the stages, their owners, and which step may follow which |
 | PROMISES | timing shape, and the work in progress cap |
 | REPORTS | the KPIs, and where each number comes from |
-| STOPS AT | the acts that wait for a person, and where each one starts |
+| MISSION | what the team is trying to achieve, and the strategy it starts with |
+| RULES | the person's limits, one sentence each. Empty means the standard guardrails |
 | **ROLES** | the agents to hire: model, job, instructions, skills, tools |
 | **SKILLS** | which skills to install, and which roles get each one |
 | **ROUTINES** | the recurring work: cron, owner, instruction |
@@ -69,7 +70,7 @@ Three things the real roster shows that a simpler model would miss.
 
 **A role can have a count above one, with the model varying per instance.** Editor 1 and Editor 2
 have byte-identical instructions except for their own name. One runs Opus, the other Sonnet. The
-Producer alternates videos between them and the Boss compares the output. So a role declares a count
+Producer alternates videos between them and the person compares the output. So a role declares a count
 and a per-instance model, and the solution says why.
 
 **Effort varies by role.** The Producer runs high, the Publisher runs low. A solution that gives
@@ -87,23 +88,31 @@ The live Producer file opens:
 > AI (@generatedgeniusai), which explains how things work (engineering, nature, and history), mostly
 > as Shorts, with long-form explainers.
 
-Everything specific to this company has to become a variable before it can be a catalog entry:
+A pick fills two variables, from the names the person gives at install:
 
-| Hole | This company's value |
+| Variable | This organization's value |
 | --- | --- |
 | `{{function_name}}` | Generated Genius AI |
 | `{{team_name}}` | Media Network |
-| `{{handle}}` | @generatedgeniusai |
-| `{{subject}}` | how things work: engineering, nature, history |
-| `{{format}}` | mostly Shorts, with long-form explainers |
-| `{{team_lead_title}}` | Network Director |
-| `{{goal}}` | YouTube monetization, then profit |
+
+A pick cannot fill anything else. Only the person can give the rest, after the pick:
+
+| Value | This organization's value | Setup question |
+| --- | --- | --- |
+| handle | @generatedgeniusai | Which channel, under which handle? |
+| subject, format | how things work: engineering, nature, history. Mostly Shorts, with long-form explainers | What is the channel about, and in what format? |
+| goal | YouTube monetization, then profit | What do you want the channel to reach? |
+| team lead title | Network Director | None yet. Task 2.1 of the plan adds one. |
+
+Each answer lands in the function's document "What the person told the team". The lead agent then writes the
+mission, and the mission names each answer. A charter points at the mission, for example "The mission names the
+channel's handle and subject." No charter holds a variable for these values.
 
 The file also carries a block the catalog must not: a section titled "This server (board,
 2026-10-17)" with ssh commands, a Hostinger server, and `/home/paperclip/` paths. That is an
-override a company adds, not part of a solution.
+override an organization adds. It is no part of a solution.
 
-So instructions come in two layers. The solution ships the template. The company adds overrides. The
+So instructions come in two layers. The solution ships the template. The organization adds overrides. The
 agent reads both, and the override wins where they disagree, which is what the live file already says
 in its own first line.
 
@@ -127,14 +136,14 @@ Eleven skills, installed per role. P4.1 wrote the six that were missing, so ever
 | script-craft | solution | yes | | yes | yes | |
 | visual-review | solution | yes | | yes | yes | |
 
-Seven live in the general catalog, at `packages/skills-catalog/skills/`. Every company gets those, and
+Seven live in the general catalog, at `packages/skills-catalog/skills/`. Every organization gets those, and
 every one of them teaches a method and names no trade.
 
 Four live with the solution, at
 `packages/skills-catalog/solutions/run-a-youtube-channel/skills/`. These four teach a trade and name
 it, which `CLAUDE.md` forbids in a general skill. They are read only when somebody picks this
 solution. `instantiate()` resolves a declared slug in the general catalog first and then here, and a
-slug neither holds stops the pick.
+slug neither holds fails the pick.
 
 `youtube-channel-playbook` carries four reference files: what the channel registry records, what a
 channel decides about its own style, how a video is packaged, and the stages one video moves through.
@@ -155,7 +164,7 @@ Eight, seven of them running. Cron plus timezone, which Hindsight already stores
 | --- | --- | --- | --- |
 | Daily shorts start | `15 8 * * *` | Producer | runs `plan-day`, posts the plan, starts today's videos at the cadence and the cap |
 | Daily report | `40 6 * * *` | Producer | reads Studio and the pipeline, posts the report |
-| Weekly direction | `40 14 * * 0` | Producer | scores the week, updates the direction document, plans next week 70% exploit 30% explore |
+| Weekly direction | `40 14 * * 0` | Producer | scores the week, updates the mission, plans next week 70% exploit 30% explore |
 | Topic backlog | `0 5 * * 1,3,5` | Researcher | writes the ranked topic list with demand evidence |
 | Channel scouting | `20 11 * * 1,4` | Researcher | records what is winning on six comparable channels |
 | Studio reading | `0 7,19 * * *` | Publisher | reads the lifetime numbers and records them |
@@ -164,19 +173,45 @@ Eight, seven of them running. Cron plus timezone, which Hindsight already stores
 
 All in `America/Chicago`.
 
-**No routine belongs to an Editor or the Reviewer.** Their work arrives as issues from the Producer.
-A solution declares routines only for the roles that start work, not for the roles that do it.
+**No routine belongs to an Editor or the Reviewer.** Their work arrives as tasks from the Producer.
+A solution declares routines only for the roles that start work.
 
 ---
 
-## 5. DOCUMENTS
+## 5. MISSION, RULES AND DOCUMENTS
 
-The function keeps four living documents. They are where the strategy and the record live, and they
-are why the channel improves instead of repeating itself.
+### 5.1 MISSION
+
+An entry declares `mission`, a template with four headings: "What we are trying to achieve", "Our strategy now",
+"What we are testing" and "What we learned". Install writes it as the function document with key `mission`. On the
+live channel, the `direction` document held this. It was 43,059 bytes.
+
+The agents rewrite the mission as they learn, with no approval. Each change is a revision with its reason. The
+person can restore an earlier revision.
+
+The Reviewer's instructions say the `direction` document **overrides the style skill wherever they
+disagree**. So the mission a function writes outranks the skill the catalog shipped. That is how a
+team's own way of working survives.
+
+### 5.2 RULES
+
+An entry declares `rules`, in place of `stopsAt`. Each rule is one sentence, in the words the person would use. It
+may name an act the server can hold, and a setting such as a sample size. An entry that declares no rules starts with the
+standard guardrails of `2026-10-31-data-strategy.md`, section 2.2.
+
+The YouTube entry declares one rule: "Hold every video for my approval before it goes out." It names the act of
+sending out a deliverable. The old stops "Change the strategy" and "Reply to a comment" are gone. The mission
+belongs to the agents. With no rule against it, an agent may reply to a comment.
+
+Only the person changes a rule. After setup, the lead agent proposes more rules, and the person accepts, changes or
+drops each one.
+
+### 5.3 DOCUMENTS
+
+The function keeps three more living documents. They hold the record.
 
 | Document | Who writes it | What it holds |
 | --- | --- | --- |
-| `direction` | Producer and the Boss only | next topics, tests, script direction, what we learned, channel upkeep. 43,059 bytes on the live channel |
 | `release-record` | Publisher only | one line per publish, and a `Skipped slots` list at the top with reasons |
 | `channel-changes` | Publisher only | one line per change to the channel page or a published video |
 | `targets` | team lead only | the registry: cadence, slot times, bank cap, status, budget |
@@ -184,21 +219,20 @@ are why the channel improves instead of repeating itself.
 A solution declares the documents, who may write each, and a starting template for each. It does not
 declare their contents, which the function writes as it runs.
 
-The Reviewer's instructions say the `direction` document **overrides the style skill wherever they
-disagree**. So the document a function writes outranks the skill the catalog shipped. That is how a
-team's own way of working survives.
-
 ---
 
 ## 6. STARTING WORK
 
 Day one. Three kinds.
 
-**Questions for the person.** Each becomes a work item owed to a person.
+**Questions for the person.** Each becomes a task with a request to answer. The answer lands in "What the person
+told the team", and the mission names it.
 
-- What should this channel be about? Blocks everything.
+- Which channel, under which handle? Blocks everything.
+- What is the channel about, and in what format?
+- What do you want the channel to reach?
 
-**Connections.** Each becomes a work item owed to a person.
+**Connections.** Each becomes a task with a request to answer.
 
 - YouTube, required, for upload, schedule and comments
 - YouTube Studio, required, for the three numbers
@@ -206,11 +240,14 @@ Day one. Three kinds.
 - a file store, required, to hold the finished video
 - verify a phone number on YouTube, which no agent can do
 
-**Work that starts with no answer.** This is the part I had wrong. The live company shows one:
-the Producer can read the company's existing connections before the tool question is asked, so the
-question offers what the company already pays for first. Nothing about that needs the person.
+**Work that starts with no answer.** This is the part I had wrong. The live organization shows one:
+the Producer can read the organization's existing connections before the tool question is asked, so the
+question offers what the organization already pays for first. Nothing about that needs the person.
 
 So a solution declares starting work in three buckets, and the third may be empty.
+
+When the last answer is in, the lead agent writes the first mission. It then opens a task that asks the person to
+accept, change or drop each rule it proposes.
 
 ---
 
@@ -222,7 +259,7 @@ SOLUTION   Run a YouTube channel
 IDENTITY
   name          Run a YouTube channel
   one line      Publishes short videos on a schedule and reports how they performed
-  variables     function_name, team_name, handle, subject, format, goal
+  variables     function_name, team_name
 
 TRACKS        short_video       title, duration_seconds, resolution, file, sha256, hook, slot
 PRODUCES      short_video       completed by: publish to YouTube
@@ -238,10 +275,13 @@ REPORTS       video views               YouTube Studio connector, daily 07:00
               average percent watched   YouTube Studio connector, daily 07:00
               engaged views             YouTube Studio connector, daily 07:00
 
-STOPS AT                           starts at        can loosen to
-  publish to YouTube               every video      a sample, then never
-  change the strategy              every change     never loosens
-  reply to a comment               never            -
+MISSION       What we are trying to achieve    grow views, for the channel the setup answers name
+              Our strategy now                 the strategy the entry ships
+              What we are testing              empty at install
+              What we learned                  empty at install
+
+RULES         Hold every video for my approval before it goes out
+                act: send out a deliverable
 
 ROLES         Producer    1  opus    high    11 skills
               Researcher  1  sonnet  medium   8 skills
@@ -254,45 +294,47 @@ SKILLS        8 shared, plus motion-design, script-craft, visual-review for the 
 
 ROUTINES      8, seven running. Producer 3, Researcher 2, Publisher 2, one paused
 
-DOCUMENTS     direction        Producer and the Boss
-              release-record   Publisher
+DOCUMENTS     release-record   Publisher
               channel-changes  Publisher
               targets          team lead
 
 STARTING WORK
-  ask         What should this channel be about?
+  ask         Which channel, under which handle?
+              What is the channel about, and in what format?
+              What do you want the channel to reach?
   connect     YouTube, YouTube Studio, a video builder, a file store
   do          verify a phone number on YouTube
-  begin       read the company's existing connections, to answer the tool question better
+  begin       read the organization's existing connections, to answer the tool question better
 ```
 
 ---
 
-## 8. What is reusable, and what is this company's
+## 8. What is reusable, and what is this organization's
 
-A solution is the reusable half. Four things in the live setup are not, and have to be overrides a
-company supplies.
+A solution is the reusable half. Four things in the live setup are not. An organization supplies them.
 
 1. **The server block.** "This server (board, 2026-10-17)", with ssh tunnels, Hostinger, 2 CPUs,
    `/home/paperclip/` paths, and a line saying there is no vault on this machine.
-2. **The handle and the subject.** @generatedgeniusai, business history Shorts.
+2. **The handle and the subject.** @generatedgeniusai, business history Shorts. Setup questions ask for them,
+   and the mission names them.
 3. **The tool paths.** `~/business-tools`, `$VIDEO_ENGINE`, `plan-day`, `media-db`, `qc`. These are a
    separate repository cloned on the runner, and they are what the Editors actually drive.
 4. **Board decisions taken since launch.** "Schedule on approval (board, 2026-10-19)" overrides
-   several earlier lines in the same file.
+   several earlier lines in the same file. In Hotsauce a limit like this is a rule.
 
 Point 3 is the one to watch. The Editor instructions are mostly about a video engine that lives
 outside the product. A solution that ships those instructions without the tools produces an agent
-that cannot work. **A solution has to declare the tools a role needs, and the setup queue has to
-include getting them.**
+that cannot work. **A solution has to declare the tools a role needs, and setup has to include a task
+to get them.**
 
 ---
 
 ## 9. What is not decided
 
-1. **How does a solution ship instructions?** A template with named holes is the obvious answer.
-   Whether the holes are filled at pick time, or read at run time, is open.
-2. **Where do company overrides live?** The live file has them pasted into the bottom of the agent
+1. ~~**How does a solution ship instructions?**~~ Decided. A template with two holes, `function_name` and
+   `team_name`, which the pick fills. Every other value comes from a setup question, and the mission names it.
+   See section 2.1. Part 2 of `plans/2026-10-31-teams-that-learn.md` builds it, and closes decision D1.
+2. **Where do organization overrides live?** The live file has them pasted into the bottom of the agent
    instructions. A separate document the agent also reads would survive a solution update.
 3. **How does a solution update reach a running function?** The channel has been running 11 days and
    its instructions already carry three dated board overrides. A solution that changes later has to
