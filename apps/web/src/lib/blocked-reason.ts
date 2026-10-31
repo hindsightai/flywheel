@@ -18,9 +18,14 @@ export function renderBlockedSentence(reason: BlockedReason): string {
    * its daily limit of $." — the placeholder had no value and no fallback word, so the sentence kept the currency
    * sign and lost the number. A sentence that needs a value the row does not carry is told the plainer way.
    */
-  const missing = (template: string) => [...template.matchAll(/\{(\w+)\}/g)].some(([, key]) => reason.params[key!] === undefined && catalog.blockedFallback[key!] === undefined);
+  const missing = (template: string) => [...template.matchAll(/\{(\w+)[,}]/g)].some(([, key]) => reason.params[key!] === undefined && catalog.blockedFallback[key!] === undefined);
   const template = missing(catalog.blocked[reason.code] ?? "") && catalog.blockedWithout[reason.code] ? catalog.blockedWithout[reason.code]! : (catalog.blocked[reason.code] ?? reason.code);
-  const filled = template.replace(/\{(\w+)\}/g, (_match, key: string) => {
+  // A count picks its noun: "1 subtask", "2 subtasks". The form is `{count, plural, one {…} other {…}}`, and `#` is the number.
+  const counted = template.replace(/\{(\w+), plural, one \{([^}]*)\} other \{([^}]*)\}\}/g, (_match, key: string, one: string, other: string) => {
+    const value = Number(reason.params[key]);
+    return (value === 1 ? one : other).replace("#", String(reason.params[key] ?? ""));
+  });
+  const filled = counted.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = reason.params[key];
     if (value === undefined) return catalog.blockedFallback[key] ?? "";
     // The time of a scheduled retry reaches the params as an instant; a sentence names a clock time, the way a run's own line does.

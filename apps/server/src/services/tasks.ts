@@ -389,6 +389,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         const parent = row.parentTaskId ? await repo.findTask(tx, companyId, row.parentTaskId) : null;
         const children = await repo.listChildren(tx, companyId, row.id);
         const relationRows = await relations.listRelationsForTask(tx, companyId, row.id);
+        const childBlockers = await relations.listOpenBlockersForTasks(tx, companyId, children.map((child) => child.id));
         const checkout = await findCheckout(tx, row.id);
         // Only a task that is actually waiting has a chain worth drawing; everything else would walk for nothing.
         // The reason is the gate, not the status: a stall is recorded before the status moves, and a task can
@@ -399,7 +400,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         return {
           ...repo.toTask(row),
           parent: parent ? repo.toTaskSummary(parent) : null,
-          children: children.map(repo.toTaskSummary),
+          children: children.map((child) => ({ ...repo.toTaskSummary(child), waitsFor: childBlockers.filter((pair) => pair.taskId === child.id).map((pair) => pair.blockerId) })),
           relations: relationRows.map(relations.toTaskRelation),
           blockingChain: chain.map((step) => ({
             id: step.id,

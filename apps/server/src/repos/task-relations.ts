@@ -1,4 +1,4 @@
-import { and, asc, eq, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRelation } from "@hindsight-os/shared";
 import type { TaskRow } from "./tasks";
@@ -52,6 +52,17 @@ export async function listOpenBlockersForTask(db: Executor, companyId: string, t
     .from(taskRelations)
     .innerJoin(tasks, eq(tasks.id, taskRelations.taskId))
     .where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.kind, "blocks"), eq(taskRelations.relatedTaskId, taskId), notInArray(tasks.status, ["done", "cancelled"])))
+    .orderBy(asc(tasks.id));
+}
+
+/** For each of the tasks, the open tasks that block it: pairs of the waiting task and its blocker. */
+export async function listOpenBlockersForTasks(db: Executor, companyId: string, taskIds: string[]): Promise<{ taskId: string; blockerId: string }[]> {
+  if (taskIds.length === 0) return [];
+  return db
+    .select({ taskId: taskRelations.relatedTaskId, blockerId: tasks.id })
+    .from(taskRelations)
+    .innerJoin(tasks, eq(tasks.id, taskRelations.taskId))
+    .where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.kind, "blocks"), inArray(taskRelations.relatedTaskId, taskIds), notInArray(tasks.status, ["done", "cancelled"])))
     .orderBy(asc(tasks.id));
 }
 

@@ -439,7 +439,7 @@
     "agent_paused": "{agent} is paused. Resume the agent to continue.",
     "agent_error": "{agent} stopped after an error: {detail}. Clear the error to continue.",
     "task_locked": "{other} has this task checked out, so {agent} cannot start it. Reassign the task to {other} to let that work continue.",
-    "waiting_on_children": "Waiting for {count} subtasks to finish before {agent} continues.",
+    "waiting_on_children": "Waiting for {count, plural, one {# subtask} other {# subtasks}} to finish before {agent} continues.",
     "dependency": "Blocked by {blocker} until it is done.",
     "adapter_failed": "The last run could not start: {detail}. It retries at {retryAt}.",
     "run_incomplete": "{agent}'s last run stopped partway through and will not start again on its own: {detail}. Start it again, change its setup, or reassign the task.",
@@ -957,6 +957,14 @@
     "relationRemoved": "Relation removed",
     "subtasks": "Subtasks",
     "noSubtasks": "No subtasks",
+    "subtasksTab": {
+      "progress": "{done} of {total} done",
+      "progressLabel": "Subtasks done",
+      "next": "Next",
+      "open": "Open",
+      "done": "Done ({count})",
+      "doneList": "Done"
+    },
     "delete": "Delete task",
     "deleteHeading": "Delete {identifier}?",
     "deleteDescription": "Comments, activity, relations, and documents on this task are removed. This cannot be undone.",

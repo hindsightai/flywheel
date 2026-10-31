@@ -69,6 +69,10 @@ export const TaskSummary = z
   .meta({ id: "TaskSummary" });
 export type TaskSummary = z.infer<typeof TaskSummary>;
 
+/** A child on its parent's page. `waitsFor` lists the open tasks that block it, so the page can name the next one. */
+export const TaskChild = TaskSummary.extend({ waitsFor: z.array(Id) }).meta({ id: "TaskChild" });
+export type TaskChild = z.infer<typeof TaskChild>;
+
 /** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
 export const TaskCreate = z
   .object({
@@ -198,7 +202,7 @@ export const TaskDetail = z
   .object({
     ...taskShape,
     parent: TaskSummary.nullable(),
-    children: z.array(TaskSummary),
+    children: z.array(TaskChild),
     relations: z.array(TaskRelation),
     /**
      * The whole chain this task waits on, nearest first, not only the first hop.

@@ -597,6 +597,65 @@ describe("TaskPage", () => {
   });
 
   /** Recommendation 2: the rail says who asked for the task, and the thread opens the run that made it. */
+  describe("the Subtasks tab", () => {
+    const child = (n: number, overrides: Partial<TaskDetail["children"][number]> = {}): TaskDetail["children"][number] => ({
+      id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e${String(5000 + n).padStart(4, "0")}`,
+      identifier: `ACME-${n + 10}`,
+      title: `Step ${n}`,
+      status: "done",
+      priority: 0,
+      assignee: null,
+      blockedReason: null,
+      waitsFor: [],
+      ...overrides,
+    });
+    const children = (): TaskDetail["children"] => {
+      const done = Array.from({ length: 25 }, (_, i) => child(i + 1));
+      const waiting = child(26, { status: "todo", title: "Publish the battlecards to the sales channel", assignee: { kind: "agent", id: ids.writer } });
+      const next = child(27, { status: "todo", title: "Draft the battlecards", assignee: { kind: "agent", id: ids.writer } });
+      waiting.waitsFor = [next.id];
+      return [...done, waiting, next, child(28, { status: "in_progress", waitsFor: [next.id] }), child(29, { status: "blocked", waitsFor: [next.id] })];
+    };
+    const openTab = async () => {
+      const user = userEvent.setup();
+      mockFetch([{ path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } }, ...shared(), ...liveTask(taskDetail({ children: children() }))]);
+      open();
+      await user.click(await screen.findByRole("tab", { name: /Subtasks/ }));
+      return { user, panel: await screen.findByRole("tabpanel") };
+    };
+
+    it("shows 25 of 29 done and a bar", async () => {
+      const { panel } = await openTab();
+      expect(panel).toHaveTextContent("25 of 29 done");
+      expect(within(panel).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25");
+    });
+
+    it("names the first open child that waits for nothing as Next, with its assignee", async () => {
+      const { panel } = await openTab();
+      const next = within(panel).getByTestId("subtasks-next");
+      expect(next).toHaveTextContent("Next");
+      expect(next).toHaveTextContent("ACME-37");
+      expect(next).toHaveTextContent("Draft the battlecards");
+      await waitFor(() => expect(next).toHaveTextContent("Producer"));
+    });
+
+    it("shows status, full title on hover, assignee and identifier, and folds the done ones", async () => {
+      const { user, panel } = await openTab();
+      const openList = within(panel).getByRole("list", { name: "Open" });
+      const rows = within(openList).getAllByRole("listitem");
+      expect(rows).toHaveLength(4);
+      const first = row(rows, 0);
+      expect(within(first).getByText("Publish the battlecards to the sales channel")).toHaveAttribute("title", "Publish the battlecards to the sales channel");
+      expect(within(first).getByText("ACME-36")).toBeInTheDocument();
+      expect(within(first).getByLabelText("Todo")).toBeInTheDocument();
+      await waitFor(() => expect(first).toHaveTextContent("Producer"));
+      expect(row(rows, 2)).toHaveTextContent("Unassigned");
+      expect(within(panel).queryByText("Step 1")).toBeNull();
+      await user.click(within(panel).getByRole("button", { name: "Done (25)" }));
+      expect(within(panel).getByText("Step 1")).toBeInTheDocument();
+    });
+  });
+
   describe("where the task came from", () => {
     const rail = () => screen.findByRole("complementary", { name: "Properties" });
     const producer = (): MockRoute => ({ path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } });

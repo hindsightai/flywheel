@@ -17,6 +17,7 @@ import { ActorChip, useActorLabel, useAgentLabel } from "@/components/actor-chip
 import { ActorSelect } from "@/components/actor-select";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
 import { PRIORITY_KEYS } from "@/components/task-status-badge";
+import { SubtasksTab } from "@/components/tasks/subtasks-tab";
 import { RelationsSection } from "@/components/tasks/relations-section";
 import { TaskLabelsRow } from "@/components/tasks/task-labels-row";
 import { TaskMonitorRow } from "@/components/tasks/task-monitor";
@@ -228,17 +229,7 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
           {task.children.length === 0 ? (
             <span className="text-[13px] text-muted-foreground">{t("noSubtasks")}</span>
           ) : (
-            <ul className="flex flex-col gap-1">
-              {task.children.map((child) => (
-                <li key={child.id}>
-                  <Link href={`/c/${slug}/tasks/${child.identifier}`} className="flex h-8 items-center gap-2 rounded-md px-2 text-[13px] hover:bg-accent/60">
-                    <TaskStatusGlyph status={child.status} label={ts(child.status)} size="sm" />
-                    <span className="min-w-0 flex-1 truncate">{child.title}</span>
-                    <span className="font-mono text-[11px] text-muted-foreground">{child.identifier}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <SubtasksTab items={task.children} companyId={companyId} slug={slug} />
           )}
         </TabsContent>
       </Tabs>

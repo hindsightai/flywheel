@@ -128,6 +128,20 @@ describe("GET .../tasks/{id} and .../tasks/by-identifier/{identifier}", () => {
     expect(childDetail.children).toEqual([]);
   });
 
+  it("gives each child the open tasks it waits for", async () => {
+    const parent = await createTask(ctx, companyId, { title: "Parent" });
+    const first = await createTask(ctx, companyId, { title: "First", parentTaskId: parent.id });
+    const second = await createTask(ctx, companyId, { title: "Second", parentTaskId: parent.id });
+    const finished = await createTask(ctx, companyId, { title: "Finished", status: "done" });
+    await ctx.request("POST", `${base()}/${first.id}/relations`, { relatedTaskId: second.id, kind: "blocks" });
+    await ctx.request("POST", `${base()}/${finished.id}/relations`, { relatedTaskId: first.id, kind: "blocks" });
+    const detail = await (await ctx.request("GET", `${base()}/${parent.id}`)).json();
+    expect(detail.children.map((t: { identifier: string; waitsFor: string[] }) => [t.identifier, t.waitsFor])).toEqual([
+      [first.identifier, []],
+      [second.identifier, [first.id]],
+    ]);
+  });
+
   it("404s across companies and for unknown ids or identifiers, and 400s on a malformed id", async () => {
     const task = await createTask(ctx, companyId, { title: "t" });
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
