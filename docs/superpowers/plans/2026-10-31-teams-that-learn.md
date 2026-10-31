@@ -202,19 +202,19 @@ A rule with no act kind is in the prompt only. So is any act in the browser. Rev
 
 **Files:** `packages/shared/src/api/solutions.ts`, every file in `packages/shared/src/solutions/`, `apps/server/src/services/solutions.ts`, tests `packages/shared/src/solutions/the-twelve.test.ts`, `apps/server/src/routes/solutions.test.ts`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Every entry has `rules`, and no entry has `stopsAt`.
   - Installing an entry writes its rules as `active`, source `entry`.
   - Every install also writes the six guardrails, source `guardrail`, for that business function. An entry with no
     rules gets the guardrails only.
-- [ ] **Step 2:** Replace `SolutionStop` with `SolutionRule { text, act?, setting? }`. Move each `stopsAt` line to a
+- [x] **Step 2:** Replace `SolutionStop` with `SolutionRule { text, act?, setting? }`. Move each `stopsAt` line to a
   rule:
   - `publish` at `every_one` becomes "Hold every <deliverable> for my approval before it goes out", act
     `send_out_deliverable`.
   - A stop that starts at `a_sample` keeps its act, with `setting.sampleOneIn` from the stop.
   - A stop that starts at `never` is dropped. With no rule, an agent may act.
   - The YouTube stop "Change the strategy" is dropped. The mission belongs to the agents (data strategy, decision 2).
-- [ ] **Step 3:** In `instantiateWithin`, write the rules in place of `stopsOf`. Run both tests. Expect PASS. Commit
+- [x] **Step 3:** In `instantiateWithin`, write the rules in place of `stopsOf`. Run both tests. Expect PASS. Commit
   `feat(catalog): an entry declares rules`.
 
 ### Task 1.4: The server holds a deliverable at its rule
