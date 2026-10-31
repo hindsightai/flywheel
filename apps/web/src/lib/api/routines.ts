@@ -7,6 +7,7 @@ import {
   Routine,
   RoutineFireResult,
   RoutineList,
+  RoutineNextFires,
   RoutineRevisionList,
   RoutineRunList,
   RoutineTrigger,
@@ -58,6 +59,15 @@ export function useRoutineRevisions(companyId: string, routineId: string, enable
   return useQuery({
     queryKey: queryKeys.routineRevisions(companyId, routineId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/routines/${routineId}/revisions`, { schema: RoutineRevisionList, signal }),
+    enabled,
+  });
+}
+
+/** Task 8.2: the next five fires, and what the routine's policy does with each. */
+export function useRoutineNextFires(companyId: string, routineId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.routineNextFires(companyId, routineId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/routines/${routineId}/next-fires`, { schema: RoutineNextFires, signal }),
     enabled,
   });
 }

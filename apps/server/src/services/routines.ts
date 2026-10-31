@@ -4,6 +4,8 @@ import type {
   Actor,
   Routine,
   RoutineCreate,
+  RoutineFireOutcome,
+  RoutineNextFires,
   RoutineOnOverlap,
   RoutinePatch,
   RoutineRevision,
@@ -21,7 +23,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
-import { ScheduleError, describeSchedule, nextDueAt, validateSchedule } from "./routine-schedule";
+import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule } from "./routine-schedule";
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
 
 export interface RoutineServiceDeps {
@@ -619,6 +621,35 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         await writeRevision(tx, companyId, updated, `Restored revision ${revisionNumber}`, actor);
       });
       return one(companyId, routineId);
+    },
+
+    /**
+     * Task 8.2: the next `n` fires of the routine's enabled clocks, and what its overlap policy does with each.
+     *
+     * The answer reads the open tasks now. It assumes each fire that runs leaves its task open, so a fire after
+     * it reads "skipped if the last one is still open".
+     */
+    async nextFires(companyId: string, routineId: string, n = 5): Promise<RoutineNextFires> {
+      const row = await loadRow(companyId, routineId);
+      const clocks = await db.select().from(routineTriggers).where(and(eq(routineTriggers.routineId, routineId), eq(routineTriggers.enabled, true), eq(routineTriggers.kind, "schedule")));
+      const from = now();
+      const fires = clocks
+        .flatMap((trigger) => (trigger.schedule ? nextFires(trigger.schedule as RoutineSchedule, from, n).map((at) => ({ at, triggerId: trigger.id })) : []))
+        .sort((a, b) => a.at.getTime() - b.at.getTime())
+        .slice(0, n);
+      const open = await db
+        .select({ id: tasks.id })
+        .from(tasks)
+        .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+        .where(and(eq(routineRuns.routineId, routineId), inArray(tasks.status, ["todo", "in_progress", "in_review", "blocked"])))
+        .limit(2);
+      // How many open tasks the policy allows before it skips. `queue_all` has no limit.
+      const allowed = row.onOverlap === "skip" ? 1 : row.onOverlap === "queue_one" ? 2 : Number.POSITIVE_INFINITY;
+      const outcomeOf = (index: number): RoutineFireOutcome => {
+        if (!row.enabled) return "off";
+        return open.length + index < allowed ? "runs" : "skipped_if_open";
+      };
+      return { items: fires.map((fire, index) => ({ at: fire.at.toISOString(), triggerId: fire.triggerId, outcome: outcomeOf(index) })) };
     },
 
     // ---- triggers ----

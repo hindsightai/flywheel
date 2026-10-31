@@ -77,6 +77,18 @@ const run = (overrides: Partial<RoutineRun> = {}): RoutineRun => ({
 const routes = (current: Routine = routine(), extra: MockRoute[] = []): MockRoute[] => [
   ...extra,
   { path: `${base}/routines/${routineId}`, body: current },
+  {
+    path: `${base}/routines/${routineId}/next-fires`,
+    body: {
+      items: [
+        { at: "2026-10-31T13:15:00.000Z", triggerId, outcome: "runs" },
+        { at: "2026-11-01T14:15:00.000Z", triggerId, outcome: "skipped_if_open" },
+        { at: "2026-11-02T14:15:00.000Z", triggerId, outcome: "skipped_if_open" },
+        { at: "2026-11-03T14:15:00.000Z", triggerId, outcome: "skipped_if_open" },
+        { at: "2026-11-04T14:15:00.000Z", triggerId, outcome: "skipped_if_open" },
+      ],
+    },
+  },
   { path: `${base}/routines/${routineId}/runs`, body: { items: [run()] } },
   { path: `${base}/routines/${routineId}/revisions`, body: { items: [{ revisionNumber: 2, definition: {}, summary: "Moved it", author: null, createdAt: "2026-10-22T01:00:00.000Z" }, { revisionNumber: 1, definition: {}, summary: "Created", author: null, createdAt: "2026-10-22T00:00:00.000Z" }] } },
   { method: "PATCH" as const, path: `${base}/routines/${routineId}`, status: 200, body: current },
@@ -89,11 +101,50 @@ const routes = (current: Routine = routine(), extra: MockRoute[] = []): MockRout
 ];
 
 describe("one routine", () => {
-  it("shows the four sections its URL names", async () => {
+  it("shows the five sections its URL names", async () => {
     mockFetch(routes());
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Morning standup" })).toBeInTheDocument();
-    for (const name of ["Overview", "Triggers", "Runs", "History"]) expect(screen.getByRole("link", { name })).toBeInTheDocument();
+    for (const name of ["Overview", "Triggers", "Delivery", "Runs", "History"]) expect(screen.getByRole("link", { name })).toBeInTheDocument();
+  });
+
+  it("lists the next five fires on the Delivery tab, each with what the policy does", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="delivery" />, { company: company() });
+    const list = await screen.findByTestId("next-fires");
+    const items = await within(list).findAllByRole("listitem");
+    expect(items).toHaveLength(5);
+    expect(items[0]).toHaveTextContent("Oct 31, 2026, 1:15 PM");
+    expect(items[0]).toHaveTextContent("Runs");
+    expect(items[1]).toHaveTextContent("Would be skipped if the last one is still open");
+  });
+
+  it("sets what the routine does while its last task is open", async () => {
+    const calls = mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="delivery" />, { company: company() });
+    await userEvent.selectOptions(await screen.findByLabelText("While the last task is still open"), "queue_one");
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ onOverlap: "queue_one" }));
+  });
+
+  it("sets what the routine does with the times it missed", async () => {
+    const calls = mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="delivery" />, { company: company() });
+    await userEvent.selectOptions(await screen.findByLabelText("Times it missed while it was off"), "catch_up");
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ onMissed: "catch_up" }));
+  });
+
+  it("says a routine with no function never skips for a quiet day", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RoutinePage routineId={routineId} section="delivery" />, { company: company() });
+    expect(await screen.findByText("This routine belongs to no function, so it never skips for this.")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Skip when no task of its function changed since the last run" })).toBeDisabled();
+  });
+
+  it("turns on the quiet-day skip for a routine of a function", async () => {
+    const calls = mockFetch(routes(routine({ businessFunctionId: ids.task1 })));
+    renderWithProviders(<RoutinePage routineId={routineId} section="delivery" />, { company: company() });
+    await userEvent.click(await screen.findByRole("switch", { name: "Skip when no task of its function changed since the last run" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ skipWhenQuiet: true }));
   });
 
   /** The page showed a time in the past as "Scheduled". A routine that missed its time says so. */

@@ -198,6 +198,21 @@ export const RoutinePatch = z
   .meta({ id: "RoutinePatch" });
 export type RoutinePatch = z.infer<typeof RoutinePatch>;
 
+/**
+ * Task 8.2: what one coming fire does under the routine's policy.
+ *
+ * `runs` makes a task. `skipped_if_open` makes one only if the task before it is closed by then. `off` makes none
+ * while the routine is off.
+ */
+export const RoutineFireOutcome = z.enum(["runs", "skipped_if_open", "off"]).meta({ id: "RoutineFireOutcome" });
+export type RoutineFireOutcome = z.infer<typeof RoutineFireOutcome>;
+
+/** The next fires of every enabled clock on a routine, soonest first. */
+export const RoutineNextFires = z
+  .object({ items: z.array(z.object({ at: z.iso.datetime(), triggerId: Id, outcome: RoutineFireOutcome })) })
+  .meta({ id: "RoutineNextFires" });
+export type RoutineNextFires = z.infer<typeof RoutineNextFires>;
+
 /** Every version of the definition, so a change can be undone. */
 export const RoutineRevision = z
   .object({ revisionNumber: z.number().int().positive(), definition: z.record(z.string(), z.unknown()), summary: z.string().nullable(), author: Actor.nullable(), createdAt: z.iso.datetime() })

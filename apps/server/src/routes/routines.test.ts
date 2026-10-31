@@ -404,6 +404,39 @@ describe("the clock", () => {
  *
  * Five properties, one test each, and each one verified by removing the line that implements it.
  */
+describe("the next fires", () => {
+  const chicago = { kind: "schedule" as const, schedule: { kind: "cron" as const, expression: "15 8 * * *", timeZone: "America/Chicago" } };
+  type Preview = { items: { at: string; triggerId: string; outcome: string }[] };
+
+  it("lists the next five, each with what the policy does", async () => {
+    const routine = await make({ trigger: chicago });
+    const preview = await json<Preview>("GET", `/routines/${routine.id}/next-fires`);
+    expect(preview.items).toHaveLength(5);
+    expect(preview.items.every((item) => item.triggerId === routine.triggers[0]?.id)).toBe(true);
+    // Nothing is open, so the first one runs. Each one after it is skipped if the one before is still open.
+    expect(preview.items.map((item) => item.outcome)).toEqual(["runs", "skipped_if_open", "skipped_if_open", "skipped_if_open", "skipped_if_open"]);
+  });
+
+  it("says the first is skipped while a task it made is open", async () => {
+    const routine = await make({ trigger: chicago });
+    await json<unknown>("POST", `/routines/${routine.id}/run`);
+    const preview = await json<Preview>("GET", `/routines/${routine.id}/next-fires`);
+    expect(preview.items[0]?.outcome).toBe("skipped_if_open");
+  });
+
+  it("says every one runs with queue_all", async () => {
+    const routine = await make({ trigger: chicago, onOverlap: "queue_all" });
+    const preview = await json<Preview>("GET", `/routines/${routine.id}/next-fires`);
+    expect(preview.items.map((item) => item.outcome)).toEqual(["runs", "runs", "runs", "runs", "runs"]);
+  });
+
+  it("says every one is skipped while the routine is off", async () => {
+    const routine = await make({ trigger: chicago, enabled: false });
+    const preview = await json<Preview>("GET", `/routines/${routine.id}/next-fires`);
+    expect(preview.items.map((item) => item.outcome)).toEqual(["off", "off", "off", "off", "off"]);
+  });
+});
+
 describe("the public trigger", () => {
   const publicTrigger = () => ({ kind: "public" as const, schedule: null });
   const fire = (publicId: string, init: RequestInit = {}) => ctx.app.request(`/api/v1/routine-triggers/public/${publicId}/fire`, { method: "POST", ...init });

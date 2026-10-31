@@ -6,7 +6,7 @@ import { pageTitle } from "@/lib/page-title";
 
 type Params = Promise<{ locale: string; slug: string; id: string; section: string }>;
 
-const SECTIONS = ["overview", "triggers", "runs", "history"] as const;
+const SECTIONS = ["overview", "triggers", "delivery", "runs", "history"] as const;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { locale } = await params;

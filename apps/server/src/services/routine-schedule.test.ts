@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ScheduleError, describeSchedule, instantOf, localParts, nextCronTime, nextDueAt, parseCron, validateSchedule } from "./routine-schedule";
+import { ScheduleError, describeSchedule, instantOf, localParts, nextCronTime, nextDueAt, nextFires, parseCron, validateSchedule } from "./routine-schedule";
 
 const at = (iso: string) => new Date(iso);
 const next = (expression: string, from: string, timeZone = "UTC") => nextCronTime(parseCron(expression), at(from), timeZone)?.toISOString() ?? null;
@@ -214,5 +214,28 @@ describe("describeSchedule: a cron cadence in words", () => {
     expect(describeSchedule({ kind: "interval", everyMinutes: 60 })).toBe("Every hour");
     expect(describeSchedule({ kind: "interval", everyMinutes: 1440 })).toBe("Every day");
     expect(describeSchedule({ kind: "interval", everyMinutes: 10080 })).toBe("Every 7 days");
+  });
+});
+
+describe("the next fires of a schedule", () => {
+  /** Chicago leaves daylight saving on 2026-11-01. 08:15 is 13:15 UTC before it and 14:15 UTC after it. */
+  it("answers the next five 08:15s in Chicago across a daylight-saving change", () => {
+    const fires = nextFires({ kind: "cron", expression: "15 8 * * *", timeZone: "America/Chicago" }, at("2026-10-30T00:00:00.000Z"), 5);
+    expect(fires.map((fire) => fire.toISOString())).toEqual([
+      "2026-10-30T13:15:00.000Z",
+      "2026-10-31T13:15:00.000Z",
+      "2026-11-01T14:15:00.000Z",
+      "2026-11-02T14:15:00.000Z",
+      "2026-11-03T14:15:00.000Z",
+    ]);
+  });
+
+  it("steps an interval from the time it is given", () => {
+    const fires = nextFires({ kind: "interval", everyMinutes: 90 }, at("2026-10-30T00:00:00.000Z"), 3);
+    expect(fires.map((fire) => fire.toISOString())).toEqual(["2026-10-30T01:30:00.000Z", "2026-10-30T03:00:00.000Z", "2026-10-30T04:30:00.000Z"]);
+  });
+
+  it("answers no fires for zero", () => {
+    expect(nextFires({ kind: "interval", everyMinutes: 60 }, at("2026-10-30T00:00:00.000Z"), 0)).toEqual([]);
   });
 });

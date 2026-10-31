@@ -156,6 +156,7 @@ export const queryKeys = {
   routine: (companyId: string, routineId: string) => ["company", companyId, "routines", "one", routineId] as const,
   routineRuns: (companyId: string, scope: string) => ["company", companyId, "routines", "runs", scope] as const,
   routineRevisions: (companyId: string, routineId: string) => ["company", companyId, "routines", "revisions", routineId] as const,
+  routineNextFires: (companyId: string, routineId: string) => ["company", companyId, "routines", "next-fires", routineId] as const,
   documentAnnotations: (companyId: string, documentId: string) => ["company", companyId, "documents", documentId, "annotations"] as const,
   /**
    * P6b W11: cases and pipelines, under one prefix.

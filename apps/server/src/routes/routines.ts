@@ -4,6 +4,7 @@ import {
   RoutineCreate,
   RoutineFireResult,
   RoutineList,
+  RoutineNextFires,
   RoutinePatch,
   RoutineRevisionList,
   RoutineRun,
@@ -53,6 +54,7 @@ const routes = {
   patch: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Change it; every change writes a revision", request: { params: CompanyScopedIdParam, ...body(RoutinePatch) }, responses: { 200: json("Routine", Routine), 404: notFound } }),
   remove: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Delete it. Turning it off is usually what was meant", request: { params: CompanyScopedIdParam }, responses: { 204: { description: "Gone" }, 404: notFound } }),
 
+  nextFires: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}/next-fires", tags, summary: "The next five fires, and what the routine's policy does with each", request: { params: CompanyScopedIdParam }, responses: { 200: json("Next fires", RoutineNextFires), 404: notFound } }),
   revisions: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}/revisions", tags, summary: "Every version of the definition, newest first", request: { params: CompanyScopedIdParam }, responses: { 200: json("Revisions", RoutineRevisionList), 404: notFound } }),
   restore: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/routines/{id}/revisions/{n}/restore", tags, summary: "Put a revision back; the restore is itself a revision", request: { params: RevisionParam }, responses: { 200: json("Routine", Routine), 404: notFound } }),
 
@@ -90,6 +92,10 @@ export function routineRoutes(deps: RoutineRouteDeps) {
     return c.body(null, 204);
   });
 
+  app.openapi(routes.nextFires, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await routines.nextFires(companyId, id), 200);
+  });
   app.openapi(routes.revisions, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await routines.revisions(companyId, id) }, 200);

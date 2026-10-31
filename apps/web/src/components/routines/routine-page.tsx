@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { RoutineTrigger } from "@hindsight-os/shared";
+import type { Routine, RoutineOnMissed, RoutineOnOverlap, RoutineTrigger } from "@hindsight-os/shared";
 import { Badge, Button, Card, CardContent, Input, Label, StatTile, SubNav, Switch, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import {
@@ -14,6 +14,7 @@ import {
   useRestoreRoutineRevision,
   useRotateRoutineSecret,
   useRoutine,
+  useRoutineNextFires,
   useRoutineRevisions,
   useRoutineRuns,
   useRunRoutineNow,
@@ -25,9 +26,9 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/lib/format";
 
-export type RoutineSection = "overview" | "triggers" | "runs" | "history";
+export type RoutineSection = "overview" | "triggers" | "delivery" | "runs" | "history";
 
-/** One routine, in the four sections its URL names. */
+/** One routine, in the five sections its URL names. */
 export function RoutinePage({ routineId, section }: { routineId: string; section: RoutineSection }) {
   const company = useCompany();
   const t = useTranslations("routines");
@@ -42,7 +43,7 @@ export function RoutinePage({ routineId, section }: { routineId: string; section
   const lastRun = current.lastRun;
   const nextTrigger = current.triggers.find((trigger) => trigger.enabled);
   const groups = [
-    { key: "routine", label: t("sections.groups.routine"), items: (["overview", "triggers"] as const).map((name) => ({ key: name, href: `/c/${company.slug}/routines/${routineId}/${name}`, label: t(`sections.${name}`), active: name === section })) },
+    { key: "routine", label: t("sections.groups.routine"), items: (["overview", "triggers", "delivery"] as const).map((name) => ({ key: name, href: `/c/${company.slug}/routines/${routineId}/${name}`, label: t(`sections.${name}`), active: name === section })) },
     { key: "operate", label: t("sections.groups.operate"), items: (["runs", "history"] as const).map((name) => ({ key: name, href: `/c/${company.slug}/routines/${routineId}/${name}`, label: t(`sections.${name}`), active: name === section })) },
   ];
 
@@ -81,7 +82,7 @@ export function RoutinePage({ routineId, section }: { routineId: string; section
         </div>
       ) : null}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label={t("tiles.state")} value={current.enabled ? t("enabled") : t("disabled")} sub={current.skipWhenOpen ? t("tiles.skipsWhenOpen") : t("tiles.runsRegardless")} />
+        <StatTile label={t("tiles.state")} value={current.enabled ? t("enabled") : t("disabled")} sub={t(`tiles.overlap.${current.onOverlap}`)} />
         <StatTile label={t("tiles.triggers")} value={current.triggers.length} sub={nextTrigger?.describes ?? t("notScheduled")} />
         <StatTile label={t("tiles.nextRun")} value={current.nextDueAt ? formatDateTime(current.nextDueAt) : "—"} sub={current.late ? t("late") : current.nextDueAt ? t("tiles.scheduled") : t("notScheduled")} />
         <StatTile label={t("lastRun")} value={lastRun ? t(`outcome.${lastRun.outcome}`) : t("neverRan")} sub={lastRun ? formatDateTime(lastRun.createdAt) : undefined} />
@@ -91,6 +92,7 @@ export function RoutinePage({ routineId, section }: { routineId: string; section
         <div className="min-w-0 flex-1" data-section={section}>
       {section === "overview" ? <Overview routineId={routineId} /> : null}
       {section === "triggers" ? <Triggers routineId={routineId} triggers={current.triggers} /> : null}
+      {section === "delivery" ? <Delivery routine={current} /> : null}
       {section === "runs" ? <Runs routineId={routineId} /> : null}
       {section === "history" ? <History routineId={routineId} /> : null}
         </div>
@@ -121,15 +123,6 @@ function Overview({ routineId }: { routineId: string }) {
           <Label htmlFor="routine-instructions">{t("instructions")}</Label>
           <Textarea id="routine-instructions" rows={6} value={instructions ?? current.instructions} onChange={(event) => setInstructions(event.target.value)} />
         </div>
-        <label className="flex items-center gap-2 text-[13px] text-foreground">
-          <Switch
-            checked={current.skipWhenOpen}
-            aria-label={t("skipWhenOpen")}
-            onCheckedChange={(checked) => patch.mutate({ routineId, patch: { skipWhenOpen: checked } }, { onSuccess: () => toast.success(t("saved")) })}
-          />
-          {t("skipWhenOpen")}
-        </label>
-        <p className="text-[12px] text-muted-foreground">{t("skipWhenOpenHint")}</p>
         <div className="flex items-center gap-2">
           <div className="flex-1" />
           <Button
@@ -153,6 +146,79 @@ function Overview({ routineId }: { routineId: string }) {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+const OVERLAP: readonly RoutineOnOverlap[] = ["skip", "queue_one", "queue_all"];
+const MISSED: readonly RoutineOnMissed[] = ["skip", "catch_up"];
+
+/** Task 8.2: the delivery policy, and the next five fires with what the policy does with each. */
+function Delivery({ routine }: { routine: Routine }) {
+  const company = useCompany();
+  const t = useTranslations("routines.delivery");
+  const patch = usePatchRoutine(company.id);
+  const fires = useRoutineNextFires(company.id, routine.id);
+  const save = (change: { onOverlap?: RoutineOnOverlap; onMissed?: RoutineOnMissed; skipWhenQuiet?: boolean }) =>
+    patch.mutate({ routineId: routine.id, patch: change }, { onSuccess: () => toast.success(t("saved")) });
+  const items = fires.data?.items ?? [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-[21px]">
+          <h2 className="text-[15px] font-medium text-foreground">{t("title")}</h2>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="routine-on-overlap">{t("overlap")}</Label>
+            <select
+              id="routine-on-overlap"
+              value={routine.onOverlap}
+              className="w-fit rounded-md border border-border bg-background px-2 py-1 text-[13px]"
+              onChange={(event) => save({ onOverlap: event.target.value as RoutineOnOverlap })}
+            >
+              {OVERLAP.map((value) => (
+                <option key={value} value={value}>
+                  {t(`overlapOptions.${value}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="routine-on-missed">{t("missed")}</Label>
+            <select
+              id="routine-on-missed"
+              value={routine.onMissed}
+              className="w-fit rounded-md border border-border bg-background px-2 py-1 text-[13px]"
+              onChange={(event) => save({ onMissed: event.target.value as RoutineOnMissed })}
+            >
+              {MISSED.map((value) => (
+                <option key={value} value={value}>
+                  {t(`missedOptions.${value}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <label className="flex items-center gap-2 text-[13px] text-foreground">
+            <Switch checked={routine.skipWhenQuiet} disabled={!routine.businessFunctionId} aria-label={t("quiet")} onCheckedChange={(checked) => save({ skipWhenQuiet: checked })} />
+            {t("quiet")}
+          </label>
+          {routine.businessFunctionId ? null : <p className="text-[12px] text-muted-foreground">{t("quietNoFunction")}</p>}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="flex flex-col gap-2 p-[21px]">
+          <h2 className="text-[15px] font-medium text-foreground">{t("nextFires")}</h2>
+          {fires.isSuccess && items.length === 0 ? <p className="text-[13px] text-muted-foreground">{t("noFires")}</p> : null}
+          <ul className="flex flex-col gap-2" data-testid="next-fires">
+            {items.map((fire) => (
+              <li key={`${fire.triggerId}-${fire.at}`} className="flex flex-wrap items-center gap-3 border-b border-border/40 pb-2 text-[12px] last:border-b-0">
+                <span className="text-foreground">{formatDateTime(fire.at)}</span>
+                <span className={fire.outcome === "runs" ? "text-muted-foreground" : "text-warning"}>{t(`fireOutcome.${fire.outcome}`)}</span>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 

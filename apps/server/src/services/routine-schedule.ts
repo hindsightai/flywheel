@@ -273,6 +273,17 @@ export function nextDueAt(schedule: RoutineSchedule, from: Date): Date | null {
   return nextCronTime(parseCron(schedule.expression), from, schedule.timeZone);
 }
 
+/** Task 8.2: the next `n` times this schedule fires after `from`, in order. Fewer when it stops coming round. */
+export function nextFires(schedule: RoutineSchedule, from: Date, n: number): Date[] {
+  const fires: Date[] = [];
+  let at = nextDueAt(schedule, from);
+  while (at && fires.length < n) {
+    fires.push(at);
+    at = nextDueAt(schedule, at);
+  }
+  return fires;
+}
+
 /** Day 0 is Sunday, which is how `parseField` stores the field: it maps 7 onto 0. */
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
