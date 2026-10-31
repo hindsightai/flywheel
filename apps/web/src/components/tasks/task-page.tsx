@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { FileText, Globe, Link2, ListChecks, MoreHorizontal, Paperclip, PanelRight, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -38,6 +38,7 @@ import { useMarkTaskRead } from "@/lib/api/inbox";
 import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteTask, useTaskByIdentifier } from "@/lib/api/tasks";
 import { rememberRecentTask } from "@/lib/recent-tasks";
+import { useStickyTop } from "@/lib/use-sticky-top";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
@@ -112,6 +113,9 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
     setPanel("documents");
   };
   const [railOpen, setRailOpen] = useState(true);
+  // The right column sticks under the 56 px header, or with its foot at the window's foot when it is taller. One scrollbar.
+  const sideRef = useRef<HTMLDivElement>(null);
+  const sideTop = useStickyTop(sideRef, 56, 16);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useDeleteTask(companyId, task.id, task.identifier);
   const { mutate: markRead } = useMarkTaskRead(companyId);
@@ -227,8 +231,9 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           read the thing or the thread it came out of, never both. The document takes the right column, which is
           where the rail was, and closing it gives the rail back.
         */}
+        <div ref={sideRef} data-testid="task-side" style={{ top: sideTop }} className={cn("min-w-0 lg:sticky", panel !== "documents" && !railOpen && "lg:hidden")}>
         {panel === "documents" ? (
-          <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2 lg:sticky lg:top-14 lg:max-h-[calc(100vh-4.5rem)] lg:w-[460px] lg:overflow-y-auto xl:w-[560px]">
+          <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2 lg:w-[460px] xl:w-[560px]">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[13px] font-medium text-muted-foreground">{panelLabel.documents}</h2>
               <IconButton aria-label={t("closeDocuments")} title={t("closeDocuments")} onClick={() => setPanel(null)}>
@@ -239,12 +244,9 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             <DocumentsPanel key={openDocumentId ?? "none"} ownerKind="task" ownerId={task.id} openDocumentId={openDocumentId} layout="narrow" />
           </aside>
         ) : (
-          // The wrapper is what sticks. A sticky rail inside it could not move past the wrapper's own height, so the
-          // rail scrolled away with the thread and the right column read empty.
-          <div className={cn("lg:sticky lg:top-14 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto", !railOpen && "lg:hidden")}>
-            <TaskRail task={task} companyId={companyId} slug={slug} />
-          </div>
+          <TaskRail task={task} companyId={companyId} slug={slug} />
         )}
+        </div>
       </div>
 
       {/* Files is a list and the browser is the work itself; neither is read against the thread, so both stay sheets. */}

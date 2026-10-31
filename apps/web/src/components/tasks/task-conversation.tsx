@@ -192,18 +192,15 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
           )}
         </ol>
       )}
+      {/*
+        What stops the task and what is waiting for an answer close the thread, in the page's own scroll. They were
+        pinned once, and three approvals filled more than the window, so the thread above them could not be reached.
+      */}
+      <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
       {/* The foot of the thread, which the page opens on. */}
       <div ref={endRef} data-testid="thread-end" aria-hidden />
-      {/*
-        Pinned to the bottom of the column: what stops the task and what is waiting for an answer, then the composer.
-        Sticky rather than fixed so it never covers the rail and leaves with the column on a narrow screen.
-        The waiting cards scroll inside 40% of the window. Three approvals once filled more than the window, and the
-        thread above them could not be reached.
-      */}
+      {/* Only the composer is pinned. Sticky rather than fixed so it never covers the rail. */}
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div data-testid="task-waiting-strip" className="flex max-h-[40vh] flex-col gap-3 overflow-y-auto empty:hidden">
-          <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
-        </div>
         <CommentComposer companyId={companyId} taskId={task.id} liveRun={liveRun} assigneeName={assigneeName} />
       </div>
     </div>
