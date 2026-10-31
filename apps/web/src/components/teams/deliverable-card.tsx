@@ -22,9 +22,9 @@ export function DeliverableCard({ slug, item, fn, artifact }: { slug: string; it
   const platform = usePlatform(company.id, fn);
 
   return (
-    <article data-testid="deliverable-card" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+    <article data-testid="deliverable-card" className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
       <DeliverableMedia artifact={artifact} text={item.description} autoPlayable={false} className="aspect-[9/16]" />
-      <h3 className="line-clamp-2 text-[13px] font-medium text-foreground">
+      <h3 className="line-clamp-2 min-w-0 break-words text-[13px] font-medium text-foreground">
         <Link href={reviewHref(slug, item.id)} className="hover:underline">
           {item.title}
         </Link>

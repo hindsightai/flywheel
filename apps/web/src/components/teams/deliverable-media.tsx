@@ -49,8 +49,11 @@ export function DeliverableMedia({ artifact, text = "", className, autoPlayable 
   if (!artifact && text.trim()) {
     // A text deliverable, such as a card, is its own words. The work item carries them, and no file ever will.
     return (
-      <div data-testid="deliverable-text" className={cn(box, "items-start justify-start bg-card p-3")}>
-        <Markdown className="gap-1.5 text-[12px] leading-5">{text}</Markdown>
+      // P1: `min-w-0` lets the box shrink inside a grid cell, and `break-words` breaks a long word at the edge.
+      // The fade says the text goes on. The work item's page shows all of it.
+      <div data-testid="deliverable-text" className={cn(box, "relative min-w-0 items-start justify-start break-words bg-card p-3")}>
+        <Markdown className="min-w-0 gap-1.5 text-[12px] leading-5 [&_pre]:whitespace-pre-wrap [&_table]:table-fixed">{text}</Markdown>
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-card to-transparent" />
       </div>
     );
   }
@@ -76,9 +79,9 @@ export function DeliverableMedia({ artifact, text = "", className, autoPlayable 
   }
   const opening = artifact.body ?? artifact.preview ?? "";
   return (
-    <div className={cn(box, "items-start justify-start p-3")}>
+    <div className={cn(box, "min-w-0 items-start justify-start break-words p-3")}>
       {opening ? (
-        <p className="line-clamp-6 whitespace-pre-wrap text-[12px] leading-5 text-foreground">{opening}</p>
+        <p className="line-clamp-6 min-w-0 whitespace-pre-wrap break-words text-[12px] leading-5 text-foreground">{opening}</p>
       ) : (
         <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
           <FileText className="size-4" aria-hidden />

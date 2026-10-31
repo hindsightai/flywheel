@@ -199,8 +199,31 @@ describe("WaitingPage", () => {
     const card = await screen.findByTestId("waiting-question");
     expect(within(card).getByText("The channel registry is empty. 5 answers start the pipeline.")).toBeInTheDocument();
     expect(within(card).getByRole("img", { name: "Producer" })).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "The channel registry is empty. 5 answers start the pipeline." })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+    expect(within(card).getByRole("link", { name: "On ACME-12, Daily start" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
     expect(screen.getByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
+  });
+
+  /** P3: a blocked agent wrote 20 lines of raw text, and the card grew three times taller than its neighbours. */
+  it("clamps a question's title to three lines and renders it as Markdown", async () => {
+    const long = "I cannot go on.\n\n- **The list** is empty.\n- The login fails.\n\n" + "More detail. ".repeat(80);
+    mockFetch(
+      routes({
+        groups: [
+          waitingGroup({
+            items: [],
+            questions: [
+              { id: outputTaskId, kind: "blocked", title: long, taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Read the pages", agentId: ids.writer, agentName: "Wren Ito", caseId: null, since: "2026-10-30T03:08:00.000Z" },
+            ],
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    const card = await screen.findByTestId("waiting-question");
+    const title = within(card).getByTestId("question-title");
+    expect(title).toHaveClass("line-clamp-3", "min-w-0", "break-words");
+    expect(within(title).getByTestId("markdown")).toHaveTextContent("The list");
+    expect(within(card).getByRole("link", { name: /Read the pages/ })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   });
 
   /** One word for stopped work. The board and the queue said different ones for the same blocker. */

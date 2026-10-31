@@ -52,6 +52,15 @@ describe("PublishedWorkPage", () => {
     expect(within(card).queryByText("Nothing is attached yet.")).toBeNull();
   });
 
+  /** P1: a long word or a wide table pushed the card text past the right edge of the tile. */
+  it("keeps the text of a text deliverable inside its tile", async () => {
+    render({ artifacts: [], cases: [deliverable({ tasks: [], description: "# Zep battlecard\n\nZep calls itself a temporal knowledge graph." })] });
+    const card = await screen.findByTestId("deliverable-card");
+    const wrapper = within(card).getByTestId("deliverable-text");
+    expect(wrapper).toHaveClass("min-w-0", "break-words", "overflow-hidden");
+    expect(within(card).getByRole("heading", { level: 3 })).toHaveClass("min-w-0", "break-words");
+  });
+
   /** Spec section 3: do not render an empty gallery for a team that was never going to fill one. */
   it("says the team has no gallery rather than drawing an empty grid", async () => {
     render({ functions: [sreFunction()], cases: [] });
