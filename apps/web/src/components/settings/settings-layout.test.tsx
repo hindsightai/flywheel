@@ -15,7 +15,7 @@ describe("SettingsLayout", () => {
     const nav = screen.getByTestId("settings-nav");
     const links = within(nav).getAllByRole("link").map((link) => link.textContent);
     // P8: the organization's name leads home. The menu has no "Back to" line, because it is the one menu.
-    expect(links).toEqual(["Acme Video", "Settings", "Who approves what", "People", "Secrets", "Environments", "Tools", "Browsers", "Export", "Import", "Plugins", "Supervisor", "Instance settings", "Instance plugins"]);
+    expect(links).toEqual(["Acme Video", "Settings", "People", "Secrets", "Environments", "Tools", "Browsers", "Export", "Import", "Plugins", "Supervisor", "Instance settings", "Instance plugins"]);
     expect(within(nav).queryByText(/Back to/)).toBeNull();
     expect(within(nav).getByRole("link", { name: "Acme Video" })).toHaveAttribute("href", "/c/acme");
     expect(within(nav).getByRole("link", { name: "Browsers" })).toHaveAttribute("href", "/c/acme/settings/browsers");

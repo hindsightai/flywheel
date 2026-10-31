@@ -54,7 +54,6 @@
     "import": "Import",
     "plugins": "Plugins",
     "supervisor": "Supervisor",
-    "stops": "Who approves what",
     "instanceSettings": "Instance settings",
     "instancePlugins": "Instance plugins",
     "newTask": "New task",
@@ -3705,11 +3704,6 @@
     "otherWork": "Other work",
     "whoApproves": "Who approves what",
     "approverLine": "{approver} approves every deliverable this function produces.",
-    "stopsEveryOne": "Every one",
-    "stopsSample": "A sample",
-    "stopsNever": "Never",
-    "stopsOneIn": "One in {count}",
-    "noStops": "Nothing here waits on you.",
     "connections": "Connections",
     "noConnections": "This function needs no connection.",
     "openConnectors": "Connectors",
@@ -3796,37 +3790,6 @@
   },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."
-  },
-  "stops": {
-    "title": "Who approves what",
-    "subtitle": "Every act a function waits on you for. You set how often each one waits.",
-    "noFunctions": "No business function yet",
-    "noFunctionsHint": "Pick a solution, and it writes the acts it waits on you for.",
-    "noStops": "{name} waits on you for nothing.",
-    "approverNamed": "{person} approves",
-    "approverYou": "You approve",
-    "record": "Approved with no change: {clean} in a row. Changes asked: {changes}.",
-    "loosensTo": "Loosens to {settings}.",
-    "neverLoosens": "Never loosens.",
-    "settingFor": "How often {act} waits",
-    "oneIn": "One in {count}",
-    "moved": "{act} now waits on {setting}.",
-    "offer": "You approved {clean} in a row with no change. Move {act} to {setting}?",
-    "offerYes": "Move it",
-    "offerNo": "Leave it as it is",
-    "offerAccepted": "{act} now waits on {setting}.",
-    "offerDeclined": "{act} still waits on {setting}.",
-    "lowerOneIn": "one in {count}",
-    "word": {
-      "every_one": "You approve each one",
-      "a_sample": "A sample",
-      "never": "Never"
-    },
-    "lowerWord": {
-      "every_one": "every one",
-      "a_sample": "a sample",
-      "never": "never"
-    }
   },
   "workTable": {
     "work": "Work",

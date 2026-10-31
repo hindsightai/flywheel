@@ -1,4 +1,4 @@
-import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
+import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
@@ -285,7 +285,7 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
 /**
  * One of each thing that can sit in front of a person, and what each screen must count: 2.
  *
- * A deliverable held at a stop is in the queue, with no ask of its own. A question an agent asked on the task of
+ * A deliverable a rule holds is in the queue, with no ask of its own. A question an agent asked on the task of
  * a second work item is in the queue. A deliverable the person sent back waits on its agent, so the server
  * leaves it out of the queue, and it is open on the board with no ask.
  */
@@ -367,30 +367,6 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
 /** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
 export const otherSolution = (key: string): Solution =>
   solution({ key, identity: { name: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], rules: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
-
-/**
- * One stop, as the server answers it: the act, the setting now, the record, and what it offers.
- *
- * The setting here is the stored one. A screen that shows the solution's declared setting instead is wrong for
- * every stop a person has moved, so a test moves this one and reads the screen.
- */
-export const stop = (overrides: Partial<Stop> = {}): Stop => ({
-  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01",
-  companyId: ids.company,
-  businessFunctionId: functionIds.shorts,
-  actKey: "publish",
-  act: "Publish to YouTube",
-  setting: "every_one",
-  sampleOneIn: 5,
-  canLoosenTo: ["a_sample", "never"],
-  cleanInARow: 0,
-  changesAsked: 0,
-  lastOfferedAt: null,
-  offer: null,
-  createdAt: at,
-  updatedAt: at,
-  ...overrides,
-});
 
 export const measure = (overrides: Partial<Measure> = {}): Measure => ({
   id: measureIds.views,
@@ -474,8 +450,6 @@ export function teamRoutes(
     readings?: Record<string, KpiReading[]>;
     /** The measures of each function, by function id. */
     measures?: Record<string, Measure[]>;
-    /** The stored stops of each function, by function id. A function left out waits on a person for nothing. */
-    stops?: Record<string, Stop[]>;
     /** Today's slots of each function, by function id. A function left out answers an empty day. */
     slots?: Record<string, CommitmentSlotDay>;
     /** The company's pipelines. The Task Board draws one column per stage of the chosen function's pipeline. */
@@ -495,7 +469,6 @@ export function teamRoutes(
   const functions = options.functions ?? [businessFunction()];
   const readings = options.readings ?? { [functionIds.shorts]: youtubeReadings() };
   const measures = options.measures ?? { [functionIds.shorts]: youtubeMeasures() };
-  const stops = options.stops ?? { [functionIds.shorts]: [stop()] };
   const slots = options.slots ?? {};
   return [
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
@@ -510,12 +483,11 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/approvals?status=pending`), body: { items: options.approvals ?? [] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
-    // Four routes per function: the numbers of one function, the acts it waits on a person for, and its slots
-    // today. One function never reads another function's numbers, stops or slots.
+    // Three routes per function: the numbers of one function, its measures, and its slots today.
+    // One function never reads another function's numbers or slots.
     ...functions.flatMap((fn) => [
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/measures`), body: { items: measures[fn.id] ?? [] } },
-      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/stops`), body: { items: stops[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },
     ]),
   ];

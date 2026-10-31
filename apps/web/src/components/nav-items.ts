@@ -4,7 +4,6 @@ import {
   CircleAlert,
   Coins,
   FolderKanban,
-  Gavel,
   Home,
   KeyRound,
   ListChecks,
@@ -54,7 +53,6 @@ export type NavId =
   | "activity"
   | "costs"
   | "settings"
-  | "stops"
   | "people"
   | "secrets"
   | "environments"
@@ -160,8 +158,6 @@ export const FOLDED_ITEMS: readonly NavItem[] = [
 /** The settings area's left nav. Three former sidebar entries (tools, environments, secrets) live here now. */
 export const SETTINGS_ITEMS: readonly NavItem[] = [
   { id: "settings", icon: Settings, group: "settings", segment: "settings", settingsGroup: "company" },
-  /** UX spec 5.8 lists this first: the acts each function waits on a person for, and how often each one waits. */
-  { id: "stops", icon: Gavel, group: "settings", segment: "settings/stops", settingsGroup: "company" },
   { id: "people", icon: Users, group: "settings", segment: "settings/access", settingsGroup: "company" },
   { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
   { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "company" },

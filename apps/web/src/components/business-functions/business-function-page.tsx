@@ -2,14 +2,13 @@
 
 import { Bot, Plug, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, BusinessFunction, Case, Stop } from "@hindsight-os/shared";
+import type { Agent, BusinessFunction, Case } from "@hindsight-os/shared";
 import { Badge, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { usePipeline } from "@/lib/api/cases";
 import { useMe } from "@/lib/api/me";
 import { useSolution } from "@/lib/api/solutions";
-import { useStops } from "@/lib/api/stops";
 import { connectionStates, isPublished, isPublishedSince, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
 import { formatDay } from "@/lib/format";
 import { listsAsRows, showsGallery } from "@/lib/traits";
@@ -51,9 +50,6 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const agents = useAgents(company.id);
   // The header names the team once, so an agent here is its name alone.
   const agentLabel = useAgentLabel(company.id);
-  // The stored stop, never the setting the solution declared. A person moves a stop on the settings screen, and
-  // this page said every one until P5.3 read the row.
-  const stops = useStops(company.id, fn?.id ?? "");
 
   if (isPending) {
     return (
@@ -244,17 +240,6 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
             <SectionLabel>{t("whoApproves")}</SectionLabel>
             <div className="rounded-lg border border-border bg-card p-4" data-testid="who-approves">
               <p className="text-[13px] text-foreground">{t("approverLine", { approver })}</p>
-              <ul className="mt-3 flex flex-col gap-1 border-t border-border pt-3">
-                {(stops.data?.items ?? []).length === 0 ? <li className="text-[12px] text-muted-foreground">{t("noStops")}</li> : null}
-                {(stops.data?.items ?? []).map((stop: Stop) => (
-                  <li key={stop.id} className="flex items-center justify-between gap-3 text-[12px]">
-                    <span className="min-w-0 truncate text-foreground">{stop.act}</span>
-                    <span className="shrink-0 text-muted-foreground">
-                      {stop.setting === "every_one" ? t("stopsEveryOne") : stop.setting === "a_sample" ? t("stopsOneIn", { count: stop.sampleOneIn }) : t("stopsNever")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
             </div>
           </section>
 

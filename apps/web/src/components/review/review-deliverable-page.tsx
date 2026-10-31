@@ -3,13 +3,12 @@
 import { useState } from "react";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { slugify, type Approval, type Case, type WaitingApprovalStep } from "@hindsight-os/shared";
+import { type Approval, type Case, type WaitingApprovalStep } from "@hindsight-os/shared";
 import { Button, RelativeTime, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApproval, useApprovals, useApproveApproval, useRequestRevision } from "@/lib/api/approvals";
 import { useCase, useCaseEvents } from "@/lib/api/cases";
 import { useSolution } from "@/lib/api/solutions";
-import { useStops } from "@/lib/api/stops";
 import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
@@ -23,7 +22,6 @@ import { ApprovalChain } from "@/components/teams/approval-chain";
 import { DeliverableMedia, useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { Markdown } from "@/components/markdown";
 import { CommitmentLine } from "@/components/teams/function-card";
-import { StopOffer } from "@/components/stops/stop-offer";
 
 const EVENTS_SHOWN = 6;
 
@@ -81,9 +79,6 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
   const approval = useApproval(company.id, step?.approvalId ?? "");
   const approve = useApproveApproval(company.id);
   const revise = useRequestRevision(company.id);
-  // Deciding this approval refreshes the company, which refreshes the stops. So a clean approval that earns the
-  // offer brings it onto this screen, where the person already is.
-  const stops = useStops(company.id, fn?.id ?? "");
 
   if (item.isPending || workPending) {
     return (
@@ -122,10 +117,6 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
   const changed = (events.data?.items ?? []).filter((event) => event.kind === "note" || event.kind === "transitioned").slice(0, EVENTS_SHOWN);
   const decidable = approval.data ?? null;
   const busy = approve.isPending || revise.isPending;
-  // The stop this deliverable's act falls under. The type names the act that finishes one, and the act key is
-  // that word as a slug, which is what the server reads too (`services/stops.ts` `actKeyOf`).
-  const actKey = type?.completedBy ? slugify(type.completedBy) : null;
-  const offered = (stops.data?.items ?? []).find((stop) => stop.actKey === actKey && stop.offer !== null) ?? null;
 
   return (
     <PageContainer>
@@ -193,8 +184,6 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
           </dl>
 
           <section className="flex flex-col gap-2">
-            {/* The offer to loosen the stop this act waits at, after the approval that earned it. */}
-            {offered ? <StopOffer companyId={company.id} stop={offered} /> : null}
             {step === null && asked ? (
               <p className="text-[13px] text-muted-foreground">{t("sentBack", { when: formatDateTime(asked.decidedAt ?? asked.createdAt) })}</p>
             ) : step === null ? (
