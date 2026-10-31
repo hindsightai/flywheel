@@ -221,18 +221,18 @@ A rule with no act kind is in the prompt only. So is any act in the browser. Rev
 
 **Files:** `apps/server/src/services/rules.ts`, `apps/server/src/services/stops.ts` (delete), `apps/server/src/repos/stops.ts` (delete), `apps/server/src/routes/stops.ts` and `routes/stops.test.ts` (delete), `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/tasks.ts` (lines 53 and 259: `ANY_CHANGE` and the close hold), `apps/server/src/routes/pipelines.ts` (lines 35 and 253: the guard on resolve), `apps/server/src/services/solutions.ts` (`stopsOf`), `apps/server/src/app.ts`, tests moved from `apps/server/src/services/stops.test.ts` to `apps/server/src/services/rule-holds.test.ts`
 
-- [ ] **Step 1:** Move every test in `stops.test.ts` to `rule-holds.test.ts`. Rename stop to rule in each. Run them.
+- [x] **Step 1:** Move every test in `stops.test.ts` to `rule-holds.test.ts`. Rename stop to rule in each. Run them.
   Expect FAIL: no hold on rules yet.
-- [ ] **Step 2:** Move `guard`, `checkWithin`, `recordDecisionWithin` and the offer logic from `stops.ts` into
+- [x] **Step 2:** Move `guard`, `checkWithin`, `recordDecisionWithin` and the offer logic from `stops.ts` into
   `rules.ts`. They read the active rule with act `send_out_deliverable` for the function. Keep
   `CLEAN_APPROVALS_BEFORE_AN_OFFER_20` and `QUIET_DAYS_AFTER_AN_OFFER_30`.
-- [ ] **Step 2b:** `ANY_CHANGE` and `FIRST_MESSAGE` were starting defaults: for an entry with no deliverable, and
+- [x] **Step 2b:** `ANY_CHANGE` and `FIRST_MESSAGE` were starting defaults: for an entry with no deliverable, and
   for one that talks to customers. The guardrails replace both: guardrail 1 holds a message to many, and guardrail 6
   the first outside act. Delete both constants and the task-close hold at `services/tasks.ts:259`. Change its tests
   to expect no hold.
-- [ ] **Step 3:** `rule.setting.publishAfterHours` set: an approval that waits that long approves itself, and the
+- [x] **Step 3:** `rule.setting.publishAfterHours` set: an approval that waits that long approves itself, and the
   release record says so. Test it with a fake clock.
-- [ ] **Step 4:** Delete `stops.ts`, its repo, its routes and the `stops` table (migration `0019_drop_stops.sql`).
+- [x] **Step 4:** Delete `stops.ts`, its repo, its routes and the `stops` table (migration `0019_drop_stops.sql`).
   Run every server test that imported them. Expect PASS. Commit `feat(server): a rule holds a deliverable`.
 
 ### Task 1.5: The server holds a new kind of outside act
@@ -377,7 +377,7 @@ an agent's rule change is shown by the test of Task 1.2. Write what you saw in t
 
 ### Task 2.8: Agents change their own charter
 
-**Files:** `packages/db/src/schema.ts`, migration `0020_charter_documents.sql` (drops `agents.charter`), `apps/server/src/services/agents.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/routes/agent-me.ts`, `apps/server/src/runtime/prompt.ts` (`withCurrentRules`), `apps/web/src/components/agents/charter-editor.tsx`, tests `routes/agents.test.ts`, `routes/agent-me.test.ts`, `prompt.test.ts`, `charter-editor.test.tsx`
+**Files:** `packages/db/src/schema.ts`, migration `0021_charter_documents.sql` (drops `agents.charter`), `apps/server/src/services/agents.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/routes/agent-me.ts`, `apps/server/src/runtime/prompt.ts` (`withCurrentRules`), `apps/web/src/components/agents/charter-editor.tsx`, tests `routes/agents.test.ts`, `routes/agent-me.test.ts`, `prompt.test.ts`, `charter-editor.test.tsx`
 
 - [ ] **Step 1: Failing tests.**
   - A hire writes the charter as a document, owner kind `agent`, key `charter`, revision 1.
@@ -443,7 +443,7 @@ The six ways a person must act, and where each lives:
 
 ### Task 3.1: The task holds what a case held
 
-**Files:** `packages/db/src/schema.ts` (`tasks`, `taskActivityKind`), `packages/db/migrations/0021_tasks_hold_work.sql`, `packages/shared/src/api/tasks.ts`, `apps/server/src/repos/tasks.ts`, `apps/server/src/services/tasks.ts`, test `apps/server/src/routes/tasks.test.ts`
+**Files:** `packages/db/src/schema.ts` (`tasks`, `taskActivityKind`), `packages/db/migrations/0022_tasks_hold_work.sql`, `packages/shared/src/api/tasks.ts`, `apps/server/src/repos/tasks.ts`, `apps/server/src/services/tasks.ts`, test `apps/server/src/routes/tasks.test.ts`
 
 - [ ] **Step 1: Failing tests.**
   - A task created with a function, a deliverable type and fields reads them back.
@@ -475,7 +475,7 @@ The six ways a person must act, and where each lives:
 
 ### Task 3.4: Numbers point at tasks
 
-**Files:** `packages/db/src/schema.ts` (`facts.caseId`), migration `0022_facts_task_id.sql`, `apps/server/src/repos/facts.ts` (`COUNTS`), `services/facts.ts`, `packages/shared/src/api/facts.ts`; tests `services/facts.test.ts`, `routes/facts.test.ts`, `routes/kpis.test.ts`, `services/kpis.test.ts`
+**Files:** `packages/db/src/schema.ts` (`facts.caseId`), migration `0023_facts_task_id.sql`, `apps/server/src/repos/facts.ts` (`COUNTS`), `services/facts.ts`, `packages/shared/src/api/facts.ts`; tests `services/facts.test.ts`, `routes/facts.test.ts`, `routes/kpis.test.ts`, `services/kpis.test.ts`
 
 - [ ] **Step 1:** Change case to task in the tests. Run them. Expect FAIL.
 - [ ] **Step 2:** Rename the column to `task_id`. `COUNTS` counts deliverable tasks done, the percent approved with no
@@ -484,14 +484,14 @@ The six ways a person must act, and where each lives:
 
 ### Task 3.5: Slots and functions point at tasks
 
-**Files:** `commitment_slots.caseId` in the schema, migration `0023_slots_task_id.sql`, `repos/business-functions.ts:195`, `services/business-functions.ts:72,241-251`, `packages/shared/src/api/business-functions.ts`, `repos/tasks.ts:345`, `services/routines.ts:418`, `repos/function-of-task.ts`; tests `services/business-functions.test.ts`, the `routine-policy` tests, `repos/function-of-task.test.ts`
+**Files:** `commitment_slots.caseId` in the schema, migration `0024_slots_task_id.sql`, `repos/business-functions.ts:195`, `services/business-functions.ts:72,241-251`, `packages/shared/src/api/business-functions.ts`, `repos/tasks.ts:345`, `services/routines.ts:418`, `repos/function-of-task.ts`; tests `services/business-functions.test.ts`, the `routine-policy` tests, `repos/function-of-task.test.ts`
 
 - [ ] **Step 1:** Change the tests. A task's function is its own `businessFunctionId`. Run them. Expect FAIL.
 - [ ] **Step 2:** Implement. Run each test file. Expect PASS. Commit `refactor: slots and functions read tasks`.
 
 ### Task 3.6: Sign-ins, search, export and plugins point at tasks
 
-**Files:** `access_requests.caseId` in the schema, migration `0024_access_task_id.sql`, `services/access-requests.ts`, `repos/access-requests.ts:74`, `services/search.ts`, `services/supervision.ts:539`, `services/portability.ts`, `services/portability-map.ts`, `plugins/service.ts:76`; tests `routes/access-requests.test.ts`, `routes/search.test.ts`, `routes/portability.test.ts`, the supervision and plugin tests
+**Files:** `access_requests.caseId` in the schema, migration `0025_access_task_id.sql`, `services/access-requests.ts`, `repos/access-requests.ts:74`, `services/search.ts`, `services/supervision.ts:539`, `services/portability.ts`, `services/portability-map.ts`, `plugins/service.ts:76`; tests `routes/access-requests.test.ts`, `routes/search.test.ts`, `routes/portability.test.ts`, the supervision and plugin tests
 
 - [ ] **Step 1:** Change the tests. The plugin API `cases.list` becomes `tasks.list` with a type filter. Run them.
   Expect FAIL.
@@ -563,7 +563,7 @@ Task 3.19 drops the case routes, after every screen that called them is gone.
 
 ### Task 3.14: The `approve` request, and the rule hold uses it
 
-**Files:** `packages/db/src/schema.ts` (`interactionKind`, `task_interactions`), migration `0025_approve_request.sql`, `packages/shared/src/api/interactions.ts`, `apps/server/src/services/interactions.ts`, `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/rules.ts`; tests in `routes/` for interactions, `services/rule-holds.test.ts`
+**Files:** `packages/db/src/schema.ts` (`interactionKind`, `task_interactions`), migration `0026_approve_request.sql`, `packages/shared/src/api/interactions.ts`, `apps/server/src/services/interactions.ts`, `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/rules.ts`; tests in `routes/` for interactions, `services/rule-holds.test.ts`
 
 - [ ] **Step 1: Failing tests.** A rule hold makes a pending `approve` request on the deliverable task. Approving runs
   the effect. Asking for a change records the note and wakes the agent, as approvals do today.
@@ -601,7 +601,7 @@ Task 3.19 drops the case routes, after every screen that called them is gone.
 
 ### Task 3.18: Drop approvals and decisions
 
-**Files:** `packages/db/src/schema.ts`, migration `0026_drop_approvals_decisions.sql`, `apps/server/src/services/approvals.ts`, `repos/approvals.ts`, `routes/approvals.ts`, `services/decisions.ts`, `routes/decisions.ts`, `routes/agent-governance.ts`, `services/attention.ts`, `services/inbox.ts`, `services/tool-action-requests.ts`, `services/audit.ts`, `repos/facts.ts`, `services/agents.ts` (`ApprovalSeam`), `app.ts`, `packages/agent-mcp/src/catalog.ts`, `routes/openapi.test.ts`. Before you start, run `grep -rln "approvals\|decisions" apps/server/src packages | grep -v test` and add every file it finds
+**Files:** `packages/db/src/schema.ts`, migration `0027_drop_approvals_decisions.sql`, `apps/server/src/services/approvals.ts`, `repos/approvals.ts`, `routes/approvals.ts`, `services/decisions.ts`, `routes/decisions.ts`, `routes/agent-governance.ts`, `services/attention.ts`, `services/inbox.ts`, `services/tool-action-requests.ts`, `services/audit.ts`, `repos/facts.ts`, `services/agents.ts` (`ApprovalSeam`), `app.ts`, `packages/agent-mcp/src/catalog.ts`, `routes/openapi.test.ts`. Before you start, run `grep -rln "approvals\|decisions" apps/server/src packages | grep -v test` and add every file it finds
 
 - [ ] **Step 1:** Run this task after Task 3.17, so no screen calls a dropped route. Drop `approvals`,
   `task_approvals`, `approval_comments` and the seven `decision_*` tables. Remove `raise_decision`, `get_decisions`
@@ -611,7 +611,7 @@ Task 3.19 drops the case routes, after every screen that called them is gone.
 
 ### Task 3.19: Drop cases
 
-**Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0027_drop_cases.sql`, `packages/shared/src/api/cases.ts` (keep only stage and transition types, move them to `packages/shared/src/api/stages.ts`), `apps/server/src/services/pipelines.ts`, `apps/server/src/routes/pipelines.ts`, `apps/server/src/routes/params.ts`, `apps/server/src/services/documents.ts:50` (the `case` owner kind), `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
+**Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0028_drop_cases.sql`, `packages/shared/src/api/cases.ts` (keep only stage and transition types, move them to `packages/shared/src/api/stages.ts`), `apps/server/src/services/pipelines.ts`, `apps/server/src/routes/pipelines.ts`, `apps/server/src/routes/params.ts`, `apps/server/src/services/documents.ts:50` (the `case` owner kind), `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
 
 - [ ] **Step 0:** Run this task last in Part 3. By then no screen and no service reads a case.
 - [ ] **Step 1:** Drop `cases`, `case_events`, `case_blockers`, `case_task_links`, `case_labels`, `case_attachments`,
@@ -754,7 +754,7 @@ the team page draws it.
 
 ### Task 5.3: The look-back
 
-**Files:** `apps/server/src/services/tasks.ts` (close), `packages/shared/src/api/runtime.ts:57` (`WakeReason`), `packages/db/src/schema.ts:88` (`wake_reason`) with migration `0028_wake_look_back.sql`, `apps/server/src/runtime/prompt.ts` (`WAKE_WORDS`), `packages/agent-mcp/src/catalog.ts` (`record_lookback`), tests `apps/server/src/routes/tasks.test.ts`, `prompt.test.ts`
+**Files:** `apps/server/src/services/tasks.ts` (close), `packages/shared/src/api/runtime.ts:57` (`WakeReason`), `packages/db/src/schema.ts:88` (`wake_reason`) with migration `0029_wake_look_back.sql`, `apps/server/src/runtime/prompt.ts` (`WAKE_WORDS`), `packages/agent-mcp/src/catalog.ts` (`record_lookback`), tests `apps/server/src/routes/tasks.test.ts`, `prompt.test.ts`
 
 - [ ] **Step 1: Failing test.** A deliverable task closes after a send-back. Its agent is woken with reason
   `look_back`. The prompt asks what went wrong, why, and what it will do differently, through `record_lookback`. A
