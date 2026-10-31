@@ -45,18 +45,40 @@ led to it.
 
 ### 2.2 Rules
 
-A rule is one sentence from the person, for example "Never publish a video until I review and approve it."
+A rule is one sentence from the person, for example "Never publish a video until I review and approve it." An agent
+obeys a rule until the person changes it. Only the person writes, changes or deletes a rule.
 
-- Only the person writes, changes or deletes a rule. An agent can suggest one.
-- Every rule is in the prompt of every run, before the mission. A rule wins over the mission.
-- When a rule names an act the server controls, the server enforces it. Today the server controls two acts: sending
-  out a deliverable, and calling an outside tool. "Never publish until I approve" then holds every video in code.
-  This replaces the separate stops screen.
-- A rule the server cannot enforce, such as "never call a competitor insecure", is in the prompt, and every review
-  checks it.
-- A catalog entry ships suggested rules. The person keeps or removes each one during setup.
+**Where the first rules come from:**
 
-Rules are the only limits on initiative. With no rule against it, an agent may act.
+- **From a catalog entry,** the entry defines the team's rules. The YouTube entry holds every video for review.
+- **From nothing, or from an entry with no rules,** the team starts with the standard guardrails below.
+- **Either way, the lead agent proposes more.** When the lead has written the first mission, it opens a task that
+  asks the person to accept, change or drop each proposed rule.
+
+**The standard guardrails.** They hold back what is hard to undo, and let everything else run. An agent asks the
+person first only when an act does one of these:
+
+1. It sends a message to more than 10 people outside the organization, or to a customer list.
+2. It spends money, or starts a paid plan.
+3. It deletes or overwrites something outside Hotsauce.
+4. It changes an account's settings, access or sign-in.
+5. It accepts terms or signs an agreement.
+6. It does an outside act of a kind the team has not done before. The first time only.
+
+Everything else runs with no question: research, drafts, documents, tasks, and the outside work the mission names,
+such as one reply to one comment. "Emailing every user in our database" stops at guardrail 1. "Can I reply to this
+comment?" never gets asked.
+
+Guardrail 6 grows trust. When the person approves an act of a new kind, the team may do it again with no question.
+The stops already work this way: 20 clean approvals in a row offer to loosen a stop.
+
+**How the server holds a rule.** Each guardrail names a kind of act. The server holds that act where it sees it:
+sending out a deliverable, and a call to a connector tool. An act in the browser is out of the server's sight. There
+the agent must stop and ask by itself. Each review then checks that it did. A rule that names no act, such as "never
+call a competitor insecure", is checked the same way.
+
+- Every rule is in the prompt of every run, before the mission, as an instruction. A rule wins over the mission.
+- Rules are the only limits on initiative. With no rule against it, an agent may act.
 
 ### 2.3 Agents and their charters
 
@@ -174,8 +196,8 @@ The design has one object, the task. Today's code still has two, so the code mus
   `facts.case_id` and `commitment_slots`. Pipelines, stages, case events, blockers, labels and attachments hang on
   cases. Six agent tools work on cases: `file_case`, `claim_case`, `move_case`, `block_case`, `resolve_case` and
   `read_case_context`. Each must move to tasks. The existing data is thrown away, so nothing is copied.
-- **Rules the server enforces** need a way to match a sentence to a controlled act. A rule could pick the act from a
-  list when the person writes it.
+- **Rules the server enforces** cover only the acts the server sees. An act in the browser depends on the agent
+  asking by itself, and on review.
 - **Initiative costs money.** The budgets that exist today still apply. Agents need no further limit unless the
   person writes a rule.
 
@@ -240,7 +262,8 @@ instructions" (`apps/server/src/runtime/prompt.ts:204`). So the person's rules r
 ### 8.4 Changes to the model
 
 1. The mission is one function document per team, plus one for the organization. The store exists.
-2. Rules are a separate list, in the person's words, with an optional setting such as a time limit. The prompt
+2. Rules are a separate list, in the person's words, with an optional setting such as a time limit. They start from
+   the catalog entry or from the standard guardrails (section 2.2). The prompt
    presents them as instructions. Agents keep no copy.
 3. The charter changes rarely. Learning goes into the mission and into memory.
 4. A task carries documents with revisions, and files. A long-lived deliverable is one task.
@@ -249,7 +272,9 @@ instructions" (`apps/server/src/runtime/prompt.ts:204`). So the person's rules r
 
 ## 9. What this note did not do
 
-- I did not check whether the Hindsight client in `packages` supports mental models. The server code calls none.
+- The Hindsight library `@vectorize-io/hindsight-client` 1.0.0, already a dependency, has calls for mental models
+  and knowledge pages. Hotsauce's wrapper `packages/hindsight-client` exposes only a count. The work is to wire them.
 - I did not size the merge of cases into tasks.
-- I did not check what YouTube numbers the connector can read today.
+- Numbers come mostly from the browser, in the person's signed-in session: the agent opens YouTube Studio and reads
+  them. Connectors are optional, and outside this strategy.
 - I changed no code.
