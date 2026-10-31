@@ -374,10 +374,10 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 **Files:** `apps/server/src/services/companies.ts`, `apps/server/src/runtime/executor.ts`, `prompt.ts`, tests `apps/server/src/routes/companies.test.ts`, `prompt.test.ts`
 
-- [ ] **Step 1: Failing tests.** Creating an organization writes a document, owner kind `company`, key `mission`,
+- [x] **Step 1: Failing tests.** Creating an organization writes a document, owner kind `company`, key `mission`,
   from `companies.mission`. Every run in the organization has `## The organization's mission` before the team's
   mission. A team lead may change it, with a reason. Other agents get 403.
-- [ ] **Step 2:** Implement. Keep `companies.mission` in step, because the bank's reflect mission reads it. Commit
+- [x] **Step 2:** Implement. Keep `companies.mission` in step, because the bank's reflect mission reads it. Commit
   `feat: the organization's mission`.
 
 ### Task 2.8: Agents change their own charter
