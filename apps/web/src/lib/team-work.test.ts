@@ -1,5 +1,5 @@
 import type { Case } from "@hindsight-os/shared";
-import { businessFunction, deliverable, functionIds, oneOfEach, team, teamIds, typeIds, waitingGroup, waitingItem } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, team, teamIds, typeIds, waitingGroup, waitingItem } from "@/components/teams/test-fixtures";
 import { splitByTeam, waitingOnPerson } from "./team-work";
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
@@ -63,3 +63,22 @@ const ids2 = {
   c: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03",
   d: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04",
 };
+
+/** The rail's "Task Board" number is the board's own count for "All work": cards after the fold, published ones left out. */
+describe("boardCount", () => {
+  const now = Date.parse("2026-10-30T12:00:00.000Z");
+  const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
+  const fn = businessFunction({ deliverableTypes: [card] });
+  const zep = (id: string, overrides: Partial<Case> = {}) => deliverable({ id, stageId: null, fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [], ...overrides });
+
+  it("counts two open versions of one competitor as one card, and leaves out a published one", () => {
+    const cases = [
+      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01"),
+      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02"),
+      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03", { status: "resolved", resolvedAt: "2026-10-29T09:00:00.000Z" }),
+      deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stageId: null, fields: { competitor: "Mem0" }, status: "open", resolvedAt: null, tasks: [] }),
+    ];
+    const [work] = splitByTeam({ teams: [team()], functions: [fn], cases, queue: { groups: [] }, now });
+    expect(work!.boardCount).toBe(2);
+  });
+});

@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Artifact, BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import type { Approval, Artifact, BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import { findSolution } from "@hindsight-os/shared";
+import { cardOf, foldVersions, identityFields, type BoardCard } from "@/components/teams/board-lanes";
+import { useApprovals } from "@/lib/api/approvals";
 import { useCases } from "@/lib/api/cases";
 import { useBusinessFunctions, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
@@ -87,9 +90,11 @@ export interface TeamWork {
   waitingCount: number;
   /** The work items that wait on the person. The board puts these in its waiting lane. */
   waitingCaseIds: Set<string>;
+  /** The work items whose approval the person sent back. The board puts these in its Being changed lane. */
+  changingCaseIds: Set<string>;
   /** Open deliverables whose work task is done and that do not wait on the person. Nobody sent them on. */
   approvedNotPublished: Case[];
-  /** Open work items in this team's functions. */
+  /** The open cards on the team's boards, after versions fold. The board's "All work" heading counts the same. */
   boardCount: number;
   /** Finished deliverables, all time and in the last seven days. */
   published: Case[];
@@ -133,10 +138,42 @@ export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingS
   return { groups, count: groups.reduce((total, group) => total + group.items.length + group.questions.length, 0), caseIds };
 }
 
+/**
+ * The cards of one function's board, before the lanes.
+ *
+ * One card per work item, with versions of one identity folded. The identity field comes from the stored type,
+ * or from the catalog entry when the type was stored before the flag existed. The board and the rail both read
+ * this, so they count the same cards.
+ */
+export function boardCards(items: readonly Case[], fn: BusinessFunction, waiting: ReadonlySet<string>, changing: ReadonlySet<string>): BoardCard[] {
+  const identities = identityFields(fn.deliverableTypes, (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? undefined);
+  return foldVersions(
+    items.filter((item) => item.businessFunctionId === fn.id).map((item) => cardOf(item, waiting, changing)),
+    identities,
+  );
+}
+
+/** The open cards on a board: every card but a settled one. */
+export const openCardCount = (cards: readonly BoardCard[]): number => cards.filter((card) => card.state !== "settled").length;
+
+/** The work items whose approval the person sent back, read from the open approvals. */
+export function sentBackCaseIds(approvals: readonly Approval[] | undefined): Set<string> {
+  return new Set((approvals ?? []).flatMap((row) => (row.status === "revision_requested" && row.effect?.caseId ? [row.effect.caseId] : [])));
+}
+
 /** Split the company's work by team. Pure, so the dashboard and the rail read the same numbers. */
-export function splitByTeam(input: { teams: readonly Team[]; functions: readonly BusinessFunction[]; cases: readonly Case[]; queue: WaitingQueue | undefined; now: number }): TeamWork[] {
+export function splitByTeam(input: {
+  teams: readonly Team[];
+  functions: readonly BusinessFunction[];
+  cases: readonly Case[];
+  queue: WaitingQueue | undefined;
+  now: number;
+  /** The open approvals. A sent-back one moves its work item to Being changed. */
+  approvals?: readonly Approval[] | undefined;
+}): TeamWork[] {
   const { teams, functions, cases, queue, now } = input;
   const types = indexTypes(functions);
+  const changing = sentBackCaseIds(input.approvals);
   return teams.map((team) => {
     const own = functions.filter((fn) => fn.teamId === team.id);
     const ownIds = new Set(own.map((fn) => fn.id));
@@ -150,8 +187,9 @@ export function splitByTeam(input: { teams: readonly Team[]; functions: readonly
       waiting: waiting.groups,
       waitingCount: waiting.count,
       waitingCaseIds: waiting.caseIds,
+      changingCaseIds: changing,
       approvedNotPublished: items.filter((item) => isApprovedNotPublished(item, types, waiting.caseIds)),
-      boardCount: items.filter((item) => item.status === "open").length,
+      boardCount: own.reduce((total, fn) => total + openCardCount(boardCards(items, fn, waiting.caseIds, changing)), 0),
       published,
       publishedThisWeek: publishedSince(items, types, now),
       runningCount: own.filter((fn) => fn.status === "running").length,
@@ -173,9 +211,11 @@ export function useTeamWork(companyId: string) {
   // Every status: the board counts the open ones and the gallery counts the finished ones.
   const cases = useCases(companyId, { status: "all" });
   const queue = useWaiting(companyId);
+  // Pending and sent-back approvals. A sent-back one names the work item its agent now changes.
+  const approvals = useApprovals(companyId, "pending");
   const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], cases: cases.data?.items ?? [], queue: queue.data, now: Date.now() }),
-    [teams.data, functions.data, cases.data, queue.data],
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], cases: cases.data?.items ?? [], queue: queue.data, approvals: approvals.data, now: Date.now() }),
+    [teams.data, functions.data, cases.data, queue.data, approvals.data],
   );
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
   return {
@@ -192,6 +232,7 @@ export function useTeamWork(companyId: string) {
       void functions.refetch();
       void cases.refetch();
       void queue.refetch();
+      void approvals.refetch();
     },
   };
 }

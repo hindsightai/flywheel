@@ -137,12 +137,28 @@ describe("one card per identity", () => {
   const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
   const fields = identityFields([card], undefined);
 
-  it("makes one card from two work items of one type with the same identity value, and counts the versions", () => {
-    const first = deliverable({ title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, resolvedAt: "2026-10-29T09:00:00.000Z" });
-    const second = deliverable({ id: otherId, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, createdAt: "2026-10-30T09:00:00.000Z" });
+  it("folds open versions of one identity in one state into one card, and counts them", () => {
+    const first = deliverable({ title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [] });
+    const second = deliverable({ id: otherId, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [], createdAt: "2026-10-30T09:00:00.000Z" });
     const cards = foldVersions([cardOf(first), cardOf(second)], fields);
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ id: second.id, versions: 2 });
+  });
+
+  /** A published version stays in Published. A newer open version of the same competitor sits in its own lane. */
+  it("keeps a published version apart from an open version of the same identity", () => {
+    const published = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, resolvedAt: "2026-10-29T09:00:00.000Z" });
+    const open = deliverable({ id: otherId, stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [], createdAt: "2026-10-30T09:00:00.000Z" });
+    const lanes = boardLanes({ status: "running", stages, cards: foldVersions([cardOf(published), cardOf(open)], fields), types, now });
+    expect(lanes.find((lane) => lane.key === "published")!.cards.map((card) => [card.id, card.versions])).toEqual([[published.id, 1]]);
+    expect(lanes.find((lane) => lane.key === "making")!.cards.map((card) => [card.id, card.versions])).toEqual([[open.id, 1]]);
+  });
+
+  it("shows the newest published version of an identity in Published", () => {
+    const older = deliverable({ stageId: null, fields: { competitor: "Zep" }, resolvedAt: "2026-10-28T09:00:00.000Z" });
+    const newer = deliverable({ id: otherId, stageId: null, fields: { competitor: "Zep" }, resolvedAt: "2026-10-29T09:00:00.000Z" });
+    const lanes = boardLanes({ status: "running", stages, cards: foldVersions([cardOf(newer), cardOf(older)], fields), types, now });
+    expect(lanes.find((lane) => lane.key === "published")!.cards.map((card) => [card.id, card.versions])).toEqual([[newer.id, 2]]);
   });
 
   it("keeps two identity values as two cards, each with one version", () => {

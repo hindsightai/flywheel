@@ -129,17 +129,19 @@ function identityOf(item: Case, fields: ReadonlyMap<string, string>): string | n
 }
 
 /**
- * One card per identity.
+ * One card per identity in each state.
  *
  * Work items of one type with the same identity value are versions of one thing, such as one competitor's card.
- * The open version stands for them, else the newest. The card counts the versions. A work item with no identity
- * keeps its own card.
+ * Versions fold only when they stand in the same state, so a published version stays in Published while a newer
+ * version of the same competitor is made. The newest version stands for its group: newest resolved for settled
+ * work, newest made for open work. The card counts the versions. A work item with no identity keeps its own card.
  */
 export function foldVersions(cards: readonly BoardCard[], fields: ReadonlyMap<string, string>): BoardCard[] {
   const groups = new Map<string, BoardCard[]>();
   const order: (BoardCard | string)[] = [];
   for (const card of cards) {
-    const key = identityOf(card.item, fields);
+    const identity = identityOf(card.item, fields);
+    const key = identity === null ? null : `${identity}|${card.state}`;
     if (key === null) {
       order.push(card);
       continue;
@@ -154,8 +156,8 @@ export function foldVersions(cards: readonly BoardCard[], fields: ReadonlyMap<st
   return order.map((entry) => {
     if (typeof entry !== "string") return entry;
     const group = groups.get(entry)!;
-    const newestFirst = [...group].sort((a, b) => Date.parse(b.item.createdAt) - Date.parse(a.item.createdAt));
-    const lead = newestFirst.find((card) => card.item.status === "open") ?? newestFirst[0]!;
+    const when = (card: BoardCard): number => Date.parse(card.state === "settled" ? (card.item.resolvedAt ?? card.item.createdAt) : card.item.createdAt);
+    const lead = [...group].sort((a, b) => when(b) - when(a))[0]!;
     return { ...lead, versions: group.length };
   });
 }

@@ -7,12 +7,10 @@ import type { Actor, BusinessFunction, Case, PipelineStage, Routine, RoutineRun 
 import { cn, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { useApprovals } from "@/lib/api/approvals";
 import { usePipelines, useTransitionCase } from "@/lib/api/cases";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
-import { useSolution } from "@/lib/api/solutions";
 import { formatTime } from "@/lib/format";
-import { isDeliverable, isReviewable, useTeamWork, type TypeIndex } from "@/lib/team-work";
+import { boardCards, isDeliverable, isReviewable, openCardCount, useTeamWork, type TypeIndex } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
@@ -22,7 +20,7 @@ import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { boardLanes, cardOf, foldVersions, identityFields, type BoardCard, type BoardLane } from "./board-lanes";
+import { boardLanes, type BoardCard, type BoardLane } from "./board-lanes";
 
 /** The five ways the board is read. `all` is the board as it stands. */
 const FILTERS = ["all", "waiting", "deliverables", "products", "blocked"] as const;
@@ -119,6 +117,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
           stages={pipeline?.stages ?? []}
           items={team.items}
           waiting={team.waitingCaseIds}
+          changing={team.changingCaseIds}
           types={types}
           agentIds={team.team.agentIds}
           filter={filter}
@@ -156,6 +155,7 @@ function Board({
   stages,
   items,
   waiting,
+  changing,
   types,
   agentIds,
   filter,
@@ -169,6 +169,8 @@ function Board({
   items: readonly Case[];
   /** The work items the waiting queue holds. The chip and the lane count these, as the rail does. */
   waiting: ReadonlySet<string>;
+  /** The work items whose approval the person sent back. */
+  changing: ReadonlySet<string>;
   types: TypeIndex;
   agentIds: readonly string[];
   filter: BoardFilter;
@@ -179,14 +181,6 @@ function Board({
   const t = useTranslations("taskBoard");
   const label = useActorLabel(company.id);
   const transition = useTransitionCase(company.id);
-  // A deliverable the person sent back leaves the queue. Its approval stays open at `revision_requested` and names the work item.
-  const approvals = useApprovals(company.id, "pending");
-  const changing = useMemo(
-    () => new Set((approvals.data ?? []).flatMap((row) => (row.status === "revision_requested" && row.effect?.caseId ? [row.effect.caseId] : []))),
-    [approvals.data],
-  );
-  const solution = useSolution(fn.solutionKey);
-  const identities = useMemo(() => identityFields(fn.deliverableTypes, solution.data), [fn.deliverableTypes, solution.data]);
   // A drop shows at once. The entry clears when the list comes back agreeing, or when the move fails.
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState<string | null>(null);
@@ -203,7 +197,7 @@ function Board({
   const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id), [items, fn.id]);
   // A moved item loses its next stages: the ones it carries belong to the stage it left. A second drag waits for the refetch.
   const placed = useMemo(() => mine.map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]!, nextStages: [] } : item)), [mine, moved]);
-  const folded = useMemo(() => foldVersions(placed.map((item) => cardOf(item, waiting, changing)), identities), [placed, waiting, changing, identities]);
+  const folded = useMemo(() => boardCards(placed, fn, waiting, changing), [placed, fn, waiting, changing]);
   // The lanes before the chip: the chips count what the board holds, and a lane keeps its place under every chip.
   const allLanes = useMemo(() => boardLanes({ status: fn.status, stages, cards: folded, types, now: Date.now() }), [fn.status, stages, folded, types]);
   const cards = useMemo(() => allLanes.flatMap((lane) => lane.cards), [allLanes]);
@@ -241,8 +235,8 @@ function Board({
     <div className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          {/* The heading counts the chosen function's cards under the chip the person pressed. */}
-          <h2 className="text-[20px] font-semibold text-foreground">{t(`heading.${filter}`, { count: shown.length })}</h2>
+          {/* The heading counts the chosen function's open cards under the chip the person pressed. The rail counts the same. */}
+          <h2 className="text-[20px] font-semibold text-foreground">{t(`heading.${filter}`, { count: openCardCount(shown) })}</h2>
           <p className="mt-1 text-[13px] text-muted-foreground">{reviewsItsOutput(fn) ? t("opensReview") : t("opensWorkItem")}</p>
         </div>
         <div className="flex rounded-md border border-border p-0.5" role="group" aria-label={t("grouping")}>

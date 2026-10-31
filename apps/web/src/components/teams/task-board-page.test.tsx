@@ -96,9 +96,19 @@ describe("TaskBoardPage", () => {
     expect(within(screen.getByRole("region", { name: "Published" })).getByText("Cognee battlecard")).toBeInTheDocument();
   });
 
+  it("keeps a published card in Published while a newer version of it is made", async () => {
+    const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
+    const published = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, resolvedAt: new Date().toISOString() });
+    const making = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [] });
+    render({ functions: [stagedFunction({ deliverableTypes: [card] })], cases: [published, making] });
+    expect(within(await screen.findByRole("region", { name: "Published" })).getByText("Zep battlecard, 2026-10-29")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Zep battlecard, 2026-10-30")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "1 work item is open" })).toBeInTheDocument();
+  });
+
   it("makes one card of two versions of one competitor's card, and says so", async () => {
     const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
-    const first = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, resolvedAt: new Date().toISOString() });
+    const first = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [] });
     const second = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [], createdAt: new Date().toISOString() });
     render({ functions: [stagedFunction({ deliverableTypes: [card] })], cases: [first, second] });
     const cards = await screen.findAllByTestId("board-card");
@@ -249,7 +259,7 @@ describe("TaskBoardPage", () => {
         open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: stageIds.working, title: "Notes for the Ford video" }),
       ],
     });
-    expect(await screen.findByRole("heading", { level: 2, name: "3 work items are on the board" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "3 work items are open" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Waiting on you/ }));
     expect(screen.getByRole("heading", { level: 2, name: "2 wait on you" })).toBeInTheDocument();
   });
