@@ -290,6 +290,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/routine-runs",
       "/api/v1/companies/{companyId}/routines",
       "/api/v1/companies/{companyId}/routines/{id}",
+      "/api/v1/companies/{companyId}/routines/{id}/next-fires",
       "/api/v1/companies/{companyId}/routines/{id}/revisions",
       "/api/v1/companies/{companyId}/routines/{id}/revisions/{n}/restore",
       "/api/v1/companies/{companyId}/routines/{id}/run",
