@@ -775,12 +775,14 @@ export function createPluginService(deps: PluginServiceDeps) {
           continue;
         }
         // Advance first, from when it was due, so a slow job cannot be picked up twice by overlapping sweeps.
+        // The claim does not compare the due time for equality: Postgres stores microseconds and a Date keeps
+        // milliseconds, so an equal test matched no row.
         let next = nextDueAt(spec, schedule.nextDueAt ?? now);
         while (next && next <= now) next = nextDueAt(spec, next);
         const claimed = await db
           .update(pluginJobSchedules)
           .set({ nextDueAt: next })
-          .where(and(eq(pluginJobSchedules.pluginId, plugin.id), eq(pluginJobSchedules.jobKey, schedule.jobKey), schedule.nextDueAt ? eq(pluginJobSchedules.nextDueAt, schedule.nextDueAt) : isNull(pluginJobSchedules.nextDueAt)))
+          .where(and(eq(pluginJobSchedules.pluginId, plugin.id), eq(pluginJobSchedules.jobKey, schedule.jobKey), lte(pluginJobSchedules.nextDueAt, now)))
           .returning({ jobKey: pluginJobSchedules.jobKey });
         if (claimed.length === 0) continue;
         const targets = job.scope === "instance" ? [null] : await enabledCompanyIds(plugin.id);

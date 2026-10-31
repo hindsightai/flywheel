@@ -626,19 +626,31 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       let fired = 0;
       for (const trigger of due) {
         const schedule = trigger.schedule as RoutineSchedule | null;
-        if (!schedule) continue;
-        // Claim it first, by moving the due time forward. A second sweep overlapping this one then sees
-        // nothing due and cannot fire the same minute twice.
+        if (!schedule) {
+          // A due time with no schedule has no next time. Clear it, or the trigger holds a place in the
+          // 200 for ever and enough of them keep every other trigger from firing.
+          await db.update(routineTriggers).set({ nextDueAt: null }).where(eq(routineTriggers.id, trigger.id));
+          log.warn("routine trigger had a due time and no schedule; the due time is cleared", { companyId: trigger.companyId, routineId: trigger.routineId, triggerId: trigger.id });
+          continue;
+        }
+        // Claim it first, by moving the due time past `at`. A second sweep that overlaps this one then sees a
+        // future due time and selects nothing. The claim does not compare the due time for equality. Postgres
+        // stores microseconds and a Date keeps milliseconds, so an equal test matched no row.
         let next = nextDueAt(schedule, trigger.nextDueAt ?? at);
         while (next && next.getTime() <= at.getTime()) next = nextDueAt(schedule, next);
         const claimed = await db
           .update(routineTriggers)
           .set({ nextDueAt: next, lastFiredAt: at })
-          .where(and(eq(routineTriggers.id, trigger.id), eq(routineTriggers.nextDueAt, trigger.nextDueAt as Date)))
+          .where(and(eq(routineTriggers.id, trigger.id), eq(routineTriggers.enabled, true), lte(routineTriggers.nextDueAt, at)))
           .returning({ id: routineTriggers.id });
         if (claimed.length === 0) continue;
-        await fire(trigger.companyId, trigger.routineId, { trigger: "schedule", triggerId: trigger.id, actor: null, at });
-        fired += 1;
+        // One trigger that throws must not stop the triggers after it. `fire` can throw before its own try.
+        try {
+          await fire(trigger.companyId, trigger.routineId, { trigger: "schedule", triggerId: trigger.id, actor: null, at });
+          fired += 1;
+        } catch (err) {
+          log.error("routine trigger could not fire", { companyId: trigger.companyId, routineId: trigger.routineId, triggerId: trigger.id, error: err instanceof Error ? err.message : String(err) });
+        }
       }
       return { fired };
     },

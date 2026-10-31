@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { newId, pluginConfig, pluginJobSchedules, pluginLogs, plugins } from "@hindsight-os/db";
 import type { Plugin, PluginConfigValues, PluginDashboard, PluginJobRun, PluginWebhookDelivery } from "@hindsight-os/shared";
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
@@ -135,6 +135,15 @@ describe("the shipped examples", () => {
     expect(runs.items.map((r) => [r.triggeredBy, r.status, r.companyId])).toEqual(expect.arrayContaining([["schedule", "succeeded", companyId], ["schedule", "succeeded", other]]));
     // The sweep is a phase on the runtime tick; a tick with nothing due is harmless.
     await ctx.runtime.tick();
+  });
+
+  it("the job clock runs a schedule due with microseconds, which a Date does not keep", async () => {
+    const plugin = await installedAndOn("hello-dashboard");
+    await ctx.db.update(pluginJobSchedules).set({ nextDueAt: sql`now() - interval '5 minutes' + interval '0.000437 seconds'` }).where(eq(pluginJobSchedules.pluginId, plugin.id));
+    const now = new Date();
+    expect(await ctx.services.plugins.sweep(now)).toBe(1);
+    const [advanced] = await ctx.db.select().from(pluginJobSchedules).where(eq(pluginJobSchedules.pluginId, plugin.id));
+    expect(advanced?.nextDueAt!.getTime()).toBeGreaterThan(now.getTime());
   });
 
   it("a webhook is recorded once with how it went, reaches the plugin's own table, and the tool reads it back", async () => {

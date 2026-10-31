@@ -1,8 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { routineTriggers, tasks as tasksTable } from "@hindsight-os/db";
+import { eq, sql } from "drizzle-orm";
+import { newId, routineRuns, routineTriggers, tasks as tasksTable } from "@hindsight-os/db";
 import type { Routine, RoutineCreate, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
+import { nextDueAt } from "../services/routine-schedule";
 import { createBusinessFunction, createCompany, createProject, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -295,6 +296,83 @@ describe("the clock", () => {
     expect(new Date(back.nextDueAt as string).getTime()).toBeGreaterThan(Date.now());
     // And the next sweep fires once at most, not once for every hour it was off.
     expect(await ctx.services.routines.sweep(new Date())).toEqual({ fired: 0 });
+  });
+
+  /**
+   * Postgres stores a due time to the microsecond. A JavaScript Date keeps the millisecond only. The sweep
+   * must fire a trigger whose stored time has digits that the Date does not keep.
+   */
+  describe("a due time read back with less precision than it was stored", () => {
+    const daily = { kind: "schedule" as const, schedule: { kind: "cron" as const, expression: "15 8 * * *", timeZone: "America/Chicago" } };
+
+    const fireDueAt = async (dueAt: ReturnType<typeof sql>) => {
+      const routine = await make({ trigger: daily });
+      const triggerId = routine.triggers[0]?.id as string;
+      await ctx.db.update(routineTriggers).set({ nextDueAt: dueAt }).where(eq(routineTriggers.id, triggerId));
+      const at = new Date();
+      const result = await ctx.services.routines.sweep(at);
+      const runs = await ctx.db.select().from(routineRuns).where(eq(routineRuns.routineId, routine.id));
+      const [after] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+      return { result, runs, after, at };
+    };
+
+    const expectFiredOnce = async ({ result, runs, after, at }: Awaited<ReturnType<typeof fireDueAt>>) => {
+      expect(result).toEqual({ fired: 1 });
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({ outcome: "materialised", trigger: "schedule" });
+      expect(runs[0]?.taskId).not.toBeNull();
+      const [task] = await ctx.db.select({ id: tasksTable.id }).from(tasksTable).where(eq(tasksTable.id, runs[0]?.taskId as string));
+      expect(task).toBeDefined();
+      expect(after?.nextDueAt?.getTime()).toBe(nextDueAt(daily.schedule, at)?.getTime());
+    };
+
+    it("fires a trigger due with microseconds", async () => {
+      await expectFiredOnce(await fireDueAt(sql`now() - interval '5 minutes' + interval '0.000437 seconds'`));
+    });
+
+    it("fires a trigger due with milliseconds only", async () => {
+      await expectFiredOnce(await fireDueAt(sql`date_trunc('milliseconds', now() - interval '5 minutes')`));
+    });
+  });
+
+  /** A trigger with a due time and no schedule has no next time. The sweep must take it off the due list. */
+  it("takes a due trigger with no schedule off the due list", async () => {
+    const routine = await make({ trigger: { kind: "public", schedule: null } });
+    const triggerId = routine.triggers[0]?.id as string;
+    await ctx.db.update(routineTriggers).set({ nextDueAt: new Date(Date.now() - 60_000) }).where(eq(routineTriggers.id, triggerId));
+    expect(await ctx.services.routines.sweep(new Date())).toEqual({ fired: 0 });
+    const [after] = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt }).from(routineTriggers).where(eq(routineTriggers.id, triggerId));
+    expect(after?.nextDueAt).toBeNull();
+  });
+
+  /** The sweep reads 200 due triggers at a time. Triggers it cannot fire must not keep the others out for ever. */
+  it("fires a schedule behind 200 due triggers that have no schedule", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]?.id as string;
+    const stale = new Date(Date.now() - 3_600_000);
+    await ctx.db.insert(routineTriggers).values(
+      Array.from({ length: 200 }, (_, i) => ({ id: newId(), companyId, routineId: routine.id, kind: "public" as const, enabled: true, schedule: null, nextDueAt: stale, publicId: `stale-${i}-${newId()}`, secretHash: "x" })),
+    );
+    await ctx.db.update(routineTriggers).set({ nextDueAt: new Date(Date.now() - 60_000) }).where(eq(routineTriggers.id, triggerId));
+    await ctx.services.routines.sweep(new Date());
+    expect(await ctx.services.routines.sweep(new Date())).toEqual({ fired: 1 });
+  });
+
+  /**
+   * A trigger whose routine `fire` cannot load throws outside the try block in `fire`. The trigger here names
+   * another organization, so the routine is not found, as when the routine is deleted after the select.
+   */
+  it("fires the next due trigger when one trigger throws", async () => {
+    const broken = await make({ trigger: schedule(60) });
+    const working = await make({ name: "Evening review", trigger: schedule(60) });
+    const brokenTrigger = broken.triggers[0]?.id as string;
+    const workingTrigger = working.triggers[0]?.id as string;
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    await ctx.db.update(routineTriggers).set({ companyId: other, nextDueAt: new Date(Date.now() - 120_000) }).where(eq(routineTriggers.id, brokenTrigger));
+    await ctx.db.update(routineTriggers).set({ nextDueAt: new Date(Date.now() - 60_000) }).where(eq(routineTriggers.id, workingTrigger));
+    expect(await ctx.services.routines.sweep(new Date())).toEqual({ fired: 1 });
+    const runs = await ctx.db.select().from(routineRuns).where(eq(routineRuns.routineId, working.id));
+    expect(runs).toHaveLength(1);
   });
 
   it("takes effect from the edit when the schedule is changed", async () => {
