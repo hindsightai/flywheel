@@ -69,7 +69,7 @@ export function WorkTimeline() {
           {t("started.asked")}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm bg-info" aria-hidden />
+          <span className="size-2.5 rounded-sm bg-warning" aria-hidden />
           {t("started.automatic")}
         </span>
       </span>
@@ -143,7 +143,7 @@ export function WorkTimeline() {
                         href={`/c/${company.slug}/agents/${run.agentId}/runs/${run.id}`}
                         aria-label={label}
                         title={label}
-                        className={cn("absolute inset-y-1 rounded-sm opacity-80 transition-opacity hover:opacity-100", started === "automatic" ? "bg-info" : "bg-primary", run.status === "failed" && "ring-1 ring-danger")}
+                        className={cn("absolute inset-y-1 rounded-sm opacity-80 transition-opacity hover:opacity-100", started === "automatic" ? "bg-warning" : "bg-primary", run.status === "failed" && "ring-1 ring-danger")}
                         style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%`, minWidth: "3px" }}
                       />
                     );
