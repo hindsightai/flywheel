@@ -3527,6 +3527,7 @@
     "changeNotePlaceholder": "Say what to change.",
     "sendTheChange": "Send it back",
     "nothingToDecide": "Nothing waits on you for this one.",
+    "sentBack": "You asked for a change on {when}. The team has it.",
     "nothingToPlay": "Nothing is attached yet",
     "nothingToPlayDetail": "{title} has no file to play. The team attaches one when it finishes the work.",
     "nothingReviewed": "Nothing here is reviewed",

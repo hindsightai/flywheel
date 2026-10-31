@@ -104,6 +104,27 @@ describe("waiting on a person", () => {
     expect((await json<Case>("GET", `/cases/${card.id}`)).status).toBe("resolved");
   });
 
+  /** After "Ask for a change" the agent has the next move. The deliverable waits on the team. */
+  it("leaves out a deliverable the person sent back, and a second resolve reuses that approval", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: ctx.operator.id });
+    const fn = await json<{ deliverableTypes: Array<{ id: string; key: string }> }>("GET", `/business-functions/${made.businessFunctionId}`);
+    const battlecard = fn.deliverableTypes.find((t) => t.key === "battlecard")!;
+    const writer = (await hireAgent(ctx, companyId, { role: "general", name: "Card writer" })) as { id: string; apiKey: { token: string } };
+    const run = await startRun(ctx, companyId, writer.id, null);
+    const card = await json<Case>("POST", "/cases", { title: "Zep battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Zep", "what-changed": "The first card." } });
+    const resolve = () => ctx.request("POST", `${base()}/cases/${card.id}/resolve`, { resolution: "The Zep card is ready." }, boundAgent(writer.apiKey.token, run.id));
+    const approvalId = ((await (await resolve()).json()) as { error: { details: { approvalId: string } } }).error.details.approvalId;
+
+    await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Name the price." });
+    const ids = (await queue()).groups.flatMap((group) => group.items).map((entry) => entry.case.id);
+    expect(ids).not.toContain(card.id);
+
+    // The agent tries again while the change is asked. The stop points at the same approval.
+    const again = await resolve();
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: { details: { approvalId: string } } }).error.details.approvalId).toBe(approvalId);
+  });
+
   it("puts the work items under no function in a group of their own, last", async () => {
     const channel = await makeFunction("Generated Genius AI", "generated-genius-ai");
     await askedItem("Connect YouTube", channel.id);

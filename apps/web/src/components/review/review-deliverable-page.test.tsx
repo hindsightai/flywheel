@@ -14,6 +14,7 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api(`/companies/${ids.company}/cases/${deliverableCaseId}/events`), body: { items: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa1", kind: "note", data: { body: "The closing line names 1913 on screen." }, actor: null, createdAt: at }] } },
   { path: api(`/companies/${ids.company}/approvals/detail/${approvalId}`), body: approvalDetail() },
   { path: api(`/companies/${ids.company}/approvals/${approvalId}`), body: approvalDetail() },
+  { path: api(`/companies/${ids.company}/approvals?status=pending`), body: { items: [] } },
   { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/approve`), body: approvalDetail() },
   { method: "POST" as const, path: api(`/companies/${ids.company}/approvals/${approvalId}/request-revision`), body: approvalDetail() },
   ...teamRoutes({ groups: [waitingGroup({ items: [waitingItem({ case: deliverable({ status: "open", resolvedAt: null }) })] })], ...extra }),
@@ -114,6 +115,29 @@ describe("ReviewDeliverablePage", () => {
     render();
     expect(await screen.findByRole("button", { name: "Approve and publish" })).toBeInTheDocument();
     expect(screen.queryByTestId("stop-offer-publish")).toBeNull();
+  });
+
+  /** After "Ask for a change" the next move is the team's. The screen says so and offers no decision. */
+  it("offers no approval while the step it is at is sent back, and says the team has it", async () => {
+    const sentBackAt = "2026-10-30T18:00:00.000Z";
+    const chain = [{ approvalId, title: "You approve", status: "revision_requested" as const, decidedBy: { kind: "user" as const, id: ids.operator }, decidedAt: sentBackAt, createdAt: at }];
+    render({ groups: [waitingGroup({ items: [waitingItem({ chain })] })] });
+    expect(await screen.findByText(/^You asked for a change on .*\. The team has it\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask for a change" })).toBeNull();
+  });
+
+  /** A sent-back deliverable is not in the waiting queue. The screen reads its approval from the open approvals. */
+  it("finds the sent-back approval when the waiting queue no longer holds the deliverable", async () => {
+    const { tasks: _tasks, comments: _comments, ...sentBack } = approvalDetail({ status: "revision_requested", decidedBy: { kind: "user", id: ids.operator }, decidedAt: "2026-10-30T18:00:00.000Z" });
+    mockFetch([
+      { path: api(`/companies/${ids.company}/approvals?status=pending`), body: { items: [sentBack] } },
+      ...routes({ groups: [] }),
+    ]);
+    renderWithProviders(<ReviewDeliverablePage caseId={deliverableCaseId} />, { company: company() });
+    expect(await screen.findByText(/^You asked for a change on .*\. The team has it\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve and publish" })).toBeNull();
+    expect(within(screen.getByTestId("approval-chain")).getByText("Publish the Ford video")).toBeInTheDocument();
   });
 
   it("shows the whole chain, so one step reads differently from three", async () => {

@@ -77,12 +77,16 @@ export function createWaitingService(deps: WaitingServiceDeps) {
     return byCase;
   }
 
-  /** The work items an act waits on: each pending approval a stop opened names its work item in its effect. */
+  /**
+   * The work items an act waits on: each pending approval a stop opened names its work item in its effect.
+   *
+   * An approval sent back for a change waits on the agent, so it holds nothing here. The stop still reuses it.
+   */
   async function heldAtAStop(companyId: string): Promise<Set<string>> {
     const rows = await db
       .select({ caseId: sql<string | null>`${approvals.effect}->>'caseId'` })
       .from(approvals)
-      .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"])));
+      .where(and(eq(approvals.companyId, companyId), eq(approvals.status, "pending")));
     return new Set(rows.flatMap((row) => (row.caseId ? [row.caseId] : [])));
   }
 

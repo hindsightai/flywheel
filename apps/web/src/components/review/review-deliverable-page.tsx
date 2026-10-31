@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { slugify, type Case, type WaitingApprovalStep } from "@hindsight-os/shared";
+import { slugify, type Approval, type Case, type WaitingApprovalStep } from "@hindsight-os/shared";
 import { Button, RelativeTime, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useApproval, useApproveApproval, useRequestRevision } from "@/lib/api/approvals";
+import { useApproval, useApprovals, useApproveApproval, useRequestRevision } from "@/lib/api/approvals";
 import { useCase, useCaseEvents } from "@/lib/api/cases";
 import { useSolution } from "@/lib/api/solutions";
 import { useStops } from "@/lib/api/stops";
+import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -26,9 +27,19 @@ import { StopOffer } from "@/components/stops/stop-offer";
 
 const EVENTS_SHOWN = 6;
 
-/** The step the work is at: the one a person still has to answer. */
+/** The step the work is at: the one a person still has to answer. A step sent back for a change waits on the team. */
 function pendingStep(chain: readonly WaitingApprovalStep[]): WaitingApprovalStep | null {
-  return chain.find((step) => step.status === "pending" || step.status === "revision_requested") ?? null;
+  return chain.find((step) => step.status === "pending") ?? null;
+}
+
+/** The step the person sent back for a change. Null while nobody has asked for one. */
+function sentBackStep(chain: readonly WaitingApprovalStep[]): WaitingApprovalStep | null {
+  return chain.find((step) => step.status === "revision_requested") ?? null;
+}
+
+/** An approval as one step of a chain. */
+function asStep(approval: Approval): WaitingApprovalStep {
+  return { approvalId: approval.id, title: approval.title, status: approval.status, decidedBy: approval.decidedBy, decidedAt: approval.decidedAt, createdAt: approval.createdAt };
 }
 
 /** Who has already said yes, named. Empty while nobody has. */
@@ -59,8 +70,14 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
 
   const fn = functions.find((candidate) => candidate.id === item.data?.businessFunctionId) ?? null;
   const solution = useSolution(fn?.solutionKey ?? null);
-  const chain = (queue?.groups ?? []).flatMap((group) => group.items).find((waiting) => waiting.case.id === caseId)?.chain ?? [];
+  // A deliverable sent back for a change leaves the waiting queue. Its approval is still open, and names the
+  // work item in its effect, so the open approvals hold the step the queue no longer carries.
+  const open = useApprovals(company.id, "pending");
+  const queued = (queue?.groups ?? []).flatMap((group) => group.items).find((waiting) => waiting.case.id === caseId)?.chain ?? [];
+  const sentBack = (open.data ?? []).find((row) => row.status === "revision_requested" && row.effect?.caseId === caseId) ?? null;
+  const chain = queued.length > 0 || !sentBack ? queued : [asStep(sentBack)];
   const step = pendingStep(chain);
+  const asked = sentBackStep(chain);
   const approval = useApproval(company.id, step?.approvalId ?? "");
   const approve = useApproveApproval(company.id);
   const revise = useRequestRevision(company.id);
@@ -178,7 +195,9 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
           <section className="flex flex-col gap-2">
             {/* The offer to loosen the stop this act waits at, after the approval that earned it. */}
             {offered ? <StopOffer companyId={company.id} stop={offered} /> : null}
-            {step === null ? (
+            {step === null && asked ? (
+              <p className="text-[13px] text-muted-foreground">{t("sentBack", { when: formatDateTime(asked.decidedAt ?? asked.createdAt) })}</p>
+            ) : step === null ? (
               <p className="text-[13px] text-muted-foreground">{t("nothingToDecide")}</p>
             ) : (
               <>
