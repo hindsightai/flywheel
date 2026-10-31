@@ -1151,9 +1151,18 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       return oneCase(companyId, caseId);
     },
 
+    /**
+     * Deleting a work item. When it was the last one that asked the person something, the function starts.
+     *
+     * A deleted ask is owed by nobody, the same as an answered one. Without the start the held work stayed in the
+     * backlog with no answer left to move it.
+     */
     async removeCase(companyId: string, caseId: string): Promise<void> {
-      const deleted = await db.delete(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).returning({ id: cases.id });
-      if (deleted.length === 0) throw new NotFoundError("Case not found", { caseId });
+      await db.transaction(async (tx) => {
+        const deleted = await tx.delete(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).returning({ id: cases.id, businessFunctionId: cases.businessFunctionId });
+        if (deleted.length === 0) throw new NotFoundError("Case not found", { caseId });
+        await startFunctionIfNothingOwed(tx, companyId, deleted[0]!.businessFunctionId);
+      });
     },
 
     /**

@@ -218,6 +218,17 @@ describe("answering a work item", () => {
     expect((await theFunction()).status).toBe("running");
   });
 
+  /** The person deletes the last ask instead of answering it. Nothing is owed any more, so the held work starts. */
+  it("starts the function when the person removes the last work item that asks", async () => {
+    const first = await decideItem();
+    const second = await doItem();
+    await json<Case>("POST", `/cases/${first.id}/answer`, { optionKey: "ai-news" });
+    expect((await theFunction()).status).toBe("setting_up");
+
+    expect((await ctx.request("DELETE", `${base()}/cases/${second.id}`)).status).toBe(204);
+    expect((await theFunction()).status).toBe("running");
+  });
+
   it("is not found for a work item in another company", async () => {
     const item = await doItem();
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
