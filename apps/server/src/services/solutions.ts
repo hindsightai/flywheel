@@ -54,7 +54,6 @@ import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
 import { modelForHire } from "./harness-model";
 import type { RuleService } from "./rules";
-import { actKeyOf, type StopInput, type StopService } from "./stops";
 
 /** What a harness can run, read once before the pick opens its transaction. */
 export interface HarnessModels {
@@ -82,8 +81,6 @@ export interface SolutionServiceDeps {
   skills: Pick<SkillService, "installForAgentsWithin" | "entryFor">;
   /** The rules a team starts with: the six standard guardrails, then the entry's own rules. */
   rules: Pick<RuleService, "createWithin">;
-  /** The stop the publish hold reads, derived from the rules. Task 1.4 removes this. */
-  stops: Pick<StopService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
   /**
@@ -261,34 +258,6 @@ export function kpiOf(measure: { id: string; key: string; name: string }, positi
   };
 }
 
-/**
- * The stops a pick writes, derived from the rules. Task 1.4 removes this.
- *
- * The publish hold still reads a stop. So each deliverable type gets one stop, keyed by the act that finishes it,
- * when a rule with the act `send_out_deliverable` holds it. A rule with `sampleOneIn` starts the stop at a sample.
- * A function with no such rule gets no stop.
- */
-export function stopsFromRules(solution: Solution): StopInput[] {
-  const hold = solution.rules.find((rule) => rule.act === "send_out_deliverable");
-  if (!hold) return [];
-  const sampleOneIn = hold.setting?.sampleOneIn;
-  const stops: StopInput[] = [];
-  for (const type of typesOf(solution)) {
-    if (!type.isDeliverable || !type.completedBy) continue;
-    const key = actKeyOf(type.completedBy);
-    if (stops.some((stop) => stop.key === key)) continue;
-    stops.push({
-      key,
-      act: `Send out the ${type.label.toLowerCase()}`,
-      startsAt: sampleOneIn ? "a_sample" : "every_one",
-      // A person turns the hold off by removing the rule, so the stop loosens to a sample and no further.
-      canLoosenTo: ["a_sample"],
-      ...(sampleOneIn ? { sampleOneIn } : {}),
-    });
-  }
-  return stops;
-}
-
 /** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
 export function slugFor(name: string, fallback: string): string {
   const derived = slugify(name);
@@ -332,7 +301,7 @@ export function teamSlugFor(functionSlug: string): string {
  * 4. The pipeline, its stages owned by the agents just hired, and the transitions between them.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
- * 7. The six standard guardrails and the entry's own rules. Then one stop per deliverable a rule holds.
+ * 7. The six standard guardrails and the entry's own rules.
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
  * 9. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
@@ -603,13 +572,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       ruleIds.push(rule.id);
     }
 
-    // Task 1.4 removes this. The publish hold reads a stop, so the rules that hold a deliverable write one.
-    const stopIds: string[] = [];
-    for (const declared of stopsFromRules(solution)) {
-      const stop = await deps.stops.createWithin(tx, companyId, businessFunctionId, declared);
-      stopIds.push(stop.id);
-    }
-
     // P3: the numbers. One measure per REPORTS line, and one KPI that reads each one. No facts: a number
     // reaches a tile when something reads it, so a new function reports three numbers nobody has read yet.
     const measureIds: string[] = [];
@@ -727,8 +689,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
     }
 
-    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length, stops: stopIds.length });
-    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, ruleIds, stopIds };
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
+    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, ruleIds };
   }
 
   return {

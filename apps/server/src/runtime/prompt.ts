@@ -256,7 +256,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       const counts = fn.counts ?? [];
       if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);
       // A document is work product. Only a work item of a declared type reaches Published work, and only the
-      // resolve of one is the act a stop guards. So the prompt hands over the two ids that filing one takes.
+      // resolve of one is the act a rule holds. So the prompt hands over the two ids that filing one takes.
       // Only the role that files a type reads these lines. Run three's Watcher read them and filed its baseline
       // as three Battlecards. An agent hired by hand has no role key and reads every line.
       const role = input.agent.solutionRoleKey ?? null;

@@ -252,11 +252,6 @@ export type SolutionReport = z.infer<typeof SolutionReport>;
 
 // ---- RULES ----
 
-/** How often an act waits for a person. The stops table reads it until rules hold every act. */
-export const STOP_SETTINGS = ["every_one", "a_sample", "never"] as const;
-export const StopSetting = z.enum(STOP_SETTINGS);
-export type StopSetting = z.infer<typeof StopSetting>;
-
 /**
  * One rule an entry declares. The install writes it as an active rule, with the source `entry`.
  *
@@ -591,8 +586,6 @@ export const SolutionInstantiated = z
     kpiIds: z.array(z.uuid()),
     /** The rules the install wrote: the six standard guardrails, then the entry's own rules. */
     ruleIds: z.array(z.uuid()),
-    /** One per deliverable the function holds for approval. Task 1.4 removes this. */
-    stopIds: z.array(z.uuid()),
   })
   .meta({ id: "SolutionInstantiated" });
 export type SolutionInstantiated = z.infer<typeof SolutionInstantiated>;

@@ -378,16 +378,16 @@ describe("the case tools (P4.1)", () => {
     expect(tool("file_case").description).toContain("Filing a card that is already open updates it.");
   });
 
-  it("a resolve that waits at a stop throws the server's sentence", async () => {
-    const sentence = "Publish a card waits for a person. The stop is set to every one. Your task shows the person this approval, and you are woken when they approve. Do not block your task for it. Go on with your other work items.";
-    const stopped = new ApiCallError(409, { error: { code: "stopped", message: sentence, requestId: "r" } });
-    const { api } = record(stopped);
+  it("a resolve that a rule holds throws the server's sentence", async () => {
+    const sentence = "Send out the card waits for a person. The rule says: Hold every card for my approval before it goes out. Your task shows the person this approval, and you are woken when they approve. Do not block your task for it. Go on with your other work items.";
+    const held = new ApiCallError(409, { error: { code: "held", message: sentence, requestId: "r" } });
+    const { api } = record(held);
     const resolve = tool("resolve_case");
     await expect(resolve.call(z.object(resolve.input).parse({ caseId: "k1", resolution: "Published the Mem0 card." }), api, env)).rejects.toThrow(sentence);
   });
 
   /** The battlecards run on 2026-10-31: told to "say so on your task and stop", the Writer blocked its task on one card and never sent the other two. */
-  it("tells the agent to go on with its other cases after a stop, and not to block its task", () => {
+  it("tells the agent to go on with its other cases after a hold, and not to block its task", () => {
     const description = tool("resolve_case").description;
     expect(description).toContain("Do not block your task for it. Go on with your other cases.");
     expect(description).not.toContain("and stop");

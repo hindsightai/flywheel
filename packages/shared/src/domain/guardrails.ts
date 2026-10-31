@@ -5,7 +5,7 @@ import { z } from "zod";
  * Guardrails 1 to 6 each hold one kind. Only a rule from the person holds `hire_agent`.
  */
 export const ACT_KINDS = [
-  "send_out_deliverable", // The resolve of a deliverable, as the publish stop does today.
+  "send_out_deliverable", // The resolve of a deliverable task.
   "outside_tool_write", // A call to a connector tool with a write side effect.
   "message_many", // A connector tool that sends to more than 10 outside people. Guardrail 1.
   "spend", // A connector tool that spends money. Guardrail 2.

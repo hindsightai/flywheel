@@ -22,7 +22,6 @@ export * from "./api/facts";
 export * from "./api/kpis";
 export * from "./api/waiting";
 export * from "./api/solutions";
-export * from "./api/stops";
 export * from "./api/rules";
 export * from "./solutions";
 export * from "./api/skills";

@@ -119,7 +119,7 @@ describe("waiting on a person", () => {
     const ids = (await queue()).groups.flatMap((group) => group.items).map((entry) => entry.case.id);
     expect(ids).not.toContain(card.id);
 
-    // The agent tries again while the change is asked. The stop points at the same approval.
+    // The agent tries again while the change is asked. The rule points at the same approval.
     const again = await resolve();
     expect(again.status).toBe(409);
     expect(((await again.json()) as { error: { details: { approvalId: string } } }).error.details.approvalId).toBe(approvalId);

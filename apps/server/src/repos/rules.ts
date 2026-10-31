@@ -1,11 +1,14 @@
-import { and, asc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { rules, type Executor } from "@hindsight-os/db";
 import type { Rule } from "@hindsight-os/shared";
 
 export type RuleRow = typeof rules.$inferSelect;
 export type NewRuleRow = typeof rules.$inferInsert;
 
-export function toRule(row: RuleRow): Rule {
+/** The row as the API shape, without the offer. The offer is worked out from the count, and `services/rule-holds.ts` holds it. */
+export type RuleRecord = Omit<Rule, "offer">;
+
+export function toRule(row: RuleRow): RuleRecord {
   return {
     id: row.id,
     companyId: row.companyId,
@@ -75,5 +78,50 @@ export async function retireRule(db: Executor, companyId: string, id: string, at
     .set({ retiredAt: at, updatedAt: at })
     .where(and(eq(rules.companyId, companyId), eq(rules.id, id), isNull(rules.retiredAt)))
     .returning();
+  return row ?? null;
+}
+
+/**
+ * The current, active rules that hold one act for one function: the function's own rules and the rules for every team.
+ */
+export async function listHoldingRules(db: Executor, companyId: string, businessFunctionId: string, act: NonNullable<RuleRow["act"]>): Promise<RuleRow[]> {
+  return db
+    .select()
+    .from(rules)
+    .where(
+      and(
+        eq(rules.companyId, companyId),
+        isNull(rules.retiredAt),
+        eq(rules.status, "active"),
+        eq(rules.act, act),
+        or(isNull(rules.businessFunctionId), eq(rules.businessFunctionId, businessFunctionId)),
+      ),
+    )
+    .orderBy(asc(rules.createdAt), asc(rules.id));
+}
+
+/** One approval with no change asked. The count the offer rests on goes up by one. */
+export async function countOneClean(db: Executor, id: string): Promise<RuleRow | null> {
+  const [row] = await db
+    .update(rules)
+    .set({ cleanInARow: sql`${rules.cleanInARow} + 1`, updatedAt: new Date() })
+    .where(eq(rules.id, id))
+    .returning();
+  return row ?? null;
+}
+
+/** One change asked, or one refusal. The count in a row goes back to zero. */
+export async function countOneChange(db: Executor, id: string): Promise<RuleRow | null> {
+  const [row] = await db
+    .update(rules)
+    .set({ cleanInARow: 0, changesAsked: sql`${rules.changesAsked} + 1`, updatedAt: new Date() })
+    .where(eq(rules.id, id))
+    .returning();
+  return row ?? null;
+}
+
+/** A person declined the offer. The product waits before it asks again. */
+export async function markOffered(db: Executor, id: string, at: Date): Promise<RuleRow | null> {
+  const [row] = await db.update(rules).set({ lastOfferedAt: at, updatedAt: at }).where(eq(rules.id, id)).returning();
   return row ?? null;
 }

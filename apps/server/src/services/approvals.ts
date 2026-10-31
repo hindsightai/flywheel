@@ -39,7 +39,7 @@ export interface ApprovalServiceDeps {
   governance: GovernanceBlockers;
   /** Where a tool call's decision goes, whichever door it arrived through. */
   toolActions: ToolActionsSeam;
-  /** What saying yes does, and the stop it counts on. P5.2: the decision and the act are one transaction. */
+  /** What saying yes does, and the rule it counts on. P5.2: the decision and the act are one transaction. */
   effects: ApprovalEffectsSeam;
 }
 
@@ -47,7 +47,7 @@ export interface ApprovalServiceDeps {
  * What the service takes. `ApprovalCreate`'s own `kind` excludes `hire_agent` and `budget_override` — those two come
  * from the hire and the budget services, never from a posted body — so the field is widened here and only here.
  *
- * `effect` is what saying yes does. P5.1: a stop that waits opens an approval carrying the act the agent was
+ * `effect` is what saying yes does. P5.1: a rule that holds an act opens an approval carrying the act the agent was
  * refused, so approving does the act rather than only recording a decision. A posted body never sends one; only a
  * server-side caller does, which is why it is here and not on `ApprovalCreate`.
  */
@@ -129,7 +129,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       const revisionsRequested = row.revisionsRequested + (next === "revision_requested" ? 1 : 0);
       const updated = (await repo.updateApproval(tx, id, { status: next, decisionNote, decidedByKind: decidedBy.kind, decidedById: decidedBy.id, decidedAt: new Date(), revisionsRequested }))!;
       /**
-       * P5.2: saying yes does the act, and the decision counts on the stop behind it.
+       * P5.2: saying yes does the act, and the decision counts on the rule behind it.
        *
        * Both happen on this transaction, so the decision, the act and the count are written together. An
        * approval with no effect settles nothing: that is every approval written before P5.1.
@@ -208,7 +208,7 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
   /**
    * An approval sent back goes back to the person, inside the caller's transaction.
    *
-   * The stop calls it when an agent tries the act again after a change asked. Any agent may try again: the
+   * The rule hold calls it when an agent tries the act again after a change asked. Any agent may try again: the
    * Analyst may close the Writer's task, and the Writer then sends the card on. So there is no requester check.
    */
   async function reopenWithin(tx: Executor, companyId: string, id: string): Promise<Approval> {

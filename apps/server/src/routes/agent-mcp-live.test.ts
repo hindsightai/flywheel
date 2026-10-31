@@ -234,7 +234,7 @@ describe("the stdio MCP server against a served app", () => {
       expect(item).toMatchObject({ businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, status: "open" });
       caseId = item.id;
 
-      // Run three: the Writer named the work item by its identifier. The stop answers, not the surface guard.
+      // Run three: the Writer named the work item by its identifier. The rule hold gives the answer here.
       const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId: item.identifier, resolution: "The Mem0 card is ready for sellers." } });
       expect(resolved.isError).toBe(true);
       expect(text(resolved)).not.toContain("operator_only");

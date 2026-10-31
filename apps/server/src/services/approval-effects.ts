@@ -2,7 +2,7 @@ import type { Tx } from "@hindsight-os/db";
 import type { Actor, Approval, ApprovalEffectState, ApprovalStatus } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import type { PipelineService } from "./pipelines";
-import type { StopService } from "./stops";
+import type { RuleHoldService } from "./rule-holds";
 
 /** The three decisions a person makes on an approval. */
 export type ApprovalDecision = Extract<ApprovalStatus, "approved" | "rejected" | "revision_requested">;
@@ -21,7 +21,7 @@ export interface ApprovalEffectsSeam {
 export interface ApprovalEffectsDeps {
   log: Logger;
   pipelines: Pick<PipelineService, "resolveCaseWithin">;
-  stops: Pick<StopService, "recordDecisionWithin">;
+  ruleHolds: Pick<RuleHoldService, "recordDecisionWithin">;
 }
 
 /**
@@ -32,13 +32,13 @@ export interface ApprovalEffectsDeps {
  *
  * Two things happen on the deciding transaction, in this order.
  *
- * The decision is counted on the stop behind the approval. Approved counts one clean approval; rejected and
- * revision requested count one change asked and set the clean count back to zero. The offer to loosen rests on
- * that count, so a decision that counted nothing would be a decision the offer cannot rest on.
+ * The decision is counted on the rule behind the approval. Approved counts one clean approval. Rejected and
+ * revision requested count one change asked and set the clean count back to zero. The offer to hold a sample rests
+ * on that count. A system approval, when nobody answered in time, counts nothing: no person decided.
  *
  * Then an approval runs the act. `publish_deliverable` closes the work item through
  * `pipelines.resolveCaseWithin`, which is the same close `POST /cases/{id}/resolve` performs. It never calls
- * `stops.guard`. The route calls the guard, and a guard here would open a second approval for the act a person
+ * `ruleHolds.guard`. The route calls the guard, and a guard here would open a second approval for the act a person
  * has just approved. The guard also allows anybody but an agent, and the person deciding is signed in.
  *
  * The act runs inside a savepoint. An act that throws rolls back to the savepoint and nothing else: the row
@@ -46,28 +46,32 @@ export interface ApprovalEffectsDeps {
  * never leaves the row reading approved with nothing said about it.
  */
 export function createApprovalEffects(deps: ApprovalEffectsDeps) {
-  /** The words on the work item's timeline. The subject of a stop's approval names the act, as `Publish to YouTube`. */
-  function resolutionOf(approval: Approval): string {
+  /**
+   * The words on the work item's timeline. The subject of a rule's approval names the act, as `Send out the short video`.
+   * A system approval carries its reason in the decision note, so the timeline says why the act went.
+   */
+  function resolutionOf(approval: Approval, by: Actor): string {
     const act = approval.subject.kind === "task_action" ? approval.subject.action : null;
-    return act === null ? "A person approved it." : `${act}. A person approved it.`;
+    const why = by.kind === "system" && approval.decisionNote ? approval.decisionNote : "A person approved it.";
+    return act === null ? why : `${act}. ${why}`;
   }
 
   /**
-   * Count the decision on the stop the approval came from.
+   * Count the decision on the rule the approval came from.
    *
-   * The stop's id is in the payload the stop wrote, so the count needs no second read of the work item. A count
+   * The rule's id is in the payload the hold wrote, so the count needs no second read of the work item. A count
    * runs whatever the act then does: the number records what the person decided about the work, and an act that
    * failed afterwards is not a change the person asked for.
    */
-  async function count(tx: Tx, companyId: string, approval: Approval, next: ApprovalDecision): Promise<void> {
-    const stopId = approval.payload.stopId;
-    if (typeof stopId !== "string") return;
-    const counted = await deps.stops.recordDecisionWithin(tx, companyId, stopId, next === "approved" ? "clean" : "change");
-    if (counted) deps.log.info("a decision counted on a stop", { companyId, stopId, actKey: counted.actKey, cleanInARow: counted.cleanInARow, changesAsked: counted.changesAsked });
+  async function count(tx: Tx, companyId: string, approval: Approval, next: ApprovalDecision, by: Actor): Promise<void> {
+    const ruleId = approval.payload.ruleId;
+    if (typeof ruleId !== "string" || by.kind === "system") return;
+    const counted = await deps.ruleHolds.recordDecisionWithin(tx, companyId, ruleId, next === "approved" ? "clean" : "change");
+    if (counted) deps.log.info("a decision counted on a rule", { companyId, ruleId: counted.id, cleanInARow: counted.cleanInARow, changesAsked: counted.changesAsked });
   }
 
   async function settleWithin(tx: Tx, companyId: string, approval: Approval, next: ApprovalDecision, by: Actor): Promise<EffectOutcome> {
-    await count(tx, companyId, approval, next);
+    await count(tx, companyId, approval, next, by);
     const effect = approval.effect;
     // A revision keeps the act waiting: the requester may resubmit it, and a person may then approve it.
     if (effect === null || next === "revision_requested") return { effectState: "pending", effectError: null };
@@ -78,7 +82,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
         // One shape so far. A second kind gets a branch here, and the switch fails to compile until it has one.
         switch (effect.kind) {
           case "publish_deliverable":
-            await deps.pipelines.resolveCaseWithin(inner, companyId, effect.caseId, resolutionOf(approval), by);
+            await deps.pipelines.resolveCaseWithin(inner, companyId, effect.caseId, resolutionOf(approval, by), by);
             break;
         }
       });

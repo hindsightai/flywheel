@@ -60,9 +60,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.documentIds).toHaveLength(5);
     // Two the person owes, and two the team starts on its own.
     expect(body.caseIds).toHaveLength(4);
-    // The six standard guardrails and the one rule the entry declares. The rule that holds each video writes one stop.
+    // The six standard guardrails and the one rule the entry declares.
     expect(body.ruleIds).toHaveLength(7);
-    expect(body.stopIds).toHaveLength(1);
     expect(typeof body.teamId).toBe("string");
     expect(typeof body.businessFunctionId).toBe("string");
     expect(typeof body.pipelineId).toBe("string");

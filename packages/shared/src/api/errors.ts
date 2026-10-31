@@ -70,17 +70,16 @@ export const ApiErrorCode = z.enum([
    */
   "range_not_satisfiable",
   /**
-   * P5.1. 409: the act waits for a person.
+   * 409: a rule holds the act, so the act waits for a person.
    *
-   * The server refuses the act and names the stop and the approval the act now waits for. An agent reads the
-   * sentence and stops; a person decides the approval.
+   * The server refuses the act and names the rule and the approval the act now waits for. An agent reads the
+   * sentence and goes on with other work. A person decides the approval.
    */
-  "stopped",
+  "held",
   /**
-   * P5.3. 409: a person answered an offer to loosen a stop that the product is not making.
+   * 409: a person declined an offer to change a rule that the product is not making.
    *
-   * The record no longer earns it, or the product already asked and is waiting. The product offers and never
-   * applies, so an answer to a question it did not ask moves nothing.
+   * The count no longer earns it, or the product already asked and is waiting. So a decline changes nothing.
    */
   "no_offer",
 ]);

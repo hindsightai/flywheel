@@ -3,12 +3,14 @@ import { z } from "@hono/zod-openapi";
 import { Rule, RuleChange, RuleCreate, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { RuleHoldService } from "../services/rule-holds";
 import type { RuleService } from "../services/rules";
 import { errorResponse } from "./responses";
 
 export interface RuleRouteDeps {
   principal: PrincipalResolver;
   rules: Pick<RuleService, "list" | "history" | "create" | "change" | "drop" | "accept" | "propose">;
+  ruleHolds: Pick<RuleHoldService, "declineOffer">;
 }
 
 const tags = ["Rules"];
@@ -88,6 +90,20 @@ const acceptRoute = createRoute({
 });
 
 /**
+ * A person declines the offer to hold a sample. The rule and its count stay as they are.
+ *
+ * To accept the offer, the person changes the rule to the setting the offer names.
+ */
+const declineOfferRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/rules/{id}/decline-offer",
+  tags,
+  summary: "A person declines the offer to hold a sample; the product waits 30 days before it offers again",
+  request: { params: RuleParam },
+  responses: { 200: json("The rule", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The product is not making an offer on this rule, or a later change replaced it") },
+});
+
+/**
  * An agent proposes a rule for its own organization, and says why.
  *
  * The proposal waits for a person. Only a person accepts it, and only then do the agents obey it.
@@ -131,6 +147,11 @@ export function ruleRoutes(deps: RuleRouteDeps) {
     const actor = await person(c);
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.rules.accept(companyId, id, actor, c.req.valid("json")?.reason), 200);
+  });
+  app.openapi(declineOfferRoute, async (c) => {
+    await person(c);
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.ruleHolds.declineOffer(companyId, id), 200);
   });
   app.openapi(proposeRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

@@ -32,14 +32,14 @@ import {
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PipelineService } from "../services/pipelines";
-import type { StopService } from "../services/stops";
+import type { RuleHoldService } from "../services/rule-holds";
 import { CaseIdentifier, CompanyIdParam, CompanyScopedCaseParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface PipelineRouteDeps {
   pipelines: PipelineService;
   /** P5.1: the acts that wait for a person. `guard` answers before the act, and refuses it with a 409. */
-  stops: Pick<StopService, "guard">;
+  ruleHolds: Pick<RuleHoldService, "guard">;
   currentActor: CurrentActorResolver;
   principal: PrincipalResolver;
 }
@@ -240,17 +240,16 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
     return c.json({ items: await pipelines.suggestTransitions(companyId, id) }, 200);
   });
   /**
-   * Finishing a work item: the act path a stop guards.
+   * Finishing a work item: the act path a rule holds.
    *
-   * Finishing a deliverable is the act that sends it out of the company. The type names that act in
-   * `completedBy`, as `publish`, so the stop on `publish` is the stop this act reads. An agent that runs into
-   * an `every_one` stop gets a 409 and an approval a person decides; a person finishing their own work item is
-   * never stopped.
+   * Finishing a deliverable sends it out of the organization. A rule with the act `send_out_deliverable` holds it.
+   * An agent that runs into the rule gets a 409 and an approval a person decides. A person who finishes their own
+   * work item is never held.
    */
   app.openapi(r.resolve, async (c) => {
     const { companyId, id } = await caseParam(c.req.valid("param"));
     const actor = await deps.currentActor(c);
-    await deps.stops.guard(companyId, id, actor);
+    await deps.ruleHolds.guard(companyId, id, actor);
     return c.json(await pipelines.resolve(companyId, id, c.req.valid("json").resolution, actor), 200);
   });
   /**

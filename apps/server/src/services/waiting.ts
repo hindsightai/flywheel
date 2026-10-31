@@ -20,7 +20,7 @@ export interface WaitingServiceDeps {
  * Waiting on a person.
  *
  * One read of one question: what does a person owe. A work item owes a person when it carries an ask. So the
- * queue is the open work items whose `asks` is set, and those an act waits on at a stop, grouped by the function
+ * queue is the open work items whose `asks` is set, and those an act waits on at a rule, grouped by the function
  * that owns them. Beside them sit the questions the team asks: a pending interaction, or a task an agent stopped
  * on. Each one is grouped under the function its task works for.
  *
@@ -51,7 +51,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       .innerJoin(taskApprovals, eq(taskApprovals.taskId, caseTaskLinks.taskId))
       .innerJoin(approvals, eq(approvals.id, taskApprovals.approvalId))
       .where(and(eq(approvals.companyId, companyId), inArray(caseTaskLinks.caseId, caseIds)));
-    // A stop's approval names its work item in its effect. A work item an agent filed has no task, so this is
+    // A rule's approval names its work item in its effect. A work item an agent filed has no task, so this is
     // the only path from that approval to it.
     const viaEffect = (
       await db
@@ -144,7 +144,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         since: blocker.since.toISOString(),
       });
     }
-    // An approval an agent asked for on a task. A stop's publish approval is left out: its work item is listed
+    // An approval an agent asked for on a task. A rule's publish approval is left out: its work item is listed
     // above, with the approval as its chain. A tool call's approval is the tool layer's.
     const asked = await db
       .select({ approval: approvals, task: tasks })

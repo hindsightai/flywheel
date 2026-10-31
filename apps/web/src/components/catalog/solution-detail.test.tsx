@@ -23,7 +23,6 @@ const made = {
   measureIds: [],
   kpiIds: [],
   ruleIds: [],
-  stopIds: [],
 };
 
 const team = {

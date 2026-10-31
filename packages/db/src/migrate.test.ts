@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, MEMBER_ROLES, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, STOP_SETTINGS, ACT_KINDS } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, MEMBER_ROLES, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, ACT_KINDS } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -498,33 +498,14 @@ describe("0003 the fact store and the KPIs", () => {
   });
 });
 
-describe("0006 one stop table", () => {
-  /** One company, one team and one function, as raw rows. The service layer is tested in apps/server. */
-  async function aFunction(): Promise<{ companyId: string; teamId: string; functionId: string }> {
-    await t.reset();
-    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
-    await t.db.insert(companies).values(c);
-    const teamId = newId();
-    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Media Network', 'media-network')`;
-    const functionId = newId();
-    await t.sql`
-      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
-      values (${functionId}, ${c.id}, ${teamId}, 'Generated Genius AI', 'generated-genius-ai')`;
-    return { companyId: c.id, teamId, functionId };
-  }
-
-  it("carries the three settings the code can store, and nothing else", async () => {
-    const labels = await t.sql<{ enumlabel: string }[]>`
-      select e.enumlabel from pg_enum e
-      join pg_type ty on ty.oid = e.enumtypid
-      join pg_namespace n on n.oid = ty.typnamespace
-      where n.nspname = 'hindsight_os' and ty.typname = 'stop_setting'
-      order by e.enumsortorder`;
-    // Exact equality: a setting the shared list names and the database does not is a write that fails at runtime.
-    expect(labels.map((row) => row.enumlabel)).toEqual([...STOP_SETTINGS]);
-    expect(await columnNames("stops")).toEqual(
-      expect.arrayContaining(["act_key", "act", "setting", "sample_one_in", "can_loosen_to", "clean_in_a_row", "changes_asked", "last_offered_at"]),
-    );
+describe("0006 one stop table, and rules in its place", () => {
+  /** Task 1.4: a rule holds a deliverable, so the stops table and its setting type are gone. */
+  it("has dropped the stops table and its setting type", async () => {
+    expect(await tableNames()).not.toContain("stops");
+    const types = await t.sql<{ typname: string }[]>`
+      select ty.typname from pg_type ty join pg_namespace n on n.oid = ty.typnamespace
+      where n.nspname = 'hindsight_os' and ty.typname = 'stop_setting'`;
+    expect(types).toHaveLength(0);
   });
 
   /** A rule's act, source and status are Postgres types. Each one must hold the same labels as the shared list. */
@@ -541,22 +522,6 @@ describe("0006 one stop table", () => {
     expect(await labelsOf("act_kind")).toEqual([...ACT_KINDS]);
     expect(await labelsOf("rule_source")).toEqual([...RULE_SOURCES]);
     expect(await labelsOf("rule_status")).toEqual([...RULE_STATUSES]);
-  });
-
-  it("names each act once per function, and refuses a sample of one in one", async () => {
-    const { companyId, functionId } = await aFunction();
-    const write = (actKey: string, sampleOneIn = 5) => t.sql`
-      insert into hindsight_os.stops (id, company_id, business_function_id, act_key, act, sample_one_in)
-      values (${newId()}, ${companyId}, ${functionId}, ${actKey}, 'Publish to YouTube', ${sampleOneIn})`;
-    await expect(write("publish")).resolves.toBeDefined();
-    // Decision 1: a stop belongs to a business function and an act. Two rows for one act are two answers.
-    await expect(write("publish")).rejects.toSatisfy((err) => pgCode(err) === "23505");
-    // One in one is every one by another name, and one in zero is a division by zero.
-    await expect(write("reply-to-a-comment", 1)).rejects.toSatisfy((err) => pgCode(err) === "23514");
-    expect(await indexNames()).toEqual(expect.arrayContaining(["stops_function_act_uq"]));
-    // Losing the function takes its stops with it.
-    await t.sql`delete from hindsight_os.business_functions where id = ${functionId}`;
-    expect(await t.sql`select id from hindsight_os.stops where business_function_id = ${functionId}`).toHaveLength(0);
   });
 
   /** P5 leaves one approval mechanism on an act. The per-edge flag nothing consulted is gone. */

@@ -127,13 +127,14 @@ describe("closing a task finishes its work item and wakes the filer", () => {
     expect((await caseRow(work.id)).status).toBe("open");
   });
 
-  it("a done task leaves its work item open when the stop on the function waits", async () => {
+  /** The guardrails replaced the hold on any change. A rule holds what goes out, and this work item stays inside. */
+  it("an agent's done task resolves its work item, and no rule holds it", async () => {
     const task = await writerTask();
-    await ctx.services.stops.createWithin(ctx.db, companyId, functionId, { key: "any-change", act: "Any change", startsAt: "every_one", canLoosenTo: [] });
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
     const work = (await (await ctx.request("POST", `${base}/cases`, { title: "Write the first cards", businessFunctionId: functionId })).json()) as { id: string };
     expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
     await close(task.id, analystKey);
-    expect((await caseRow(work.id)).status).toBe("open");
+    expect(await caseRow(work.id)).toMatchObject({ status: "resolved", resolution: `Finished on ${task.identifier}.` });
   });
 
   it("a work item that fails to resolve does not fail the close of the task", async () => {

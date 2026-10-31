@@ -134,6 +134,13 @@
       "when": 1793477509319,
       "tag": "0018_rule_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1793479855821,
+      "tag": "0019_drop_stops",
+      "breakpoints": true
     }
   ]
 }

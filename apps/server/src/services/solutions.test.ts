@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agentWakeupRequests, agents, businessFunctions, caseTaskLinks, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
-import { CaseAnswer, ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, slugify, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
+import { CaseAnswer, ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -557,8 +557,8 @@ describe("the rules a pick writes", () => {
       const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
       const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
       expect(rules.map((rule) => rule.source)).toEqual(STANDARD_GUARDRAILS.map(() => "guardrail"));
-      // No rule holds the card, so no stop holds it either.
-      expect(made.stopIds).toEqual([]);
+      // No rule holds the card, so an agent sends it out without a person.
+      expect(await ctx.services.ruleHolds.check(companyId, made.businessFunctionId, null)).toBe("allow");
     } finally {
       SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
     }
@@ -572,19 +572,19 @@ describe("the rules a pick writes", () => {
  * the rows it left are counted. A figure in this table is what the solution declares, so a change to a
  * solution shows here as the figure that moved.
  */
-const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; rules: number; stops: number; stages: number; types: number }][] = [
-  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, rules: 7, stops: 1, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 10, measures: 3, rules: 9, stops: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 4, skills: 10, measures: 3, rules: 8, stops: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, rules: 8, stops: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 8, measures: 4, rules: 8, stops: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 4, rules: 9, stops: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, rules: 7, stops: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, rules: 9, stops: 0, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, rules: 9, stops: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, rules: 8, stops: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, rules: 7, stops: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, rules: 8, stops: 1, stages: 6, types: 2 }],
+const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
+  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, rules: 7, holds: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 10, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 8, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**
@@ -608,7 +608,6 @@ describe("picking each of the twelve", () => {
       expect(made.measureIds).toHaveLength(left.measures);
       expect(made.kpiIds).toHaveLength(left.measures);
       expect(made.ruleIds).toHaveLength(left.rules);
-      expect(made.stopIds).toHaveLength(left.stops);
       expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, cases: left.cases });
 
       const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId));
@@ -701,20 +700,15 @@ describe("picking each of the twelve", () => {
   }, 180_000);
 
   /**
-   * The stops each pick wrote. Task 1.4 removes this.
+   * A pick holds a deliverable when the entry's rule says so.
    *
-   * Until then, the publish hold reads a stop. So a pick writes one stop per deliverable a rule holds, keyed by
-   * the act that finishes it. A function that sends out no deliverable gets no stop.
+   * An entry with a rule that holds its deliverable holds every one. An entry with no such rule holds nothing.
    */
-  it("writes one stop at every one for each deliverable a rule holds, and no other stop", async () => {
-    for (const [key] of TWELVE) {
-      const company = (await createCompany(ctx, { name: `Stops ${key}`, slug: `stops-${key}`.slice(0, 60) })).id;
+  it("holds every deliverable an entry's rule holds, and nothing else", async () => {
+    for (const [key, left] of TWELVE) {
+      const company = (await createCompany(ctx, { name: `Holds ${key}`, slug: `holds-${key}`.slice(0, 60) })).id;
       const made = await ctx.services.solutions.instantiate(company, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
-      const stops = await ctx.services.stops.listForFunction(company, made.businessFunctionId);
-      const types = (await ctx.services.businessFunctions.get(company, made.businessFunctionId)).deliverableTypes;
-      const acts = types.filter((type) => type.isDeliverable).map((type) => slugify(type.completedBy ?? ""));
-      expect(stops.map((stop) => stop.actKey), key).toEqual(acts);
-      for (const stop of stops) expect(stop, `${key}/${stop.actKey}`).toMatchObject({ setting: "every_one", cleanInARow: 0 });
+      expect(await ctx.services.ruleHolds.check(company, made.businessFunctionId, null), key).toBe(left.holds === 1 ? "wait" : "allow");
     }
   }, 180_000);
 });

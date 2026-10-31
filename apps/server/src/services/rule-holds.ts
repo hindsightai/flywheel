@@ -1,0 +1,298 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
+import { SYSTEM_ACTOR, type ApprovalEffect, type HoldDecision, type Rule, type RuleSetting } from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
+import { ConflictError, NotFoundError } from "../errors";
+import type { Logger } from "../log";
+import * as repo from "../repos/rules";
+import { findTaskOfRun } from "../repos/tasks";
+import type { ApprovalService } from "./approvals";
+
+export interface RuleHoldServiceDeps {
+  db: Database;
+  log: Logger;
+  /**
+   * Where a held act goes: an approval that carries the act, for a person to decide.
+   * The sweep also approves and comments through it when nobody answered in time.
+   */
+  approvals: Pick<ApprovalService, "createWithin" | "reopenWithin" | "approve" | "comment">;
+}
+
+/**
+ * How many approvals with no change in a row earn the offer to hold a sample.
+ *
+ * 20 is near the live channel's record of 23 approvals with no change. So the first offer arrives at about the
+ * point the channel had already reached by hand.
+ */
+export const CLEAN_APPROVALS_BEFORE_AN_OFFER_20 = 20;
+
+/**
+ * How long the product waits after a person declines the offer, before it offers again.
+ *
+ * The count keeps climbing in those 30 days, so the next offer rests on a stronger record.
+ */
+export const QUIET_DAYS_AFTER_AN_OFFER_30 = 30;
+
+/** The sample the offer names: one deliverable in 5 waits for the person. */
+export const OFFERED_SAMPLE_ONE_IN_5 = 5;
+
+const A_DAY_IN_MS = 24 * 60 * 60 * 1000;
+const AN_HOUR_IN_MS = 60 * 60 * 1000;
+
+/**
+ * The setting the product offers to change this rule to, or null when it offers nothing.
+ *
+ * Only a current, active rule that holds every deliverable gets an offer. The count has to reach the threshold,
+ * and the product has to be out of the quiet period that a decline starts. The offer is the same setting with a
+ * sample of one in 5.
+ *
+ * This answers what to offer. It never writes anything. A person changes the rule, and nothing else does.
+ */
+export function offerFor(rule: repo.RuleRecord, now: Date = new Date()): RuleSetting | null {
+  if (rule.act !== "send_out_deliverable" || rule.status !== "active" || rule.retiredAt !== null) return null;
+  if (rule.setting?.sampleOneIn !== undefined) return null;
+  if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER_20) return null;
+  if (rule.lastOfferedAt !== null && now.getTime() - Date.parse(rule.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return null;
+  return { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 };
+}
+
+/** The row as the API shape, with the offer worked out. Every rule the server answers goes through here. */
+export function withOffer(record: repo.RuleRecord): Rule {
+  return { ...record, offer: offerFor(record) };
+}
+
+/**
+ * Where a work item sits in its function's sequence, read from its identifier.
+ *
+ * `GGA-14` is the fourteenth work item of that pipeline, and the number is allocated under a row lock, so it is
+ * the one count already in the row. Null for an identifier with no number on the end.
+ */
+export function positionOf(identifier: string): number | null {
+  const last = identifier.split("-").at(-1) ?? "";
+  if (!/^\d+$/.test(last)) return null;
+  return Number(last);
+}
+
+/**
+ * Of the rules that hold one act, the one that holds the most.
+ *
+ * A rule with no sample holds every one, so it wins. Between two samples, the smaller one holds more.
+ */
+function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
+  const sampleOf = (row: repo.RuleRow) => row.setting?.sampleOneIn ?? 1;
+  return rows.reduce<repo.RuleRow | null>((best, row) => (best === null || sampleOf(row) < sampleOf(best) ? row : best), null);
+}
+
+/** The words for the act a rule holds, from the deliverable type: `Send out the short video`. */
+const actWords = (label: string | null) => (label ? `Send out the ${label.toLowerCase()}` : "Send out the deliverable");
+
+/**
+ * The hold a rule puts on a deliverable.
+ *
+ * A rule with the act `send_out_deliverable` holds the resolve of a deliverable. An agent that sends one out gets
+ * a 409 and an approval a person decides. A person sending out their own deliverable is never held.
+ *
+ * The trust count lives on the rule row. A clean approval adds one. A change asked sets the count in a row back
+ * to zero and adds one change. The product offers a sample when the count earns it, and a person accepts by
+ * changing the rule.
+ */
+export function createRuleHoldService(deps: RuleHoldServiceDeps) {
+  const { db, log } = deps;
+
+  /** The rule that holds a deliverable of this function, or null when no rule holds one. */
+  async function holdOf(tx: Executor, companyId: string, businessFunctionId: string): Promise<repo.RuleRow | null> {
+    return strictestOf(await repo.listHoldingRules(tx, companyId, businessFunctionId, "send_out_deliverable"));
+  }
+
+  /** The current row of a rule, from any row of its chain. */
+  async function currentOf(tx: Executor, companyId: string, id: string): Promise<repo.RuleRow | null> {
+    let row = await repo.findRule(tx, companyId, id);
+    while (row?.retiredAt) row = await repo.findReplacement(tx, companyId, row.id);
+    return row;
+  }
+
+  /** What one rule answers for one work item. A sample places the work item by its identifier. */
+  async function decide(tx: Executor, companyId: string, rule: repo.RuleRow | null, caseId: string | null): Promise<HoldDecision> {
+    if (!rule) return "allow";
+    const sampleOneIn = rule.setting?.sampleOneIn;
+    if (sampleOneIn === undefined) return "wait";
+    const identifier = caseId === null ? null : ((await tx.select({ identifier: cases.identifier }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1))[0]?.identifier ?? null);
+    const position = identifier === null ? null : positionOf(identifier);
+    // A sample that cannot say which one in five this is has to ask. The alternative lets every act through.
+    if (position === null) return "wait";
+    return position % sampleOneIn === 0 ? "wait" : "sample_allow";
+  }
+
+  /**
+   * May a deliverable of this function go out?
+   *
+   * `allow` when no active rule holds it. `wait` for a rule that holds every one. A rule on a sample of one in N
+   * waits on every Nth work item and lets the rest go.
+   */
+  async function checkWithin(tx: Executor, companyId: string, businessFunctionId: string, caseId: string | null): Promise<HoldDecision> {
+    return decide(tx, companyId, await holdOf(tx, companyId, businessFunctionId), caseId);
+  }
+
+  /**
+   * Count one decision on the rule an approval came from, on the caller's transaction.
+   *
+   * The approval carries the id of the row that held the act. A person may have changed the rule since, so the count
+   * goes on the current row of the same rule. Null when the rule was dropped or no longer holds a deliverable.
+   */
+  async function recordDecisionWithin(tx: Executor, companyId: string, ruleId: string, decision: "clean" | "change"): Promise<Rule | null> {
+    const current = await currentOf(tx, companyId, ruleId);
+    if (!current || current.status !== "active" || current.act !== "send_out_deliverable") return null;
+    const updated = decision === "clean" ? await repo.countOneClean(tx, current.id) : await repo.countOneChange(tx, current.id);
+    return updated ? withOffer(repo.toRule(updated)) : null;
+  }
+
+  /**
+   * The tasks doing this work item's work, and the task the agent's run works on. The approval links to them, so the
+   * review queue shows the step, the run's task says what it waits for, and the approval wakes the agent on it.
+   *
+   * No organization in the link query: `case_task_links` has no organization column, and the caller has already read
+   * the work item under its organization.
+   */
+  async function taskIdsOf(tx: Executor, caseId: string, companyId: string, runId: string | undefined): Promise<string[]> {
+    const rows = await tx.select({ taskId: caseTaskLinks.taskId }).from(caseTaskLinks).where(eq(caseTaskLinks.caseId, caseId));
+    const runTaskId = runId ? await findTaskOfRun(tx, companyId, runId) : null;
+    const linked = rows.map((row) => row.taskId);
+    return (runTaskId && !linked.includes(runTaskId) ? [runTaskId, ...linked] : linked).slice(0, 20);
+  }
+
+  /**
+   * The hold on the resolve of a deliverable. The resolve route calls it before it acts.
+   *
+   * A person's act is never held. A rule waits for a person, and the person is already here.
+   *
+   * On `wait` it opens the approval that carries the act, writes the refusal on the work item's timeline, and throws
+   * the 409. The approval and the timeline entry are written together. The throw comes after the transaction
+   * commits, because a throw inside it would undo them.
+   */
+  async function guard(companyId: string, caseId: string, actor: RequestActor | null): Promise<HoldDecision> {
+    if (actor?.kind !== "agent") return "allow";
+    const [row] = await db
+      .select({ businessFunctionId: cases.businessFunctionId, identifier: cases.identifier, title: cases.title, isDeliverable: deliverableTypes.isDeliverable, label: deliverableTypes.label })
+      .from(cases)
+      .leftJoin(deliverableTypes, eq(deliverableTypes.id, cases.deliverableTypeId))
+      .where(and(eq(cases.companyId, companyId), eq(cases.id, caseId)))
+      .limit(1);
+    // Only a deliverable goes out. Other work stays inside the organization, so no rule holds it here.
+    if (!row?.businessFunctionId || row.isDeliverable !== true) return "allow";
+    const businessFunctionId = row.businessFunctionId;
+    const rule = await holdOf(db, companyId, businessFunctionId);
+    const decision = await decide(db, companyId, rule, caseId);
+    if (decision !== "wait" || !rule) return decision;
+
+    const act = actWords(row.label);
+    const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
+    // What the agent reads. It names no approval id: an agent copied the id into its task, and a person cannot use one.
+    const refusal = `${sentence} Your task shows the person this approval, and you are woken when they approve. Do not block your task for it. Go on with your other work items.`;
+    // A second try waits for the approval the first opened. Two approvals for one act ask the person twice.
+    const [open] = await db
+      .select({ id: approvals.id, status: approvals.status })
+      .from(approvals)
+      .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"]), sql`${approvals.effect}->>'caseId' = ${caseId}`))
+      .limit(1);
+    // A try after a change asked is the change made. The same approval goes back to the person.
+    if (open?.status === "revision_requested") await db.transaction((tx) => deps.approvals.reopenWithin(tx, companyId, open.id));
+    if (open) throw new ConflictError(refusal, { code: "held", ruleId: rule.id, approvalId: open.id, caseId });
+    const effect: ApprovalEffect = { kind: "publish_deliverable", caseId };
+    const approval = await db.transaction(async (tx) => {
+      const opened = await deps.approvals.createWithin(
+        tx,
+        companyId,
+        {
+          title: `${act}: ${row.identifier}`,
+          rationale: sentence,
+          payload: { ruleId: rule.id, caseId },
+          subject: { kind: "task_action", action: act, taskIdentifier: row.identifier, taskTitle: row.title, taskId: null },
+          taskIds: await taskIdsOf(tx, caseId, companyId, actor.runId),
+          effect,
+        },
+        { kind: "agent", id: actor.id },
+      );
+      // The refusal, as a sentence on the work item. The timeline shows a note's words, so a note is enough.
+      await tx.insert(caseEvents).values({
+        id: newId(),
+        companyId,
+        caseId,
+        kind: "note",
+        data: { body: sentence, ruleId: rule.id, approvalId: opened.id, refused: true },
+        actorKind: "agent",
+        actorId: actor.id,
+      });
+      return opened;
+    });
+    log.info("a rule held a deliverable", { companyId, caseId, businessFunctionId, ruleId: rule.id, approvalId: approval.id });
+    throw new ConflictError(refusal, { code: "held", ruleId: rule.id, approvalId: approval.id, caseId });
+  }
+
+  /**
+   * A person declines the offer to hold a sample. The rule and its count stay as they are.
+   *
+   * The product waits 30 days before it offers again. A decline of an offer the product is not making gets 409.
+   */
+  async function declineOffer(companyId: string, ruleId: string): Promise<Rule> {
+    return db.transaction(async (tx) => {
+      const row = await repo.findRule(tx, companyId, ruleId);
+      if (!row) throw new NotFoundError("This organization has no rule with that id", { ruleId });
+      if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId });
+      const offered = offerFor(repo.toRule(row));
+      if (offered === null) throw new ConflictError("This rule has no offer to decline.", { code: "no_offer", ruleId, cleanInARow: row.cleanInARow });
+      const updated = await repo.markOffered(tx, row.id, new Date());
+      log.info("a person declined an offer to hold a sample", { companyId, ruleId, cleanInARow: row.cleanInARow });
+      return withOffer(repo.toRule(updated ?? row));
+    });
+  }
+
+  /**
+   * Send out every deliverable whose approval waited longer than its rule allows.
+   *
+   * The rule's `publishAfterHours` sets the wait. The rule as it is now decides, so a person who changes the hours
+   * changes when the approval goes. Only a pending approval goes: a person who asked for a change has answered.
+   *
+   * The system approves it, so the decision does not count as a clean approval. The approval gets a comment that says
+   * why it went. Returns how many went out.
+   */
+  async function sendOutOverdue(now: Date): Promise<number> {
+    const waiting = await db
+      .select({ id: approvals.id, companyId: approvals.companyId, payload: approvals.payload, createdAt: approvals.createdAt })
+      .from(approvals)
+      .where(and(eq(approvals.status, "pending"), sql`${approvals.effect}->>'kind' = 'publish_deliverable'`, sql`${approvals.payload}->>'ruleId' is not null`));
+    let sent = 0;
+    for (const approval of waiting) {
+      const ruleId = approval.payload.ruleId;
+      if (typeof ruleId !== "string") continue;
+      const rule = await currentOf(db, approval.companyId, ruleId);
+      const hours = rule?.status === "active" && rule.act === "send_out_deliverable" ? rule.setting?.publishAfterHours : undefined;
+      if (hours === undefined || now.getTime() - approval.createdAt.getTime() < hours * AN_HOUR_IN_MS) continue;
+      const sentence = `Nobody answered in ${hours} hours, so it went out as the rule says.`;
+      try {
+        await deps.approvals.approve(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
+        await deps.approvals.comment(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
+        sent += 1;
+        log.info("a deliverable went out because nobody answered", { companyId: approval.companyId, approvalId: approval.id, ruleId: rule!.id, hours });
+      } catch (err) {
+        // A person decided it in the same second. Their decision stands.
+        log.warn("an overdue deliverable did not go out", { companyId: approval.companyId, approvalId: approval.id, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return sent;
+  }
+
+  return {
+    checkWithin,
+    recordDecisionWithin,
+    guard,
+    declineOffer,
+    sendOutOverdue,
+
+    /** The same answer as `checkWithin`, on its own read. The resolve route calls `guard`, which reads it too. */
+    check(companyId: string, businessFunctionId: string, caseId: string | null): Promise<HoldDecision> {
+      return checkWithin(db, companyId, businessFunctionId, caseId);
+    },
+  };
+}
+
+export type RuleHoldService = ReturnType<typeof createRuleHoldService>;

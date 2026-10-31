@@ -92,30 +92,16 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "business-functions/{id}", "agents:hire"],
   ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],
   /**
-   * P5.2: moving a stop is `approvals:decide`.
-   *
-   * The same hand that approves decides how often it is asked. The Boss moved governance out of scope on
-   * 2026-10-28, so there are no roles here: any signed-in user with this claim is the person a stop waits for.
-   * No agent holds the claim, so no agent moves a stop.
-   */
-  ["PUT", "business-functions/{id}/stops/{actKey}", "approvals:decide"],
-  /**
-   * P5.3: answering the offer to loosen a stop is `approvals:decide`.
-   *
-   * The same claim as moving a stop by hand, because the answer moves the same setting. No agent holds the claim,
-   * so no agent answers an offer the product makes to a person.
-   */
-  ["POST", "business-functions/{id}/stops/{actKey}/offer", "approvals:decide"],
-  /**
    * Rules: a person creates, changes, drops and accepts a rule with `approvals:decide`.
    *
-   * Rules take the place of stops, so they take the claim that moves a stop. No agent holds the claim, and the
-   * agent surface refuses an agent key on these routes before this table is read.
+   * The same hand that approves decides what waits for it. No agent holds the claim, and the agent surface refuses
+   * an agent key on these routes before this table is read. Declining the offer to hold a sample is the same claim.
    */
   ["POST", "rules", "approvals:decide"],
   ["PATCH", "rules/{id}", "approvals:decide"],
   ["POST", "rules/{id}/drop", "approvals:decide"],
   ["POST", "rules/{id}/accept", "approvals:decide"],
+  ["POST", "rules/{id}/decline-offer", "approvals:decide"],
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],

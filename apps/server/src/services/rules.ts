@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import * as repo from "../repos/rules";
+import { withOffer } from "./rule-holds";
 
 export interface RuleServiceDeps {
   db: Database;
@@ -26,6 +27,9 @@ function sameSetting(a: RuleSetting | null, b: RuleSetting | null): boolean {
   const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]) as Set<keyof RuleSetting>;
   return [...keys].every((key) => a?.[key] === b?.[key]);
 }
+
+/** The row as the API shape, with the offer to hold a sample worked out. */
+const toRule = (row: repo.RuleRow): Rule => withOffer(repo.toRule(row));
 
 /** A blank reason is no reason. */
 const reasonOf = (reason: string | null | undefined): string | null => (reason?.trim() ? reason.trim() : null);
@@ -69,7 +73,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       createdByKind: actor.kind,
       createdById: actor.id,
     });
-    return repo.toRule(row);
+    return toRule(row);
   }
 
   /**
@@ -106,7 +110,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       createdByKind: actor.kind,
       createdById: actor.id,
     });
-    return repo.toRule(row);
+    return toRule(row);
   }
 
   async function changeWithin(tx: Executor, companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
@@ -141,7 +145,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     }
     const chain = [first];
     for (let next = await repo.findReplacement(tx, companyId, first.id); next; next = await repo.findReplacement(tx, companyId, next.id)) chain.push(next);
-    return chain.map(repo.toRule);
+    return chain.map(toRule);
   }
 
   return {
@@ -153,7 +157,7 @@ export function createRuleService(deps: RuleServiceDeps) {
 
     /** The current rules that are active or proposed. With a function, its rules and the rules for every team. */
     async list(companyId: string, businessFunctionId?: string): Promise<Rule[]> {
-      return (await repo.listCurrentRules(db, companyId, businessFunctionId)).map(repo.toRule);
+      return (await repo.listCurrentRules(db, companyId, businessFunctionId)).map(toRule);
     },
 
     history(companyId: string, id: string): Promise<Rule[]> {

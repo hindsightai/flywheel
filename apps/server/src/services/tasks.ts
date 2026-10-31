@@ -2,7 +2,6 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   SourceTrust,
-  StopDecision,
   Task,
   TaskActivity,
   TaskActivityKind,
@@ -50,7 +49,6 @@ import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import type { MemoryService } from "./memory";
-import { ANY_CHANGE } from "./stops";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
@@ -79,8 +77,6 @@ export interface TaskServiceDeps {
 /** The one thing the task service asks of the pipeline service: close this work item, on this transaction. */
 export interface CaseCloseSeam {
   resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void>;
-  /** The stop check on the act. The stop service is built later, so app.ts fills this in. */
-  checkWithin(tx: Executor, companyId: string, businessFunctionId: string, actKey: string, caseId: string | null): Promise<StopDecision>;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -246,7 +242,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * A task is done.
    *
    * Run three: CASE-6, the BEGINS work item, stayed open after its task was done. So each open work item the task
-   * does is resolved here. A deliverable is never resolved here: only its stop resolves it.
+   * does is resolved here. A deliverable is never resolved here: only its own resolve sends it out, and a rule may hold that.
    *
    * Run three: the Analyst marked the Writer's task done to approve the cards. Nothing woke the Writer, so nobody
    * sent the cards on. So when someone other than the assignee closes the task, and a deliverable from it is still
@@ -255,8 +251,6 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function onDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
     if (deps.cases) {
       for (const item of await openWorkItemsOfTask(tx, companyId, closed.id)) {
-        // An agent's close goes past the stop, as every act path does. A person's close is never stopped.
-        if (actor.kind === "agent" && (await deps.cases.checkWithin(tx, companyId, item.businessFunctionId, ANY_CHANGE, item.id)) === "wait") continue;
         // A savepoint for each work item. A resolve that fails rolls back alone, and the person's close still lands.
         try {
           await tx.transaction((inner) => deps.cases!.resolveCaseWithin(inner, companyId, item.id, `Finished on ${closed.identifier}.`, actor));

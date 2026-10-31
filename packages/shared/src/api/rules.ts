@@ -42,8 +42,14 @@ export const Rule = z
     cleanInARow: z.number().int(),
     /** How many times a person asked for a change or refused. */
     changesAsked: z.number().int(),
-    /** When the product last offered to loosen this rule. Null until it has offered once. */
+    /** When the product last offered to change this rule to a sample. Null until a person declined once. */
     lastOfferedAt: z.iso.datetime().nullable(),
+    /**
+     * The setting the product offers to change this rule to, or null when it offers nothing.
+     *
+     * The server works it out from the count. A person accepts by changing the rule. Nothing changes a rule on its own.
+     */
+    offer: RuleSetting.nullable(),
     /** The row this row replaces. Null on the first row of a rule. */
     replacesRuleId: Id.nullable(),
     /** When a later row replaced this row. Null on the current row. */
@@ -96,3 +102,13 @@ export const RuleProposal = RuleCreate.meta({
 export const RuleReason = z.object({ reason: RuleReasonText.nullable().optional() }).meta({ id: "RuleReason" });
 export type RuleReason = z.infer<typeof RuleReason>;
 export type RuleProposal = z.infer<typeof RuleProposal>;
+
+/**
+ * What the server answers an act path that asks whether a rule holds the act.
+ *
+ * `allow` means no rule holds it. `sample_allow` is a rule on a sample that lets this one through. An act path treats
+ * it as `allow`, and a log can tell them apart. `wait` opens the approval and refuses the act.
+ */
+export const HOLD_DECISIONS = ["allow", "sample_allow", "wait"] as const;
+export const HoldDecision = z.enum(HOLD_DECISIONS);
+export type HoldDecision = z.infer<typeof HoldDecision>;
