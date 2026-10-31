@@ -59,7 +59,7 @@ and commitment, as section 2 of the UX spec defines them.
 
 | Word | Means |
 | --- | --- |
-| Mission | What the team is trying to achieve, and its current strategy. The agents rewrite it. |
+| Mission | What the team is trying to achieve, and its current strategy. The team lead rewrites it. |
 | Rule | One sentence from the person that every agent obeys until the person changes it. |
 | Guardrail | A standard rule, from the product. Every team starts with the six guardrails. |
 | Agent, charter | Who does the work, and how it does its part. |
@@ -321,23 +321,23 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 **Files:** `packages/shared/src/api/solutions.ts`, every entry, `apps/server/src/services/solutions.ts`, tests as in 2.1
 
-- [ ] **Step 1: Failing test.** Every entry has `mission`, a template with the headings "What we are trying to
+- [x] **Step 1: Failing test.** Every entry has `mission`, a template with the headings "What we are trying to
   achieve", "Our strategy now", "What we are testing" and "What we learned". Install writes it as the function
   document with key `mission`, title "Mission".
-- [ ] **Step 2:** Add `mission` to `Solution`. Fold the YouTube `direction` template into the YouTube mission. Write a
+- [x] **Step 2:** Add `mission` to `Solution`. Fold the YouTube `direction` template into the YouTube mission. Write a
   mission for each of the other entries, in Simplified Technical English, with no example output.
-- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat(catalog): an entry declares its mission`.
+- [x] **Step 3:** Run the tests. Expect PASS. Commit `feat(catalog): an entry declares its mission`.
 
 ### Task 2.3: The mission in the prompt, and agents change it with a reason
 
 **Files:** `apps/server/src/runtime/prompt.ts`, `apps/server/src/runtime/executor.ts`, `apps/server/src/routes/agent-me.ts` (`upsertDocumentRoute`), tests `apps/server/src/runtime/prompt.test.ts`, `apps/server/src/routes/agent-me.test.ts`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - The prompt has `## Mission` after `## Rules`, unfenced, with the text "The team's agents own this. Change it when
     the person tells you something new, or when the numbers show a strategy works or fails. Give the reason."
   - The mission does not appear again under `## Documents`.
   - An agent's `upsert_document` on key `mission` with no `summary` gets 400 "Say why the mission changed".
-- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat(runtime): the mission leads every run`.
+- [x] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat(runtime): the mission leads every run`.
 
 ### Task 2.4: Restore a revision
 

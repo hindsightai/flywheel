@@ -36,7 +36,8 @@ led to it.
   strategy the entry ships.
 - **From nothing,** the mission starts empty. The agents write the first version from the person's first tasks and
   instructions.
-- **The agents rewrite it** when the person says something new, and when the numbers show that a strategy works or
+- **The team lead rewrites it** (decided 2026-10-31, after review: an agent that reads outside text could be
+  steered into rewriting the whole team's instructions; other agents tell the lead what should change) when the person says something new, and when the numbers show that a strategy works or
   fails. They need no approval.
 - **Every change is a revision** with its reason and its evidence. The person sees the history and can restore an
   earlier version.
