@@ -9,12 +9,13 @@ import { Button, cn, Input } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolutions } from "@/lib/api/solutions";
+import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { SolutionCard } from "@/components/catalog/solution-card";
-import { catalogHref } from "@/components/nav-items";
+import { catalogHref, teamHref } from "@/components/nav-items";
 import { matches } from "@/components/catalog/search";
 import { readCategory } from "@/components/catalog/solution-lines";
 
@@ -36,6 +37,14 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
   const solutions = useSolutions();
   // The organization in the path. Reading "the first one" answered about the wrong organization.
   const organization = organizations.data?.find((row) => row.slug === organizationSlug) ?? null;
+  const functions = useBusinessFunctions(organization?.id ?? "");
+  const teams = useTeams(organization?.id ?? "", { enabled: organization !== null });
+  // A solution that runs here links to the team that runs it, so the person does not build it twice by mistake.
+  const runningTeamHref = new Map<string, string>();
+  for (const fn of functions.data?.items ?? []) {
+    const team = teams.data?.items.find((row) => row.id === fn.teamId);
+    if (team && fn.solutionKey && !runningTeamHref.has(fn.solutionKey)) runningTeamHref.set(fn.solutionKey, teamHref(organizationSlug, team.slug));
+  }
 
   const body = () => {
     if (solutions.isPending || organizations.isPending) return <CardSkeleton />;
@@ -88,7 +97,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         ) : (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {shown.map((item) => (
-              <SolutionCard key={item.key} summary={item} organizationSlug={organizationSlug} />
+              <SolutionCard key={item.key} summary={item} organizationSlug={organizationSlug} runningTeamHref={runningTeamHref.get(item.key) ?? null} />
             ))}
           </div>
         )}

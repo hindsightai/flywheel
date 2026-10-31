@@ -3569,6 +3569,7 @@
     "alreadyRunning": "{count, plural, one {You already run one of these} other {You already run # of these}}",
     "openFunction": "Open {name}",
     "running": "Running",
+    "runningHere": "Running here",
     "backToCatalog": "Solution catalog",
     "notFound": "No solution by that key",
     "notFoundDetail": "Open the catalog and pick one.",

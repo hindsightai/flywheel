@@ -66,9 +66,9 @@ const MARKS: Record<string, LucideIcon> = {
  * One card in the catalog.
  *
  * The category washes the top corner behind the mark. Then the name, the one line, and what it takes to run:
- * how many agents and on what cadence.
+ * how many agents and on what cadence. A solution that runs in this organization says so, with a link to its team.
  */
-export function SolutionCard({ summary, organizationSlug }: { summary: SolutionSummary; organizationSlug: string }) {
+export function SolutionCard({ summary, organizationSlug, runningTeamHref = null }: { summary: SolutionSummary; organizationSlug: string; runningTeamHref?: string | null }) {
   const t = useTranslations("catalog");
   const solution = useSolution(summary.key).data;
   const look = LOOK[summary.category];
@@ -109,6 +109,12 @@ export function SolutionCard({ summary, organizationSlug }: { summary: SolutionS
             <Users className="size-3.5" aria-hidden />
             {t("agents", { count: summary.roleCount })}
           </span>
+          {runningTeamHref ? (
+            // Above the card's own link, so a click here opens the team and not the solution.
+            <Link href={runningTeamHref} className="relative z-10 rounded-md bg-success/10 px-2 py-0.5 text-[12px] font-medium text-success hover:underline">
+              {t("runningHere")}
+            </Link>
+          ) : null}
         </div>
 
       </div>

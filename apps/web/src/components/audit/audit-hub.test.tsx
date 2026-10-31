@@ -29,7 +29,7 @@ describe("AuditHub", () => {
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Activity", "Runs", "Costs", "Budgets", "Timeline", "Agent actions", "Learnings", "Watch"]);
     expect(tabs[0]).toHaveAttribute("aria-current", "page");
     expect(tabs[2]).toHaveAttribute("href", "/?tab=costs");
-    expect(COMPANY_ITEMS.map((item) => item.id)).toEqual(["connectors", "audit", "settings"]);
+    expect(COMPANY_ITEMS.map((item) => item.id)).toEqual(["agents", "connectors", "audit", "settings"]);
     expect(COMPANY_ITEMS.find((item) => item.id === "audit")?.segment).toBe("audit");
   });
 

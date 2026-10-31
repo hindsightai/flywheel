@@ -93,8 +93,12 @@ export const RAIL_ITEMS: readonly NavItem[] = [
   { id: "needsYou", icon: CircleAlert, group: "rail", segment: "waiting" },
 ];
 
-/** The block under the teams. A deliverable belongs to a function, so there is no company-level deliverables row. */
+/**
+ * The block under the teams. A deliverable belongs to a function, so there is no company-level deliverables row.
+ * Agents is first: the person must find the agents they hired without typing the URL.
+ */
 export const COMPANY_ITEMS: readonly NavItem[] = [
+  { id: "agents", icon: Bot, group: "company", segment: "agents" },
   { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
   { id: "audit", icon: Activity, group: "company", segment: "audit" },
   { id: "settings", icon: Settings, group: "company", segment: "settings" },
@@ -138,7 +142,6 @@ export const FOLDED_ITEMS: readonly NavItem[] = [
   { id: "tasks", icon: ListChecks, group: "folded", segment: "tasks" },
   { id: "projects", icon: FolderKanban, group: "folded", segment: "projects" },
   { id: "routines", icon: Repeat, group: "folded", segment: "routines" },
-  { id: "agents", icon: Bot, group: "folded", segment: "agents" },
   { id: "skills", icon: BookOpen, group: "folded", segment: "skills" },
   { id: "browser", icon: Globe, group: "folded", segment: "browser" },
   { id: "decisions", icon: Vote, group: "folded", segment: "decisions" },
