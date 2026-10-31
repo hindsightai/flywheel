@@ -485,6 +485,8 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
     { path: api(`/companies/${ids.company}/approvals?status=pending`), body: { items: options.approvals ?? [] } },
     { path: rulesPath, body: (_: unknown, url: string) => ({ items: rulesOf(options.rules ?? [], url) }) },
+    // A function with a pipeline reads its documents for the mission. A test that needs one puts its own route first.
+    { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=pipeline&`), body: { items: [] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
     // Three routes per function: the numbers of one function, its measures, and its slots today.

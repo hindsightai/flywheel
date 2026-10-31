@@ -3851,6 +3851,28 @@
       "hire_agent": "A hire by an agent"
     }
   },
+  "mission": {
+    "title": "Mission",
+    "note": "The team lead rewrites it and gives the reason. You can restore any revision.",
+    "loading": "Loading the mission.",
+    "none": "This business function has no mission yet.",
+    "current": "Revision {n}. Written by {author}, {time}.",
+    "change": "Change",
+    "history": "History",
+    "revision": "Revision {n}",
+    "reason": "Reason: {reason}",
+    "noReason": "No reason given.",
+    "restore": "Restore",
+    "seeAll": "See all {count} revisions",
+    "you": "You",
+    "someone": "Someone",
+    "anAgent": "An agent",
+    "system": "Hindsight OS",
+    "missionText": "The mission",
+    "why": "Why you change it",
+    "save": "Save",
+    "cancel": "Cancel"
+  },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."
   },

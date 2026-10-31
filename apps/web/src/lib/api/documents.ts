@@ -48,6 +48,11 @@ export function fetchRevision(companyId: string, documentId: string, n: number, 
   return apiFetch(`/companies/${companyId}/documents/${documentId}/revisions/${n}`, { schema: DocumentRevision, ...(signal ? { signal } : {}) });
 }
 
+/** The person puts an earlier body back. The server writes it as a new revision. */
+export function restoreRevision(companyId: string, documentId: string, n: number): Promise<DocumentDetail> {
+  return apiFetch(`/companies/${companyId}/documents/${documentId}/revisions/${n}/restore`, { method: "POST", schema: DocumentDetail });
+}
+
 export function useDocuments(companyId: string, owner: DocumentOwnerQuery) {
   return useQuery({ queryKey: queryKeys.documents(companyId, owner.ownerKind, owner.ownerId), queryFn: ({ signal }) => fetchDocuments(companyId, owner, signal) });
 }
@@ -118,6 +123,19 @@ export function useDeleteDocument(companyId: string) {
     mutationFn: (documentId: string) => deleteDocument(companyId, documentId),
     onSuccess: (_void, documentId) => {
       queryClient.removeQueries({ queryKey: queryKeys.document(companyId, documentId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
+    },
+    onError: (err) => toastError(err),
+  });
+}
+
+export function useRestoreRevision(companyId: string, documentId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: (n: number) => restoreRevision(companyId, documentId, n),
+    onSuccess: (restored) => {
+      queryClient.setQueryData(queryKeys.document(companyId, documentId), restored);
       void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
     },
     onError: (err) => toastError(err),
