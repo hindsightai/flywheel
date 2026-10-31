@@ -20,6 +20,7 @@ export const queryKeys = {
   orgChart: (companyId: string) => ["company", companyId, "org-chart"] as const,
   // Phase 5
   tasks: (companyId: string, filters: unknown) => ["company", companyId, "tasks", "list", filters] as const,
+  search: (companyId: string, q: string) => ["company", companyId, "search", q] as const,
   task: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId] as const,
   taskByIdentifier: (companyId: string, identifier: string) => ["company", companyId, "tasks", "by-identifier", identifier] as const,
   thread: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "thread"] as const,

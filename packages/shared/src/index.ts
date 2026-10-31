@@ -10,6 +10,7 @@ export * from "./api/access-requests";
 export * from "./api/projects";
 export * from "./api/tasks";
 export * from "./api/documents";
+export * from "./api/search";
 export * from "./api/attachments";
 export * from "./api/artifacts";
 export * from "./api/status-cards";

@@ -173,8 +173,13 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "extend", "instance"];
 
-/** Every page the palette can jump to, rail first. */
-export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...COMPANY_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS];
+/**
+ * Every page the palette can jump to, rail first. Each page is listed once: `settings` is in the organization
+ * block and in the settings nav, and the first one wins.
+ */
+export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...COMPANY_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS].filter(
+  (item, index, all) => all.findIndex((other) => other.id === item.id) === index,
+);
 
 export const companyHref = (slug: string, segment: string): string => (segment.startsWith("/") ? segment : segment === "" ? `/c/${slug}` : `/c/${slug}/${segment}`);
 

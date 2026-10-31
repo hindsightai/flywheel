@@ -90,7 +90,7 @@
   "palette": {
     "open": "Search",
     "title": "Command palette",
-    "description": "Jump to a page, an agent, a task, or an organization",
+    "description": "Jump to a page, an agent, a task, a work item, a document or an organization",
     "placeholder": "Jump to…",
     "empty": "Nothing matches",
     "navigate": "Go to",
@@ -98,6 +98,9 @@
     "companies": "Organizations",
     "createCompany": "Create an organization",
     "tasks": "Tasks",
+    "workItems": "Work items",
+    "documents": "Documents",
+    "foundAgents": "Other agents",
     "recent": "Recent",
     "jump": "Jump to",
     "openIdentifier": "Open {identifier}",

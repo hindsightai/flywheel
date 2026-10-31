@@ -52,19 +52,66 @@ describe("CommandPalette", () => {
     expect(useRouter().push).not.toHaveBeenCalledWith("/auth");
   });
 
-  it("searches tasks by title or identifier through the tasks route", async () => {
+  /** `settings` is in the organization block and in the settings nav. The palette lists each page once. */
+  it("renders with no duplicate-key error", async () => {
+    const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
+    renderWithProviders(<CommandPalette slug="acme" />);
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(await screen.findByText("Org chart")).toBeInTheDocument();
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([]);
+    expect(screen.getAllByText("Settings")).toHaveLength(1);
+    errors.mockRestore();
+    await userEvent.setup().keyboard("{Escape}");
+  });
+
+  it("searches through the search route and finds work items, documents and tasks", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([
       { path: api("/companies"), body: { items: [company()] } },
       { path: api(`/companies/${ids.company}/agents`), body: { items: [cmo()] } },
-      { path: api(`/companies/${ids.company}/tasks?q=script`), body: { items: [task()], nextCursor: null } },
+      {
+        path: api(`/companies/${ids.company}/search?q=Mem0`),
+        body: {
+          items: [
+            { kind: "work_item", id: ids.activity, title: "Mem0 battlecard", identifier: "BATTLECARDS-3", detail: null, owner: null },
+            { kind: "document", id: ids.run1, title: "Competitor baseline", identifier: null, detail: "baseline", owner: { kind: "task", id: ids.task1, identifier: "ACME-1" } },
+            { kind: "task", id: ids.task1, title: "Research Mem0 pricing", identifier: "ACME-1", detail: null, owner: null },
+          ],
+        },
+      },
     ]);
     renderWithProviders(<CommandPalette slug="acme" />);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    await user.type(await screen.findByPlaceholderText("Jump to…"), "script");
-    expect(await screen.findByText("ACME-1")).toBeInTheDocument();
-    expect(calls.some((c) => c.url === api(`/companies/${ids.company}/tasks?q=script`))).toBe(true);
-    await user.click(screen.getByText("Write the script"));
-    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-1");
+    await user.type(await screen.findByPlaceholderText("Jump to…"), "Mem0");
+    expect(await screen.findByText("Mem0 battlecard")).toBeInTheDocument();
+    expect(screen.getByText("Competitor baseline")).toBeInTheDocument();
+    expect(screen.getByText("Research Mem0 pricing")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("/tasks?q="))).toBe(false);
+    await user.click(screen.getByText("Competitor baseline"));
+    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-1?document=${ids.run1}`);
+  });
+
+  it("opens a work item from its search result", async () => {
+    const user = userEvent.setup();
+    mockFetch([
+      { path: api("/companies"), body: { items: [company()] } },
+      { path: api(`/companies/${ids.company}/search?q=Mem0`), body: { items: [{ kind: "work_item", id: ids.activity, title: "Mem0 battlecard", identifier: "BATTLECARDS-3", detail: null, owner: null }] } },
+    ]);
+    renderWithProviders(<CommandPalette slug="acme" />);
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await user.type(await screen.findByPlaceholderText("Jump to…"), "Mem0");
+    await user.click(await screen.findByText("Mem0 battlecard"));
+    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/cases/BATTLECARDS-3");
+  });
+
+  it("opens a work item identifier on the work item page", async () => {
+    const user = userEvent.setup();
+    mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
+    renderWithProviders(<CommandPalette slug="acme" />);
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await user.type(await screen.findByPlaceholderText("Jump to…"), "case-7");
+    await user.click(await screen.findByText("Open CASE-7"));
+    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/cases/CASE-7");
   });
 });

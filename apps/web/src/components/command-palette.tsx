@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, Bot, Building2, Clock, ListChecks, Plus, Search } from "lucide-react";
+import { ArrowRight, Bot, Building2, Clock, FileText, ListChecks, Plus, Search, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
+import type { SearchResult } from "@hindsight-os/shared";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useCompanies } from "@/lib/api/companies";
-import { flattenTasks, useTasks } from "@/lib/api/tasks";
+import { usePipelines } from "@/lib/api/cases";
+import { useSearch } from "@/lib/api/search";
 import { rememberLastCompany } from "@/lib/last-company";
 import { setPaletteOpen, usePaletteOpen } from "@/lib/palette-store";
 import { useRecentTasks } from "@/lib/recent-tasks";
@@ -17,9 +19,30 @@ import { ALL_NAV_ITEMS, companyHref } from "@/components/nav-items";
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{1,15}-\d{1,8}$/;
 
+/** The page that shows one document: the page of its owner. */
+function documentHref(slug: string, result: SearchResult): string {
+  const owner = result.owner;
+  if (!owner) return `/c/${slug}/settings`;
+  switch (owner.kind) {
+    case "task":
+      return `/c/${slug}/tasks/${owner.identifier ?? owner.id}?document=${result.id}`;
+    case "case":
+      return `/c/${slug}/cases/${owner.identifier ?? owner.id}`;
+    case "agent":
+      return `/c/${slug}/agents/${owner.id}/documents`;
+    case "pipeline":
+      return `/c/${slug}/pipelines/${owner.id}`;
+    case "routine":
+      return `/c/${slug}/routines/${owner.id}`;
+    case "company":
+      return `/c/${slug}/settings`;
+  }
+}
+
 /**
  * ⌘K / Ctrl+K palette: the viewer's recent tasks, every page (the ten in the sidebar, the folded ones, settings),
- * agents, a task search, and companies. Typing an identifier puts "Open ACME-12" first. Open state lives in a store
+ * agents, a search over work items, documents, tasks and agents, and companies. Typing an identifier puts
+ * "Open ACME-12" first, and an identifier with a pipeline key or `CASE` opens the work item. Open state lives in a store
  * so the sidebar's Search entry and the shortcut open the same dialog; `trigger={false}` renders no button.
  */
 export function CommandPalette({ slug, trigger = true }: { slug?: string | undefined; trigger?: boolean }) {
@@ -34,11 +57,21 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
   const agents = useAgents(companyId, { enabled: companyId !== "" });
   const [query, setQuery] = useState("");
   const q = useDebouncedValue(query.trim(), 150);
-  // Spec §8: task search. Two characters or more, debounced, through GET .../tasks?q=.
-  const search = useTasks(companyId, { q }, { enabled: companyId !== "" && q.length >= 2 });
-  const tasks = flattenTasks(search.data);
+  // Two characters or more, debounced, through GET .../search.
+  const search = useSearch(companyId, q, { enabled: companyId !== "" && q.length >= 2 });
+  const results = search.data?.items ?? [];
+  const listedAgents = new Set((agents.data ?? []).map((agent) => agent.id));
+  const of = (kind: SearchResult["kind"]) => results.filter((result) => result.kind === kind);
+  const workItems = of("work_item");
+  const documents = of("document");
+  const tasks = of("task");
+  // The agents group lists every agent already. A search result adds only an agent that list does not hold.
+  const foundAgents = of("agent").filter((result) => !listedAgents.has(result.id));
   const recents = useRecentTasks(companyId || null);
+  const pipelines = usePipelines(companyId, companyId !== "");
+  const caseKeys = new Set(["CASE", ...(pipelines.data?.items ?? []).map((pipeline) => pipeline.key.toUpperCase())]);
   const identifier = IDENTIFIER.test(q) ? q.toUpperCase() : null;
+  const identifierSection = identifier && caseKeys.has(identifier.slice(0, identifier.lastIndexOf("-"))) ? "cases" : "tasks";
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
@@ -88,7 +121,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
           <CommandEmpty>{t("empty")}</CommandEmpty>
           {slug && identifier ? (
             <CommandGroup heading={t("jump")}>
-              <CommandItem value={`open ${identifier}`} onSelect={() => go(`/c/${slug}/tasks/${identifier}`)}>
+              <CommandItem value={`open ${identifier}`} onSelect={() => go(`/c/${slug}/${identifierSection}/${identifier}`)}>
                 <ArrowRight />
                 {t("openIdentifier", { identifier })}
               </CommandItem>
@@ -126,13 +159,47 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
               ))}
             </CommandGroup>
           ) : null}
+          {/* The server matched these, so each item carries the query as a keyword and the palette's own filter keeps it. */}
+          {slug && workItems.length > 0 ? (
+            <CommandGroup heading={t("workItems")}>
+              {workItems.map((result) => (
+                <CommandItem key={result.id} value={`work item ${result.identifier} ${result.title}`} keywords={[q]} onSelect={() => go(`/c/${slug}/cases/${result.identifier ?? result.id}`)}>
+                  <Workflow />
+                  <span className="font-mono text-[12px] text-muted-foreground">{result.identifier}</span>
+                  <span>{result.title}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {slug && documents.length > 0 ? (
+            <CommandGroup heading={t("documents")}>
+              {documents.map((result) => (
+                <CommandItem key={result.id} value={`document ${result.id} ${result.title}`} keywords={[q]} onSelect={() => go(documentHref(slug, result))}>
+                  <FileText />
+                  <span>{result.title}</span>
+                  {result.owner?.identifier ? <span className="font-mono text-[12px] text-muted-foreground">{result.owner.identifier}</span> : null}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
           {slug && tasks.length > 0 ? (
             <CommandGroup heading={t("tasks")}>
-              {tasks.map((task) => (
-                <CommandItem key={task.id} value={`task ${task.identifier} ${task.title}`} onSelect={() => go(`/c/${slug}/tasks/${task.identifier}`)}>
+              {tasks.map((result) => (
+                <CommandItem key={result.id} value={`task ${result.identifier} ${result.title}`} keywords={[q]} onSelect={() => go(`/c/${slug}/tasks/${result.identifier ?? result.id}`)}>
                   <ListChecks />
-                  <span className="font-mono text-[12px] text-muted-foreground">{task.identifier}</span>
-                  <span>{task.title}</span>
+                  <span className="font-mono text-[12px] text-muted-foreground">{result.identifier}</span>
+                  <span>{result.title}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {slug && foundAgents.length > 0 ? (
+            <CommandGroup heading={t("foundAgents")}>
+              {foundAgents.map((result) => (
+                <CommandItem key={result.id} value={`found agent ${result.id} ${result.title}`} keywords={[q]} onSelect={() => go(`/c/${slug}/agents/${result.id}`)}>
+                  <Bot />
+                  <span>{result.title}</span>
+                  {result.detail ? <span className="text-muted-foreground">{result.detail}</span> : null}
                 </CommandItem>
               ))}
             </CommandGroup>
