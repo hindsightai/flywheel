@@ -228,6 +228,13 @@ export const queryKeys = {
    */
   kpis: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "kpis"] as const,
   measures: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "measures"] as const,
+  /**
+   * Task 1.7: the rules. One prefix, because a change retires a row in every list that shows it, and in its history.
+   * A list without a function reads every rule of the organization.
+   */
+  rulesRoot: (companyId: string) => ["company", companyId, "rules"] as const,
+  rules: (companyId: string, functionId: string | null) => ["company", companyId, "rules", "list", functionId ?? "all"] as const,
+  ruleHistory: (companyId: string, ruleId: string) => ["company", companyId, "rules", "history", ruleId] as const,
   /** P7.3: today's clock slots of one function. Under the function. */
   slots: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "slots"] as const,
 };

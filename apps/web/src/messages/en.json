@@ -3705,6 +3705,9 @@
     "otherWork": "Other work",
     "whoApproves": "Who approves what",
     "approverLine": "{approver} approves every deliverable this function produces.",
+    "rulesHere": "Rules here",
+    "noRulesHere": "No rule applies here yet.",
+    "seeRules": "See the rules",
     "connections": "Connections",
     "noConnections": "This function needs no connection.",
     "openConnectors": "Connectors",
@@ -3788,6 +3791,65 @@
     "nothingReviewed": "Nothing here is reviewed",
     "nothingReviewedDetail": "The function that owns {title} reviews no output. Open the work item to see where it is.",
     "openTheWorkItem": "Open the work item"
+  },
+  "rules": {
+    "title": "Rules",
+    "summary": "{rules, plural, one {1 rule} other {# rules}}{proposed, plural, =0 {} one {, 1 proposed} other {, # proposed}}. Only you add, change or remove a rule.",
+    "add": "Add rule",
+    "loading": "Loading the rules.",
+    "none": "No rule here yet.",
+    "everyTeam": "Every team",
+    "note": "The server holds a rule when it sees the act. It sees a deliverable that goes out and a call to a connector tool. The agents check every other rule, and each review checks that they did. A rule wins over the mission.",
+    "proposed": "Proposed",
+    "serverHolds": "The server holds this",
+    "agentsCheck": "Checked by the agents and by review",
+    "change": "Change",
+    "remove": "Remove",
+    "accept": "Accept",
+    "history": "History",
+    "anAgent": "an agent",
+    "source": {
+      "entry": "From the catalog entry {entry}, {date}.",
+      "entryUnnamed": "From the catalog entry, {date}.",
+      "guardrail": "A standard guardrail, {date}.",
+      "person": "From you, {date}.",
+      "accepted": "An agent proposed it. You accepted it on {date}.",
+      "proposal": "Proposed by {agent}, {date}."
+    },
+    "appliesTo": "Applies to {name}.",
+    "appliesToEveryTeam": "Applies to every team.",
+    "setting": {
+      "publishAfterHours": "If nobody answers in {hours, plural, one {1 hour} other {# hours}}, it goes out.",
+      "sampleOneIn": "One in {count} waits for you.",
+      "recipientsOver": "It holds a message to more than {count} people."
+    },
+    "offer": {
+      "sample": "{clean} approved in a row. Hold one in {count} from now?",
+      "other": "{clean} approved in a row. Change the rule to this? {setting}",
+      "no": "No"
+    },
+    "noEarlier": "This rule has no earlier version.",
+    "wasRemoved": "Removed.",
+    "reason": "Reason: {reason}",
+    "noReason": "No reason given.",
+    "ruleText": "The rule",
+    "why": "Why you change it",
+    "save": "Save",
+    "cancel": "Cancel",
+    "appliesToLabel": "Where it applies",
+    "actLabel": "The act it holds",
+    "noAct": "No act. The agents check it.",
+    "act": {
+      "send_out_deliverable": "A deliverable that goes out",
+      "outside_tool_write": "A write with an outside tool",
+      "message_many": "A message to many outside people",
+      "spend": "A payment or a paid plan",
+      "delete_outside": "A delete outside Hotsauce",
+      "account_change": "A change to an account",
+      "accept_terms": "Terms or an agreement",
+      "new_kind_of_act": "The first outside act of a kind",
+      "hire_agent": "A hire by an agent"
+    }
   },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."

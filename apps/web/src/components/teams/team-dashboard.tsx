@@ -24,6 +24,7 @@ import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
+import { TeamRules } from "@/components/teams/team-rules";
 import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
 import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
 import { stoppedAgents, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
@@ -294,6 +295,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </ul>
         )}
       </section>
+
+      {/* UX spec section 5.9 block 1. The function page links here with `#rules`. */}
+      <TeamRules functions={team.functions} />
     </PageContainer>
   );
 }

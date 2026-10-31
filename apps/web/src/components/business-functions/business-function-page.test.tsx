@@ -4,7 +4,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
 import { pipeline, pipelineId, stage } from "@/components/cases/test-fixtures";
-import { businessFunction, commitmentSlot, commitmentSlotDay, deliverable, functionIds, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -187,5 +187,27 @@ describe("BusinessFunctionPage", () => {
     // One on the header, one on the published card.
     expect(chips).toHaveLength(2);
     for (const chip of chips) expect(chip).toHaveTextContent("YouTube");
+  });
+  /** Task 1.7: one line per rule with its badge, and a link to the block on the team page. */
+  it("lists the rules here, each with its badge, and links to the team's rules", async () => {
+    render("generated-genius-ai", {
+      rules: [
+        rule(),
+        rule({ id: ruleIds.guardrail, businessFunctionId: null, source: "guardrail", act: "spend", text: "Ask me before you spend money or start a paid plan." }),
+        rule({ id: ruleIds.proposal, source: "proposed", status: "proposed", act: null, text: "Keep my own slot.", reason: "A slot was missed." }),
+      ],
+    });
+    const box = await screen.findByTestId("rules-here");
+    const line = (text: string) => within(box).getByText(text).closest("li") as HTMLElement;
+    expect(await within(box).findByText("Hold every video for my approval before it goes out.")).toBeInTheDocument();
+    expect(line("Hold every video for my approval before it goes out.")).toHaveTextContent("The server holds this");
+    expect(line("Ask me before you spend money or start a paid plan.")).toHaveTextContent("Checked by the agents and by review");
+    expect(line("Keep my own slot.")).toHaveTextContent("Proposed");
+    expect(within(box).getByRole("link", { name: "See the rules" })).toHaveAttribute("href", "/c/acme/teams/video-production#rules");
+  });
+
+  it("says when no rule applies here", async () => {
+    render("generated-genius-ai");
+    expect(await within(await screen.findByTestId("rules-here")).findByText("No rule applies here yet.")).toBeInTheDocument();
   });
 });

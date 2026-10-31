@@ -1,0 +1,78 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Rule, RuleList, type RuleChange, type RuleCreate, type RuleSetting } from "@hindsight-os/shared";
+import { apiFetch } from "./client";
+import { useErrorToast } from "./errors";
+import { queryKeys } from "./keys";
+
+/**
+ * Every write invalidates the whole rules prefix.
+ *
+ * A change writes a new row and retires the old one. So every list that shows the rule, and its history, changes.
+ * The add and change forms show the server's sentence beside the field, so those two do not toast.
+ */
+function useRuleWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => Promise<TResult>, options: { toast: boolean }) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: call,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.rulesRoot(companyId) }),
+    ...(options.toast ? { onError: (err: unknown) => toastError(err) } : {}),
+  });
+}
+
+/**
+ * The active and proposed rules of one function, with the rules for every team. No function reads every rule.
+ *
+ * The options alone, so the team page reads one list per function with `useQueries`.
+ */
+export function rulesQuery(companyId: string, functionId: string | null) {
+  return {
+    queryKey: queryKeys.rules(companyId, functionId),
+    queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch(functionId ? `/companies/${companyId}/rules?businessFunctionId=${functionId}` : `/companies/${companyId}/rules`, { schema: RuleList, signal }),
+    enabled: companyId !== "",
+  };
+}
+
+export function useRules(companyId: string, functionId: string | null, enabled = true) {
+  const query = rulesQuery(companyId, functionId);
+  return useQuery({ ...query, enabled: query.enabled && enabled });
+}
+
+/** The rows of one rule, oldest first. */
+export function useRuleHistory(companyId: string, ruleId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.ruleHistory(companyId, ruleId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/rules/${ruleId}/history`, { schema: RuleList, signal }),
+    enabled,
+  });
+}
+
+export function useCreateRule(companyId: string) {
+  return useRuleWrite(companyId, (input: RuleCreate) => apiFetch(`/companies/${companyId}/rules`, { method: "POST", body: input, schema: Rule }), { toast: false });
+}
+
+/** The server answers 400 when the change changes nothing. The form shows its sentence. */
+export function useChangeRule(companyId: string) {
+  return useRuleWrite(companyId, ({ ruleId, change }: { ruleId: string; change: RuleChange }) => apiFetch(`/companies/${companyId}/rules/${ruleId}`, { method: "PATCH", body: change, schema: Rule }), { toast: false });
+}
+
+/** The person removes a rule. The route is named drop. */
+export function useRemoveRule(companyId: string) {
+  return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/drop`, { method: "POST", body: {}, schema: Rule }), { toast: true });
+}
+
+/** The person accepts a proposal. The answer is a new row with a new id. */
+export function useAcceptRule(companyId: string) {
+  return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/accept`, { method: "POST", body: {}, schema: Rule }), { toast: true });
+}
+
+/** The person takes the offer: the rule changes to the setting the server offers. */
+export function useTakeRuleOffer(companyId: string) {
+  return useRuleWrite(companyId, ({ ruleId, setting }: { ruleId: string; setting: RuleSetting }) => apiFetch(`/companies/${companyId}/rules/${ruleId}`, { method: "PATCH", body: { setting }, schema: Rule }), { toast: true });
+}
+
+export function useDeclineRuleOffer(companyId: string) {
+  return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/decline-offer`, { method: "POST", schema: Rule }), { toast: true });
+}

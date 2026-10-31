@@ -1,0 +1,255 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { Rule } from "@hindsight-os/shared";
+import { agent, api, company, ids, me } from "@/test/fixtures";
+import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { businessFunction, functionIds, rule, ruleIds, rulesOf, rulesPath, solution, sreFunction, teamRoutes } from "@/components/teams/test-fixtures";
+import { TeamDashboard } from "./team-dashboard";
+import { TeamRules } from "./team-rules";
+
+const rulesUrl = api(`/companies/${ids.company}/rules`);
+const ruleUrl = (id: string, tail = "") => `${rulesUrl}/${id}${tail}`;
+
+const fromEntry = rule({ id: ruleIds.entry, source: "entry", text: "Hold every video for my approval before it goes out.", createdBy: { kind: "system", id: "00000000-0000-0000-0000-000000000000" } });
+const guardrail = rule({
+  id: ruleIds.guardrail,
+  businessFunctionId: null,
+  source: "guardrail",
+  text: "Ask me before you spend money or start a paid plan.",
+  act: "spend",
+  createdBy: { kind: "system", id: "00000000-0000-0000-0000-000000000000" },
+});
+const fromPerson = rule({ id: ruleIds.person, text: "Never name a competing memory product in a post.", act: null });
+const proposal = rule({
+  id: ruleIds.proposal,
+  source: "proposed",
+  status: "proposed",
+  text: "When two functions want the same slot, my own function keeps it.",
+  reason: "DevRel missed the 21 and 26 October slots while its requests waited.",
+  act: null,
+  createdBy: { kind: "agent", id: ids.cmo },
+  createdAt: "2026-10-27T10:00:00.000Z",
+});
+
+/** The rules routes on their own, with a store the writes change, so a refresh shows what the server holds now. */
+function ruleRoutes(start: Rule[], extra: MockRoute[] = []): MockRoute[] {
+  let store = [...start];
+  const replace = (id: string, next: Rule) => {
+    store = store.map((candidate) => (candidate.id === id ? next : candidate));
+    return next;
+  };
+  return [
+    ...extra,
+    { path: rulesPath, body: (_: unknown, url: string) => ({ items: rulesOf(store, url) }) },
+    {
+      method: "POST",
+      path: rulesUrl,
+      body: (body: { text: string; businessFunctionId: string | null; act: Rule["act"] }) => {
+        const created = rule({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a99", text: body.text, businessFunctionId: body.businessFunctionId, act: body.act });
+        store = [...store, created];
+        return created;
+      },
+    },
+    {
+      method: "PATCH",
+      path: new RegExp(`^${rulesUrl}/[0-9a-f-]+$`),
+      body: (body: { text?: string; setting?: Rule["setting"] }, url: string) => {
+        const id = url.split("/").pop()!;
+        const old = store.find((candidate) => candidate.id === id)!;
+        return replace(id, { ...old, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a98", text: body.text ?? old.text, setting: body.setting ?? old.setting, offer: null });
+      },
+    },
+    {
+      method: "POST",
+      path: new RegExp(`^${rulesUrl}/[0-9a-f-]+/drop$`),
+      status: 200,
+      body: (_: unknown, url: string) => {
+        const id = url.split("/").at(-2)!;
+        const dropped = { ...store.find((candidate) => candidate.id === id)!, status: "dropped" as const };
+        store = store.filter((candidate) => candidate.id !== id);
+        return dropped;
+      },
+    },
+    {
+      method: "POST",
+      path: new RegExp(`^${rulesUrl}/[0-9a-f-]+/accept$`),
+      status: 200,
+      body: (_: unknown, url: string) => {
+        const id = url.split("/").at(-2)!;
+        return replace(id, { ...store.find((candidate) => candidate.id === id)!, id: ruleIds.accepted, status: "active", createdBy: { kind: "user", id: ids.operator } });
+      },
+    },
+    {
+      method: "POST",
+      path: new RegExp(`^${rulesUrl}/[0-9a-f-]+/decline-offer$`),
+      status: 200,
+      body: (_: unknown, url: string) => {
+        const id = url.split("/").at(-2)!;
+        return replace(id, { ...store.find((candidate) => candidate.id === id)!, offer: null });
+      },
+    },
+    { path: api("/me"), body: me() },
+    { path: api(`/companies/${ids.company}/agents`), body: { items: [agent()] } },
+    { path: api("/solutions/run-a-youtube-channel"), body: solution() },
+  ];
+}
+
+const renderRules = (start: Rule[], functions = [businessFunction()], extra: MockRoute[] = []) => {
+  const calls = mockFetch(ruleRoutes(start, extra));
+  renderWithProviders(<TeamRules functions={functions} />, { company: company() });
+  return calls;
+};
+
+// A controlled textarea holds its value as text in jsdom, so the sentence is looked for in the paragraph only.
+const rowOf = async (text: string) => (await screen.findByText(text, { selector: "p" })).closest("[data-testid='rule']") as HTMLElement;
+
+describe("TeamRules", () => {
+  it("lists the rules on the team page, each with where it came from", async () => {
+    mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes({ rules: [fromEntry, guardrail, fromPerson] })]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    const block = await screen.findByTestId("team-rules");
+    expect(within(block).getByRole("heading", { name: "Rules" })).toBeInTheDocument();
+    expect(await within(block).findByText("Never name a competing memory product in a post.")).toBeInTheDocument();
+    expect(within(block).getByText(/3 rules\. Only you add, change or remove a rule\./)).toBeInTheDocument();
+    const entry = await rowOf("Hold every video for my approval before it goes out.");
+    await waitFor(() => expect(entry).toHaveTextContent("From the catalog entry Run a YouTube channel, Oct 17, 2026. Applies to Generated Genius AI."));
+    expect(await rowOf("Ask me before you spend money or start a paid plan.")).toHaveTextContent("A standard guardrail, Oct 17, 2026. Applies to every team.");
+    expect(await rowOf("Never name a competing memory product in a post.")).toHaveTextContent("From you, Oct 17, 2026.");
+  });
+
+  it("says the server holds an act it holds, and that the agents check every other", async () => {
+    const outsideWrite = rule({ id: ruleIds.earlier, text: "Ask me before any write to the CRM.", act: "outside_tool_write" });
+    renderRules([fromEntry, guardrail, fromPerson, outsideWrite]);
+    expect(within(await rowOf("Hold every video for my approval before it goes out.")).getByText("The server holds this")).toBeInTheDocument();
+    expect(within(await rowOf("Ask me before any write to the CRM.")).getByText("The server holds this")).toBeInTheDocument();
+    // The server does not see a payment, so the agents check it.
+    expect(within(await rowOf("Ask me before you spend money or start a paid plan.")).getByText("Checked by the agents and by review")).toBeInTheDocument();
+    expect(within(await rowOf("Never name a competing memory product in a post.")).getByText("Checked by the agents and by review")).toBeInTheDocument();
+  });
+
+  it("says a setting in words", async () => {
+    renderRules([rule({ setting: { publishAfterHours: 12 } }), rule({ id: ruleIds.earlier, text: "Hold a sample.", setting: { sampleOneIn: 5 } })]);
+    expect(await rowOf("Hold every video for my approval before it goes out.")).toHaveTextContent("If nobody answers in 12 hours, it goes out.");
+    expect(await rowOf("Hold a sample.")).toHaveTextContent("One in 5 waits for you.");
+  });
+
+  it("adds a rule, and the list shows it", async () => {
+    const calls = renderRules([fromPerson]);
+    await screen.findByText("Never name a competing memory product in a post.");
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never post on a Sunday." } });
+    fireEvent.change(screen.getByLabelText("The act it holds"), { target: { value: "send_out_deliverable" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await rowOf("Never post on a Sunday.")).toHaveTextContent("The server holds this");
+    expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Never post on a Sunday.", businessFunctionId: functionIds.shorts, act: "send_out_deliverable" });
+    expect(screen.queryByTestId("add-rule")).toBeNull();
+  });
+
+  it("adds a rule for every team", async () => {
+    const calls = renderRules([], [businessFunction(), sreFunction()]);
+    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Write in plain words." } });
+    fireEvent.change(screen.getByLabelText("Where it applies"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url === rulesUrl)?.body).toEqual({ text: "Write in plain words.", businessFunctionId: null, act: null }));
+  });
+
+  it("gives each function its own list when the team has several, then the rules for every team", async () => {
+    const sreRule = rule({ id: ruleIds.earlier, businessFunctionId: functionIds.sre, text: "Page me for every outage.", act: null });
+    renderRules([fromPerson, sreRule, guardrail], [businessFunction(), sreFunction()]);
+    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Every team" })).toBeInTheDocument();
+    // Both function lists carry the rule for every team. It shows once.
+    expect(await screen.findAllByText("Ask me before you spend money or start a paid plan.")).toHaveLength(1);
+    expect(await rowOf("Page me for every outage.")).toHaveTextContent("Applies to Keep the site up.");
+  });
+
+  it("changes a rule, and the list shows the new sentence", async () => {
+    const calls = renderRules([fromPerson]);
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "Change" }));
+    fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Never name a competing product in a post." } });
+    fireEvent.change(screen.getByLabelText("Why you change it"), { target: { value: "It covers more than memory." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await rowOf("Never name a competing product in a post.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("The rule")).toBeNull();
+    expect(calls.find((call) => call.method === "PATCH")).toEqual({ method: "PATCH", url: ruleUrl(ruleIds.person), body: { text: "Never name a competing product in a post.", reason: "It covers more than memory." } });
+  });
+
+  it("shows the server's sentence when a change changes nothing", async () => {
+    renderRules([fromPerson], [businessFunction()], [{ method: "PATCH", path: ruleUrl(ruleIds.person), status: 400, body: apiError("validation_failed", "Change at least one part of the rule.") }]);
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Change at least one part of the rule.");
+    // The form stays open, so the person can fix it.
+    expect(screen.getByLabelText("The rule")).toBeInTheDocument();
+  });
+
+  it("removes a rule through the drop route, and the list no longer shows it", async () => {
+    const calls = renderRules([fromPerson, fromEntry]);
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByText("Never name a competing memory product in a post.")).toBeNull());
+    expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.person, "/drop"))).toBe(true);
+    expect(screen.getByText("Hold every video for my approval before it goes out.")).toBeInTheDocument();
+  });
+
+  it("shows a proposal with its agent and reason, and Accept and Remove", async () => {
+    const calls = renderRules([fromPerson, proposal]);
+    const row = await rowOf("When two functions want the same slot, my own function keeps it.");
+    expect(within(row).getByText("Proposed")).toBeInTheDocument();
+    await waitFor(() => expect(row).toHaveTextContent("Proposed by Casey Morgan, Oct 27, 2026. DevRel missed the 21 and 26 October slots while its requests waited."));
+    expect(within(row).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/accept"))).toBe(true));
+    // The accepted rule is a new row. It is active, so it shows no Proposed badge.
+    await waitFor(() => expect(within(screen.getByText("When two functions want the same slot, my own function keeps it.").closest("[data-testid='rule']") as HTMLElement).queryByText("Proposed")).toBeNull());
+  });
+
+  it("removes a proposal through the drop route", async () => {
+    const calls = renderRules([proposal]);
+    fireEvent.click(within(await rowOf("When two functions want the same slot, my own function keeps it.")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.proposal, "/drop"))).toBe(true));
+  });
+
+  it("lists the earlier versions of a rule with author, time and reason", async () => {
+    const earlier = rule({ id: ruleIds.earlier, text: "Never name a competitor.", reason: null, retiredAt: "2026-10-24T09:00:00.000Z", createdAt: "2026-10-20T18:30:00.000Z" });
+    const current = rule({ text: "Never name a competing memory product in a post.", reason: "You sent back the first pilot board post.", replacesRuleId: ruleIds.earlier, createdAt: "2026-10-24T09:00:00.000Z" });
+    renderRules([current], [businessFunction()], [{ path: ruleUrl(ruleIds.person, "/history"), body: { items: [earlier, current] } }]);
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "History" }));
+    const history = await screen.findByTestId("rule-history");
+    const row = (await within(history).findByText("Never name a competitor.")).closest("li") as HTMLElement;
+    expect(row).toHaveTextContent("No reason given.");
+    expect(row).toHaveTextContent("Local Operator");
+    expect(row).toHaveTextContent("Oct 20, 2026, 6:30 PM");
+    // The current row is the rule itself, so the history lists only the earlier one.
+    expect(within(history).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("names the reason a version was written", async () => {
+    const earlier = rule({ id: ruleIds.earlier, text: "First text.", reason: "The catalog entry wrote it.", createdBy: { kind: "agent", id: ids.cmo } });
+    renderRules([fromPerson], [businessFunction()], [{ path: ruleUrl(ruleIds.person, "/history"), body: { items: [earlier, fromPerson] } }]);
+    fireEvent.click(within(await rowOf("Never name a competing memory product in a post.")).getByRole("button", { name: "History" }));
+    const row = (await screen.findByText("First text.")).closest("li") as HTMLElement;
+    expect(row).toHaveTextContent("Reason: The catalog entry wrote it.");
+    await waitFor(() => expect(row).toHaveTextContent("Casey Morgan"));
+  });
+
+  it("shows the offer, and Accept changes the rule to the setting it offers", async () => {
+    const calls = renderRules([rule({ cleanInARow: 20, offer: { sampleOneIn: 5 } })]);
+    const offer = await screen.findByTestId("rule-offer");
+    expect(offer).toHaveTextContent("20 approved in a row. Hold one in 5 from now?");
+    fireEvent.click(within(offer).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(screen.queryByTestId("rule-offer")).toBeNull());
+    expect(calls.find((call) => call.method === "PATCH")).toEqual({ method: "PATCH", url: ruleUrl(ruleIds.person), body: { setting: { sampleOneIn: 5 } } });
+    expect(await rowOf("Hold every video for my approval before it goes out.")).toHaveTextContent("One in 5 waits for you.");
+  });
+
+  it("shows the offer, and No declines it", async () => {
+    const calls = renderRules([rule({ cleanInARow: 20, offer: { sampleOneIn: 5 } })]);
+    fireEvent.click(within(await screen.findByTestId("rule-offer")).getByRole("button", { name: "No" }));
+    await waitFor(() => expect(screen.queryByTestId("rule-offer")).toBeNull());
+    expect(calls.some((call) => call.method === "POST" && call.url === ruleUrl(ruleIds.person, "/decline-offer"))).toBe(true);
+    expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  });
+});

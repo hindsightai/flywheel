@@ -8,6 +8,7 @@ import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { usePipeline } from "@/lib/api/cases";
 import { useMe } from "@/lib/api/me";
+import { useRules } from "@/lib/api/rules";
 import { useSolution } from "@/lib/api/solutions";
 import { connectionStates, isPublished, isPublishedSince, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
 import { formatDay } from "@/lib/format";
@@ -24,6 +25,7 @@ import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { CommitmentLine } from "@/components/teams/function-card";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
+import { serverHolds } from "@/components/teams/team-rules";
 import { WorkTable } from "@/components/teams/work-table";
 
 const DELIVERABLES_ON_THE_PAGE = 4;
@@ -50,6 +52,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const agents = useAgents(company.id);
   // The header names the team once, so an agent here is its name alone.
   const agentLabel = useAgentLabel(company.id);
+  // The function's rules and the rules for every team. The team page holds the whole block; this is the short list.
+  const rules = useRules(company.id, fn?.id ?? null, fn !== null);
+  const tr = useTranslations("rules");
 
   if (isPending) {
     return (
@@ -240,6 +245,27 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
             <SectionLabel>{t("whoApproves")}</SectionLabel>
             <div className="rounded-lg border border-border bg-card p-4" data-testid="who-approves">
               <p className="text-[13px] text-foreground">{t("approverLine", { approver })}</p>
+              <div className="mt-3 border-t border-border pt-3" data-testid="rules-here">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[12px] font-medium text-foreground">{t("rulesHere")}</span>
+                  {team ? (
+                    <Link href={`${teamHref(company.slug, team.team.slug)}#rules`} className="text-[12px] text-primary hover:underline">
+                      {t("seeRules")}
+                    </Link>
+                  ) : null}
+                </div>
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {rules.data && rules.data.items.length === 0 ? <li className="text-[12px] text-muted-foreground">{t("noRulesHere")}</li> : null}
+                  {(rules.data?.items ?? []).map((rule) => (
+                    <li key={rule.id} className="flex items-start justify-between gap-3 text-[12px]">
+                      <span className="min-w-0 text-foreground">{rule.text}</span>
+                      <Badge variant={rule.status === "proposed" ? "warning" : serverHolds(rule) ? "default" : "neutral"} className="shrink-0">
+                        {rule.status === "proposed" ? tr("proposed") : serverHolds(rule) ? tr("serverHolds") : tr("agentsCheck")}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </section>
 

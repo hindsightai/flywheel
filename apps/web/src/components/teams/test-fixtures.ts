@@ -1,4 +1,4 @@
-import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
+import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
@@ -462,6 +462,8 @@ export function teamRoutes(
     solution?: Partial<Solution>;
     /** The open approvals: pending ones, and the ones the person sent back. */
     approvals?: Approval[];
+    /** The organization's current rules. A list for a function answers that function's rules and the rules for every team. */
+    rules?: Rule[];
   } = {},
 ): MockRoute[] {
   const items = options.cases ?? [deliverable(), workProduct()];
@@ -481,6 +483,7 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
     { path: api(`/companies/${ids.company}/approvals?status=pending`), body: { items: options.approvals ?? [] } },
+    { path: rulesPath, body: (_: unknown, url: string) => ({ items: rulesOf(options.rules ?? [], url) }) },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
     // Three routes per function: the numbers of one function, its measures, and its slots today.
@@ -491,4 +494,45 @@ export function teamRoutes(
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },
     ]),
   ];
+}
+
+export const ruleIds = {
+  entry: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01",
+  guardrail: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02",
+  person: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03",
+  proposal: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04",
+  earlier: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a05",
+  accepted: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a06",
+};
+
+/** A current rule of the video function, from the person, held by the server. */
+export const rule = (overrides: Partial<Rule> = {}): Rule => ({
+  id: ruleIds.person,
+  companyId: ids.company,
+  businessFunctionId: functionIds.shorts,
+  text: "Hold every video for my approval before it goes out.",
+  reason: null,
+  act: "send_out_deliverable",
+  setting: null,
+  source: "person",
+  status: "active",
+  cleanInARow: 0,
+  changesAsked: 0,
+  lastOfferedAt: null,
+  offer: null,
+  replacesRuleId: null,
+  retiredAt: null,
+  createdBy: { kind: "user", id: ids.operator },
+  createdAt: "2026-10-17T09:12:00.000Z",
+  updatedAt: "2026-10-17T09:12:00.000Z",
+  ...overrides,
+});
+
+/** The list route, with or without `?businessFunctionId=`. */
+export const rulesPath = new RegExp(`^${api(`/companies/${ids.company}/rules`)}(\\?businessFunctionId=[0-9a-f-]+)?$`);
+
+/** What the server answers a list: the function's rules and the rules for every team, or every rule with no function. */
+export function rulesOf(rules: readonly Rule[], url: string): Rule[] {
+  const functionId = new URL(url, "http://localhost").searchParams.get("businessFunctionId");
+  return rules.filter((candidate) => functionId === null || candidate.businessFunctionId === null || candidate.businessFunctionId === functionId);
 }
