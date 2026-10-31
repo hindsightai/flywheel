@@ -25,7 +25,7 @@ import { BudgetSection } from "@/components/budgets/budget-section";
 import { DailyLimits } from "@/components/agents/daily-limits";
 import type { AgentSection } from "@/components/agents/agent-sections";
 
-export { nearestCheckInMinutes } from "@/components/agents/agent-overview";
+export { checkInMinutes } from "@/components/agents/agent-overview";
 
 const GROUPS: { key: string; items: { section: AgentSection; icon: typeof LayoutDashboard }[] }[] = [
   { key: "agent", items: [{ section: "overview", icon: LayoutDashboard }, { section: "charter", icon: BookOpen }] },

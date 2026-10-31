@@ -1974,7 +1974,8 @@
       "active": "Active",
       "paused": "Paused",
       "retired": "Retired",
-      "pending_approval": "Waiting for you"
+      "pending_approval": "Waiting for you",
+      "stopped": "Stopped"
     },
     "roles": {
       "ceo": {
@@ -2080,12 +2081,14 @@
       "checkInsUpdated": "Check-ins updated",
       "checkInterval": {
         "0": "Off",
+        "5": "Every 5 minutes",
         "15": "Every 15 minutes",
         "30": "Every 30 minutes",
         "60": "Every hour",
         "240": "Every 4 hours",
         "1440": "Once a day"
       },
+      "checkIntervalMinutes": "{count, plural, one {Every minute} other {Every # minutes}}",
       "apiKeys": "API keys"
     },
     "harness": {

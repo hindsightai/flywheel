@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Play } from "lucide-react";
-import type { Agent } from "@hindsight-os/shared";
+import type { Agent, Run } from "@hindsight-os/shared";
 import { RelativeTime, RunStatusGlyph, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentRuns, usePatchAgent } from "@/lib/api/agents";
@@ -17,13 +17,35 @@ import { ManagerSelect } from "@/components/manager-select";
 import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
 
-/** Check-in intervals offered, in minutes; 0 is off (the agent runs only on demand). */
-const CHECK_IN_MINUTES = [0, 15, 30, 60, 240, 1440] as const;
+/** Check-in intervals offered, in minutes; 0 is off (the agent runs only on demand). A solution sets 5. */
+const CHECK_IN_MINUTES = [0, 5, 15, 30, 60, 240, 1440] as const;
 
-/** The API accepts any interval; an interval the picker does not offer snaps to the nearest one it does, so the trigger always reads. */
-export function nearestCheckInMinutes(intervalSec: number): number {
-  const minutes = Math.max(0, Math.round(intervalSec / 60));
-  return CHECK_IN_MINUTES.reduce<number>((best, option) => (Math.abs(option - minutes) < Math.abs(best - minutes) ? option : best), CHECK_IN_MINUTES[0]);
+/**
+ * The interval in whole minutes, as the picker shows it.
+ *
+ * Task 6.5: an interval the picker offers shows that option. Any other interval shows its own minutes. The
+ * picker snapped 5 minutes to "Off" while the agent checked in every 5 minutes, so it no longer rounds.
+ */
+export function checkInMinutes(intervalSec: number): number {
+  return Math.max(0, Math.round(intervalSec / 60));
+}
+
+/** The options the picker lists: the offered ones, and the stored interval when it is not one of them. */
+function checkInOptions(current: number): number[] {
+  return (CHECK_IN_MINUTES as readonly number[]).includes(current) ? [...CHECK_IN_MINUTES] : [...CHECK_IN_MINUTES, current].sort((a, b) => a - b);
+}
+
+/**
+ * Task 6.5, B13: when the agent last ran, read once.
+ *
+ * The latest run card read the run's finish. The "Last run" row read the agent's start time. They said 2m and
+ * 3m. Both read this now: the latest run's finish, then its start, then the agent's own time with no run.
+ */
+function useLastRunAt(agent: Agent): { at: string | null; latest: Run | null; isPending: boolean } {
+  const runs = useAgentRuns(agent.companyId, agent.id);
+  const latest = runs.data?.pages[0]?.items[0] ?? null;
+  const at = latest ? (latest.finishedAt ?? latest.startedAt ?? latest.createdAt) : agent.runtime.lastRunAt;
+  return { at, latest, isPending: runs.isPending };
 }
 
 const CHIP = "h-7 w-auto max-w-full justify-end gap-1 border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border hover:bg-accent/60";
@@ -32,9 +54,8 @@ const CHIP = "h-7 w-auto max-w-full justify-end gap-1 border-transparent bg-tran
 function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
   const t = useTranslations("agents.overview");
   const tr = useTranslations("runs.status");
-  const runs = useAgentRuns(agent.companyId, agent.id);
-  if (runs.isPending) return <CardSkeleton className="h-24" />;
-  const latest = runs.data?.pages[0]?.items[0];
+  const { at, latest, isPending } = useLastRunAt(agent);
+  if (isPending) return <CardSkeleton className="h-24" />;
   return (
     <section className="flex flex-col gap-2" aria-labelledby="agent-latest-run">
       <SectionLabel id="agent-latest-run" action={<Link href={`/c/${slug}/agents/${agent.id}/runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allRuns")}</Link>}>
@@ -51,7 +72,7 @@ function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
             <RunStatusGlyph status={latest.status} label={tr(latest.status)} size="sm" />
             <span className="font-medium text-foreground">{tr(latest.status)}</span>
             <span className="font-mono text-[11px]">{latest.id.slice(0, 8)}</span>
-            <RelativeTime at={latest.finishedAt ?? latest.createdAt} ago className="ml-auto" />
+            {at ? <RelativeTime at={at} ago className="ml-auto" /> : null}
           </span>
           {latest.summary ? (
             <div className="text-[13px]">
@@ -82,6 +103,8 @@ export function AgentOverview({ agent, agents, slug }: { agent: Agent; agents: A
   const model = typeof agent.harness?.config["model"] === "string" ? String(agent.harness.config["model"]) : null;
   const environment = agent.environmentId ? (environments.data?.find((e) => e.id === agent.environmentId)?.name ?? null) : (environments.data?.find((e) => e.isDefault)?.name ?? null);
   const locked = agent.status === "retired" || patch.isPending;
+  const lastRunAt = useLastRunAt(agent).at;
+  const minutes = checkInMinutes(agent.heartbeat.intervalSec);
 
   return (
     <div className="flex flex-col gap-6">
@@ -94,7 +117,7 @@ export function AgentOverview({ agent, agents, slug }: { agent: Agent; agents: A
             </PropertyRow>
             <PropertyRow label={t("title")}>{agent.title}</PropertyRow>
             <PropertyRow label={t("status")}>
-              <AgentStatusBadge status={agent.status} />
+              <AgentStatusBadge status={agent.status} runtime={agent.runtime} />
             </PropertyRow>
             <PropertyRow label={t("manager")}>
               <ManagerSelect value={agent.reportsToAgentId} candidates={agents} excludeId={agent.id} disabled={locked} onChange={(managerId) => patch.mutate({ reportsToAgentId: managerId }, { onSuccess: () => toast.success(t("managerUpdated")) })} className={CHIP} />
@@ -123,16 +146,16 @@ export function AgentOverview({ agent, agents, slug }: { agent: Agent; agents: A
             <PropertyRow label={to("harness")}>{harnessLabel ? <span>{harnessLabel}</span> : <span className="text-muted-foreground">{to("noHarness")}</span>}</PropertyRow>
             <PropertyRow label={to("model")}>{model ? <span className="font-mono text-[12px]">{model}</span> : <span className="text-muted-foreground">—</span>}</PropertyRow>
             <PropertyRow label={to("environment")}>{environment ?? <span className="text-muted-foreground">—</span>}</PropertyRow>
-            <PropertyRow label={to("lastRun")}>{agent.runtime.lastRunAt ? <RelativeTime at={agent.runtime.lastRunAt} ago /> : <span className="text-muted-foreground">{to("never")}</span>}</PropertyRow>
+            <PropertyRow label={to("lastRun")}>{lastRunAt ? <RelativeTime at={lastRunAt} ago /> : <span className="text-muted-foreground">{to("never")}</span>}</PropertyRow>
             <PropertyRow label={t("checkIns")}>
-              <Select value={String(nearestCheckInMinutes(agent.heartbeat.intervalSec))} disabled={locked} onValueChange={(minutes) => patch.mutate({ heartbeat: { intervalSec: Number(minutes) * 60 } }, { onSuccess: () => toast.success(t("checkInsUpdated")) })}>
+              <Select value={String(minutes)} disabled={locked} onValueChange={(minutes) => patch.mutate({ heartbeat: { intervalSec: Number(minutes) * 60 } }, { onSuccess: () => toast.success(t("checkInsUpdated")) })}>
                 <SelectTrigger aria-label={t("checkIns")} className={CHIP}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {CHECK_IN_MINUTES.map((minutes) => (
-                    <SelectItem key={minutes} value={String(minutes)}>
-                      {t(`checkInterval.${minutes}`)}
+                  {checkInOptions(minutes).map((option) => (
+                    <SelectItem key={option} value={String(option)}>
+                      {(CHECK_IN_MINUTES as readonly number[]).includes(option) ? t(`checkInterval.${option}`) : t("checkIntervalMinutes", { count: option })}
                     </SelectItem>
                   ))}
                 </SelectContent>

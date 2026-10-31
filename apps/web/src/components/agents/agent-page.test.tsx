@@ -287,9 +287,39 @@ describe("AgentPage", () => {
     expect(screen.getByText("1 active")).toBeInTheDocument(); // the API keys row
   });
 
-  it("shows the nearest offered interval when the API holds one the picker does not offer", async () => {
+  /** Task 6.5, B12: a solution sets check-ins every 5 minutes. The picker said "Off" while the runs came. */
+  it("shows check-ins every 5 minutes", async () => {
+    mockFetch(routes(writer({ heartbeat: { ...writer().heartbeat, intervalSec: 300 } })));
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 5 minutes");
+  });
+
+  /** An interval the picker does not offer is shown in minutes. Rounding it to an option would misstate it. */
+  it("shows the minutes of an interval the picker does not offer", async () => {
     mockFetch(routes(writer({ heartbeat: { ...writer().heartbeat, intervalSec: 2400 } })));
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    expect(await screen.findByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 30 minutes");
+    expect(await screen.findByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 40 minutes");
+  });
+
+  /** Task 6.5, B13: an agent that blocked itself is stopped. "Active" hid the stop. */
+  it("shows Stopped and the sentence for an agent that blocked itself", async () => {
+    const stopped = writer({ runtime: { ...writer().runtime, blockedReason: blocked("agent_blocked", { agent: "Wren Ito", detail: "MEMORY-7 needs a Notion page" }) } });
+    mockFetch(routes(stopped));
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    const hero = await screen.findByTestId("agent-hero");
+    expect(within(hero).getByText("Stopped")).toBeInTheDocument();
+    expect(within(hero).queryByText("Active")).toBeNull();
+    expect(within(hero).getByText("Wren Ito is blocked: MEMORY-7 needs a Notion page.")).toBeInTheDocument();
+  });
+
+  /** Task 6.5, B13: "Last run" and the latest run card read one time. They said 3m and 2m. */
+  it("shows one time for the last run and the latest run card", async () => {
+    const finished = new Date(Date.now() - 2 * 60_000).toISOString();
+    const started = new Date(Date.now() - 3 * 60_000).toISOString();
+    const current = writer({ runtime: { ...writer().runtime, lastRunAt: started } });
+    mockFetch([...routes(current).filter((r) => r.path !== `${agentPath}/runs`), { path: `${agentPath}/runs`, body: { items: [run({ startedAt: started, finishedAt: finished })], nextCursor: null } }]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findAllByText("2m ago")).toHaveLength(2);
+    expect(screen.queryByText("3m ago")).toBeNull();
   });
 });

@@ -32,7 +32,7 @@ export function AgentHero({ agent, managerName }: { agent: Agent; managerName: s
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[22px] font-semibold leading-[26px] tracking-[-0.02em]">{agent.name}</h1>
             <AgentRoleBadge role={agent.role} />
-            <AgentStatusBadge status={agent.status} />
+            <AgentStatusBadge status={agent.status} runtime={agent.runtime} />
           </div>
           <p className="text-[13px] leading-[19px] text-muted-foreground">
             {agent.title}

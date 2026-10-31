@@ -100,7 +100,7 @@ function AgentRow({ agent, slug, manager, labels }: { agent: Agent; slug: string
             {t("rows.running")}
           </Badge>
         ) : null}
-        <AgentStatusBadge status={agent.status} />
+        <AgentStatusBadge status={agent.status} runtime={agent.runtime} />
       </Link>
     </li>
   );
