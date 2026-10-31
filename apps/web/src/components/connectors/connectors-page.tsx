@@ -14,6 +14,7 @@ import { AssistantConnections } from "@/components/connectors/assistant-connecti
 import { ChatChannels } from "@/components/connectors/chat-channels";
 import { ConnectionCard } from "@/components/connectors/connection-card";
 import { ConnectorBrowse } from "@/components/connectors/connector-browse";
+import { RequestedConnections } from "@/components/connectors/requested-connections";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -63,8 +64,10 @@ export function ConnectorsPage() {
         <div className="flex min-w-0 flex-1 flex-col gap-6" data-section={section}>
           {section === "connections" ? (
             <>
+              {/* P20: what the teams asked for comes first. */}
+              <RequestedConnections companyId={company.id} slug={company.slug} />
               {/*
-                The aggregator accounts come first and never wait on the connection list: nothing below them can be
+                The aggregator accounts come next and never wait on the connection list: nothing below them can be
                 connected until one of them is, so a slow or failed connections query must not hide them.
               */}
               {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} /> : null}

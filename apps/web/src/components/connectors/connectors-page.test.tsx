@@ -1,4 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import { connectionWorkTitle } from "@hindsight-os/shared";
+import { businessFunction, solution, workProduct } from "@/components/teams/test-fixtures";
 import { api, company, ids, toolConnection } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -15,7 +17,40 @@ const browse = (): MockRoute[] => [
 ];
 const open = () => renderWithProviders(<ConnectorsPage />, { company: co });
 
+/** The functions the organization runs, the solution each came from, and the work items their slots filed. */
+const requested = (items: unknown[] = []): MockRoute[] => [
+  { path: api(`/companies/${ids.company}/business-functions`), body: { items: [businessFunction()] } },
+  { path: api("/solutions/run-a-youtube-channel"), body: solution() },
+  { path: api(`/companies/${ids.company}/cases?status=all`), body: { items } },
+];
+const composio = { provider: "composio", status: "not_connected", authKind: "api_key", supportsOAuth: false, secretKey: "COMPOSIO_API_KEY", url: "https://connect.composio.dev/mcp", userId: null, toolCount: null, messageCode: "not_connected", messageParams: {}, checkedAt: null, updatedAt: null };
+
 describe("the Connectors page", () => {
+  /** P20: the page names the connections the team asked for before it lists the aggregators. */
+  it("lists the connections the team asked for first, then the aggregators", async () => {
+    mockFetch([...connections([]), ...requested(), { path: api(`/companies/${ids.company}/aggregators`), body: { items: [composio] } }]);
+    open();
+    const asked = await screen.findByTestId("requested-connections");
+    expect(within(asked).getByRole("heading", { name: "What your teams asked for" })).toBeInTheDocument();
+    const row = await within(asked).findByTestId("requested-youtube");
+    expect(row).toHaveTextContent("YouTube");
+    expect(row).toHaveTextContent("Generated Genius AI");
+    expect(row).toHaveTextContent("Upload, schedule, comments");
+    expect(row).toHaveTextContent("Not connected");
+    expect(within(row).getByRole("link", { name: "Connect YouTube" })).toHaveAttribute("href", "/c/acme/connectors?section=browse&q=YouTube");
+    const accounts = await screen.findByRole("heading", { name: "Your accounts" });
+    expect(asked.compareDocumentPosition(accounts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says when the person skipped a requested connection, and offers no link for it", async () => {
+    const slot = solution().startingWork.connections[0]!;
+    mockFetch([...connections([]), ...requested([workProduct({ title: connectionWorkTitle(slot), deliverableTypeId: null, status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." })])]);
+    open();
+    const row = await screen.findByTestId("requested-youtube");
+    await waitFor(() => expect(row).toHaveTextContent("Skipped"));
+    expect(within(row).queryByRole("link", { name: "Connect YouTube" })).toBeNull();
+  });
+
   it("shows each connection with its health and how many tools it offers", async () => {
     mockFetch(connections([toolConnection({ name: "Notion (team)", health: "healthy", toolCount: 12 })]));
     open();

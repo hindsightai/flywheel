@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Solution, SolutionInstantiated, SolutionSummaryList, type SolutionInstantiateInput } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
@@ -24,6 +24,17 @@ export function useSolution(key: string | null) {
     queryFn: ({ signal }) => apiFetch(`/solutions/${key}`, { schema: Solution, signal }),
     enabled: key !== null && key !== "",
     staleTime: Infinity,
+  });
+}
+
+/** Several solutions by key, one query each, with the same cache as `useSolution`. */
+export function useSolutionsByKey(keys: readonly string[]) {
+  return useQueries({
+    queries: keys.map((key) => ({
+      queryKey: queryKeys.solution(key),
+      queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch(`/solutions/${key}`, { schema: Solution, signal }),
+      staleTime: Infinity,
+    })),
   });
 }
 

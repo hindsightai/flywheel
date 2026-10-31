@@ -242,6 +242,8 @@ export function useTeamWork(companyId: string) {
 export interface ConnectionState {
   slot: SolutionConnection;
   skippedAt: string | null;
+  /** True when the work item the slot filed is resolved and the person did not skip it. */
+  connected: boolean;
 }
 
 /**
@@ -255,7 +257,7 @@ export function connectionStates(solution: Solution | undefined, functionId: str
     const title = connectionWorkTitle(slot);
     const item = items.find((candidate) => candidate.businessFunctionId === functionId && candidate.title === title);
     const skipped = item !== undefined && item.status === "resolved" && isSkippedResolution(item.resolution);
-    return { slot, skippedAt: skipped ? item.resolvedAt : null };
+    return { slot, skippedAt: skipped ? item.resolvedAt : null, connected: item !== undefined && item.status === "resolved" && !skipped };
   });
 }
 
