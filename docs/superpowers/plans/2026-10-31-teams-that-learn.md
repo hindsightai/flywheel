@@ -572,7 +572,7 @@ Run this task before Task 3.14.
 - [ ] **Step 2:** Delete the case functions from `pipelines.ts`. Keep stage and transition editing. Delete the case
   routes and `CompanyScopedCaseParam`. Remove the case schemas from `openapi.test.ts`.
 - [ ] **Step 3:** Delete `routes/pipelines.test.ts` cases, `case-work-items.test.ts` and `case-answer.test.ts` once
-  Tasks 3.1 to 3.5 hold every behaviour they tested. List any behaviour with no new test, and stop if the list is not
+  Tasks 3.1 to 3.7 hold every behaviour they tested. List any behaviour with no new test, and stop if the list is not
   empty.
 - [ ] **Step 4:** Run the full server suite once. Expect PASS, except the known flaky `wakes.test.ts` case. Run
   `pnpm typecheck`. Commit `refactor: drop cases`.
