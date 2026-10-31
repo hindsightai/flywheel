@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, liveRun, me, project, revision, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
+import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, liveRun, me, project, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -293,7 +293,7 @@ describe("TaskPage", () => {
     const calls = mockFetch([
       ...shared(),
       ...liveTask(withRelation),
-      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null } },
+      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null, origin: null, createdByRunId: null } },
       { path: `${base}/tasks/by-identifier/ACME-3`, body: taskDetail({ id: ids.task3, identifier: "ACME-3", title: "Book the studio" }) },
       { method: "POST", path: `${base}/tasks/${ids.task1}/relations`, body: { id: ids.activity, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task3, kind: "blocks", createdAt: at } },
       { method: "DELETE", path: `${base}/relations/${ids.relation}` },
@@ -574,6 +574,76 @@ describe("TaskPage", () => {
       mockFetch([...shared(), ...liveTask(), costRoute(taskCost({ costCents: 0, unpricedEventCount: 2, includedEventCount: 1 }))]);
       open();
       expect(await within(await rail()).findByText("Not priced")).toBeInTheDocument();
+    });
+  });
+
+  /** Recommendation 2: the rail says who asked for the task, and the thread opens the run that made it. */
+  describe("where the task came from", () => {
+    const rail = () => screen.findByRole("complementary", { name: "Properties" });
+    const producer = (): MockRoute => ({ path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } });
+    const origin = async () => within(await rail()).findByTestId("task-origin");
+    const viaProducer = [{ kind: "agent" as const, id: ids.writer }];
+
+    it("reads You via Producer for a task the agent made from the viewer's task", async () => {
+      mockFetch([producer(), ...shared(), ...liveTask(taskDetail({ origin: { kind: "person", by: { kind: "user", id: ids.operator }, via: viaProducer, run: ids.run1 } }))]);
+      open();
+      await waitFor(async () => expect(await origin()).toHaveTextContent("You via Producer"));
+    });
+
+    it("names another person who asked", async () => {
+      const other = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f02";
+      mockFetch([
+        producer(),
+        { path: `${base}/user-directory`, body: { items: [{ userId: other, slug: "maria", displayName: "Maria Lopez", avatarSeed: other, title: "", role: "member" }] } },
+        ...shared(),
+        ...liveTask(taskDetail({ origin: { kind: "person", by: { kind: "user", id: other }, via: viaProducer, run: ids.run1 } })),
+      ]);
+      open();
+      await waitFor(async () => expect(await origin()).toHaveTextContent("Maria Lopez via Producer"));
+    });
+
+    it("names the routine, and links to it", async () => {
+      const routineId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f80";
+      mockFetch([producer(), ...shared(), ...liveTask(taskDetail({ origin: { kind: "routine", routine: { id: routineId, name: "Daily start" }, run: ids.run2, via: [] } }))]);
+      open();
+      const line = await origin();
+      expect(line).toHaveTextContent("Daily start routine");
+      expect(within(line).getByRole("link", { name: "Daily start routine" })).toHaveAttribute("href", `/c/acme/routines/${routineId}`);
+    });
+
+    it("names the catalog entry", async () => {
+      mockFetch([producer(), ...shared(), ...liveTask(taskDetail({ origin: { kind: "entry", solution: { key: "watch-competitors", name: "Watch competitors" }, via: [] } }))]);
+      open();
+      expect(await origin()).toHaveTextContent("From the Watch competitors entry");
+    });
+
+    it("opens the transcript of the run that made the task under How on the created line", async () => {
+      const user = userEvent.setup();
+      const created = activity({ actor: { kind: "agent", id: ids.writer }, kind: "created", data: { identifier: "ACME-1" } });
+      mockFetch([
+        producer(),
+        { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [{ type: "activity", activity: created }] } },
+        { path: `${base}/runs/${ids.run1}`, body: run({ taskId: ids.task2 }) },
+        { path: new RegExp(`${base}/runs/${ids.run1}/events`), body: { items: [runEvent({ data: { text: "I will split the week into days." } })], nextAfter: null } },
+        ...shared(),
+        ...liveTask(taskDetail({ createdByRunId: ids.run1, origin: { kind: "person", by: { kind: "user", id: ids.operator }, via: viaProducer, run: ids.run1 } })),
+      ]);
+      open();
+      const list = await screen.findByRole("list", { name: "Thread" });
+      expect(await within(list).findByText("Producer")).toBeInTheDocument();
+      expect(list).toHaveTextContent("created this task");
+      const how = within(list).getByRole("button", { name: "How" });
+      expect(screen.queryByRole("region", { name: "Transcript" })).toBeNull();
+      await user.click(how);
+      expect(await screen.findByText("I will split the week into days.")).toBeInTheDocument();
+    });
+
+    it("has no How on the created line of a task a person filed", async () => {
+      mockFetch([producer(), { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [{ type: "activity", activity: activity({ kind: "created", data: { identifier: "ACME-1" } }) }] } }, ...shared(), ...liveTask()]);
+      open();
+      const list = await screen.findByRole("list", { name: "Thread" });
+      expect(await within(list).findByText("created this task")).toBeInTheDocument();
+      expect(within(list).queryByRole("button", { name: "How" })).toBeNull();
     });
   });
 });

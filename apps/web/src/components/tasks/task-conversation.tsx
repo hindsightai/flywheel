@@ -26,7 +26,7 @@ import {
 } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { useMe } from "@/lib/api/me";
-import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
+import { isLiveStatus, useRun, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteComment, usePatchComment, usePatchTask, useReactToComment, useThread } from "@/lib/api/tasks";
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
@@ -38,6 +38,7 @@ import { Markdown } from "@/components/markdown";
 import { Disclosure } from "@/components/disclosure";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { LiveRunBlock, useElapsed } from "@/components/runs/live-run-block";
+import { RunTranscript } from "@/components/runs/run-transcript";
 import { ArtifactEntry } from "@/components/tasks/artifact-entry";
 import { CommentComposer } from "@/components/tasks/comment-composer";
 import { InteractionCard } from "@/components/tasks/interaction-card";
@@ -180,6 +181,7 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
             ) : entry.item.type === "activity" ? (
               <li key={`activity-${entry.item.activity.id}`} className="px-3">
                 <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} />
+                {entry.item.activity.kind === "created" && task.createdByRunId ? <CreatingRun runId={task.createdByRunId} companyId={companyId} /> : null}
               </li>
             ) : (
               // Read-only: the thread is the record of what was asked; the live form is pinned below, once.
@@ -202,6 +204,23 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
       </div>
     </div>
   );
+}
+
+/** The run that created the task, under a "How" fold on the created line. The run loads when the fold opens. */
+function CreatingRun({ runId, companyId }: { runId: string; companyId: string }) {
+  const t = useTranslations("task");
+  return (
+    <Disclosure label={t("how")} className="mt-1 gap-2">
+      <CreatingRunTranscript runId={runId} companyId={companyId} />
+    </Disclosure>
+  );
+}
+
+function CreatingRunTranscript({ runId, companyId }: { runId: string; companyId: string }) {
+  const run = useRun(companyId, runId);
+  if (run.isPending) return <CardSkeleton className="h-24" />;
+  if (run.error) return <ErrorState error={run.error} onRetry={() => void run.refetch()} />;
+  return <RunTranscript run={run.data} companyId={companyId} blockedReason={null} />;
 }
 
 /** The description as the opening turn: the creator's mark, when, the markdown; long ones fold at six-ish lines. */

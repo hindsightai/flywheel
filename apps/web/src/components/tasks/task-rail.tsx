@@ -1,18 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TaskStatus, type TaskDetail, type TaskPatch } from "@hindsight-os/shared";
+import { TaskStatus, type TaskDetail, type TaskOrigin, type TaskPatch } from "@hindsight-os/shared";
 import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
+import { useUserDirectory } from "@/lib/api/auth";
 import { useTaskCost } from "@/lib/api/costs";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";
 import { usePatchTask } from "@/lib/api/tasks";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { ActorChip, useActorLabel } from "@/components/actor-chip";
+import { ActorChip, useActorLabel, useAgentLabel } from "@/components/actor-chip";
 import { ActorSelect } from "@/components/actor-select";
 import { ContextPane, ContextPaneSection, PropertyRow } from "@/components/context-pane";
 import { PRIORITY_KEYS } from "@/components/task-status-badge";
@@ -37,6 +38,50 @@ function TaskCostRow({ companyId, taskId }: { companyId: string; taskId: string 
   if (costCents === 0 && unpricedEventCount > 0) return <PropertyRow label={t("cost")}>{t("costNotPriced")}</PropertyRow>;
   if (costCents === 0 && includedEventCount > 0) return <PropertyRow label={t("cost")}>{t("costIncluded")}</PropertyRow>;
   return <PropertyRow label={t("cost")}>{formatMoney(costCents)}</PropertyRow>;
+}
+
+/**
+ * Who asked for the task, and through which agents. The viewer reads "You". Another person reads by name.
+ * A routine links to its page. A catalog entry reads as the entry.
+ */
+function TaskOriginRow({ origin, companyId, slug }: { origin: TaskOrigin; companyId: string; slug: string }) {
+  const t = useTranslations("task");
+  const tr = useTranslations("task.rail");
+  const tt = useTranslations("tasks");
+  const me = useMe();
+  const agentLabel = useAgentLabel(companyId);
+  const otherPerson = origin.kind === "person" && me.data !== undefined && origin.by.id !== me.data.user.id;
+  const directory = useUserDirectory(companyId, { enabled: otherPerson });
+  const locale = useLocale();
+  const agents = new Intl.ListFormat(locale, { type: "conjunction" }).format(origin.via.map((actor) => agentLabel({ id: actor.id }) ?? tt("unknownAgent")));
+  // `wrap` draws the name: plain text, or the routine's link.
+  const line = (name: string, wrap: (text: string) => React.ReactNode = (text) => text) => (
+    <>
+      {wrap(name)}
+      {origin.via.length === 0 ? null : ` ${tr("originVia", { agents })}`}
+    </>
+  );
+
+  let shown: React.ReactNode;
+  if (origin.kind === "person") {
+    shown = line(otherPerson ? (directory.data?.items.find((entry) => entry.userId === origin.by.id)?.displayName ?? tt("someone")) : tr("originYou"));
+  } else if (origin.kind === "routine") {
+    const href = `/c/${slug}/routines/${origin.routine.id}`;
+    shown = line(tr("originRoutine", { name: origin.routine.name }), (text) => (
+      <Link href={href} className="text-primary hover:underline">
+        {text}
+      </Link>
+    ));
+  } else {
+    shown = line(t("fromSolution", { name: origin.solution.name }));
+  }
+  return (
+    <PropertyRow label={tr("origin")}>
+      <span data-testid="task-origin" className="text-right">
+        {shown}
+      </span>
+    </PropertyRow>
+  );
 }
 
 /**
@@ -160,6 +205,7 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
           </ContextPaneSection>
 
           <ContextPaneSection title={tr("about")}>
+            {task.origin ? <TaskOriginRow origin={task.origin} companyId={companyId} slug={slug} /> : null}
             {task.createdBy && creator ? (
               <PropertyRow label={tr("createdBy")}>
                 <ActorChip actor={task.createdBy} companyId={companyId} />
