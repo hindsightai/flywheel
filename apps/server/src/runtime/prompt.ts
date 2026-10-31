@@ -292,14 +292,14 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       // The gallery is what the Boss opens to see what he got. It used to fill itself from every document an agent
       // wrote, so one company's held 93 working notes and not the 31 MB guide it had actually made, because no
       // agent had any way to hand a file over. Declaring is now the whole of it, so it has to be taught.
-      "- `hand_over` when you finish something the Boss asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover.",
+      "- `hand_over` when you finish something the person asked for: the guide, the report, the video, the deck. Give it a title a person would recognise and either the path to the file you built or the document that is the deliverable. Your working notes are not this. If nobody outside the company would want to open it, it is a document on the task and not a handover.",
       "- `inbox` lists your own tasks and anything in review by somebody who reports to you. Reading theirs is your work: send it back with what to change, or mark it done and give them the next task.",
       "- `request_review` when the work is ready for a person to look at; `block_task` with one sentence when you cannot continue; `update_task` with status done when it is finished.",
       // `done` was the only closing word an agent was ever taught, so abandoned work went in under it. A Chief
       // told to stop a line of work answered "I cancelled TIDEWA-67 and TIDEWA-70" and marked both done; the
       // company's record then said it had found five replacement images it had never looked for. `cancelled`
       // was in `TASK_STATUSES` and the door took it the whole time. Only the teaching was missing.
-      "- `update_task` with status cancelled when the work stops and will not be finished: somebody called it off, it was overtaken, or it turned out to be unnecessary. Never close that with done. Done means the work was done, and the Boss counts it.",
+      "- `update_task` with status cancelled when the work stops and will not be finished: somebody called it off, it was overtaken, or it turned out to be unnecessary. Never close that with done. Done means the work was done, and the person counts it.",
       "- `schedule_wake` to come back later; `get_task_context`, `list_tasks`, `get_document` to read more.",
       "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
       "End with one comment that says what you did and what is next.",
@@ -327,7 +327,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
         "",
         "Your shell cannot reach the network on this run: every download answers \"Could not resolve host\".",
         "You can still read a page with your own web tools, and you can hash, build and check a file that is already here.",
-        "If the work needs a file fetched, write down the exact URL and the command, and ask the Boss to turn on network access for you rather than trying another way around it.",
+        "If the work needs a file fetched, write down the exact URL and the command, and ask the person to turn on network access for you rather than trying another way around it.",
       );
     }
   } else {

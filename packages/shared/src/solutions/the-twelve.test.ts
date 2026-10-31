@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PRESETS, SOLUTION_CATEGORIES, Solution, type SolutionCategory, type PresetName } from "../api/solutions";
 import { slugify } from "../domain/slug";
+import { HOW_YOU_WORK } from "../domain/roles";
 import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
 
 /**
@@ -278,5 +279,16 @@ describe("the twelve solutions", () => {
       expect(used.has("function_name"), solution.key).toBe(true);
       expect(used.has("team_name"), solution.key).toBe(true);
     }
+  });
+});
+
+/** P18: an agent reads every string of an entry, and the working rules. None of them calls the person "the Boss". */
+describe("the words an agent reads", () => {
+  it.each(Object.keys(SOLUTIONS))("%s never says Boss", (key) => {
+    expect(JSON.stringify(SOLUTIONS[key])).not.toMatch(/\bBoss\b/);
+  });
+
+  it("the working rules never say Boss", () => {
+    expect(HOW_YOU_WORK).not.toMatch(/\bBoss\b/);
   });
 });

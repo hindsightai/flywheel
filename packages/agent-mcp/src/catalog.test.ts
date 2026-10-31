@@ -3,6 +3,11 @@ import { CATALOG, CLAIMS, liveTools } from "./catalog";
 import { ApiCallError } from "./client";
 
 describe("tool catalog", () => {
+  /** P18: an agent reads every tool description. None of them calls the person "the Boss". */
+  it("never calls the person the Boss in a tool description", () => {
+    for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/\bBoss\b/);
+  });
+
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",

@@ -122,7 +122,7 @@ describe("buildRunPrompt", () => {
    */
   it("tells an agent to hand over what it finished, and that notes are not that", () => {
     const { prompt } = buildRunPrompt(base);
-    expect(prompt).toContain("`hand_over` when you finish something the Boss asked for");
+    expect(prompt).toContain("`hand_over` when you finish something the person asked for");
     expect(prompt).toContain("Your working notes are not this");
   });
 
@@ -267,7 +267,7 @@ describe("what the run can do", () => {
   it("tells a shell that cannot reach the network to ask for it rather than work around it", () => {
     const prompt = buildRunPrompt({ ...base, tools: "mcp" as const, abilities: { runsCommands: true, readsWeb: true, fetchesFiles: false } }).prompt;
     expect(prompt).toContain("cannot reach the network");
-    expect(prompt).toContain("ask the Boss to turn on network access");
+    expect(prompt).toContain("ask the person to turn on network access");
     // It still has a shell, so it must not be told it has none.
     expect(prompt).not.toContain("no shell on this run");
   });
@@ -282,6 +282,17 @@ describe("what the run can do", () => {
  * copy. On a live company all seven agents still read the old text.
  */
 describe("the working rules a run is given", () => {
+  /** P18: an agent wrote "The Boss writes that field." The person is "the person" in every line an agent reads. */
+  it("never calls the person the Boss, with the tools on MCP or on HTTP, and with a shell that has no network", () => {
+    // A shell with no network gets the line about network access, which named the Boss.
+    const offline = { runsCommands: true, readsWeb: true, fetchesFiles: false };
+    for (const tools of ["mcp", "http"] as const) {
+      const { prompt, systemPrompt } = buildRunPrompt({ ...base, tools, abilities: offline });
+      expect(prompt, tools).not.toMatch(/\bBoss\b/);
+      expect(systemPrompt, tools).not.toMatch(/\bBoss\b/);
+    }
+  });
+
   it("replaces a charter's frozen copy of the rules with the ones that read today", () => {
     const stale = "# Trail Cartography\n\nYou make the maps.\n\n## How you work\n\n- Something we no longer say.";
     const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: stale } }).systemPrompt;
@@ -290,10 +301,10 @@ describe("the working rules a run is given", () => {
     expect(prompt).not.toContain("Something we no longer say");
   });
 
-  it("gives the rules to a charter that never had them, and keeps the Boss's own words", () => {
-    const own = "# Route Research\n\nRead only sources the Boss named.";
+  it("gives the rules to a charter that never had them, and keeps the person's own words", () => {
+    const own = "# Route Research\n\nRead only sources the person named.";
     const prompt = buildRunPrompt({ ...base, agent: { ...base.agent, charter: own } }).systemPrompt;
-    expect(prompt).toContain("Read only sources the Boss named.");
+    expect(prompt).toContain("Read only sources the person named.");
     expect(prompt).toContain("## How you work");
     // One copy, not two.
     expect(prompt.split("## How you work")).toHaveLength(2);

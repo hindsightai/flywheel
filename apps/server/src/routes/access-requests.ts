@@ -16,7 +16,7 @@ const askRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/access-requests",
   tags: agentTags,
-  summary: "request_access: ask the Boss to connect an account the work needs — never a credential, and never a value",
+  summary: "request_access: ask the person to connect an account the work needs — never a credential, and never a value",
   request: { body: { required: true, content: { "application/json": { schema: AccessRequestCreate } } } },
   responses: {
     201: { description: "Asked", content: { "application/json": { schema: AccessRequest } } },
@@ -62,7 +62,7 @@ const signInRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/access-requests/{id}/sign-in",
   tags: operatorTags,
-  summary: "Open a browser at the account's sign-in page, for the Boss to sign in on; the team reuses the session",
+  summary: "Open a browser at the account's sign-in page, for the person to sign in on; the team reuses the session",
   request: { params: AccessRequestIdParam, body: { required: true, content: { "application/json": { schema: AccessRequestSignIn } } } },
   responses: {
     200: { description: "The browser is open; go to the task's Browser tab", content: { "application/json": { schema: AccessRequestSignInResult } } },
