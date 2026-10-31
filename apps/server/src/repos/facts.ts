@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { caseEvents, cases, deliverableTypes, facts, kpis, measures, type Executor } from "@hindsight-os/db";
+import { approvals, cases, deliverableTypes, facts, kpis, measures, type Executor } from "@hindsight-os/db";
 import type { Actor, Fact, Kpi, Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
@@ -157,33 +157,30 @@ export async function countResolvedCases(db: Executor, companyId: string, functi
   return row?.n ?? 0;
 }
 
-/** The resolved work items of one function, and how many of them a person never touched. */
-async function resolvedAndUntouched(db: Executor, companyId: string, functionId: string): Promise<{ resolved: number; untouched: number }> {
-  const rows = await db.execute<{ resolved: string | number; untouched: string | number }>(sql`
-    select
-      count(*) as resolved,
-      count(*) filter (
-        where not exists (
-          select 1 from ${caseEvents}
-          where ${caseEvents.caseId} = ${cases.id} and ${caseEvents.actorKind} = 'user'
-        )
-      ) as untouched
-    from ${cases}
-    where ${cases.companyId} = ${companyId} and ${cases.businessFunctionId} = ${functionId} and ${cases.status} = 'resolved'`);
-  const row = rows[0];
-  return { resolved: Number(row?.resolved ?? 0), untouched: Number(row?.untouched ?? 0) };
-}
-
 /**
- * P4.3: the share of one function's finished work that no person ever touched, as a percentage.
+ * Task 6.2: the share of one function's approved deliverables a person approved with no change asked.
  *
- * Counted from the timeline of our own rows: a work item a person approved, answered or commented on carries
- * an event by that person. A function that has finished nothing reads zero. Nothing has gone through without
- * a person yet.
+ * Read from the approvals that publish a work item of the function's deliverable types. Only an approval a
+ * person has approved is in the share. One sent back for a change and approved later is approved, but not
+ * with no change. "No human touch" was this number's old name. Beside a stop that asks a person every time,
+ * it was always 0%. A function whose deliverables nobody has approved yet reads zero.
  */
-export async function percentResolvedWithoutAPerson(db: Executor, companyId: string, functionId: string): Promise<number> {
-  const { resolved, untouched } = await resolvedAndUntouched(db, companyId, functionId);
-  return resolved === 0 ? 0 : Math.round((untouched / resolved) * 100);
+export async function percentApprovedWithNoChange(db: Executor, companyId: string, functionId: string): Promise<number> {
+  const rows = await db.execute<{ approved: string | number; clean: string | number }>(sql`
+    select
+      count(*) as approved,
+      count(*) filter (where ${approvals.revisionsRequested} = 0) as clean
+    from ${approvals}
+    join ${cases} on ${cases.id}::text = ${approvals.effect}->>'caseId'
+    where ${approvals.companyId} = ${companyId}
+      and ${approvals.status} = 'approved'
+      and ${approvals.effect}->>'kind' = 'publish_deliverable'
+      and ${cases.companyId} = ${companyId}
+      and ${cases.businessFunctionId} = ${functionId}
+      and ${deliverablesOf(functionId)}`);
+  const approved = Number(rows[0]?.approved ?? 0);
+  const clean = Number(rows[0]?.clean ?? 0);
+  return approved === 0 ? 0 : Math.round((clean / approved) * 100);
 }
 
 /**

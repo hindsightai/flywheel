@@ -910,6 +910,13 @@ export const approvals = hos.table(
     effectState: text("effect_state"),
     /** Why the effect failed, in the sentence the person reads. Null while it has not. */
     effectError: text("effect_error"),
+    /**
+     * Task 6.2: how many times a person sent this approval back for a change.
+     *
+     * A resubmit sets `status` back to `pending` and clears the decision, so the row alone forgets the request.
+     * This count stays. The share "approved with no change" reads it.
+     */
+    revisionsRequested: integer("revisions_requested").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -495,13 +495,13 @@ describe("a case solution beside the video one", () => {
   /** Every number is a count over our own rows, so no measure names a page and none has a reading time. */
   it("leaves three count measures on the case function, each with no fact", async () => {
     const measures = await ctx.services.facts.listMeasures(companyId, cash.businessFunctionId);
-    expect(measures.map((measure) => measure.key).sort()).toEqual(["amount-outstanding", "days-from-close-to-cash", "invoices-paid-with-no-human-touch"]);
+    expect(measures.map((measure) => measure.key).sort()).toEqual(["amount-outstanding", "days-from-close-to-cash", "invoices-approved-with-no-change"]);
     for (const measure of measures) expect(measure).toMatchObject({ source: "count", from: "deal rows", origin: null, readAtClock: null });
-    expect(measures.find((measure) => measure.key === "invoices-paid-with-no-human-touch")?.unit).toBe("percent");
+    expect(measures.find((measure) => measure.key === "invoices-approved-with-no-change")?.unit).toBe("percent");
     expect(measures.find((measure) => measure.key === "amount-outstanding")?.unit).toBe("money_cents");
     // The tiles of one function never read the other's numbers.
     const readings = await ctx.services.kpis.readingsOf(companyId, cash.businessFunctionId);
-    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Invoices paid with no human touch", "Days from close to cash", "Amount outstanding"]);
+    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Invoices approved with no change", "Days from close to cash", "Amount outstanding"]);
     for (const tile of readings) expect(tile.reading).toEqual({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
   });
 

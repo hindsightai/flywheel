@@ -159,20 +159,44 @@ describe("recording a fact", () => {
   });
 
   /**
-   * P4.3: the first of the two numbers order to cash counts.
+   * Task 6.2: the share of the type's approvals a person approved with no change asked.
    *
-   * A work item a person approved, answered or commented on carries an event by that person. One of the two
-   * finished items here carries one, so the share that nobody touched is half.
+   * Three cards go to the person. One is approved at once. One is sent back for a change and then approved.
+   * One still waits, so it is not in the share. One of the two approvals had no change asked: the share is half.
+   * The old "no human touch" key reads the same count, so a function picked before the rename still counts.
    */
-  it("counts the share of finished work that no person touched", async () => {
-    const measure = await define({ key: "invoices-paid-with-no-human-touch", name: "Invoices paid with no human touch", unit: "percent", source: "count", from: "deal rows", origin: null, readAtClock: null });
-    const hired = (await hireAgent(ctx, companyId, { role: "general", name: "Collector" })) as { id: string };
-    const collector = { kind: "agent", id: hired.id } as const;
-    const alone = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Invoice 2041 to Trellis Foods"), collector);
-    const touched = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Invoice 2042 to Harbourline Safety"), collector);
-    await ctx.services.pipelines.resolve(companyId, alone.id, "The bank says it was paid on 26 October 2026.", collector);
-    await ctx.services.pipelines.resolve(companyId, touched.id, "Paid after a person chased it.", operator);
-    expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ measureId: measure.id, value: 50, source: "count", recordedBy: null });
+  it("counts the share of approvals a person approved with no change asked", async () => {
+    const team = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
+    const watching = await createBusinessFunction(ctx, companyId, {
+      teamId: team.id,
+      name: "Watch competitors",
+      slug: "watch-competitors",
+      deliverableTypes: [{ key: "battlecard", label: "Battlecard" }],
+    });
+    const battlecard = watching.deliverableTypes[0]!.id;
+    const share = (key: string, name: string) =>
+      ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ key, name, unit: "percent", source: "count", from: "battlecard rows", origin: null, readAtClock: null }));
+    const renamed = await share("battlecards-approved-with-no-change", "Battlecards approved with no change");
+    const old = await share("battlecards-published-with-no-human-touch", "Battlecards published with no human touch");
+    const hired = (await hireAgent(ctx, companyId, { role: "general", name: "Writer" })) as { id: string };
+    const writer = { kind: "agent", id: hired.id } as const;
+    const sendToThePerson = async (title: string) => {
+      const card = await ctx.services.pipelines.createCase(companyId, CaseCreate.parse({ title, businessFunctionId: watching.id, deliverableTypeId: battlecard }), writer);
+      return ctx.services.approvals.create(
+        companyId,
+        { title: `Publish: ${card.identifier}`, rationale: "", payload: {}, subject: { kind: "unrenderable" }, taskIds: [], effect: { kind: "publish_deliverable", caseId: card.id } },
+        writer,
+      );
+    };
+    const clean = await sendToThePerson("Paperclip");
+    const changed = await sendToThePerson("Acme");
+    await sendToThePerson("Globex");
+    await ctx.services.approvals.approve(companyId, clean.id, "", operator);
+    await ctx.services.approvals.requestRevision(companyId, changed.id, "Name the price.", operator);
+    await ctx.services.approvals.resubmit(companyId, changed.id, {}, writer);
+    await ctx.services.approvals.approve(companyId, changed.id, "", operator);
+    expect(await ctx.services.facts.recount(companyId, renamed.id)).toMatchObject({ value: 50, source: "count", recordedBy: null });
+    expect(await ctx.services.facts.recount(companyId, old.id)).toMatchObject({ value: 50, source: "count" });
   });
 
   /**

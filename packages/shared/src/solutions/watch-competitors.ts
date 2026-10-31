@@ -70,7 +70,7 @@ const definition: SolutionInput = {
    */
   reports: [
     { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", source: "count", from: "battlecard rows", unit: "count" },
-    { name: "Battlecards published with no human touch", does: "Agents will write cards that pass review without a correction.", source: "count", from: "battlecard rows", unit: "percent" },
+    { name: "Battlecards approved with no change", does: "Agents will write cards that you approve with no change asked.", source: "count", from: "battlecard rows", unit: "percent" },
     { name: "Days from a change to a published card", does: "Agents will read each competitor daily and publish the change the same day.", source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**

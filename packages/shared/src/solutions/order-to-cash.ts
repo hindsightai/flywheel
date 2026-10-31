@@ -88,7 +88,7 @@ const definition: SolutionInput = {
    * posting as the agent's word, and no count may rest on that.
    */
   reports: [
-    { name: "Invoices paid with no human touch", does: "Agents will send and chase each invoice without a person's help.", source: "count", from: "deal rows", unit: "percent" },
+    { name: "Invoices approved with no change", does: "Agents will write each invoice so that you approve it with no change asked.", source: "count", from: "deal rows", unit: "percent" },
     { name: "Days from close to cash", does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", source: "count", from: "deal rows", unit: "count" },
     { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents" },
   ],

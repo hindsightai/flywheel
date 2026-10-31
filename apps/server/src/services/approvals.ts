@@ -125,7 +125,9 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       const row = await repo.lockApproval(tx, companyId, id);
       if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
       if (!DECIDABLE.includes(row.status as ApprovalStatus)) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
-      const updated = (await repo.updateApproval(tx, id, { status: next, decisionNote, decidedByKind: decidedBy.kind, decidedById: decidedBy.id, decidedAt: new Date() }))!;
+      // Task 6.2: a change asked is counted on the row, because a resubmit clears the decision.
+      const revisionsRequested = row.revisionsRequested + (next === "revision_requested" ? 1 : 0);
+      const updated = (await repo.updateApproval(tx, id, { status: next, decisionNote, decidedByKind: decidedBy.kind, decidedById: decidedBy.id, decidedAt: new Date(), revisionsRequested }))!;
       /**
        * P5.2: saying yes does the act, and the decision counts on the stop behind it.
        *

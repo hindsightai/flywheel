@@ -75,7 +75,7 @@ describe("order to cash", () => {
    */
   it("counts all three numbers from our own rows, and declares no routine that posts one", () => {
     expect(ORDER_TO_CASH.reports.map((report) => [report.name, report.source, report.unit])).toEqual([
-      ["Invoices paid with no human touch", "count", "percent"],
+      ["Invoices approved with no change", "count", "percent"],
       ["Days from close to cash", "count", "count"],
       ["Amount outstanding", "count", "money_cents"],
     ]);

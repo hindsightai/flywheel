@@ -73,7 +73,7 @@ const definition: SolutionInput = {
   reports: [
     { name: "New hires ready on day one", does: "Agents will have the accounts, the meetings and the reading ready before the first day.", source: "count", from: "new hire rows", unit: "count" },
     { name: "Days from accepted offer to ready", does: "Agents will start the setup the day the offer is accepted.", source: "count", from: "new hire rows", unit: "count" },
-    { name: "Steps done with no human touch", does: "Agents will do every step they can and ask you only for the ones they cannot.", source: "count", from: "new hire rows", unit: "percent" },
+    { name: "Steps approved with no change", does: "Agents will do each step so that you approve it with no change asked.", source: "count", from: "new hire rows", unit: "percent" },
   ],
   /**
    * Three stops.

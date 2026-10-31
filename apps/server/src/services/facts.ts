@@ -44,8 +44,17 @@ const RESOLVED_WORK_ITEMS = [
   "opportunities-screened",
 ];
 
-const SHARE_WITH_NO_PERSON = [
-  // P4.3 named the first. The rest are the same count under the name each solution gives it.
+const APPROVED_WITH_NO_CHANGE = [
+  // Task 6.2: the share a person approved with no change asked, under the name each solution gives it.
+  "leads-approved-with-no-change",
+  "posts-approved-with-no-change",
+  "issues-approved-with-no-change",
+  "tickets-approved-with-no-change",
+  "invoices-approved-with-no-change",
+  "steps-approved-with-no-change",
+  "battlecards-approved-with-no-change",
+  // The old "no human touch" names. A function picked before the rename holds a measure under one of these
+  // keys, so each key stays here and reads the new count. Remove them only when no measure carries them.
   "invoices-paid-with-no-human-touch",
   "leads-worked-with-no-human-touch",
   "posts-published-with-no-human-touch",
@@ -94,7 +103,7 @@ function countFor(keys: string[], counter: Counter): Record<string, Counter> {
  */
 const COUNTS: Record<string, Counter> = {
   ...countFor(RESOLVED_WORK_ITEMS, (db, companyId, functionId) => repo.countResolvedCases(db, companyId, functionId)),
-  ...countFor(SHARE_WITH_NO_PERSON, (db, companyId, functionId) => repo.percentResolvedWithoutAPerson(db, companyId, functionId)),
+  ...countFor(APPROVED_WITH_NO_CHANGE, (db, companyId, functionId) => repo.percentApprovedWithNoChange(db, companyId, functionId)),
   ...countFor(DAYS_TO_FINISH, (db, companyId, functionId) => repo.medianDaysToResolve(db, companyId, functionId)),
 };
 

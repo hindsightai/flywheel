@@ -77,7 +77,7 @@ const definition: SolutionInput = {
   reports: [
     { name: "Tickets opened", does: "Agents will read every new ticket the hour it opens.", source: "connector", from: "Intercom", unit: "count" },
     { name: "Tickets resolved", does: "Agents will work each ticket until the person has the answer, then close it.", source: "count", from: "ticket rows", unit: "count" },
-    { name: "Tickets resolved with no human touch", does: "Agents will close what they can and hand the rest to you with the answer drafted.", source: "count", from: "ticket rows", unit: "percent" },
+    { name: "Tickets approved with no change", does: "Agents will draft answers that you approve with no change asked.", source: "count", from: "ticket rows", unit: "percent" },
     { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count" },
   ],
   /**
