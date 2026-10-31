@@ -89,46 +89,46 @@ and commitment, as section 2 of the UX spec defines them.
 
 **Files:** `docs/superpowers/README.md`, `CLAUDE.md`, `docs/superpowers/plans/2026-10-31-routines-that-run-and-work-you-can-trace.md`
 
-- [ ] **Step 1:** In the old plan, mark Task 9.1 "Closed by Part 2 of `2026-10-31-teams-that-learn.md`". Move the
+- [x] **Step 1:** In the old plan, mark Task 9.1 "Closed by Part 2 of `2026-10-31-teams-that-learn.md`". Move the
   old plan to `docs/superpowers/archive/plans/`.
-- [ ] **Step 2:** In `docs/superpowers/README.md`, replace the plan row with this plan. Add a row for
+- [x] **Step 2:** In `docs/superpowers/README.md`, replace the plan row with this plan. Add a row for
   `specs/2026-10-31-data-strategy.md`.
-- [ ] **Step 3:** In `CLAUDE.md` "Read this first", name this plan and the data strategy. Add one paragraph, the goal,
+- [x] **Step 3:** In `CLAUDE.md` "Read this first", name this plan and the data strategy. Add one paragraph, the goal,
   from section 1 of the data strategy.
-- [ ] **Step 4:** Commit `docs: teams that learn is the live plan`.
+- [x] **Step 4:** Commit `docs: teams that learn is the live plan`.
 
 ### Task 0.2: Bring the rules spec in line
 
 **Files:** `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md`, `docs/superpowers/specs/2026-10-28-the-solution-catalog.md`
 
-- [ ] **Step 1:** In the UX spec, section 1 gets the goal. Section 2 ("The words") becomes the table in "The words"
+- [x] **Step 1:** In the UX spec, section 1 gets the goal. Section 2 ("The words") becomes the table in "The words"
   above. Section 3 ("Deliverable and work product") says: a deliverable is a task whose result goes out.
-- [ ] **Step 2:** Section 5.4 ("Waiting on a person") becomes "Waiting on you": one list, two verbs. Section 5.5
+- [x] **Step 2:** Section 5.4 ("Waiting on a person") becomes "Waiting on you": one list, two verbs. Section 5.5
   opens a deliverable task. Sections 5.6 (decide) and 5.7 (connect) become a task with a request to answer. Section 5.8 ("Settings") loses Stops. Add section 5.9, the team page: rules, mission,
   "Is this team getting better?", and what the team learned.
-- [ ] **Step 3:** Section 6 ("What must hold") adds:
+- [x] **Step 3:** Section 6 ("What must hold") adds:
   - The server holds an act a rule names, where the server sees the act.
   - An agent can never change a rule.
   - Every mission change is a revision with a reason, and the person can restore one.
-- [ ] **Step 4:** Section 7: close question 1. Remove the "Deferred" line about starting with nothing, and the
+- [x] **Step 4:** Section 7: close question 1. Remove the "Deferred" line about starting with nothing, and the
   "Out of scope" line that says the rules table waits. Section 8
   ("The work model"): traits stay, on the task.
-- [ ] **Step 5:** In the catalog spec, an entry declares `mission` and `rules` in place of `stopsAt`. Variables are
+- [x] **Step 5:** In the catalog spec, an entry declares `mission` and `rules` in place of `stopsAt`. Variables are
   only what a pick can fill: `function_name` and `team_name`.
-- [ ] **Step 6:** Search `docs/superpowers/specs` (not the archive) for "stop", "case", "work item" and "Boss" in
+- [x] **Step 6:** Search `docs/superpowers/specs` (not the archive) for "stop", "case", "work item" and "Boss" in
   the live sense. Fix each one. Commit `docs: the specs speak the five things`.
 
 ### Task 0.3: Bring the mocks in line
 
 **Files:** `docs/superpowers/specs/mocks/steady-state.html`, `docs/superpowers/specs/mocks/day-zero.html`, `docs/superpowers/specs/mocks/catalog.html`
 
-- [ ] **Step 1:** In `steady-state.html`, the team screen shows four blocks: Rules, Mission (with "History"), "Is this
+- [x] **Step 1:** In `steady-state.html`, the team screen shows four blocks: Rules, Mission (with "History"), "Is this
   team getting better?" (one chart, change markers on it), and "What the team learned".
-- [ ] **Step 2:** Waiting on a person becomes "Waiting on you", with *Approve* and *Answer* rows only.
-- [ ] **Step 3:** In `day-zero.html`, setup ends with "The rules this team starts with": each rule with Keep and
+- [x] **Step 2:** Waiting on a person becomes "Waiting on you", with *Approve* and *Answer* rows only.
+- [x] **Step 3:** In `day-zero.html`, setup ends with "The rules this team starts with": each rule with Keep and
   Remove.
-- [ ] **Step 4:** In `catalog.html`, add the card "Start from nothing".
-- [ ] **Step 5:** Open each mock in a browser. Check every screen at 1440 and at 400 pixels wide. Commit
+- [x] **Step 4:** In `catalog.html`, add the card "Start from nothing".
+- [x] **Step 5:** Open each mock in a browser. Check every screen at 1440 and at 400 pixels wide. Commit
   `docs(mocks): the five things on screen`.
 
 **Part 0 passes when** a reader of the README, `CLAUDE.md`, the two specs and the mocks meets the same five words
