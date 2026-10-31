@@ -2,7 +2,8 @@ import { screen, within } from "@testing-library/react";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, commitmentSlot, commitmentSlotDay, deliverable, functionIds, sreFunction, stop, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
+import { pipeline, pipelineId, stage } from "@/components/cases/test-fixtures";
+import { businessFunction, commitmentSlot, commitmentSlotDay, deliverable, functionIds, sreFunction, stagedFunction, stop, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -12,7 +13,7 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
 ];
 
 const render = (slug: string, extra: Parameters<typeof teamRoutes>[0] = {}) => {
-  mockFetch(routes(extra));
+  mockFetch([...routes(extra), { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: (extra.pipelines ?? [pipeline()])[0] }]);
   return renderWithProviders(<BusinessFunctionPage functionSlug={slug} />, { company: company() });
 };
 
@@ -135,5 +136,56 @@ describe("BusinessFunctionPage", () => {
     const table = await screen.findByTestId("work-table");
     expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/cases/${deliverable().id}`);
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
+  });
+
+  /** Task 6.3, B10: the last stage holds nothing open. It counts what the function published this week. */
+  it("shows the week's published count on the last stage of the strip", async () => {
+    const now = new Date().toISOString();
+    const lastWeek = new Date(Date.now() - 9 * 86_400_000).toISOString();
+    render("generated-genius-ai", {
+      functions: [stagedFunction()],
+      cases: [deliverable({ resolvedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", resolvedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35", identifier: "MEDA-391", resolvedAt: lastWeek })],
+      pipelines: [pipeline({ stages: [stage("triage", { openCount: 1 }), stage("working"), stage("done")] })],
+    });
+    const stages = await screen.findAllByTestId("pipeline-stage");
+    expect(stages[2]).toHaveTextContent("Done");
+    expect(within(stages[2]!).getByText("2")).toBeInTheDocument();
+    expect(stages[2]).toHaveTextContent("Published in the last 7 days");
+    expect(within(stages[0]!).getByText("1")).toBeInTheDocument();
+  });
+
+  /** Task 6.3, P7: a strip of three stages has three columns. A fixed five-column grid left grey boxes. */
+  it("draws one column per stage and no filler", async () => {
+    render("generated-genius-ai", { functions: [stagedFunction()] });
+    const strip = await screen.findByTestId("pipeline-stages");
+    expect(within(strip).getAllByTestId("pipeline-stage")).toHaveLength(3);
+    expect(strip.children).toHaveLength(3);
+    expect(strip.className).not.toMatch(/grid-cols-5/);
+  });
+
+  /** Task 6.3, P16: a rate over a week or a day reads in those words, not in hours. */
+  it.each([
+    [10_080, "1 a week"],
+    [1_440, "1 a day"],
+    [120, "1 every 2 hours"],
+  ])("names a rate over %i minutes as %s", async (periodMinutes, line) => {
+    const fn = businessFunction();
+    render("generated-genius-ai", { functions: [businessFunction({ commitment: { ...fn.commitment!, kind: "rate", times: [], count: 1, periodMinutes } })] });
+    expect(await screen.findByText(line)).toBeInTheDocument();
+  });
+
+  /** Task 6.3, P13: the breadcrumb names the team, then the function. */
+  it("names the team, then the function, in the breadcrumb", async () => {
+    render("generated-genius-ai");
+    const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
+    expect(await within(crumbs).findByRole("link", { name: "Video Production" })).toHaveAttribute("href", "/c/acme/teams/video-production");
+    expect(crumbs).toHaveTextContent(/^Video Production\s*Generated Genius AI$/);
+  });
+
+  /** A team named after its one function names it once. */
+  it("names a function once when its team has the same name", async () => {
+    render("generated-genius-ai", { teams: [team({ name: "Generated Genius AI" })] });
+    const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
+    expect(await within(crumbs).findAllByText("Generated Genius AI")).toHaveLength(1);
   });
 });

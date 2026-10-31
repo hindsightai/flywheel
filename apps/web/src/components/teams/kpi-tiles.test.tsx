@@ -6,12 +6,12 @@ import { renderWithProviders } from "@/test/render";
 import { functionIds, kpi, kpiIds, kpiReading, measure, measureIds, youtubeMeasures, youtubeReadings } from "@/components/teams/test-fixtures";
 import { KpiTiles } from "./kpi-tiles";
 
-const render = (readings: KpiReading[], measures: Measure[]) => {
+const render = (readings: KpiReading[], measures: Measure[], published?: number) => {
   mockFetch([
     { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/kpis`), body: { items: readings } },
     { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/measures`), body: { items: measures } },
   ]);
-  return renderWithProviders(<KpiTiles functionId={functionIds.shorts} />, { company: company() });
+  return renderWithProviders(<KpiTiles functionId={functionIds.shorts} published={published} />, { company: company() });
 };
 
 /** One reading of video views, read by `source` at 11:45 UTC on 28 October 2026. */
@@ -49,6 +49,20 @@ describe("KpiTiles", () => {
     expect(within(tiles[2]!).getByText("Never counted. It counts video rows.")).toBeInTheDocument();
     // Never zero. A nought is a number somebody could act on.
     expect(screen.queryByText("0")).toBeNull();
+  });
+
+  /**
+   * Task 6.3: the published count needs no reading. The screen holds the published work items already.
+   *
+   * A tile that said "Never counted" beside "3 published" contradicted the card it sat on.
+   */
+  it("shows the published count on a count tile that has no reading", async () => {
+    const published = measure({ key: "battlecards-published", name: "Battlecards published", source: "count", from: "battlecard rows", origin: null, readAtClock: null });
+    render([kpiReading({ kpi: kpi({ key: "battlecards-published", name: "Battlecards published" }), measureKey: "battlecards-published", from: "battlecard rows" })], [published], 3);
+    const tile = await screen.findByTestId("kpi-tile");
+    expect(within(tile).getByText("3")).toBeInTheDocument();
+    expect(within(tile).getByText("Counted from battlecard rows.")).toBeInTheDocument();
+    expect(within(tile).queryByText(/Never counted/)).toBeNull();
   });
 
   it("marks a number an agent supplied, and says the page did not supply it", async () => {

@@ -4,8 +4,21 @@ import { SOLUTION_CATEGORIES } from "@hindsight-os/shared";
 /** A message reader for the `catalog` namespace. Written as a parameter so one line reads in a card and in the detail view. */
 export type Say = (key: string, values?: Record<string, string | number>) => string;
 
+const MINUTES_A_WEEK = 10_080;
 const MINUTES_A_DAY = 1440;
 const MINUTES_AN_HOUR = 60;
+
+/**
+ * Task 6.3, P16: a rate in the words a person counts in.
+ *
+ * One a week reads "1 a week", and not "1 every 168 hours". A period that is not one week or one day
+ * reads in hours. The namespace passed in must hold `rateAWeek`, `rateADay` and `ratePromise`.
+ */
+export function rateLine(t: Say, count: number, periodMinutes: number): string {
+  if (periodMinutes === MINUTES_A_WEEK) return t("rateAWeek", { count });
+  if (periodMinutes === MINUTES_A_DAY) return t("rateADay", { count });
+  return t("ratePromise", { count, hours: Math.max(1, Math.round(periodMinutes / MINUTES_AN_HOUR)) });
+}
 
 /**
  * How often the function produces, in one phrase.
@@ -17,7 +30,7 @@ export function cadenceLine(t: Say, promise: CommitmentUpsert | null): string | 
   if (!promise) return null;
   if (promise.kind === "clock_slot") return promise.times.length === 0 ? null : t("slotsADay", { count: promise.times.length });
   if (promise.kind === "rate" && promise.count !== null && promise.periodMinutes !== null) {
-    return t("ratePromise", { count: promise.count, hours: Math.max(1, Math.round(promise.periodMinutes / MINUTES_AN_HOUR)) });
+    return rateLine(t, promise.count, promise.periodMinutes);
   }
   if (promise.kind === "response_window" && promise.withinMinutes !== null) {
     const minutes = promise.withinMinutes;

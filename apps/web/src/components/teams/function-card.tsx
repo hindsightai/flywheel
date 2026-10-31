@@ -6,6 +6,7 @@ import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useSolution } from "@/lib/api/solutions";
 import { platformOf } from "@/lib/team-work";
+import { rateLine } from "@/components/catalog/solution-lines";
 import { functionHref } from "@/components/nav-items";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
 
@@ -20,7 +21,7 @@ export function CommitmentLine({ fn }: { fn: BusinessFunction }) {
   const promise = fn.commitment;
   if (!promise) return <>{t("noCommitment")}</>;
   if (promise.kind === "clock_slot") return <>{t("slotsADay", { count: promise.times.length, times: promise.times.join(", ") })}</>;
-  if (promise.kind === "rate" && promise.count !== null && promise.periodMinutes !== null) return <>{t("ratePromise", { count: promise.count, hours: Math.round(promise.periodMinutes / 60) })}</>;
+  if (promise.kind === "rate" && promise.count !== null && promise.periodMinutes !== null) return <>{rateLine(t, promise.count, promise.periodMinutes)}</>;
   if (promise.kind === "response_window" && promise.withinMinutes !== null) return <>{t("windowPromise", { minutes: promise.withinMinutes })}</>;
   return <>{t("noCommitment")}</>;
 }
@@ -75,7 +76,7 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
       </dl>
 
       {/* This function's own numbers. Four cards side by side keep four rows of tiles, and nothing adds them. */}
-      <KpiTiles functionId={fn.id} />
+      <KpiTiles functionId={fn.id} published={published} />
 
       <p className="text-[12px] text-muted-foreground">{t("publishedCount", { count: published })}</p>
       {published === 0 && solution.data?.firstOutputWithin ? <p className="text-[12px] text-muted-foreground">{t("firstOutput", { when: solution.data.firstOutputWithin })}</p> : null}

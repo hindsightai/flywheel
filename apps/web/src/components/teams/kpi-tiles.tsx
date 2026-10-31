@@ -2,7 +2,7 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { KpiReading, Measure, MeasureUnit, ReportSource } from "@hindsight-os/shared";
+import { PUBLISHED_COUNT_KEYS, type KpiReading, type Measure, type MeasureUnit, type ReportSource } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useKpiReadings, useMeasures } from "@/lib/api/kpis";
 import { formatDateTime, formatMeasureValue } from "@/lib/format";
@@ -24,7 +24,11 @@ export interface Tile {
   declared: ReportSource;
   /** What supplies it, named: `YouTube Studio`, or `video rows`. */
   from: string;
+  /** The key of the measure it reads. */
+  measureKey: string;
   verified: boolean;
+  /** True when the number is the published count this screen holds, and no reading is behind it. */
+  fromPublished: boolean;
 }
 
 /**
@@ -38,7 +42,22 @@ export interface Tile {
  * A function with measures and no KPI row still names what it reports. The measures answer the name, the unit
  * and the source, and every tile then says it has never been read.
  */
-export function buildTiles(readings: readonly KpiReading[], measures: readonly Measure[]): Tile[] {
+export function buildTiles(readings: readonly KpiReading[], measures: readonly Measure[], published?: number): Tile[] {
+  return withPublished(tilesOf(readings, measures), published);
+}
+
+/**
+ * Task 6.3: a published count with no reading shows the count the screen holds.
+ *
+ * The card beside the tile says "3 published" from the same work items. A tile that said "Never counted"
+ * next to it contradicted the card. A reading, when there is one, still wins: it carries its own time.
+ */
+function withPublished(tiles: Tile[], published: number | undefined): Tile[] {
+  if (published === undefined) return tiles;
+  return tiles.map((tile) => (tile.value === null && tile.declared === "count" && PUBLISHED_COUNT_KEYS.includes(tile.measureKey) ? { ...tile, value: published, verified: true, fromPublished: true } : tile));
+}
+
+function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]): Tile[] {
   const byId = new Map(measures.map((measure) => [measure.id, measure]));
   if (readings.length > 0) {
     return readings.map((item) => ({
@@ -52,6 +71,8 @@ export function buildTiles(readings: readonly KpiReading[], measures: readonly M
       declared: byId.get(item.kpi.measureId)?.source ?? item.reading.source ?? "agent",
       from: item.from,
       verified: item.reading.verified,
+      measureKey: item.measureKey,
+      fromPublished: false,
     }));
   }
   return measures.map((measure) => ({
@@ -65,6 +86,8 @@ export function buildTiles(readings: readonly KpiReading[], measures: readonly M
     declared: measure.source,
     from: measure.from,
     verified: false,
+    measureKey: measure.key,
+    fromPublished: false,
   }));
 }
 
@@ -89,12 +112,12 @@ export function unverifiedKey(tile: Tile): string | null {
  * what would fill it. The time sits on the tile and under no row, so no tile carries a number on its own. No
  * form writes a fact, so no number here is one a person typed.
  */
-export function KpiTiles({ functionId, className }: { functionId: string; className?: string }) {
+export function KpiTiles({ functionId, published, className }: { functionId: string; published?: number | undefined; className?: string }) {
   const company = useCompany();
   const t = useTranslations("businessFunction");
   const readings = useKpiReadings(company.id, functionId);
   const measures = useMeasures(company.id, functionId);
-  const tiles = buildTiles(readings.data?.items ?? [], measures.data?.items ?? []);
+  const tiles = buildTiles(readings.data?.items ?? [], measures.data?.items ?? [], published);
   if (tiles.length === 0) return null;
   return (
     <div className={cn("grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3", className)} data-testid="kpi-tiles">
@@ -116,7 +139,11 @@ export function KpiTiles({ functionId, className }: { functionId: string; classN
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
               {/* Four sources, four sentences. Each one names the act that supplied the number. */}
-              {tile.readAt === null || tile.readBy === null ? t(`neverRead.${tile.declared}`, { from: tile.from }) : t(`readBy.${tile.readBy}`, { from: tile.from, at: formatDateTime(tile.readAt) })}
+              {tile.fromPublished
+                ? t("countedFromPublished", { from: tile.from })
+                : tile.readAt === null || tile.readBy === null
+                  ? t(`neverRead.${tile.declared}`, { from: tile.from })
+                  : t(`readBy.${tile.readBy}`, { from: tile.from, at: formatDateTime(tile.readAt) })}
             </div>
             {warning === null ? null : (
               <p className="mt-1 flex items-start gap-1 text-[11px] text-warning" data-testid="kpi-unverified">

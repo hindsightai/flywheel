@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Fact, FactRecord, Measure, MeasureDefine, ReportSource } from "@hindsight-os/shared";
+import { PUBLISHED_COUNT_KEYS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -29,20 +29,8 @@ export interface FactServiceDeps {
  *
  * Adding a solution that counts one of these three is one line in one list.
  */
-const RESOLVED_WORK_ITEMS = [
-  "work-items-resolved",
-  // P6.1: what one function finished, in that function's own words.
-  "articles-published",
-  "tests-decided",
-  "posts-published",
-  "issues-sent",
-  "tickets-resolved",
-  "pages-published",
-  "applicants-screened",
-  "new-hires-ready-on-day-one",
-  "battlecards-published",
-  "opportunities-screened",
-];
+/** P6.1: what one function finished, in that function's own words. The web reads the same list. */
+const RESOLVED_WORK_ITEMS = PUBLISHED_COUNT_KEYS;
 
 const APPROVED_WITH_NO_CHANGE = [
   // Task 6.2: the share a person approved with no change asked, under the name each solution gives it.
@@ -83,7 +71,7 @@ const DAYS_TO_FINISH = [
 type Counter = (db: Database, companyId: string, functionId: string) => Promise<number>;
 
 /** Every key of one list, pointing at the one count that serves it. */
-function countFor(keys: string[], counter: Counter): Record<string, Counter> {
+function countFor(keys: readonly string[], counter: Counter): Record<string, Counter> {
   return Object.fromEntries(keys.map((key) => [key, counter]));
 }
 

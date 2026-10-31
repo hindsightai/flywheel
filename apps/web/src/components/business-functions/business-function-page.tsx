@@ -10,7 +10,7 @@ import { usePipeline } from "@/lib/api/cases";
 import { useMe } from "@/lib/api/me";
 import { useSolution } from "@/lib/api/solutions";
 import { useStops } from "@/lib/api/stops";
-import { isPublished, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
+import { isPublished, isPublishedSince, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { useAgentLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -82,6 +82,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const team = work.find((candidate) => candidate.team.id === fn.teamId);
   const items = cases.filter((item: Case) => item.businessFunctionId === fn.id);
   const published = items.filter((item: Case) => isPublished(item, types));
+  // The last stage holds nothing open: what reaches it is finished. So it counts what the week published.
+  const publishedThisWeek = published.filter((item: Case) => isPublishedSince(item, types, Date.now())).length;
   const products = workProductCounts(items, types, t("otherWork"));
   const approver = me.data?.user?.displayName ?? t("you");
   const platform = platformOf(solution.data);
@@ -92,7 +94,12 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} crumbs={team ? [{ label: team.team.name, href: teamHref(company.slug, team.team.slug) }, { label: fn.name }] : [{ label: fn.name }]} />
+      {/* The team, then the function. A team named after its one function is named once. */}
+      {team ? (
+        <PageHeader title={team.team.name} titleHref={teamHref(company.slug, team.team.slug)} crumbs={team.team.name === fn.name ? [] : [{ label: fn.name }]} />
+      ) : (
+        <PageHeader title={fn.name} />
+      )}
 
       <header>
         {platform ? <Badge variant="outline">{platform}</Badge> : null}
@@ -100,7 +107,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
         <p className="mt-1 text-[13px] text-muted-foreground">{t("headerLine", { team: team?.team.name ?? "", approver })}</p>
       </header>
 
-      <KpiTiles functionId={fn.id} />
+      <KpiTiles functionId={fn.id} published={published.length} />
 
       <section className="flex flex-col gap-3">
         <SectionLabel count={teamAgents.length}>{t("agents")}</SectionLabel>
@@ -138,12 +145,13 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       <section className="flex flex-col gap-3">
         <SectionLabel action={boardHref ? <Link href={boardHref} className="text-primary hover:underline">{t("openTheBoard")}</Link> : null}>{t("pipeline")}</SectionLabel>
         {pipeline.data && pipeline.data.stages.length > 0 ? (
-          <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 xl:grid-cols-5" data-testid="pipeline-stages">
+          // One column per stage. A fixed grid of five left grey boxes beside a strip of four.
+          <div className="flex flex-wrap gap-px overflow-hidden rounded-lg border border-border bg-border" data-testid="pipeline-stages">
             {pipeline.data.stages.map((stage) => (
-              <div key={stage.id} className="bg-card p-3">
+              <div key={stage.id} className="min-w-32 flex-1 bg-card p-3" data-testid="pipeline-stage">
                 <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{stage.name}</div>
-                <div className="mt-1 text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{stage.openCount}</div>
-                <div className="mt-1 truncate text-[11px] text-muted-foreground">{stage.ownerAgentName ?? t("nobodyOwns")}</div>
+                <div className="mt-1 text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{stage.isTerminal ? publishedThisWeek : stage.openCount}</div>
+                <div className="mt-1 truncate text-[11px] text-muted-foreground">{stage.isTerminal ? t("stagePublishedThisWeek") : (stage.ownerAgentName ?? t("nobodyOwns"))}</div>
               </div>
             ))}
           </div>
