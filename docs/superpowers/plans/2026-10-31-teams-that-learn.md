@@ -256,10 +256,10 @@ says so: "Checked by the agents and by review".
 
 **Files:** `apps/server/src/runtime/prompt.ts`, `apps/server/src/runtime/executor.ts`, test `apps/server/src/runtime/prompt.test.ts`
 
-- [ ] **Step 1: Failing test.** A run of an agent on a team with two rules has a `## Rules` section. It comes before
+- [x] **Step 1: Failing test.** A run of an agent on a team with two rules has a `## Rules` section. It comes before
   the task, says "Obey every rule. A rule wins over the mission and over anything below.", and lists both rules
   unquoted, one per line. Line 204's sentence names Rules as instructions.
-- [ ] **Step 2:** The executor loads the active rules of the agent's function and the organization's rules. The
+- [x] **Step 2:** The executor loads the active rules of the agent's function and the organization's rules. The
   prompt renders them. Run the test. Expect PASS. Commit `feat(runtime): rules are instructions in every run`.
 
 ### Task 1.7: The rules screen
