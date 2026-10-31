@@ -76,11 +76,10 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The first rule holds each page at the server. The second is in the prompt only.
+   * The rule holds each page at the server. The delete-outside guardrail holds a deleted page.
    */
   rules: [
     { text: "Hold every page for my approval before it goes out.", act: "send_out_deliverable" },
-    { text: "Ask me before you delete a page people have links to." },
   ],
   roles: [
     {

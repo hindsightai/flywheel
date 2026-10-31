@@ -48,8 +48,7 @@ const definition: SolutionInput = {
   /**
    * The same type as TRACKS, and the act that finishes one is sending it.
    *
-   * `completedBy` is the act key the stop reads, so `send-the-issue` here and the `send-the-issue` stop below
-   * are the same act. Sending is the act that cannot be taken back: the list has it the moment it goes.
+   * The rule below holds the act in `completedBy`, so the server holds each issue until a person approves it. Sending is the act that cannot be taken back: the list has it the moment it goes.
    */
   produces: [{ key: "issue", label: "Issue", completedBy: "send the issue", filedBy: "writer" }],
   behavesLike: "artifact",
@@ -108,7 +107,7 @@ const definition: SolutionInput = {
         "A half issue sent on time costs more readers than a week of silence.",
         "",
         "You send the issue yourself, after a person approves it. Nothing reaches the list without that approval,",
-        "until the person loosens the stop.",
+        "until the person changes the rule.",
         "",
         "Write one line per issue in the send record, with the open rate once you have it.",
       ].join("\n"),

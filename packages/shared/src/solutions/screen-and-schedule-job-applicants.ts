@@ -50,7 +50,7 @@ const definition: SolutionInput = {
    * No deliverable type.
    *
    * Nothing this function makes is watched or read before it goes out. A message to an applicant is a message,
-   * and the person sees it at the stop that sends the first one.
+   * and a rule asks the person before the first one goes.
    */
   produces: [],
   behavesLike: "case",
@@ -161,8 +161,8 @@ const definition: SolutionInput = {
         "When the applicant picks a time, book it, and tell them who they will meet, how long it takes and what to",
         "bring.",
         "",
-        "You send nothing to an applicant without a person approving the first message, until the person loosens",
-        "the stop. Say who holds each applicant: name them as the party the work waits on while they choose a",
+        "You send nothing to an applicant without a person approving the first message, until the person changes",
+        "the rule. Say who holds each applicant: name them as the party the work waits on while they choose a",
         "time, so the queue shows how long they have had it.",
       ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,

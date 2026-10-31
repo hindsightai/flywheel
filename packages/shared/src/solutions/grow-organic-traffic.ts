@@ -78,11 +78,10 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The first rule holds each article at the server. The second is in the prompt only.
+   * The rule holds each article at the server. The content plan belongs to the agents, so no rule holds a change to it.
    */
   rules: [
     { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
-    { text: "Ask me before you change the content plan." },
   ],
   roles: [
     {

@@ -64,7 +64,7 @@ const definition: SolutionInput = {
    * No deliverable type.
    *
    * Nothing this function makes is watched or read before it goes out. A test changes a page the company
-   * already owns, which is why the first stop below is on any change rather than on a publish.
+   * already owns, which is why the first rule below is on any change rather than on a publish.
    */
   produces: [],
   behavesLike: "experiment",

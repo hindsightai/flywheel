@@ -58,8 +58,8 @@ const definition: SolutionInput = {
   /**
    * No deliverable type.
    *
-   * Nothing this function makes is watched or read before it goes out. The payment is the act, and the person
-   * sees it at the stop that approves the invoice.
+   * Nothing this function makes is watched or read before it goes out. The payment is the act, and a rule asks
+   * the person before an invoice is approved for payment.
    */
   produces: [],
   behavesLike: "case",
@@ -94,13 +94,13 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The function sends out no deliverable, so each rule is in the prompt only.
+   * The function sends out no deliverable, so each rule is in the prompt only. The spend guardrail holds a
+   * scheduled payment.
    */
   rules: [
     { text: "Ask me before you make any change in the accounting system." },
     { text: "Ask me before you send the first message to a vendor." },
     { text: "Ask me before you approve an invoice for payment." },
-    { text: "Ask me before you schedule a payment." },
   ],
   roles: [
     {

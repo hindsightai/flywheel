@@ -51,8 +51,8 @@ const definition: SolutionInput = {
   /**
    * No deliverable type.
    *
-   * Nothing this function makes is watched or read before it goes out. A message is a message, and the person
-   * sees it at the stop that sends it.
+   * Nothing this function makes is watched or read before it goes out. A message is a message, and a rule asks
+   * the person before the first one goes.
    */
   produces: [],
   behavesLike: "case",
@@ -108,7 +108,7 @@ const definition: SolutionInput = {
         "gets no reply.",
         "",
         "You send nothing to a person outside this company without a person here approving it. That holds for the",
-        "first message and for every chase, until the person loosens the stop.",
+        "first message and for every chase, until the person changes the rule.",
         "",
         "Say who holds each lead. Name the party whenever the work waits on somebody outside this company, and the",
         "queue shows how long they have had it. Block a lead only for something this company has not done.",

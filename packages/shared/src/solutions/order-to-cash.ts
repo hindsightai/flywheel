@@ -65,8 +65,8 @@ const definition: SolutionInput = {
    * No deliverable type.
    *
    * Nothing this function makes is watched or read before it goes out, so there is no review screen, no
-   * gallery and no Published work in the rail. The invoice is a document the Collector sends, and the person
-   * sees it at the stop that sends it.
+   * gallery and no Published work in the rail. The invoice is a document the Collector sends, and a rule asks
+   * the person before it goes.
    */
   produces: [],
   behavesLike: "case",
@@ -128,7 +128,7 @@ const definition: SolutionInput = {
         "the queue shows how long they have had it. Block a deal only for something this company has not done.",
         "",
         "You send nothing to a customer without a person approving it. That holds for the invoice and for every",
-        "chase email, until the person loosens the stop.",
+        "chase email, until the person changes the rule.",
         "",
         "Never write a payment date yourself. `paid-on` comes from the bank. Two of the three numbers this function",
         "reports are worthless if you guess it.",

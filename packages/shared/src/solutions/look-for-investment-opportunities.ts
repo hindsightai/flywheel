@@ -61,8 +61,8 @@ const definition: SolutionInput = {
    * The memo, which is what leaves this function.
    *
    * A different type from the one it tracks: one opportunity makes one memo, and the memo is what a person
-   * reads and decides on. `completedBy` is the act key the stop reads, so `send the memo` here and the
-   * `send-the-memo` stop below are the same act.
+   * reads and decides on. The rule below holds the act in `completedBy`, so
+   * the server holds each memo until a person approves it.
    */
   produces: [
     {
@@ -109,13 +109,12 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The first rule holds each memo at the server. The other two are in the prompt only, and the Principal's charter
-   * carries both in words.
+   * The first rule holds each memo at the server. The second is in the prompt only, and the Principal's charter
+   * carries it in words. The spend guardrail holds a commitment of money.
    */
   rules: [
     { text: "Hold every memo for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you send the first message to a business." },
-    { text: "Ask me before you commit money." },
   ],
   roles: [
     {

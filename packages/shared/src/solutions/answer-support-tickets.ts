@@ -50,8 +50,8 @@ const definition: SolutionInput = {
   /**
    * No deliverable type.
    *
-   * Nothing this function makes is watched or read before it goes out. A reply is a reply, and the person sees
-   * it at the stop that sends the first one.
+   * Nothing this function makes is watched or read before it goes out. A reply is a reply, and a rule asks the
+   * person before the first one goes.
    */
   produces: [],
   behavesLike: "case",
@@ -136,8 +136,8 @@ const definition: SolutionInput = {
         "You answer from the answer book. A question the book does not answer you take to the Support lead rather",
         "than guess, because a wrong answer is read as a promise.",
         "",
-        "You send nothing to a customer without a person approving the first message, until the person loosens the",
-        "stop. You never promise a refund, a credit or a date.",
+        "You send nothing to a customer without a person approving the first message, until the person changes the",
+        "rule. You never promise a refund, a credit or a date.",
         "",
         "Say who holds each ticket. When you have asked the customer something, name them as the party the work",
         "waits on, so the queue shows how long they have had it. Block a ticket only for something this company",

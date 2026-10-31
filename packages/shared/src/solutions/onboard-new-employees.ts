@@ -50,7 +50,7 @@ const definition: SolutionInput = {
    * No deliverable type.
    *
    * Nothing this function makes is watched or read before it goes out. The work is accounts, equipment and a
-   * plan, and the person sees each change at the stop that makes it.
+   * plan, and a rule asks the person before each change.
    */
   produces: [],
   behavesLike: "case",
@@ -78,12 +78,12 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The function sends out no deliverable, so each rule is in the prompt only.
+   * The function sends out no deliverable, so each rule is in the prompt only. The account-change guardrail
+   * holds a new account or new access.
    */
   rules: [
     { text: "Ask me before you make any change in a system the organization runs." },
     { text: "Ask me before you send the first message to the new person." },
-    { text: "Ask me before you create an account or grant access." },
   ],
   roles: [
     {
@@ -134,8 +134,8 @@ const definition: SolutionInput = {
         "Say who holds each item. Name the vendor as the party the work waits on while equipment is in transit, so",
         "the queue shows how long they have had it. Block an item only for something this company has not done.",
         "",
-        "You send nothing to the new person without a person approving the first message, until the person loosens",
-        "the stop.",
+        "You send nothing to the new person without a person approving the first message, until the person changes",
+        "the rule.",
       ].join("\n"),
       toolsDenied: DENIED_TO_COORDINATOR,
     },

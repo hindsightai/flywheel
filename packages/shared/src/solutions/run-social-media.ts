@@ -76,12 +76,12 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The first rule holds each post at the server. The other two are in the prompt only.
+   * The first rule holds each post at the server. The second is in the prompt only. The voice guide belongs
+   * to the agents, so no rule holds a change to it.
    */
   rules: [
     { text: "Hold every post for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you reply to a comment." },
-    { text: "Ask me before you change the voice guide." },
   ],
   roles: [
     {

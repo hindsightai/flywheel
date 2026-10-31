@@ -573,18 +573,18 @@ describe("the rules a pick writes", () => {
  * solution shows here as the figure that moved.
  */
 const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; rules: number; stops: number; stages: number; types: number }][] = [
-  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, rules: 8, stops: 1, stages: 5, types: 1 }],
+  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, rules: 7, stops: 1, stages: 5, types: 1 }],
   ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 10, measures: 3, rules: 9, stops: 0, stages: 3, types: 1 }],
   ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 4, skills: 10, measures: 3, rules: 8, stops: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, rules: 9, stops: 1, stages: 4, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, rules: 8, stops: 1, stages: 4, types: 1 }],
   ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 8, measures: 4, rules: 8, stops: 1, stages: 4, types: 1 }],
   ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 4, rules: 9, stops: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, rules: 8, stops: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, rules: 10, stops: 0, stages: 6, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, rules: 7, stops: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, rules: 9, stops: 0, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, rules: 9, stops: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, rules: 9, stops: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, rules: 8, stops: 0, stages: 5, types: 1 }],
   ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, rules: 7, stops: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, rules: 9, stops: 1, stages: 6, types: 2 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, rules: 8, stops: 1, stages: 6, types: 2 }],
 ];
 
 /**
