@@ -34,6 +34,14 @@ export const isReviewable = (item: Case, types: TypeIndex, fn: BusinessFunction 
 /** A deliverable that is finished. The gallery holds these and nothing else. */
 export const isPublished = (item: Case, types: TypeIndex): boolean => isDeliverable(item, types) && item.status === "resolved";
 
+/**
+ * A deliverable the team approved and nobody published.
+ *
+ * It is open, and its work task is done. A work item in the person's queue is not one of these: it waits on the person.
+ */
+export const isApprovedNotPublished = (item: Case, types: TypeIndex, waitingCaseIds: ReadonlySet<string>): boolean =>
+  isDeliverable(item, types) && item.status === "open" && !waitingCaseIds.has(item.id) && item.tasks.some((link) => link.role === "work" && link.taskStatus === "done");
+
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Published in the last seven days, read from the work item's own finish time. */
@@ -75,6 +83,8 @@ export interface TeamWork {
   waitingCount: number;
   /** The work items that wait on the person. The board puts these in its waiting lane. */
   waitingCaseIds: Set<string>;
+  /** Open deliverables whose work task is done and that do not wait on the person. Nobody sent them on. */
+  approvedNotPublished: Case[];
   /** Open work items in this team's functions. */
   boardCount: number;
   /** Finished deliverables, all time and in the last seven days. */
@@ -136,6 +146,7 @@ export function splitByTeam(input: { teams: readonly Team[]; functions: readonly
       waiting: waiting.groups,
       waitingCount: waiting.count,
       waitingCaseIds: waiting.caseIds,
+      approvedNotPublished: items.filter((item) => isApprovedNotPublished(item, types, waiting.caseIds)),
       boardCount: items.filter((item) => item.status === "open").length,
       published,
       publishedThisWeek: publishedSince(items, types, now),

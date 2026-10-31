@@ -3302,6 +3302,7 @@
     "functionsSub": "{paused, plural, =0 {None paused} one {1 paused} other {# paused}}",
     "countsNote": "This row counts work items. Each function reads its own numbers from its own platform, so no two platforms are added here.",
     "waitingForYou": "Waiting for you",
+    "approvedNotPublished": "{count, plural, one {# card approved by the team, not yet sent for your approval} other {# cards approved by the team, not yet sent for your approval}}",
     "seeAll": "See all",
     "nothingWaiting": "Nothing waits on you",
     "nothingWaitingDetail": "The team works on. It asks you when it reaches something only you can answer.",

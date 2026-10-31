@@ -137,6 +137,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         >
           {t("waitingForYou")}
         </SectionLabel>
+        {team.approvedNotPublished.length > 0 ? (
+          <Link href={teamHref(company.slug, team.team.slug, "board")} className="text-[13px] text-primary hover:underline">
+            {t("approvedNotPublished", { count: team.approvedNotPublished.length })}
+          </Link>
+        ) : null}
         {waitingItems.length === 0 && questions.length === 0 ? (
           <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
         ) : null}

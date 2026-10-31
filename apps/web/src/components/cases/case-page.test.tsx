@@ -5,6 +5,7 @@ import { api, company, ids, me, taskDetail, writer } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { CasePage } from "./case-page";
+import { businessFunction, functionIds, typeIds } from "@/components/teams/test-fixtures";
 import { caseId, caseRow, stageIds } from "./test-fixtures";
 
 const base = api(`/companies/${ids.company}`);
@@ -197,5 +198,20 @@ describe("one case", () => {
     // The children come from their own request, so the section arrives after the case does.
     await waitFor(() => expect(screen.queryByText("Parts of this")).not.toBeNull());
     expect(screen.getByText("Part two")).toBeInTheDocument();
+  });
+  /** Run three: a card's work item page said "Nothing follows this stage" and not the card. */
+  it("shows a deliverable's own text above the controls", async () => {
+    const card = caseRow({ title: "Acme vs Paperclip", description: "## Why we win\n\nPricing is half of theirs.", businessFunctionId: functionIds.shorts, deliverableTypeId: typeIds.shortVideo, nextStages: [] });
+    mockFetch(routes(card, [{ path: `${base}/business-functions`, body: { items: [businessFunction()] } }]));
+    renderWithProviders(<CasePage caseId={caseId} />, { company: company() });
+    expect(await screen.findByText(/Pricing is half of theirs\./)).toBeInTheDocument();
+    expect(screen.getByText("Nothing follows this stage")).toBeInTheDocument();
+  });
+
+  it("keeps a work item that is no deliverable to its controls", async () => {
+    mockFetch(routes(caseRow(), [{ path: `${base}/business-functions`, body: { items: [businessFunction()] } }]));
+    renderWithProviders(<CasePage caseId={caseId} />, { company: company() });
+    expect(await screen.findByRole("button", { name: "Working" })).toBeInTheDocument();
+    expect(screen.queryByText("It is quite on fire.")).toBeNull();
   });
 });

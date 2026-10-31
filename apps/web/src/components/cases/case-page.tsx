@@ -7,6 +7,8 @@ import type { Case, CaseEvent } from "@hindsight-os/shared";
 import { Badge, Button, Card, CardContent, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
+import { useBusinessFunctions } from "@/lib/api/teams";
+import { indexTypes, isDeliverable } from "@/lib/team-work";
 import {
   useBlockCase,
   useCase,
@@ -30,6 +32,7 @@ import { AgentOnIt } from "@/components/work/agent-on-it";
 import { WorkItem } from "@/components/work/work-item";
 import { EventSentence } from "@/components/cases/event-sentence";
 import { Disclosure } from "@/components/disclosure";
+import { Markdown } from "@/components/markdown";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/lib/format";
@@ -52,6 +55,7 @@ export function CasePage({ caseId }: { caseId: string }) {
   const claim = useClaimCase(company.id);
   const release = useReleaseCase(company.id);
   const agents = useAgents(company.id);
+  const functions = useBusinessFunctions(company.id);
   const [resolution, setResolution] = useState("");
 
   if (subject.isError) return <ErrorState error={subject.error} onRetry={() => void subject.refetch()} />;
@@ -101,6 +105,15 @@ export function CasePage({ caseId }: { caseId: string }) {
           </span>
         ) : null}
       </div>
+
+      {/* A deliverable's text is the thing itself, so it comes before the controls, as on the review page. */}
+      {isDeliverable(current, indexTypes(functions.data?.items ?? [])) && current.description.trim() ? (
+        <Card>
+          <CardContent data-testid="deliverable-text" className="p-[21px]">
+            <Markdown slug={company.slug}>{current.description}</Markdown>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Where it may go next, and nowhere else. */}
       {current.status === "open" ? (

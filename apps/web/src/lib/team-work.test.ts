@@ -1,4 +1,5 @@
-import { businessFunction, functionIds, oneOfEach, team, teamIds } from "@/components/teams/test-fixtures";
+import type { Case } from "@hindsight-os/shared";
+import { businessFunction, deliverable, functionIds, oneOfEach, team, teamIds, typeIds, waitingGroup, waitingItem } from "@/components/teams/test-fixtures";
 import { splitByTeam, waitingOnPerson } from "./team-work";
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
@@ -31,3 +32,34 @@ describe("waitingOnPerson", () => {
     expect(work?.waitingCount).toBe(2);
   });
 });
+
+/** Run three: the team approved three cards, and nobody sent them on. The dashboard says so. */
+describe("approved, not published", () => {
+  const now = Date.parse("2026-10-30T09:00:00.000Z");
+  const workTask = (taskStatus: string) => ({ taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f62", taskIdentifier: "ACME-13", taskTitle: "Write the card", taskStatus, role: "work" as const, assignee: null, blocked: null });
+  const card = (id: string, taskStatus: string, overrides: Partial<Case> = {}) => deliverable({ id, status: "open", resolvedAt: null, tasks: [workTask(taskStatus)], ...overrides });
+
+  it("holds an open deliverable whose work task is done", () => {
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], cases: [card(ids2.a, "done")], queue: { groups: [] }, now });
+    expect(work!.approvedNotPublished.map((item) => item.id)).toEqual([ids2.a]);
+  });
+
+  it("leaves out a deliverable whose work task still runs, a resolved one, a work product, and one that waits on the person", () => {
+    const cases = [
+      card(ids2.a, "in_progress"),
+      card(ids2.b, "done", { status: "resolved", resolvedAt: "2026-10-29T09:00:00.000Z" }),
+      card(ids2.c, "done", { deliverableTypeId: typeIds.factSheet }),
+      card(ids2.d, "done"),
+    ];
+    const groups = [waitingGroup({ items: [waitingItem({ case: cases[3]! })], questions: [] })];
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], cases, queue: { groups }, now });
+    expect(work!.approvedNotPublished).toEqual([]);
+  });
+});
+
+const ids2 = {
+  a: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01",
+  b: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02",
+  c: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03",
+  d: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04",
+};

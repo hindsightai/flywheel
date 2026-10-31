@@ -386,3 +386,19 @@ describe("TeamDashboard hand-overs", () => {
     expect(screen.queryByText("Handed over")).toBeNull();
   });
 });
+
+describe("TeamDashboard approved, not published", () => {
+  /** Run three: the team approved cards at 22:34 and nobody sent them on. No screen said so. */
+  it("says how many deliverables the team approved and nobody sent for approval, and links the board", async () => {
+    const card = deliverable({ status: "open", resolvedAt: null, tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Write the card", taskStatus: "done", role: "work", assignee: null, blocked: null }] });
+    render({ cases: [card], groups: [] });
+    const line = await screen.findByText("1 card approved by the team, not yet sent for your approval");
+    expect(line.closest("a")).toHaveAttribute("href", "/c/acme/teams/video-production/board");
+  });
+
+  it("draws no such line when every approved deliverable waits on the person", async () => {
+    render();
+    await screen.findByText("Published this week");
+    expect(screen.queryByText(/approved by the team, not yet sent/)).toBeNull();
+  });
+});
