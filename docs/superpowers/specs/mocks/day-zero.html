@@ -428,6 +428,9 @@ a{color:inherit;text-decoration:none}
   .rv,.rv.hero,.rv.li,.rv.doc{grid-template-columns:1fr}
   .rv .vp,.rv.hero .vp,.docp{max-width:200px}
   .pg{padding:18px 16px}
+  .two-col[style]{grid-template-columns:1fr!important}
+  .cols[style]{grid-template-columns:1fr!important}
+  .vgrid[style]{grid-template-columns:repeat(2,1fr)!important}
 }
 
 /* ---------- setup progress ---------- */
@@ -510,6 +513,17 @@ a{color:inherit;text-decoration:none}
 
 @media (max-width:1000px){.ccards{grid-template-columns:1fr}}
 @media (max-width:860px){.tk2{grid-template-columns:1fr;gap:9px}.tside{text-align:left}}
+/* ---------- rules ---------- */
+.rules{padding-top:6px;padding-bottom:6px}
+.rule{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;padding:12px 0;border-top:1px solid var(--line-2)}
+.rule:first-of-type{border-top:0}
+.rule .rt{font-size:13.5px;font-weight:600;line-height:1.4;letter-spacing:-.008em}
+.rule .rs{font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.45}
+.rule .rs b{color:var(--ink-2);font-weight:600}
+.rule .rside{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.badge.held{background:var(--brand-wash);color:var(--brand)}
+.badge.chk{background:var(--neutral);color:var(--muted)}
+@media (max-width:620px){.rule{grid-template-columns:1fr}.rule .rside{align-items:flex-start}}
 </style>
 
 <div class="app">
@@ -519,7 +533,7 @@ a{color:inherit;text-decoration:none}
     <div class="co"><i>V</i><b>Vectorize</b><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 3.5l3 3M5 9.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 7l6-5 6 5v6a1 1 0 01-1 1H3a1 1 0 01-1-1V7z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Home</button>
-    <button class="ri" data-go="queue"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8v3.6M8 11.1v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Needs you<span class="pill">4</span></button>
+    <button class="ri" data-go="queue"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8v3.6M8 11.1v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Waiting on you<span class="pill">4</span></button>
 
     <div class="rh">TEAMS</div>
 
@@ -529,7 +543,7 @@ a{color:inherit;text-decoration:none}
     </button>
     <div class="sub-nav" id="vt-sub">
       <button class="ri on" data-go="team">Dashboard</button>
-      <button class="ri" data-go="queue">Waiting on a person<span class="ct">4</span></button>
+      <button class="ri" data-go="queue">Waiting on you<span class="ct">4</span></button>
       <button class="ri" data-go="board">Task Board<span class="ct">6</span></button>
       <button class="ri">Published work<span class="ct">0</span></button>
 
@@ -542,7 +556,7 @@ a{color:inherit;text-decoration:none}
     <button class="ri"><svg class="caret" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="dot" style="background:var(--ok)"></span>Marketing<span class="ct">3</span></button>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add a team</button>
 
-    <div class="rh">COMPANY</div>
+    <div class="rh">ORGANIZATION</div>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 9.5L4 12a2.8 2.8 0 004 4l2.5-2.5M9.5 6.5L12 4a2.8 2.8 0 00-4-4L5.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" transform="translate(0,1)"/></svg>Connectors</button>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3h11M2.5 8h11M2.5 13h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Audit</button>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M14.5 8h-2M3.5 8h-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Settings</button>
@@ -615,7 +629,7 @@ a{color:inherit;text-decoration:none}
       <div class="sh"><h2>Waiting on you</h2><button class="lk" data-go="queue">See all 4</button></div>
       <div class="tix">
         <button class="tk2 t-you" data-go="ask">
-          <span class="kind k-dec">DECIDE</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>What should this channel be about?</h3>
             <p class="tsub">Nothing starts until this is answered. Say what you have in mind, or ask the team to research it for you.</p>
@@ -624,7 +638,7 @@ a{color:inherit;text-decoration:none}
         </button>
 
         <button class="tk2 t-you" data-go="connect">
-          <span class="kind k-con">CONNECT</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>Connect your YouTube channel</h3>
             <p class="tsub">The team needs it to upload a video, hold a slot, read the numbers and answer comments. Four other things wait on this one.</p>
@@ -633,16 +647,16 @@ a{color:inherit;text-decoration:none}
         </button>
 
         <button class="tk2 t-you" data-go="queue">
-          <span class="kind k-con">CONNECT</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>Pick a tool to build the videos</h3>
-            <p class="tsub">Five in the catalogue do this. The Producer recommends one and says why.</p>
+            <p class="tsub">Five in the catalog do this. The Producer recommends one and says why.</p>
           </div>
           <div class="tside"><b>Required</b>5 options</div>
         </button>
 
         <button class="tk2 t-you" data-go="queue">
-          <span class="kind k-do">DO</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>Verify your phone number on YouTube</h3>
             <p class="tsub">YouTube needs it before the channel can pin a comment or upload a video over 15 minutes. No agent can do this one.</p>
@@ -656,7 +670,7 @@ a{color:inherit;text-decoration:none}
         <button class="tk2 t-run">
           <span class="kind">RESEARCH</span>
           <div>
-            <h3>Check what this company already has connected</h3>
+            <h3>Check what this organization already has connected</h3>
             <p class="tsub">The Producer is reading your existing connections, so the tool question below offers what you already pay for before it offers anything new.</p>
           </div>
           <div class="tside"><b>Producer</b>Started 10:28</div>
@@ -673,8 +687,8 @@ a{color:inherit;text-decoration:none}
 
       <div class="sh"><h2>Already settled</h2><span class="k">2 things</span></div>
       <div class="pane">
-        <div class="lrow"><div><div class="n">Who approves a video before it goes out</div><div class="d">You. Every video. The team holds the slot until you answer.</div></div><div class="side"><b>You chose</b>28 Oct 09:40</div></div>
-        <div class="lrow"><div><div class="n">The team and its agents</div><div class="d">Researcher, Producer, Editor 1, Editor 2, Reviewer, Publisher. Hired from the catalogue entry.</div></div><div class="side"><b>Automatic</b>28 Oct 09:12</div></div>
+        <div class="lrow"><div><div class="n">Who approves a video before it goes out</div><div class="d">You. Every video. This is the first rule below.</div></div><div class="side"><b>You chose</b>28 Oct 09:40</div></div>
+        <div class="lrow"><div><div class="n">The team and its agents</div><div class="d">Researcher, Producer, Editor 1, Editor 2, Reviewer, Publisher. Hired from the catalog entry.</div></div><div class="side"><b>Automatic</b>28 Oct 09:12</div></div>
       </div>
 
       <div class="sh"><h2>What this function will produce</h2><span class="k">Once setup is done</span></div>
@@ -696,14 +710,27 @@ a{color:inherit;text-decoration:none}
           <div class="fft">The first video goes out about <b>26 hours</b> after the last thing above is settled. That is one topic, one fact sheet, one script, one build and your approval.</div>
         </div>
       </div>
+
+      <div class="sh"><h2>The rules this team starts with</h2><span class="k">1 rule, from the catalog entry. Every agent obeys it until you change it.</span></div>
+      <div class="pane rules">
+        <div class="rule">
+          <div>
+            <div class="rt">Hold every video for my approval before it goes out.</div>
+            <div class="rs">From the catalog entry <b>Run a YouTube channel</b>. You confirmed it at 09:40. If nobody answers, the slot passes and is never made up.</div>
+            <div class="rs"><span class="badge held">The server holds this</span></div>
+          </div>
+          <div class="rside"><div class="rvacts" style="margin-top:0"><button class="ab go">Keep</button><button class="ab">Remove</button></div></div>
+        </div>
+      </div>
+      <p class="asof">Only you add, change or remove a rule. The Network Director proposes more rules after it writes the first mission. Each proposal comes to Waiting on you.</p>
     </div></section>
 
     <!-- ===================== THE QUEUE ===================== -->
     <section class="screen" id="queue"><div class="pg">
       <div class="bhead">
         <div>
-          <h1>Waiting on a person</h1>
-          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">The same queue that will later hold finished videos. Right now it holds the things nobody but you can settle.</p>
+          <h1>Waiting on you</h1>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">The same list will later hold finished videos to approve. Right now it holds questions only you can answer.</p>
         </div>
         <div class="adh acts"><button class="gbtn">Hand these to someone else</button></div>
       </div>
@@ -721,7 +748,7 @@ a{color:inherit;text-decoration:none}
       <div class="tix" style="margin-top:14px">
 
         <button class="tk2 t-you" data-go="ask">
-          <span class="kind k-dec">DECIDE</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>What should this channel be about?</h3>
             <p class="tsub">The team has not guessed and has not looked anything up. Tell it what you want, or pick one of three ways for it to help you decide.</p>
@@ -730,7 +757,7 @@ a{color:inherit;text-decoration:none}
         </button>
 
         <button class="tk2 t-you" data-go="connect">
-          <span class="kind k-con">CONNECT</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>Connect your YouTube channel</h3>
             <p class="tsub">Sign in through the built in browser, or pick a connector. The team never sees your password either way.</p>
@@ -739,10 +766,10 @@ a{color:inherit;text-decoration:none}
         </button>
 
         <button class="tk2 t-you">
-          <span class="kind k-con">CONNECT</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>Pick a tool to build the videos</h3>
-            <p class="tsub">The Producer recommends <b>Creatomate</b>. It renders from a template, so two editors can build at once and the cost per video is fixed. Four others in the catalogue do the same job.</p>
+            <p class="tsub">The Producer recommends <b>Creatomate</b>. It renders from a template, so two editors can build at once and the cost per video is fixed. Four others in the catalog do the same job.</p>
             <div class="ccards" style="margin-top:11px">
               <div class="cc2" style="border-color:var(--brand-edge)"><div class="cn2">Creatomate</div><div class="cd2">Template render, fixed cost per video</div><span class="ctag">RECOMMENDED</span></div>
               <div class="cc2"><div class="cn2">ElevenLabs</div><div class="cd2">Narration only. Pair it with a renderer.</div></div>
@@ -753,7 +780,7 @@ a{color:inherit;text-decoration:none}
         </button>
 
         <button class="tk2 t-you">
-          <span class="kind k-do">DO</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>Verify your phone number on YouTube</h3>
             <p class="tsub">YouTube needs it before the channel can pin a comment. No agent can do this one, and no connector works around it. The Publisher will carry on without it and tell you what it could not do.</p>
@@ -764,7 +791,7 @@ a{color:inherit;text-decoration:none}
         <button class="tk2 t-run">
           <span class="kind">RESEARCH</span>
           <div>
-            <h3>Check what this company already has connected</h3>
+            <h3>Check what this organization already has connected</h3>
             <p class="tsub">Needs nothing from you. The Producer is reading your existing connections so the tool question offers what you already pay for first.</p>
           </div>
           <div class="tside"><b>Producer</b>Started 10:28</div>
@@ -780,10 +807,10 @@ a{color:inherit;text-decoration:none}
         </button>
 
         <button class="tk2 t-ok">
-          <span class="kind k-dec">DECIDE</span>
+          <span class="kind k-dec">ANSWER</span>
           <div>
             <h3>Who approves a video before it goes out?</h3>
-            <p class="tsub">Settled. You approve every video. The Publisher holds the slot until you answer and never publishes without you.</p>
+            <p class="tsub">Answered. You approve every video. This is the first rule below.</p>
           </div>
           <div class="tside"><b>Settled</b>28 Oct 09:40</div>
         </button>
@@ -795,7 +822,7 @@ a{color:inherit;text-decoration:none}
     <section class="screen" id="ask"><div class="pg">
       <div class="bhead">
         <div>
-          <span class="kind k-dec" style="display:inline-block;margin-bottom:8px">DECIDE</span>
+          <span class="kind k-dec" style="display:inline-block;margin-bottom:8px">ANSWER</span>
           <h1>What should this channel be about?</h1>
           <p class="s" style="font-size:13px;color:var(--muted);margin-top:5px">Asked by the Network Director, your team lead. Everything the team makes comes from this answer.</p>
         </div>
@@ -833,7 +860,7 @@ a{color:inherit;text-decoration:none}
           <div class="pane">
             <h3>HOW THIS GOT HERE</h3>
             <div class="trail">
-              <div class="trl"><span class="tm"></span><div><div class="tt2">You picked <b>Run a YouTube channel</b> from the catalogue.</div><div class="tw">28 Oct 09:10</div></div></div>
+              <div class="trl"><span class="tm"></span><div><div class="tt2">You picked <b>Run a YouTube channel</b> from the catalog.</div><div class="tw">28 Oct 09:10</div></div></div>
               <div class="trl"><span class="tm"></span><div><div class="tt2">The team lead hired six agents and worked out what it needed from you. <b>Eight things.</b> It settled two by itself.</div><div class="tw">28 Oct 09:12</div></div></div>
               <div class="trl"><span class="tm now"></span><div><div class="tt2"><b>Waiting on your answer.</b> The team has not researched or assumed anything.</div><div class="tw">2 hours 14 minutes</div></div></div>
             </div>
@@ -861,7 +888,7 @@ a{color:inherit;text-decoration:none}
     <section class="screen" id="asked"><div class="pg">
       <div class="bhead">
         <div>
-          <span class="kind k-dec" style="display:inline-block;margin-bottom:8px">DECIDE</span>
+          <span class="kind k-dec" style="display:inline-block;margin-bottom:8px">ANSWER</span>
           <h1>What should this channel be about?</h1>
           <p class="s" style="font-size:13px;color:var(--muted);margin-top:5px">Asked by the Network Director, your team lead. Everything the team makes comes from this answer.</p>
         </div>
@@ -897,7 +924,7 @@ a{color:inherit;text-decoration:none}
                 <h3>How famous companies nearly died</h3>
                 <span class="orank">SECOND</span>
               </div>
-              <p class="od">One company, one near death, one decision that saved it. LEGO in 2003. Apple in 1997. Marvel in 1996.</p>
+              <p class="od">One business, one near death, one choice that saved it. LEGO in 2003. Apple in 1997. Marvel in 1996.</p>
               <dl class="ometa">
                 <dt>Who already does this</dt><dd>@TheInfographicsShow and several smaller channels</dd>
                 <dt>How crowded</dt><dd>Crowded. The best stories are told often.</dd>
@@ -970,9 +997,9 @@ a{color:inherit;text-decoration:none}
     <section class="screen" id="connect"><div class="pg">
       <div class="bhead">
         <div>
-          <span class="kind k-con" style="display:inline-block;margin-bottom:8px">CONNECT</span>
+          <span class="kind k-dec" style="display:inline-block;margin-bottom:8px">ANSWER</span>
           <h1>Connect your YouTube channel</h1>
-          <p class="s" style="font-size:13px;color:var(--muted);margin-top:5px">Required. Four other things in the queue wait on this one.</p>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:5px">Required. Four other tasks wait on this one.</p>
         </div>
       </div>
 
@@ -1054,7 +1081,7 @@ a{color:inherit;text-decoration:none}
         </div>
         <div class="col">
           <div class="col-h"><span class="cd" style="background:var(--brand)"></span><span class="cn">AN AGENT IS ON IT</span><span class="cc">1</span></div>
-          <button class="tk"><div class="tt">Check what this company already has connected</div><div class="tags"><span class="tag good">running</span></div><div class="foot"><span class="mini">GR</span><span class="age">24m</span></div></button>
+          <button class="tk"><div class="tt">Check what this organization already has connected</div><div class="tags"><span class="tag good">running</span></div><div class="foot"><span class="mini">GR</span><span class="age">24m</span></div></button>
         </div>
         <div class="col">
           <div class="col-h"><span class="cd" style="background:var(--ok)"></span><span class="cn">SETTLED</span><span class="cc">3</span></div>
@@ -1063,7 +1090,7 @@ a{color:inherit;text-decoration:none}
           <button class="tk"><div class="tt">Hire the Reviewer and the Publisher</div><div class="tags"><span class="tag good">done</span></div><div class="foot"><span class="mini">GR</span><span class="age">1h</span></div></button>
         </div>
       </div>
-      <p class="note" style="margin-top:16px">Every card here was made by the team lead from the catalogue entry you picked. <b>You did not fill in a form.</b> The team worked out what it needed and asked you only for the parts it could not settle itself.</p>
+      <p class="note" style="margin-top:16px">Every card here was made by the team lead from the catalog entry you picked. <b>You did not fill in a form.</b> The team worked out what it needed and asked you only for the parts it could not settle itself.</p>
     </div></section>
 
   </div>
@@ -1074,10 +1101,10 @@ a{color:inherit;text-decoration:none}
   var screens=[].slice.call(document.querySelectorAll('.screen'));
   var CRUMB={
     team:'Vectorize &rsaquo; <b>Video Production</b>',
-    queue:'Vectorize &rsaquo; Video Production &rsaquo; <b>Waiting on a person</b>',
-    ask:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on a person &rsaquo; <b>What should this channel be about?</b>',
-    asked:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on a person &rsaquo; What should this channel be about? &rsaquo; <b>Research</b>',
-    connect:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on a person &rsaquo; <b>Connect your YouTube channel</b>',
+    queue:'Vectorize &rsaquo; Video Production &rsaquo; <b>Waiting on you</b>',
+    ask:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on you &rsaquo; <b>What should this channel be about?</b>',
+    asked:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on you &rsaquo; What should this channel be about? &rsaquo; <b>Research</b>',
+    connect:'Vectorize &rsaquo; Video Production &rsaquo; Waiting on you &rsaquo; <b>Connect your YouTube channel</b>',
     board:'Vectorize &rsaquo; Video Production &rsaquo; <b>Task Board</b>'
   };
   function go(id){

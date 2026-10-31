@@ -148,6 +148,9 @@ h1{font-size:46px;line-height:1.06}
 .fact .dot{width:7px;height:7px;border-radius:50%;background:var(--good);flex:none}
 .fact svg{flex:none;opacity:.55}
 .fact b{color:var(--ink-2);font-weight:600}
+.card.blank{border-style:dashed;border-color:var(--faint);box-shadow:none}
+.card.blank .handles{margin-top:0}
+.card .ask{margin-top:7px;font-size:14.5px;font-weight:600;color:var(--ink-2);line-height:1.45}
 .empty{padding:48px 0;text-align:center;color:var(--muted);font-size:15px;grid-column:1/-1}
 
 
@@ -579,6 +582,18 @@ h1{font-size:46px;line-height:1.06}
       <div class="facts">
         <div class="fact"><span class="dot"></span>Optimizes for <b>Opportunities worth a look</b></div>
         <div class="fact"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 11-1.9-4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.6 1.6v2.8h-2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Daily &middot; 2 agents &middot; opportunities written up</div>
+      </div>
+    </button>
+
+    <button class="card blank" data-fn="any">
+      <div class="card-top"><span class="ic" style="background:var(--chipbg);color:var(--ink-2)"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><svg class="arr" width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12L12 4M12 4H5.5M12 4v6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <h3>Start from nothing</h3>
+      <p class="desc">One agent and an empty mission. Give it a first task. It writes the mission and adds agents when the work needs them.</p>
+      <div class="handles"><div class="lbl">IT ASKS YOU FIRST</div><p class="ask">"What do you want this team to do first?"</p></div>
+      <div class="handles" style="margin-top:0"><div class="lbl">IT ASKS YOU BEFORE IT</div><div class="chips"><span class="chip">Messages more than 10 outside people</span><span class="chip">Spends money</span><span class="chip">Deletes or overwrites something outside</span><span class="chip">Changes an account</span><span class="chip">Accepts terms</span><span class="chip">Does a new kind of outside act</span></div></div>
+      <div class="facts">
+        <div class="fact"><span class="dot"></span>1 agent, an empty mission, the 6 standard guardrails</div>
+        <div class="fact"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 11-1.9-4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.6 1.6v2.8h-2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>No routine and no deliverable until you give it work</div>
       </div>
     </button>
 
@@ -1150,7 +1165,7 @@ h1{font-size:46px;line-height:1.06}
       e.stopPropagation();
       pills.forEach(function(b){ b.classList.toggle('on', b === p); });
       var fn = p.dataset.fn;
-      cards.forEach(function(c){ c.hidden = !(fn === 'all' || c.dataset.fn === fn); });
+      cards.forEach(function(c){ c.hidden = !(fn === 'all' || c.dataset.fn === fn || c.dataset.fn === 'any'); });
     });
   });
 })();

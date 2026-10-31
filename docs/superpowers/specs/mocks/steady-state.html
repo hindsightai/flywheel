@@ -416,7 +416,65 @@ a{color:inherit;text-decoration:none}
 .vsbox .vx{font-size:11px;color:var(--muted);margin-top:3px}
 .vsmid{font-size:11px;font-weight:700;color:var(--faint);letter-spacing:.06em}
 
+/* ---------- the verb on a task waiting on you ---------- */
+.verb{display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.09em;padding:3px 8px;border-radius:5px;margin-bottom:6px}
+.verb.ap{background:var(--ok-wash);color:var(--ok)}
+.verb.an{background:var(--brand-wash);color:var(--brand)}
+.decide+.decide{margin-top:12px}
+
+/* ---------- team page: rules ---------- */
+.shacts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rules{padding-top:6px;padding-bottom:6px}
+.rule{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:start;padding:12px 0;border-top:1px solid var(--line-2)}
+.rule:first-of-type{border-top:0}
+.rule .rt{font-size:13.5px;font-weight:600;line-height:1.4;letter-spacing:-.008em}
+.rule .rs{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.45}
+.rule .rs b{color:var(--ink-2);font-weight:600}
+.rule .rside{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.rule.prop{margin:4px -18px 0;padding:13px 18px;background:var(--brand-wash);border-top:1px solid var(--brand-edge)}
+.rule.prop:last-child{margin-bottom:-6px;border-radius:0 0 var(--r) var(--r)}
+.badge.held{background:var(--brand-wash);color:var(--brand)}
+.badge.chk{background:var(--neutral);color:var(--muted)}
+.badge.new{background:var(--warn-wash);color:var(--warn)}
+
+/* ---------- team page: mission ---------- */
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line-2);border:1px solid var(--line-2);border-radius:var(--r-sm);overflow:hidden}
+.mgrid>div{background:var(--card);padding:13px 15px}
+.mgrid .ml{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--faint);margin-bottom:6px}
+.mgrid p{font-size:13px;color:var(--ink-2);line-height:1.55}
+.hist{margin-top:14px}
+.hist .hl{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--faint);margin-bottom:4px}
+
+/* ---------- team page: the chart ---------- */
+.chartwrap{overflow-x:auto;margin-top:6px}
+.chartwrap svg{display:block;width:100%;min-width:560px;height:auto}
+.chartwrap .gl{stroke:var(--line);stroke-width:1}
+.chartwrap .ax{fill:var(--faint);font-size:11px;font-family:inherit}
+.chartwrap .ln{fill:none;stroke:var(--brand);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chartwrap .ar{fill:var(--brand-wash)}
+.chartwrap .pt{fill:var(--brand);stroke:var(--card);stroke-width:2}
+.chartwrap .mk-l{stroke:var(--warn);stroke-width:1.5;stroke-dasharray:3 3}
+.chartwrap .mk-c{fill:var(--warn);stroke:var(--card);stroke-width:2}
+.chartwrap .mk-t{fill:#fff;font-size:10.5px;font-weight:700;font-family:inherit}
+.chartwrap .val{fill:var(--ink-2);font-size:11px;font-weight:600;font-family:inherit}
+.mkrow{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line-2);font-size:12.5px;line-height:1.45}
+.mkrow .mn{width:20px;height:20px;border-radius:50%;background:var(--warn);color:#fff;font-size:10.5px;font-weight:700;display:grid;place-items:center}
+.mkrow b{font-weight:600;color:var(--ink)}
+.mkrow .why{color:var(--muted);display:block;margin-top:2px}
+.mkrow .w{font-size:11px;color:var(--faint);white-space:nowrap}
+
+/* ---------- team page: what the team learned ---------- */
+.models{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.model{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 17px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+.model h3{font-size:14.5px}
+.model .mw{font-size:11px;color:var(--faint)}
+.model ul{margin:0;padding-left:17px;font-size:12.5px;color:var(--ink-2);line-height:1.5;display:flex;flex-direction:column;gap:6px}
+.model .rvacts{margin-top:auto;padding-top:4px}
+.model .ab{padding:6px 13px;font-size:12px}
+
 @media (max-width:1240px){.vgrid{grid-template-columns:repeat(4,1fr)}.cols{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:1000px){.models{grid-template-columns:1fr}}
+@media (max-width:620px){.mgrid{grid-template-columns:1fr}.rule{grid-template-columns:1fr}.rule .rside{align-items:flex-start;flex-direction:row;flex-wrap:wrap}.mkrow{grid-template-columns:22px 1fr}.mkrow .w{grid-column:2}}
 @media (max-width:1000px){.kpis,.bfs,.fnl{grid-template-columns:repeat(2,1fr)}.trow{grid-template-columns:1fr}.vsrow{grid-template-columns:1fr}.vsmid{text-align:center}.vgrid{grid-template-columns:repeat(3,1fr)}.agrid{grid-template-columns:repeat(2,1fr)}.two-col{grid-template-columns:1fr}.stages{grid-template-columns:repeat(3,1fr)}.slots{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:860px){
   .app{grid-template-columns:1fr}
@@ -427,6 +485,9 @@ a{color:inherit;text-decoration:none}
   .rv,.rv.hero,.rv.li,.rv.doc{grid-template-columns:1fr}
   .rv .vp,.rv.hero .vp,.docp{max-width:200px}
   .pg{padding:18px 16px}
+  .two-col[style]{grid-template-columns:1fr!important}
+  .cols[style]{grid-template-columns:1fr!important}
+  .vgrid[style]{grid-template-columns:repeat(2,1fr)!important}
 }
 </style>
 
@@ -437,7 +498,7 @@ a{color:inherit;text-decoration:none}
     <div class="co"><i>V</i><b>Vectorize</b><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 3.5l3 3M5 9.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 7l6-5 6 5v6a1 1 0 01-1 1H3a1 1 0 01-1-1V7z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Home</button>
-    <button class="ri" data-go="review"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8v3.6M8 11.1v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Needs you<span class="pill">12</span></button>
+    <button class="ri" data-go="review"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8v3.6M8 11.1v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Waiting on you<span class="pill">15</span></button>
 
     <div class="rh">TEAMS</div>
 
@@ -447,7 +508,7 @@ a{color:inherit;text-decoration:none}
     </button>
     <div class="sub-nav" id="vt-sub">
       <button class="ri on" data-go="team">Dashboard</button>
-      <button class="ri" data-go="review">Waiting on a person<span class="ct">13</span></button>
+      <button class="ri" data-go="review">Waiting on you<span class="ct">15</span></button>
       <button class="ri" data-go="board">Task Board<span class="ct">14</span></button>
       <button class="ri" data-go="deliv">Published work<span class="ct">31</span></button>
 
@@ -463,7 +524,7 @@ a{color:inherit;text-decoration:none}
     <button class="ri"><svg class="caret" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="dot" style="background:var(--ok)"></span>Marketing<span class="ct">3</span></button>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add a team</button>
 
-    <div class="rh">COMPANY</div>
+    <div class="rh">ORGANIZATION</div>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 9.5L4 12a2.8 2.8 0 004 4l2.5-2.5M9.5 6.5L12 4a2.8 2.8 0 00-4-4L5.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" transform="translate(0,1)"/></svg>Connectors</button>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3h11M2.5 8h11M2.5 13h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Audit</button>
     <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M14.5 8h-2M3.5 8h-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Settings</button>
@@ -473,8 +534,8 @@ a{color:inherit;text-decoration:none}
     <div class="topbar">
       <div class="crumb" id="crumb"></div>
       <div class="right">
-        <button class="gbtn" data-go="review">12 waiting on you</button>
-        <button class="gbtn" data-go="gov">Who approves what</button>
+        <button class="gbtn" data-go="review">15 waiting on you</button>
+        <button class="gbtn" data-go="team" data-at="rules">Rules</button>
       </div>
     </div>
 
@@ -503,9 +564,9 @@ a{color:inherit;text-decoration:none}
           <div class="tf">The four functions held 12 slots. Nine passed with nothing in them.</div>
         </div>
         <div class="tcell bad">
-          <div class="tl">WAITING ON A PERSON</div>
-          <div class="tv">13</div>
-          <div class="tf">12 wait on you. 1 waits on the DevRel Lead. The oldest has waited 9 days.</div>
+          <div class="tl">WAITING ON YOU</div>
+          <div class="tv">15</div>
+          <div class="tf">12 to approve and 3 to answer. The oldest has waited 9 days.</div>
         </div>
         <div class="tcell">
           <div class="tl">FUNCTIONS RUNNING</div>
@@ -513,18 +574,18 @@ a{color:inherit;text-decoration:none}
           <div class="tf">Melissa Droste paused on 19 October. Nobody is named to approve its work.</div>
         </div>
       </div>
-      <p class="asof">Each function reads its own numbers from its own platform. Views and impressions do not add up, so this row counts work, not reach.</p>
+      <p class="asof">Each function reads its own numbers from its own platform. Views and impressions do not add up. This row counts tasks and leaves reach out.</p>
 
       <div class="cause">
         <span class="ic">!</span>
         <div class="tx">
-          <b>Three functions stopped publishing. 13 finished deliverables wait for a person.</b>
+          <b>Three functions publish nothing new. 12 finished deliverables wait for your approval.</b>
           <span>Every skipped slot waited on an approval. The YouTube channel skipped 25 of its last 37 slots. A slot that passes is never made up.</span>
         </div>
-        <button class="act" data-go="review">Open the queue</button>
+        <button class="act" data-go="review">Open Waiting on you</button>
       </div>
 
-      <div class="sh"><h2>Waiting for you</h2><button class="lk" data-go="review">See all 13</button></div>
+      <div class="sh"><h2>Waiting on you</h2><button class="lk" data-go="review">See all 15</button></div>
       <div class="vgrid" style="grid-template-columns:repeat(4,1fr)">
         <button class="vcard" data-go="review">
           <div class="vp" style="background:linear-gradient(150deg,#1b3b6f,#8a1c3b)"><span class="dur">0:54</span><span class="play"><svg width="13" height="13" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M3 1.5v9l7-4.5z"/></svg></span><span class="ov">Ford's $5 day came with home inspectors</span></div>
@@ -537,9 +598,9 @@ a{color:inherit;text-decoration:none}
           <div class="vm"><span class="plat li" style="margin:0">LINKEDIN</span><b>1 day</b></div>
         </button>
         <button class="vcard" data-go="review">
-          <div class="docp"><div class="dl w1"></div><div class="dl w3"></div><div class="dl w2"></div><div class="dg">DIAGRAM</div><div class="dl w4"></div></div>
-          <div class="vt">Rebuilt pilot board card</div>
-          <div class="vm"><span class="plat li" style="margin:0">DEVREL</span><b>DevRel Lead</b></div>
+          <div class="vp sq" style="background:linear-gradient(150deg,#1f3b5a,#4a2f6b)"><span class="dur">1:24</span><span class="play"><svg width="13" height="13" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M3 1.5v9l7-4.5z"/></svg></span><span class="ov">Stateless unless it is news</span></div>
+          <div class="vt">HTTP is stateless unless it is news</div>
+          <div class="vm"><span class="plat li" style="margin:0">LINKEDIN</span><b>2 days</b></div>
         </button>
         <button class="vcard" data-go="review">
           <div class="vp" style="background:linear-gradient(150deg,#7a2f12,#1f3b2b)"><span class="dur">0:58</span><span class="play"><svg width="13" height="13" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M3 1.5v9l7-4.5z"/></svg></span><span class="ov">LEGO nearly went bankrupt</span></div>
@@ -625,14 +686,14 @@ a{color:inherit;text-decoration:none}
           </div>
           <dl class="ownr">
             <dt>Deliverable</dt><dd>Video post, 1:1, 60 to 90 s</dd>
-            <dt>Approves</dt><dd class="gap">Nobody named &middot; the team lead holds everything</dd>
+            <dt>Approves</dt><dd class="gap">Melissa Droste &middot; invited, has not signed in</dd>
           </dl>
           <div class="mkr">
             <div class="mk"><div class="mkl">IMPRESSIONS</div><div class="mkv" style="color:var(--faint)">&mdash;</div><div class="mkd flat">paused</div></div>
             <div class="mk"><div class="mkl">ENGAGEMENT RATE</div><div class="mkv" style="color:var(--faint)">&mdash;</div><div class="mkd flat">paused</div></div>
             <div class="mk"><div class="mkl">NEW FOLLOWERS</div><div class="mkv" style="color:var(--faint)">&mdash;</div><div class="mkd flat">paused</div></div>
           </div>
-          <div class="fft">Name an approver before this function can start. <button class="linkb" data-go="gov">Set the rule</button></div>
+          <div class="fft">Melissa Droste must sign in before this function can start. <button class="linkb" data-go="gov">People</button></div>
         </div>
 
       </div>
@@ -676,25 +737,182 @@ a{color:inherit;text-decoration:none}
         <div class="lrow"><div><div class="n">Studio reading</div><div class="d">Publisher reads lifetime watch time, percent watched, impressions and subscribers.</div></div><div class="side"><b>Every day 07:00 CT</b>Ran 12:06, done</div></div>
         <div class="lrow"><div><div class="n">Topic backlog</div><div class="d">Researcher ranks new topics and keeps the bank full.</div></div><div class="side"><b>Every day 05:00 CT</b>Ran 10:01, done</div></div>
         <div class="lrow"><div><div class="n">Comment replies</div><div class="d">Publisher answers new comments on published videos.</div></div><div class="side"><b>Every day 16:00 CT</b>Last ran 27 Oct 22:11</div></div>
-        <div class="lrow"><div><div class="n">Weekly direction</div><div class="d">Producer compares videos by attribute and changes the recipe.</div></div><div class="side"><b>Mondays 08:00 CT</b>Next 2 Nov</div></div>
+        <div class="lrow"><div><div class="n">Weekly direction</div><div class="d">Producer compares videos by attribute and rewrites the mission's strategy.</div></div><div class="side"><b>Mondays 08:00 CT</b>Next 2 Nov</div></div>
       </div>
+
+      <!-- ===== RULES ===== -->
+      <div class="sh" id="rules"><h2>Rules</h2><div class="shacts"><span class="k">6 rules, 1 proposed. Only you add, change or drop a rule.</span><button class="lk">History</button><button class="gbtn prime">Add rule</button></div></div>
+      <div class="pane rules">
+        <div class="rule">
+          <div>
+            <div class="rt">Hold every video for my approval before it goes out.</div>
+            <div class="rs">From the catalog entry <b>Run a YouTube channel</b>, 17 October. Applies to Generated Genius AI. If nobody answers, the slot passes.</div>
+          </div>
+          <div class="rside"><span class="badge held">The server holds this</span><button class="linkb">Change</button></div>
+        </div>
+        <div class="rule">
+          <div>
+            <div class="rt">Hold every post on my LinkedIn profile for my approval before it goes out.</div>
+            <div class="rs">From <b>you</b>, 20 October. Applies to Chris Latimer and DevRel.</div>
+          </div>
+          <div class="rside"><span class="badge held">The server holds this</span><button class="linkb">Change</button></div>
+        </div>
+        <div class="rule">
+          <div>
+            <div class="rt">Hold every post on Melissa Droste's profile for her approval.</div>
+            <div class="rs">From <b>you</b>, 19 October. Melissa Droste has not signed in, so her function is paused.</div>
+          </div>
+          <div class="rside"><span class="badge held">The server holds this</span><button class="linkb">Change</button></div>
+        </div>
+        <div class="rule">
+          <div>
+            <div class="rt">The DevRel Lead checks every claim about the product before a DevRel post comes to me.</div>
+            <div class="rs">From <b>you</b>, 20 October. Applies to DevRel.</div>
+          </div>
+          <div class="rside"><span class="badge chk">Checked by the agents and by review</span><button class="linkb">Change</button></div>
+        </div>
+        <div class="rule">
+          <div>
+            <div class="rt">Never name a competing memory product in a post.</div>
+            <div class="rs">From <b>you</b>, 24 October, after you sent back the first pilot board post.</div>
+          </div>
+          <div class="rside"><span class="badge chk">Checked by the agents and by review</span><button class="linkb">Change</button></div>
+        </div>
+        <div class="rule">
+          <div>
+            <div class="rt">Ask me first before you spend more than $50 in a day.</div>
+            <div class="rs">From <b>you</b>, 17 October. Applies to every function.</div>
+          </div>
+          <div class="rside"><span class="badge chk">Checked by the agents and by review</span><button class="linkb">Change</button></div>
+        </div>
+        <div class="rule prop">
+          <div>
+            <span class="badge new">PROPOSED</span>
+            <div class="rt" style="margin-top:6px">When two functions want the same slot on my profile, my own function keeps it. The other takes the next free slot.</div>
+            <div class="rs">Proposed by the <b>Network Director</b>, 27 October. DevRel missed the 21 and 26 October slots while its requests waited.</div>
+          </div>
+          <div class="rside"><div class="rvacts" style="margin-top:0"><button class="ab go">Accept</button><button class="ab">Drop</button></div></div>
+        </div>
+      </div>
+      <p class="asof">The server holds a rule when it sees the act: a deliverable that goes out, or a call to a connector tool. The agents check every other rule, and each review checks that they did. A rule wins over the mission.</p>
+
+      <!-- ===== MISSION ===== -->
+      <div class="sh"><h2>Mission</h2><span class="k">The agents rewrite it with no approval. You can restore any revision.</span></div>
+      <div class="pane">
+        <div class="mgrid">
+          <div>
+            <div class="ml">WHAT WE ARE TRYING TO ACHIEVE</div>
+            <p>Grow Generated Genius AI to 1,000 subscribers and 10,000 views a day. Grow impressions on Chris Latimer's LinkedIn profile by 20% a month.</p>
+          </div>
+          <div>
+            <div class="ml">OUR STRATEGY NOW</div>
+            <p>Pick a business story most people half know, with a household name in it. Flip the known claim within 3 seconds. Answer the hook by 8 seconds. On LinkedIn, name one failure an engineer has hit, in a square video under 90 seconds.</p>
+          </div>
+          <div>
+            <div class="ml">WHAT WE ARE TESTING</div>
+            <p>A new question after the answer, on 3 videos. Two of the 3 are out and lost as many viewers as the videos without it. The Triangle fire video settles the test.</p>
+          </div>
+          <div>
+            <div class="ml">WHAT WE LEARNED</div>
+            <p>A household name carries a video. Square video gets more impressions than vertical on LinkedIn. The length of the post text does not change reach.</p>
+          </div>
+        </div>
+        <p class="asof">Revision 6. Written by the Producer, 27 October 16:20.</p>
+
+        <div class="hist">
+          <div class="hl">HISTORY</div>
+          <div class="lrow"><div><div class="n">Revision 6: answer the hook by 8 seconds</div><div class="d">Reason: six videos lost viewers between 4 and 10 seconds. Evidence: 6 retention reads.</div></div><div class="side"><b>Producer</b>27 Oct 16:20</div></div>
+          <div class="lrow"><div><div class="n">Revision 5: square video on LinkedIn</div><div class="d">Reason: the two vertical posts got 38% fewer impressions than the square ones. Evidence: 2 impression reads.</div></div><div class="side"><b>Network Director</b>24 Oct 09:05 &middot; <button class="linkb">Restore</button></div></div>
+          <div class="lrow"><div><div class="n">Revision 4: a household name in every video</div><div class="d">Reason: the Ford video got 89,727 views. Every video without a household name stayed under 2,000. Evidence: 12 videos.</div></div><div class="side"><b>Producer</b>20 Oct 18:30 &middot; <button class="linkb">Restore</button></div></div>
+          <div class="lrow"><div><div class="n">Revision 1: the text of the catalog entry</div><div class="d">Reason: the team started from Run a YouTube channel.</div></div><div class="side"><b>Catalog entry</b>17 Oct 09:12 &middot; <button class="linkb">Restore</button></div></div>
+          <p style="margin-top:8px"><button class="linkb">See all 6 revisions</button></p>
+        </div>
+      </div>
+
+      <!-- ===== IS THIS TEAM GETTING BETTER? ===== -->
+      <div class="sh"><h2>Is this team getting better?</h2><span class="k">Generated Genius AI, read from YouTube Studio today 11:45 CT</span></div>
+      <div class="pane">
+        <div class="bfilters" style="margin-top:0;margin-bottom:6px">
+          <button class="fp on">Views a day</button><button class="fp">Comments per video</button><button class="fp">Watch hours a day</button>
+        </div>
+        <div class="bfilters" style="margin-top:0;margin-bottom:8px">
+          <button class="fp on">Generated Genius AI</button><button class="fp">Chris Latimer</button><button class="fp">DevRel</button>
+        </div>
+        <p style="font-size:13.5px;font-weight:600;margin-top:6px">Not yet. Views a day fell from 52,600 on 19 October to 1,200 on 27 October.</p>
+        <p style="font-size:12.5px;color:var(--muted);margin-top:3px">The channel published 2 videos since 19 October. Nine more wait for your approval. The changes below have had few videos to act on.</p>
+        <div class="chartwrap">
+          <svg viewBox="0 0 720 212" role="img" aria-label="Views a day on Generated Genius AI, 17 to 27 October 2026, with three change markers">
+            <line class="gl" x1="50" y1="20" x2="700" y2="20"/><line class="gl" x1="50" y1="73.3" x2="700" y2="73.3"/><line class="gl" x1="50" y1="126.7" x2="700" y2="126.7"/><line class="gl" x1="50" y1="180" x2="700" y2="180"/>
+            <text class="ax" x="42" y="24" text-anchor="end">60,000</text><text class="ax" x="42" y="77" text-anchor="end">40,000</text><text class="ax" x="42" y="130" text-anchor="end">20,000</text><text class="ax" x="42" y="184" text-anchor="end">0</text>
+            <path class="ar" d="M50,176.8 L115,170.9 L180,39.7 L245,105.5 L310,156.3 L375,168.5 L440,172.3 L505,174.4 L570,176 L635,176.7 L700,176.8 L700,180 L50,180 Z"/>
+            <polyline class="ln" points="50,176.8 115,170.9 180,39.7 245,105.5 310,156.3 375,168.5 440,172.3 505,174.4 570,176 635,176.7 700,176.8"/>
+            <g class="mk"><title>1. 20 October: the Producer added a household name to the strategy</title><line class="mk-l" x1="245" y1="24" x2="245" y2="180"/><circle class="mk-c" cx="245" cy="14" r="9"/><text class="mk-t" x="245" y="17.6" text-anchor="middle">1</text></g>
+            <g class="mk"><title>2. 24 October: the Producer opened a test of a new question after the answer</title><line class="mk-l" x1="505" y1="24" x2="505" y2="180"/><circle class="mk-c" cx="505" cy="14" r="9"/><text class="mk-t" x="505" y="17.6" text-anchor="middle">2</text></g>
+            <g class="mk"><title>3. 27 October: the Producer added the 8 second answer</title><line class="mk-l" x1="700" y1="24" x2="700" y2="180"/><circle class="mk-c" cx="700" cy="14" r="9"/><text class="mk-t" x="700" y="17.6" text-anchor="middle">3</text></g>
+            <circle class="pt" cx="180" cy="39.7" r="4"><title>19 October: 52,600 views</title></circle>
+            <circle class="pt" cx="700" cy="176.8" r="4"><title>27 October: 1,200 views</title></circle>
+            <text class="val" x="168" y="36" text-anchor="end">52,600</text>
+            <text class="val" x="690" y="168" text-anchor="end">1,200</text>
+            <text class="ax" x="50" y="202" text-anchor="middle">17 Oct</text><text class="ax" x="180" y="202" text-anchor="middle">19 Oct</text><text class="ax" x="310" y="202" text-anchor="middle">21 Oct</text><text class="ax" x="440" y="202" text-anchor="middle">23 Oct</text><text class="ax" x="570" y="202" text-anchor="middle">25 Oct</text><text class="ax" x="700" y="202" text-anchor="end">27 Oct</text>
+          </svg>
+        </div>
+        <div style="margin-top:8px">
+          <div class="mkrow"><span class="mn">1</span><div><b>The Producer added a household name to the strategy.</b><span class="why">Reason: the Ford video got 89,727 views. Every video without a household name stayed under 2,000.</span></div><span class="w">20 Oct</span></div>
+          <div class="mkrow"><span class="mn">2</span><div><b>The Producer opened a test: a new question after the answer, on 3 videos.</b><span class="why">Reason: comments per video were 1.4. A second question may raise them.</span></div><span class="w">24 Oct</span></div>
+          <div class="mkrow"><span class="mn">3</span><div><b>The Producer added the 8 second answer to the strategy.</b><span class="why">Reason: six videos lost viewers between 4 and 10 seconds. No video with this change is out yet.</span></div><span class="w">27 Oct</span></div>
+        </div>
+        <p class="asof">Each function has its own chart. Views and impressions come from different platforms, so this chart never adds them.</p>
+      </div>
+
+      <!-- ===== WHAT THE TEAM LEARNED ===== -->
+      <div class="sh"><h2>What the team learned</h2><span class="k">Hindsight builds these from memory. Correct one with a comment.</span></div>
+      <div class="models">
+        <div class="model">
+          <div><h3>What works</h3><div class="mw">Refreshed today 07:12 from 27 published deliverables</div></div>
+          <ul>
+            <li>A household name carries a video. The three best videos name Ford or McDonald's.</li>
+            <li>Viewers leave between 4 and 10 seconds when the hook waits too long for its answer.</li>
+            <li>On LinkedIn, a post that opens with a symptom holds 4.6% engagement. A post that opens with a product name holds 2.1%.</li>
+          </ul>
+          <div class="rvacts"><button class="ab">Correct this</button><button class="ab">Make this a rule</button></div>
+        </div>
+        <div class="model">
+          <div><h3>What we know about the Ford videos</h3><div class="mw">Refreshed today 11:45 from 3 videos</div></div>
+          <ul>
+            <li>The two Ford videos are the best and second best on the channel, with 89,727 and 5,644 views.</li>
+            <li>One Ford video is left in the bank: Ford's $5 day came with home inspectors.</li>
+            <li>Both Ford videos have an average percent watched above 80%.</li>
+          </ul>
+          <div class="rvacts"><button class="ab">Correct this</button><button class="ab">Make this a rule</button></div>
+        </div>
+        <div class="model">
+          <div><h3>What Chris Latimer sends back, and why</h3><div class="mw">Refreshed 26 Oct 11:40 from 22 approvals and 4 send-backs</div></div>
+          <ul>
+            <li>3 of the 4 send-backs had an ending that came too fast.</li>
+            <li>You rejected one hook that used a dollar figure with no source.</li>
+            <li>You never sent a video back for its length.</li>
+          </ul>
+          <div class="rvacts"><button class="ab">Correct this</button><button class="ab">Make this a rule</button></div>
+        </div>
+      </div>
+      <p class="asof">The agents read these models on every run. A correction replaces the wrong fact. Hindsight keeps every earlier version.</p>
     </div></section>
 
     <!-- ===================== REVIEW ===================== -->
     <section class="screen" id="review"><div class="pg">
       <div class="bhead">
         <div>
-          <h1>Waiting on a person</h1>
-          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">13 finished deliverables across four business functions. Each one is signed off by its agent reviewer and routed to the person who approves that kind of work.</p>
+          <h1>Waiting on you</h1>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">15 tasks across three business functions. 12 ask you to approve. 3 ask you to answer.</p>
         </div>
-        <div class="adh acts"><button class="gbtn" data-go="gov">Who approves what</button><button class="gbtn prime">Approve all 12 of yours</button></div>
+        <div class="adh acts"><button class="gbtn" data-go="team" data-at="rules">Rules</button><button class="gbtn prime">Approve all 12</button></div>
       </div>
 
       <div class="bfilters" style="margin-bottom:10px">
-        <button class="fp on">Yours 12</button><button class="fp">DevRel Lead 1</button><button class="fp">Nobody named 0</button><button class="fp">All 13</button>
+        <button class="fp on">You 15</button><button class="fp">Melissa Droste 0</button><button class="fp">Everyone 15</button>
       </div>
       <div class="bfilters" style="margin-top:0;margin-bottom:16px">
-        <button class="fp on">Every function</button><button class="fp">Generated Genius AI 9</button><button class="fp">Chris Latimer 3</button><button class="fp">DevRel 1</button>
+        <button class="fp on">Every function</button><button class="fp">Generated Genius AI 10</button><button class="fp">Chris Latimer 3</button><button class="fp">DevRel 1</button><button class="fp">The whole team 1</button>
       </div>
 
       <div class="rvbar">
@@ -703,17 +921,18 @@ a{color:inherit;text-decoration:none}
         <span>The next YouTube slot is today 18:00 CT. The next LinkedIn slot on your profile is tomorrow 09:00 CT, and DevRel wants it.</span>
       </div>
 
-      <div class="sh"><h2>One decision, not a deliverable</h2><span class="k">Two functions publish to the same profile</span></div>
+      <div class="sh"><h2>To answer</h2><span class="k">3 tasks</span></div>
       <div class="decide">
+        <span class="verb an">ANSWER</span>
         <h3>DevRel asks for the 2 November slot on your LinkedIn profile</h3>
-        <p class="dq">Both functions publish on <b>your</b> profile. Only one post can take a slot. The DevRel Lead raised the request on 27 October after the function missed the 21 and 26 October slots. Your own function has a video already built for that slot.</p>
+        <p class="dq">Both functions publish on <b>your</b> profile. Only one post can take a slot. The DevRel Lead asked on 27 October after the function missed the 21 and 26 October slots. Your own function has a video already built for that slot.</p>
         <div class="vsrow">
           <div class="vsbox">
             <div class="vl">DEVREL WANTS IT FOR</div>
             <div class="vv">The pilot board rebuild, with a diagram</div>
             <div class="vx">Third missed slot in a row. 6,240 impressions over 4 posts, down 18%.</div>
           </div>
-          <div class="vsmid">AGAINST</div>
+          <div class="vsmid">OR</div>
           <div class="vsbox">
             <div class="vl">YOUR FUNCTION HOLDS IT FOR</div>
             <div class="vv">Why git history is a write-ahead log</div>
@@ -723,11 +942,34 @@ a{color:inherit;text-decoration:none}
         <div class="rvacts">
           <button class="ab go">Give the slot to DevRel</button>
           <button class="ab">Keep your video, DevRel takes 4 November</button>
-          <button class="ab no">Post both, 4 hours apart</button>
+          <button class="ab">Post both, 4 hours apart</button>
         </div>
-        <p class="tick" style="margin-top:12px">Raised by <b>DevRel Lead</b> &middot; MEDA-428 &middot; A rule you set once would answer this without asking. <button class="linkb" data-go="gov">Set a slot rule</button></p>
+        <p class="tick" style="margin-top:12px">Asked by the <b>DevRel Lead</b> &middot; MEDA-428 &middot; The proposed rule below answers this kind of question for you next time.</p>
       </div>
 
+      <div class="decide">
+        <span class="verb an">ANSWER</span>
+        <h3>The Network Director proposes a rule</h3>
+        <p class="dq">"When two functions want the same slot on my profile, my own function keeps it. The other takes the next free slot." DevRel missed 2 slots while its requests waited for you.</p>
+        <div class="rvacts">
+          <button class="ab go">Accept</button>
+          <button class="ab">Drop</button>
+        </div>
+        <p class="tick" style="margin-top:12px">Asked by the <b>Network Director</b> on 27 October &middot; A rule you accept shows on the team page.</p>
+      </div>
+
+      <div class="decide">
+        <span class="verb an">ANSWER</span>
+        <h3>Verify your phone number on YouTube</h3>
+        <p class="dq">YouTube needs it before the channel can pin a comment. No agent can do this step. Answer when it is done. It takes about 2 minutes.</p>
+        <div class="rvacts">
+          <button class="ab go">It is done</button>
+          <button class="ab">Show me how</button>
+        </div>
+        <p class="tick" style="margin-top:12px">Asked by the <b>Publisher</b> on 19 October &middot; Generated Genius AI</p>
+      </div>
+
+      <div class="sh"><h2>To approve</h2><span class="k">12 deliverables</span></div>
       <div class="sh"><h2>LinkedIn, Chris Latimer</h2><span class="k">3 video posts &middot; you approve</span></div>
       <div class="rvlist" style="margin-top:0">
 
@@ -736,6 +978,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Cold cache</h3>
                 <p class="sub">Video post, 1:1, 71.8 s, with 94 words of post text. Built by Editor 1. Signed off by the Reviewer on 28 October.</p>
               </div>
@@ -753,7 +996,7 @@ a{color:inherit;text-decoration:none}
               <dt>Metric it moves</dt><dd>Impressions, engagement rate</dd>
               <dt>Work behind it</dt><dd><a class="linkb">Outline</a> &middot; <a class="linkb">Script</a> &middot; <a class="linkb">Build</a> &middot; <a class="linkb">MEDA-191</a></dd>
             </dl>
-            <div class="rvacts"><button class="ab go">Approve and post at 09:00</button><button class="ab">Ask for a change</button><button class="ab no">Edit the post text</button></div>
+            <div class="rvacts"><button class="ab go">Approve and post at 09:00</button><button class="ab">Ask for a change</button></div>
           </div>
         </article>
 
@@ -762,6 +1005,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>HTTP is stateless unless it is news</h3>
                 <p class="sub">Video post, 1:1, 83.6 s. Built by Editor 2. Signed off on 27 October.</p>
               </div>
@@ -783,6 +1027,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Why git history is a write-ahead log</h3>
                 <p class="sub">Video post, 1:1, 65.9 s. Built by Editor 1. Signed off on 27 October.</p>
               </div>
@@ -801,36 +1046,7 @@ a{color:inherit;text-decoration:none}
 
       </div>
 
-      <div class="sh"><h2>LinkedIn, DevRel</h2><span class="k">1 post &middot; two approvals</span></div>
-      <div class="rvlist" style="margin-top:0">
-        <article class="rv doc">
-          <div class="docp"><div class="dl w1"></div><div class="dl w3"></div><div class="dl w2"></div><div class="dg">DIAGRAM</div><div class="dl w3"></div><div class="dl w4"></div></div>
-          <div>
-            <div class="hd">
-              <div style="flex:1;min-width:220px">
-                <h3>The rebuilt pilot board card</h3>
-                <p class="sub">Technical post, 240 words, one diagram. Written by the Technical Writer. Diagram by the Diagram Designer.</p>
-              </div>
-              <span class="flag">Not yours yet</span>
-            </div>
-            <div class="flags"><span class="flag">Waiting 1 day</span><span class="flag due">Re-checked against the competing-memory ban</span></div>
-            <div class="chain">
-              <span class="lnk done"><span class="bx">&#10003;</span>Technical Reviewer checked it</span>
-              <span class="arw">&rarr;</span>
-              <span class="lnk now"><span class="bx">2</span>DevRel Lead signs the claims</span>
-              <span class="arw">&rarr;</span>
-              <span class="lnk"><span class="bx">3</span>You approve the post</span>
-              <span class="cq">Three steps because it posts under your name</span>
-            </div>
-            <div class="note" style="margin-top:12px">This post makes claims about the product. The <b>DevRel Lead</b> signs off that the claims are true. You approve that it goes out on your profile. Two different questions, two different people.</div>
-            <dl class="rvmeta">
-              <dt>Metric it moves</dt><dd>Impressions, profile visits, replies worth a read</dd>
-              <dt>Work behind it</dt><dd><a class="linkb">Draft</a> &middot; <a class="linkb">Diagram</a> &middot; <a class="linkb">Re-check</a> &middot; <a class="linkb">MEDA-116</a></dd>
-            </dl>
-            <div class="rvacts"><button class="ab no">Nudge the DevRel Lead</button><button class="ab">Read it now</button></div>
-          </div>
-        </article>
-      </div>
+      <p class="asof">One more DevRel post, the rebuilt pilot board card, comes to you after the DevRel Lead checks its claims.</p>
 
       <div class="sh"><h2>YouTube, Generated Genius AI</h2><span class="k">9 videos &middot; you approve</span></div>
       <div class="rvlist" style="margin-top:0">
@@ -841,6 +1057,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Ford's $5 day came with home inspectors</h3>
                 <p class="sub">Short, 53.97 s, 1080&times;1920. Built by Editor 1. Signed off by the Reviewer on 26 October.</p>
               </div>
@@ -881,7 +1098,7 @@ a{color:inherit;text-decoration:none}
             <div class="rvacts">
               <button class="ab go">Approve and publish at 18:00</button>
               <button class="ab">Ask for a change</button>
-              <button class="ab no">Hold the slot</button>
+              
             </div>
           </div>
         </article>
@@ -891,6 +1108,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Do Won Chang: from janitor to a billion-dollar fashion empire</h3>
                 <p class="sub">Short, 57.73 s. Built by Editor 2. Version 2 signed off on 27 October. This replaces version 1 completely.</p>
               </div>
@@ -902,7 +1120,7 @@ a{color:inherit;text-decoration:none}
               <div class="crow"><i>&rarr;</i><div>Beat 6 is gone. You said the bankruptcy ending came too fast.</div></div>
               <div class="crow"><i>&rarr;</i><div>The ending now holds the Forever 21 bankruptcy for 6 seconds.</div></div>
             </div>
-            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button><button class="ab no">Compare with version 1</button></div>
+            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button></div>
           </div>
         </article>
 
@@ -911,6 +1129,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>The Triangle fire and the owners</h3>
                 <p class="sub">Short, 56.0 s. Built by Editor 1 from the script you wrote on 26 October. Version 3.</p>
               </div>
@@ -931,6 +1150,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>A farm boy invented TV. RCA took the credit</h3>
                 <p class="sub">Short, 56.77 s. Built by Editor 2. Signed off on 26 October.</p>
               </div>
@@ -946,6 +1166,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Carnegie's steelworkers and the Homestead lockout</h3>
                 <p class="sub">Short. Built by Editor 1. Signed off on 26 October.</p>
               </div>
@@ -962,13 +1183,14 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>LEGO's near-bankruptcy</h3>
                 <p class="sub">Short, 58.43 s. Built by Editor 1. Signed off on 19 October.</p>
               </div>
               <span class="flag old">Waiting 9 days</span>
             </div>
-            <div class="flags"><span class="flag old">Oldest in the queue</span><span class="flag">Producer drops it from the bank on Thursday if you do not answer</span></div>
-            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button><button class="ab no">Drop it</button></div>
+            <div class="flags"><span class="flag old">Oldest on the list</span><span class="flag">Producer drops it from the bank on Thursday if you do not answer</span></div>
+            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button></div>
           </div>
         </article>
 
@@ -977,12 +1199,13 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Alaska for 2 cents an acre</h3>
                 <p class="sub">Short. Built by Editor 2. Signed off on 19 October.</p>
               </div>
               <span class="flag old">Waiting 9 days</span>
             </div>
-            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button><button class="ab no">Drop it</button></div>
+            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button></div>
           </div>
         </article>
 
@@ -991,12 +1214,13 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Excite passes on Google</h3>
                 <p class="sub">Short. Built by Editor 1. Signed off on 19 October.</p>
               </div>
               <span class="flag old">Waiting 9 days</span>
             </div>
-            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button><button class="ab no">Drop it</button></div>
+            <div class="rvacts"><button class="ab go">Approve</button><button class="ab">Ask for a change</button></div>
           </div>
         </article>
 
@@ -1005,6 +1229,7 @@ a{color:inherit;text-decoration:none}
           <div>
             <div class="hd">
               <div style="flex:1;min-width:220px">
+                <span class="verb ap">APPROVE</span>
                 <h3>Andrew Carnegie: from $1.20 a week to the richest man in the world</h3>
                 <p class="sub">Short, 56.4 s. Built by Editor 2. Signed off on 27 October.</p>
               </div>
@@ -1024,118 +1249,26 @@ a{color:inherit;text-decoration:none}
       </div>
     </div></section>
 
-    <!-- ===================== GOVERNANCE ===================== -->
+    <!-- ===================== SETTINGS ===================== -->
     <section class="screen" id="gov"><div class="pg wide">
       <div class="bhead">
         <div>
           <h1>Settings</h1>
-          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">Video Production team</p>
+          <p class="s" style="font-size:13px;color:var(--muted);margin-top:4px">Video Production team. Rules are on the team page.</p>
         </div>
-        <div class="adh acts"><button class="gbtn">Add a person</button><button class="gbtn prime">Add a rule</button></div>
+        <div class="adh acts"><button class="gbtn" data-go="team" data-at="rules">Rules</button><button class="gbtn prime">Add a person</button></div>
       </div>
 
       <div class="bfilters" style="margin-bottom:20px">
-        <button class="fp on">Who approves what</button><button class="fp">Connections</button><button class="fp">People</button><button class="fp">Team details</button>
+        <button class="fp">Connections</button><button class="fp on">People</button><button class="fp">Team details</button>
       </div>
-
-
-      <div class="cause" style="background:var(--warn-wash);border-color:var(--warn-edge);margin-top:0">
-        <span class="ic" style="background:var(--warn)">!</span>
-        <div class="tx">
-          <b>Two rules are missing. One function cannot start because of it.</b>
-          <span>Melissa Droste produces video posts and nobody is named to approve them. Slot requests on a shared profile have no rule, so DevRel asks you every time.</span>
-        </div>
-      </div>
-
-      <div class="sh"><h2>Rules</h2><span class="k">8 rules across 4 business functions</span></div>
-      <div class="gwrap">
-        <table class="gtab">
-          <thead>
-            <tr>
-              <th>Business function</th>
-              <th>Kind of work</th>
-              <th>Agent signs off</th>
-              <th>Person approves</th>
-              <th>How often</th>
-              <th>If nobody answers</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><div class="wf">Generated Genius AI</div><div class="wd">YouTube</div></td>
-              <td><div class="wf">Short video</div><div class="wd">The deliverable</div></td>
-              <td>Reviewer</td>
-              <td class="hum">Chris Latimer</td>
-              <td><span class="pol all">Every one</span></td>
-              <td>Hold the slot</td>
-            </tr>
-            <tr>
-              <td><div class="wf">Generated Genius AI</div><div class="wd">YouTube</div></td>
-              <td><div class="wf">Change to the strategy</div><div class="wd">How the function works</div></td>
-              <td>&mdash;</td>
-              <td class="hum">Chris Latimer</td>
-              <td><span class="pol all">Every one</span></td>
-              <td>Keep the old strategy</td>
-            </tr>
-            <tr>
-              <td><div class="wf">Generated Genius AI</div><div class="wd">YouTube</div></td>
-              <td><div class="wf">Reply to a comment</div><div class="wd">Routine output</div></td>
-              <td>Publisher</td>
-              <td class="hum auto">Nobody. The agent posts it.</td>
-              <td><span class="pol none">Never</span></td>
-              <td>&mdash;</td>
-            </tr>
-            <tr>
-              <td><div class="wf">Chris Latimer</div><div class="wd">LinkedIn</div></td>
-              <td><div class="wf">Video post</div><div class="wd">The deliverable</div></td>
-              <td>Reviewer</td>
-              <td class="hum">Chris Latimer</td>
-              <td><span class="pol all">Every one</span></td>
-              <td>Hold the slot</td>
-            </tr>
-            <tr style="background:var(--brand-wash)">
-              <td><div class="wf">DevRel</div><div class="wd">LinkedIn, Chris Latimer's profile</div></td>
-              <td><div class="wf">Technical post</div><div class="wd">The deliverable</div></td>
-              <td>Technical Reviewer</td>
-              <td class="hum">DevRel Lead, <span style="color:var(--brand)">then Chris Latimer</span><div class="wd" style="font-weight:500">Claims, then the profile it posts on</div></td>
-              <td><span class="pol all">Every one</span></td>
-              <td>Hold the slot</td>
-            </tr>
-            <tr>
-              <td><div class="wf">DevRel</div><div class="wd">LinkedIn, Chris Latimer's profile</div></td>
-              <td><div class="wf">Slot request on a shared profile</div><div class="wd">A decision, not a deliverable</div></td>
-              <td>&mdash;</td>
-              <td class="hum none">No rule. It asks you every time.</td>
-              <td><span class="pol spot">Ask</span></td>
-              <td>DevRel misses the slot</td>
-            </tr>
-            <tr>
-              <td><div class="wf">Melissa Droste</div><div class="wd">LinkedIn, paused</div></td>
-              <td><div class="wf">Video post</div><div class="wd">The deliverable</div></td>
-              <td>Reviewer</td>
-              <td class="hum none">Nobody named</td>
-              <td><span class="pol">Not set</span></td>
-              <td>The team lead holds it</td>
-            </tr>
-            <tr>
-              <td><div class="wf">Any function</div><div class="wd">Team rule</div></td>
-              <td><div class="wf">Spend over $50 in a day</div><div class="wd">Money</div></td>
-              <td>&mdash;</td>
-              <td class="hum">Chris Latimer</td>
-              <td><span class="pol all">Every one</span></td>
-              <td>The function stops</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="asof">A rule answers one question: who says yes, and to what. The agent sign-off is a quality check. The person's approval is accountability for what goes out.</p>
 
       <div class="two-col" style="grid-template-columns:1fr 1fr">
         <div class="pane">
           <h3>PEOPLE ON THIS TEAM<span class="add">Invite</span></h3>
           <div class="prow">
             <span class="pav">CL</span>
-            <div><div class="pn">Chris Latimer</div><div class="pd">Owner. Approves 12 of the 13 deliverables waiting now. Owns both profiles.</div></div>
+            <div><div class="pn">Chris Latimer</div><div class="pd">Owner. 15 tasks wait on him now. Owns both profiles.</div></div>
             <div><span class="badge on">Owner</span></div>
           </div>
           <div class="prow">
@@ -1152,10 +1285,10 @@ a{color:inherit;text-decoration:none}
 
         <div class="pane">
           <h3>WHAT A PERSON CAN DO</h3>
-          <div class="lrow"><div><div class="n">Owner</div><div class="d">Approves anything. Changes rules. Adds people. Pauses a function.</div></div><div class="side"><b>Chris Latimer</b>1 person</div></div>
+          <div class="lrow"><div><div class="n">Owner</div><div class="d">Approves anything. Adds, changes and drops rules. Adds people. Pauses a function.</div></div><div class="side"><b>Chris Latimer</b>1 person</div></div>
           <div class="lrow"><div><div class="n">Approver</div><div class="d">Approves the kinds of work a rule names. Cannot change a rule.</div></div><div class="side"><b>Nobody yet</b>0 people</div></div>
           <div class="lrow"><div><div class="n">Watcher</div><div class="d">Reads numbers and deliverables. Approves nothing.</div></div><div class="side"><b>Nobody yet</b>0 people</div></div>
-          <p class="note" style="margin-top:14px">An agent never approves its own work. A Reviewer agent signs off that a deliverable meets the bar. Only a person approves what leaves the company.</p>
+          <p class="note" style="margin-top:14px">An agent never approves its own work. A Reviewer agent signs off that a deliverable meets the bar. Only a person approves what leaves the organization.</p>
         </div>
       </div>
 
@@ -1165,7 +1298,7 @@ a{color:inherit;text-decoration:none}
         <div class="lrow"><div><div class="n">Approved: What a vector index actually stores</div><div class="d">LinkedIn, DevRel. DevRel Lead signed the claims. You approved the post.</div></div><div class="side"><b>DevRel Lead, Chris Latimer</b>26 Oct 14:02</div></div>
         <div class="lrow"><div><div class="n">Asked for a change: Do Won Chang</div><div class="d">You said the bankruptcy ending came too fast. Editor 2 cut beat 6 and re-sent it.</div></div><div class="side"><b>Chris Latimer</b>25 Oct 08:11</div></div>
         <div class="lrow"><div><div class="n">Refused: the $75 hook on the Triangle fire video</div><div class="d">You rejected it and wrote the script yourself. Both earlier builds are void.</div></div><div class="side"><b>Chris Latimer</b>26 Oct 11:25</div></div>
-        <div class="lrow"><div><div class="n">Paused the function: Melissa Droste</div><div class="d">Six agents stopped. No approver was named, so nothing it produced could go out.</div></div><div class="side"><b>Chris Latimer</b>19 Oct 16:50</div></div>
+        <div class="lrow"><div><div class="n">Paused the function: Melissa Droste</div><div class="d">Six agents paused. Melissa Droste had not signed in, so nobody could approve its posts.</div></div><div class="side"><b>Chris Latimer</b>19 Oct 16:50</div></div>
       </div>
     </div></section>
 
@@ -1175,7 +1308,7 @@ a{color:inherit;text-decoration:none}
         <div>
           <span class="plat yt">YOUTUBE</span>
           <h1>Generated Genius AI</h1>
-          <p class="team-of">Business function of the Video Production team &middot; business history Shorts &middot; <b>you approve every video</b></p>
+          <p class="team-of">Business function of the Video Production team &middot; business history Shorts &middot; <b>a rule holds every video for you</b></p>
         </div>
         <span class="state need">9 wait for you</span>
       </div>
@@ -1200,9 +1333,9 @@ a{color:inherit;text-decoration:none}
         <div class="pt">
           <div class="pl">THE STRATEGY THE TEAM FOLLOWS</div>
           <p>Pick a business story most people half know. Flip the known claim within 3 seconds. Answer the hook by 8 seconds, hold one twist in the middle, end with a question. Use a household name. Source every claim before the script.</p>
-          <p class="rev">Written by the Producer on 17 October. Revised 4 times. Last revision 27 October after the retention read.</p>
+          <p class="rev">Part of the team's mission. The Producer revised it 4 times. Last revision 27 October after the retention read.</p>
         </div>
-        <button class="linkb">Open the strategy</button>
+        <button class="linkb" data-go="team">Open the mission</button>
       </div>
 
       <div class="sh"><h2>Pipeline today</h2><span class="k">Topic to published video</span></div>
@@ -1256,7 +1389,7 @@ a{color:inherit;text-decoration:none}
           </div>
 
           <div class="pane">
-            <h3>WORK PRODUCTS</h3>
+            <h3>TASKS THAT STAY INSIDE THE TEAM</h3>
             <p class="mission" style="font-size:12.5px">The team made these to build the videos. They are not deliverables.</p>
             <dl class="kv" style="margin-top:12px">
               <dt>Fact sheets</dt><dd>27</dd>
@@ -1301,9 +1434,9 @@ a{color:inherit;text-decoration:none}
         <span class="ic" style="background:var(--brand)">i</span>
         <div class="tx">
           <b>Two functions publish on this profile.</b>
-          <span>This function takes one slot a day at 09:00 CT. DevRel takes two slots a week. Only one post can hold a slot, and there is no rule for the conflict.</span>
+          <span>This function takes one slot a day at 09:00 CT. DevRel takes two slots a week. Only one post can hold a slot. The Network Director proposes a rule for the conflict.</span>
         </div>
-        <button class="act" style="background:var(--brand)" data-go="gov">Set a slot rule</button>
+        <button class="act" style="background:var(--brand)" data-go="team" data-at="rules">Read the rule</button>
       </div>
 
       <div class="agents">
@@ -1318,10 +1451,10 @@ a{color:inherit;text-decoration:none}
       <div class="plan">
         <div class="pt">
           <div class="pl">THE STRATEGY THE TEAM FOLLOWS</div>
-          <p>Take one thing an engineer has hit and cannot name. Name it in the first line. Show the mechanism, not the fix. Keep the video under 90 seconds and square, because the feed plays it without sound. Write the post text to stand alone.</p>
-          <p class="rev">Written by the Producer on 20 October. Revised twice. Last revision 27 October after the impressions read.</p>
+          <p>Take one thing an engineer has hit and cannot name. Name it in the first line. Show the mechanism and leave out the fix. Keep the video under 90 seconds and square, because the feed plays it without sound. Write the post text to stand alone.</p>
+          <p class="rev">Part of the team's mission. Revised twice. Last revision 24 October after the impressions read.</p>
         </div>
-        <button class="linkb">Open the strategy</button>
+        <button class="linkb" data-go="team">Open the mission</button>
       </div>
 
       <div class="sh"><h2>Pipeline today</h2><span class="k">Topic to published post</span></div>
@@ -1332,7 +1465,7 @@ a{color:inherit;text-decoration:none}
         <button class="stg block" data-go="review"><div class="sn">YOUR APPROVAL</div><div class="sc">3</div><div class="so">You</div></button>
         <button class="stg zero"><div class="sn">SCHEDULED</div><div class="sc">0</div><div class="so">Publisher</div></button>
       </div>
-      <p class="note">This function keeps producing because its bank cap is 6 and the bank holds 3. The YouTube function stopped at its cap of 8. <b>Each function sets its own cap.</b></p>
+      <p class="note">This function keeps producing because its bank cap is 6 and the bank holds 3. The YouTube function starts nothing new at its cap of 8. <b>Each function sets its own cap.</b></p>
 
       <div class="sh"><h2>Publish slots</h2><span class="k">This week, US Central &middot; shared with DevRel</span></div>
       <div class="slots">
@@ -1364,11 +1497,10 @@ a{color:inherit;text-decoration:none}
 
         <div>
           <div class="pane">
-            <h3>WHO APPROVES WHAT HERE<span class="add" data-go="gov">All rules</span></h3>
-            <div class="lrow"><div><div class="n">Video post</div><div class="d">The Reviewer signs off the cut. You approve the post.</div></div><div class="side"><b>Chris Latimer</b>Every one</div></div>
-            <div class="lrow"><div><div class="n">Change to the strategy</div><div class="d">No agent sign-off. Straight to you.</div></div><div class="side"><b>Chris Latimer</b>Every one</div></div>
-            <div class="lrow"><div><div class="n">Reply to a comment</div><div class="d">The Publisher answers without asking.</div></div><div class="side"><b>Nobody</b>Never</div></div>
-            <div class="lrow"><div><div class="n">Slot request from DevRel</div><div class="d">No rule set. It asks you each time.</div></div><div class="side" style="color:var(--warn)"><b style="color:var(--warn)">No rule</b>Asks you</div></div>
+            <h3>RULES HERE<span class="add" data-go="team" data-at="rules">All rules</span></h3>
+            <div class="lrow"><div><div class="n">Hold every post on my LinkedIn profile for my approval before it goes out.</div><div class="d">The Reviewer signs off the cut first.</div></div><div class="side"><b>From you</b>The server holds this</div></div>
+            <div class="lrow"><div><div class="n">Never name a competing memory product in a post.</div><div class="d">The Reviewer checks every post for it.</div></div><div class="side"><b>From you</b>Checked by review</div></div>
+            <div class="lrow"><div><div class="n">When two functions want the same slot on my profile, my own function keeps it.</div><div class="d">The Network Director proposed it on 27 October.</div></div><div class="side" style="color:var(--warn)"><b style="color:var(--warn)">Proposed</b>Accept or drop</div></div>
           </div>
 
           <div class="pane">
@@ -1380,7 +1512,7 @@ a{color:inherit;text-decoration:none}
           </div>
 
           <div class="pane">
-            <h3>WORK PRODUCTS</h3>
+            <h3>TASKS THAT STAY INSIDE THE TEAM</h3>
             <p class="mission" style="font-size:12.5px">The team made these to build the posts. They are not deliverables.</p>
             <dl class="kv" style="margin-top:12px">
               <dt>Outlines</dt><dd>14</dd>
@@ -1400,7 +1532,7 @@ a{color:inherit;text-decoration:none}
         <div>
           <span class="plat li">LINKEDIN &middot; CHRIS LATIMER'S PROFILE</span>
           <h1>DevRel</h1>
-          <p class="team-of">Business function of the Video Production team &middot; product posts and diagrams &middot; <b>two approvals: the DevRel Lead signs the claims, you approve the post</b></p>
+          <p class="team-of">Business function of the Video Production team &middot; product posts and diagrams &middot; <b>the DevRel Lead signs the claims, then you approve the post</b></p>
         </div>
         <span class="state">1 with the DevRel Lead</span>
       </div>
@@ -1416,7 +1548,7 @@ a{color:inherit;text-decoration:none}
         <span class="ic">!</span>
         <div class="tx">
           <b>This function missed three slots in a row because it does not own the profile it posts on.</b>
-          <span>21 October, 26 October and now 2 November. Each time it asked for a slot and waited. Impressions fell 18%.</span>
+          <span>21 October, 26 October and now 2 November. Each time it asked you for a slot and waited. Impressions fell 18%.</span>
         </div>
         <button class="act" data-go="review">Answer the slot request</button>
       </div>
@@ -1441,7 +1573,7 @@ a{color:inherit;text-decoration:none}
         </div>
         <div class="lrow" style="margin-top:14px"><div><div class="n">The DevRel Lead answers one question</div><div class="d">Is what this post says about the product true? It is the only agent that reads the release record.</div></div><div class="side"><b>Claims</b>Agent</div></div>
         <div class="lrow"><div><div class="n">You answer a different question</div><div class="d">Does this go out under my name on my profile? The DevRel Lead cannot answer that.</div></div><div class="side"><b>The profile</b>Person</div></div>
-        <p class="note" style="margin-top:14px">Every other function in this team has one approval. This one has two <b>because the deliverable and the profile belong to different owners</b>. The rule sits on the kind of work, not on the function.</p>
+        <p class="note" style="margin-top:14px">Every other function in this team has one check before you. This one has two <b>because the claims and the profile belong to different owners</b>. Each rule names the kind of work it holds.</p>
       </div>
 
       <div class="sh"><h2>Publish slots on a profile it does not own</h2><span class="k">2 slots a week, requested</span></div>
@@ -1464,16 +1596,17 @@ a{color:inherit;text-decoration:none}
         </div>
         <div>
           <div class="pane">
-            <h3>WHO APPROVES WHAT HERE<span class="add" data-go="gov">All rules</span></h3>
-            <div class="lrow"><div><div class="n">Technical post</div><div class="d">Technical Reviewer, then the DevRel Lead, then you.</div></div><div class="side"><b>2 people deep</b>Every one</div></div>
-            <div class="lrow"><div><div class="n">Slot request</div><div class="d">No rule set. It asks you each time and waits.</div></div><div class="side" style="color:var(--warn)"><b style="color:var(--warn)">No rule</b>3 missed</div></div>
+            <h3>RULES HERE<span class="add" data-go="team" data-at="rules">All rules</span></h3>
+            <div class="lrow"><div><div class="n">Hold every post on my LinkedIn profile for my approval before it goes out.</div><div class="d">The Technical Reviewer and the DevRel Lead check it first.</div></div><div class="side"><b>From you</b>The server holds this</div></div>
+            <div class="lrow"><div><div class="n">The DevRel Lead checks every claim about the product before a DevRel post comes to me.</div><div class="d">Each review checks that it did.</div></div><div class="side"><b>From you</b>Checked by review</div></div>
+            <div class="lrow"><div><div class="n">When two functions want the same slot on my profile, my own function keeps it.</div><div class="d">The Network Director proposed it after 3 missed slots.</div></div><div class="side" style="color:var(--warn)"><b style="color:var(--warn)">Proposed</b>Accept or drop</div></div>
           </div>
           <div class="pane">
             <h3>CONNECTIONS</h3>
             <div class="lrow"><div><div class="n">LinkedIn</div><div class="d">Posts on Chris Latimer's profile, by permission</div></div><div class="side"><span class="badge on">Live</span></div></div>
-            <div class="lrow"><div><div class="n">LinkedIn analytics</div><div class="d">Its own posts only, not the whole profile</div></div><div class="side"><span class="badge on">Limited</span></div></div>
+            <div class="lrow"><div><div class="n">LinkedIn analytics</div><div class="d">Its own posts only. It cannot read the whole profile.</div></div><div class="side"><span class="badge on">Limited</span></div></div>
             <div class="lrow"><div><div class="n">Release record</div><div class="d">What shipped, so the claims can be checked</div></div><div class="side"><span class="badge on">Live</span></div></div>
-            <div class="lrow"><div><div class="n">Its own profile</div><div class="d">A company page would end the slot conflict</div></div><div class="side"><span class="badge off">Missing</span></div></div>
+            <div class="lrow"><div><div class="n">Its own profile</div><div class="d">A LinkedIn page for Vectorize would end the slot conflict</div></div><div class="side"><span class="badge off">Missing</span></div></div>
           </div>
         </div>
       </div>
@@ -1634,13 +1767,13 @@ a{color:inherit;text-decoration:none}
             <p class="r">YouTube channel function &middot; Video Production team &middot; reports to the Producer</p>
           </div>
         </div>
-        <div class="acts"><button class="gbtn">Pause</button><button class="gbtn">Edit</button><button class="gbtn prime">Ask</button></div>
+        <div class="acts"><button class="gbtn">Pause</button><button class="gbtn">Charter history</button><button class="gbtn prime">Ask</button></div>
       </div>
 
       <div class="two-col">
         <div>
           <div class="pane">
-            <h3>WHAT THIS AGENT DOES</h3>
+            <h3>CHARTER</h3>
             <p class="mission">Upload each approved video at its slot. Check the file against its hash first. Write the title, description and hashtags from the packaging document. Read the channel numbers every morning. Answer new comments.</p>
           </div>
 
@@ -1656,7 +1789,7 @@ a{color:inherit;text-decoration:none}
             <div class="lrow"><div><div class="n">Write upload text</div><div class="d">Title under 60 characters, description with the sources, 4 hashtags, one channel question.</div></div><div class="side"><b>Team skill</b>Used 21 times</div></div>
             <div class="lrow"><div><div class="n">Check the file before upload</div><div class="d">Compare the file hash with the signed-off hash. Refuse any other file.</div></div><div class="side"><b>Team skill</b>Used 29 times</div></div>
             <div class="lrow"><div><div class="n">Read channel analytics</div><div class="d">Read views, retention, traffic source and subscribers. Record each video at 24 h, 72 h, 7 days and 28 days.</div></div><div class="side"><b>Team skill</b>Used 11 times</div></div>
-            <div class="lrow"><div><div class="n">Hold a publish slot</div><div class="d">Publish only at 08:00, 11:00, 14:00 or 18:00 CT. Never make up a slot that passed.</div></div><div class="side"><b>Function rule</b>Used 37 times</div></div>
+            <div class="lrow"><div><div class="n">Hold a publish slot</div><div class="d">Publish only at 08:00, 11:00, 14:00 or 18:00 CT. Never make up a slot that passed.</div></div><div class="side"><b>Team skill</b>Used 37 times</div></div>
           </div>
 
           <div class="pane">
@@ -1678,12 +1811,12 @@ a{color:inherit;text-decoration:none}
           </div>
 
           <div class="pane">
-            <h3>LIMITS</h3>
+            <h3>RULES IT OBEYS<span class="add" data-go="team" data-at="rules">All rules</span></h3>
             <dl class="kv">
-              <dt>Can publish</dt><dd>Only after you approve</dd>
-              <dt>Can spend</dt><dd>No</dd>
-              <dt>Can message outside</dt><dd>Comments only</dd>
-              <dt>Can change the strategy</dt><dd>No</dd>
+              <dt>Publish a video</dt><dd>Only after you approve</dd>
+              <dt>Spend</dt><dd>Up to $50 a day</dd>
+              <dt>Reply to a comment</dt><dd>No question asked</dd>
+              <dt>Rewrite its charter</dt><dd>Yes, with a reason</dd>
             </dl>
           </div>
 
@@ -1710,8 +1843,8 @@ a{color:inherit;text-decoration:none}
   var screens=[].slice.call(document.querySelectorAll('.screen'));
   var CRUMB={
     team:'Vectorize &rsaquo; <b>Video Production</b>',
-    review:'Vectorize &rsaquo; Video Production &rsaquo; <b>Waiting on a person</b>',
-    gov:'Vectorize &rsaquo; Video Production &rsaquo; Settings &rsaquo; <b>Who approves what</b>',
+    review:'Vectorize &rsaquo; Video Production &rsaquo; <b>Waiting on you</b>',
+    gov:'Vectorize &rsaquo; Video Production &rsaquo; Settings &rsaquo; <b>People</b>',
     bf:'Vectorize &rsaquo; Video Production &rsaquo; Business functions &rsaquo; <b>Generated Genius AI</b>',
     bfli:'Vectorize &rsaquo; Video Production &rsaquo; Business functions &rsaquo; <b>Chris Latimer</b>',
     bfdr:'Vectorize &rsaquo; Video Production &rsaquo; Business functions &rsaquo; <b>DevRel</b>',
@@ -1731,7 +1864,7 @@ a{color:inherit;text-decoration:none}
   }
   document.addEventListener('click',function(e){
     var el=e.target.closest('[data-go]');
-    if(el){ e.preventDefault(); go(el.dataset.go); return; }
+    if(el){ e.preventDefault(); go(el.dataset.go); if(el.dataset.at){ var t=document.getElementById(el.dataset.at); if(t) setTimeout(function(){ t.scrollIntoView({behavior:'smooth'}); },60); } return; }
     if(e.target.closest('.agent')) go('agent');
   });
   document.querySelectorAll('.bfilters, .prange').forEach(function(row){
