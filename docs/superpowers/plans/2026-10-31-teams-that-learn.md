@@ -266,14 +266,19 @@ says so: "Checked by the agents and by review".
 
 **Files:** create `apps/web/src/components/teams/team-rules.tsx`, test `apps/web/src/components/teams/team-rules.test.tsx`, the team page, `apps/web/src/messages/en.json`; delete the Settings → Stops screen and its route
 
-- [ ] **Step 1: Failing test.** The team page lists the rules. A person adds, changes and drops one. A proposed rule
+- [x] **Step 1: Failing test.** The team page lists the rules. A person adds, changes and drops one. A proposed rule
   shows Accept and Drop. A rule with an act kind says "The server holds this". One without says "Checked by the
   agents and by review". "History" lists earlier versions.
-- [ ] **Step 2:** Build it. Remove Settings → Stops and every link to it. Run the test and `pnpm lint:words`. Commit
+- [x] **Step 2:** Build it. Remove Settings → Stops and every link to it. Run the test and `pnpm lint:words`. Commit
   `feat(web): a team's rules`.
 
 **Part 1 passes when** a battlecards install shows its rules in the browser, and a card waits at its rule. The 403 on
 an agent's rule change is shown by the test of Task 1.2. Write what you saw in the commit message of Task 1.7.
+
+**Walked on 2026-10-31.** Organization `rules-check`, Battlecards installed. The team page listed 7 rules: the six
+guardrails and "Hold every battlecard for my approval before it goes out.", each with its source and badge. The
+Writer's resolve of CASE-7 got 409 `held` with the rule's words, and CASE-7 joined Waiting on a person. The Writer's
+key got 403 `operator_only` on a rule change. Open: the charters still hold `{{team_name}}` (Task 2.1).
 
 ---
 
