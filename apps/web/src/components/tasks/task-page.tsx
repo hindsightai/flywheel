@@ -28,6 +28,9 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { isApiError } from "@/lib/api/client";
@@ -147,14 +150,14 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
             {PANELS.map((name) => {
               const Icon = panelIcon[name];
               return (
-                <IconButton key={name} aria-label={panelLabel[name]} title={panelLabel[name]} onClick={() => setPanel(name)}>
+                <HeaderButton key={name} label={panelLabel[name]} onClick={() => setPanel(name)}>
                   <Icon />
-                </IconButton>
+                </HeaderButton>
               );
             })}
-            <IconButton aria-label={railOpen ? t("hideRail") : t("showRail")} aria-pressed={railOpen} active={railOpen} onClick={() => setRailOpen((v) => !v)} className="hidden lg:inline-flex">
+            <HeaderButton label={railOpen ? t("hideRail") : t("showRail")} aria-pressed={railOpen} data-active={railOpen} onClick={() => setRailOpen((v) => !v)} className="hidden lg:inline-flex">
               <PanelRight />
-            </IconButton>
+            </HeaderButton>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton aria-label={t("moreActions")}>
@@ -263,5 +266,22 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
         </SheetContent>
       </Sheet>
     </PageContainer>
+  );
+}
+
+/**
+ * P31: a header button with its label at 1280 px and wider. Below that the label hides, and the tooltip says it.
+ */
+function HeaderButton({ label, children, className, ...props }: { label: string; children: React.ReactNode; className?: string } & React.ButtonHTMLAttributes<HTMLButtonElement> & { "data-active"?: boolean }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="sm" aria-label={label} className={cn("h-7 gap-1.5 px-1.5 text-[12px] text-muted-foreground data-[active=true]:bg-accent data-[active=true]:text-foreground", className)} {...props}>
+          {children}
+          <span className="hidden xl:inline">{label}</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent className="xl:hidden">{label}</TooltipContent>
+    </Tooltip>
   );
 }

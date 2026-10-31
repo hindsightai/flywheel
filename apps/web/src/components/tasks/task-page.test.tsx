@@ -61,6 +61,19 @@ describe("TaskPage", () => {
     expect(screen.getByLabelText("Due date")).toHaveAttribute("type", "date");
   });
 
+  /** P31: four icon-only buttons in the header. Each carries its label at 1280 px and wider, and a tooltip below. */
+  it("labels the four header buttons, and gives each a tooltip", async () => {
+    mockFetch([...shared(), ...liveTask()]);
+    open();
+    for (const name of ["Documents", "Files", "Browser", "Hide properties"]) {
+      const button = await screen.findByRole("button", { name });
+      const label = within(button).getByText(name);
+      expect(label).toHaveClass("hidden", "xl:inline");
+    }
+    await userEvent.hover(screen.getByRole("button", { name: "Files" }));
+    expect(await screen.findByRole("tooltip", { name: "Files" })).toBeInTheDocument();
+  });
+
   /** P27: lines from the runtime sat between two comments. Consecutive ones fold into one line that opens. */
   it("folds consecutive runtime lines into one, and opens them on a click", async () => {
     const note = (n: number) => ({ type: "activity" as const, activity: activity({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`, actor: null, kind: "wake_refused", data: { code: "budget_exhausted" }, createdAt: `2026-10-18T12:1${n}:00.000Z` }) });

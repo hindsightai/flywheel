@@ -14,9 +14,13 @@ function duration(run: Run): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-/** Status, (agent,) trigger, started, duration, comments, cost; rows link to the run page. `agentNames` adds the agent column, for lists across agents. */
+/** Status, (agent,) trigger, started, duration, comments, cost (not on a subscription); rows link to the run page. `agentNames` adds the agent column, for lists across agents. */
 export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: { runs: Run[]; slug: string; hasMore: boolean; loadMore: () => void; loading: boolean; agentNames?: ReadonlyMap<string, string> | undefined }) {
   const t = useTranslations("runs");
+  // P28: a subscription pays for every run at once, so each run costs nothing on its own. The column shows only
+  // beside a finished run the subscription did not pay for. A live run has no usage yet and does not count.
+  const showCost = runs.some((run) => run.usage !== null && run.usage.billing !== "subscription");
+  const subscription = (run: Run) => run.usage?.billing === "subscription";
   return (
     <div className="flex flex-col gap-3">
       <Table>
@@ -28,7 +32,7 @@ export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: 
             <TableHead>{t("columns.started")}</TableHead>
             <TableHead>{t("columns.duration")}</TableHead>
             <TableHead className="text-right">{t("columns.comments")}</TableHead>
-            <TableHead className="text-right">{t("columns.cost")}</TableHead>
+            {showCost ? <TableHead className="text-right">{t("columns.cost")}</TableHead> : null}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -56,7 +60,7 @@ export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: 
               <TableCell className="text-right text-[13px] tabular-nums">{run.effects?.comments ?? 0}</TableCell>
               {/* The ledger's amount, in the one money format: a run must not read as "$0.01" on its card and "1¢" in this row,
                   and what the product charges against a budget is what it should show. A run with no cost event is not a zero-cost run. */}
-              <TableCell className="text-right text-[13px] tabular-nums">{run.billedCents !== null ? formatMoney(run.billedCents) : "–"}</TableCell>
+              {showCost ? <TableCell className="text-right text-[13px] tabular-nums">{run.billedCents !== null && !subscription(run) ? formatMoney(run.billedCents) : "–"}</TableCell> : null}
             </TableRow>
           ))}
         </TableBody>
