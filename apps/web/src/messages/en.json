@@ -28,7 +28,6 @@
   "nav": {
     "sidebar": "Navigation",
     "companySection": "Organization",
-    "inbox": "Inbox",
     "approvals": "Approvals",
     "decisions": "Decisions",
     "overview": "Dashboard",
@@ -222,23 +221,6 @@
     "createTask": "Create task"
   },
   "inbox": {
-    "title": "Inbox",
-    "subtitle": "What needs you, what is waiting for review, your own tasks, and what the runtime is handling.",
-    "empty": "Nothing needs you",
-    "emptyHint": "Tasks assigned to you and tasks in review land here. Create a task or assign one to yourself to start.",
-    "goToTasks": "Go to tasks",
-    "unread": "Unread",
-    "dismiss": "Dismiss {identifier}",
-    "dismissed": "{identifier} dismissed",
-    "stops": "stops {count}",
-    "stopsTitle": "{count, plural, one {1 task is stopped waiting on this} other {# tasks are stopped waiting on this}}",
-    "waitingOnYou": "Waiting on you since {since}",
-    "reason": {
-      "needs_you": "Needs you",
-      "awaiting_review": "Awaiting review",
-      "assigned_to_you": "Assigned to you",
-      "waiting": "Waiting"
-    },
     "blocked": {
       "kind": {
         "needs_decision": "Needs decision",
@@ -262,22 +244,7 @@
         "h": "{value, plural, one {Stopped for 1 hour} other {Stopped for # hours}}",
         "d": "{value, plural, one {Stopped for 1 day} other {Stopped for # days}}"
       }
-    },
-    "views": "Inbox views",
-    "view": {
-      "all": "All",
-      "mine": "Mine",
-      "recent": "Recent",
-      "unread": "Unread",
-      "blocked": "Blocked",
-      "approvals": "Approvals",
-      "decisions": "Decisions"
-    },
-    "search": "Search the inbox",
-    "searchPlaceholder": "Search by title or identifier",
-    "noMatch": "Nothing in this view matches \"{query}\".",
-    "archive": "Archive",
-    "archived": "Archived: {identifier}"
+    }
   },
   "decisions": {
     "heading": "Decisions",
@@ -1110,12 +1077,7 @@
     "evidenceId": "Approval",
     "subjectUnavailable": "The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.",
     "postImageAlt": "Image attached to the post",
-    "title": "Approvals",
     "subtitle": "What the agents are waiting on you to decide.",
-    "empty": "Nothing is waiting for a decision",
-    "emptyHint": "When an agent needs your word before it acts, it lands here and in your inbox.",
-    "tabPending": "Pending",
-    "tabAll": "All",
     "requestedBy": "asked {at}",
     "rationale": "Why they are asking",
     "linkedTasks": "Waiting on this",
@@ -1134,7 +1096,7 @@
     "comment": "Comment",
     "commenting": "Posting…",
     "noComments": "No comments yet.",
-    "backToApprovals": "Back to approvals",
+    "backToWaiting": "Back to Waiting on a person",
     "notFound": "Approval not found",
     "notFoundHint": "There is no approval here, or it belongs to another organization.",
     "status": {

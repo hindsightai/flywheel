@@ -1,4 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { cases, newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   Approval,
@@ -151,6 +152,34 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
       if (wake) {
         await deps.wakes.enqueue(tx, { companyId, agentId: wake.agentId, taskId: wake.taskId, reason: "approval_approved", detail: `approval:${id}`, requestedBy: decidedBy, payload: { approvalId: id } });
       }
+      /*
+       * A deliverable sent back wakes the agent that asked, with the person's note.
+       *
+       * Nobody else reads the note. Without this wake the card waits for a change that no agent knows about. The
+       * wake goes on the first open task of the approval. A closed task drops every wake but one, so with no open
+       * task the wake has no task, and the payload names the work item.
+       */
+      if (next === "revision_requested" && decided.effect?.kind === "publish_deliverable" && requester?.kind === "agent") {
+        const caseId = decided.effect.caseId;
+        const [item] = await tx.select({ identifier: cases.identifier }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);
+        let openTaskId: string | null = null;
+        for (const taskId of taskIds) {
+          const task = await findTask(tx, companyId, taskId);
+          if (task && task.status !== "done" && task.status !== "cancelled") {
+            openTaskId = taskId;
+            break;
+          }
+        }
+        await deps.wakes.enqueue(tx, {
+          companyId,
+          agentId: requester.id,
+          taskId: openTaskId,
+          reason: "commented",
+          detail: `revision:${id}:${newId()}`,
+          requestedBy: decidedBy,
+          payload: { approvalId: id, sentBack: { approvalId: id, caseId, identifier: item?.identifier ?? null, note: decisionNote } },
+        });
+      }
       return { approval: decided, wake };
     });
     deps.log.info("approval decided", { companyId, approvalId: id, status: next, woke: wake?.agentId ?? null });
@@ -174,9 +203,25 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
     return repo.toApproval(updated);
   }
 
+  /**
+   * An approval sent back goes back to the person, inside the caller's transaction.
+   *
+   * The stop calls it when an agent tries the act again after a change asked. Any agent may try again: the
+   * Analyst may close the Writer's task, and the Writer then sends the card on. So there is no requester check.
+   */
+  async function reopenWithin(tx: Executor, companyId: string, id: string): Promise<Approval> {
+    const row = await repo.lockApproval(tx, companyId, id);
+    if (!row) throw new NotFoundError("Approval not found", { approvalId: id });
+    if (row.status !== "revision_requested") return repo.toApproval(row);
+    const updated = (await repo.updateApproval(tx, id, { status: "pending", decisionNote: null, decidedByKind: null, decidedById: null, decidedAt: null }))!;
+    for (const taskId of await repo.listTaskIdsForApproval(tx, companyId, id)) await deps.governance.recompute(tx, companyId, taskId);
+    return repo.toApproval(updated);
+  }
+
   return {
     createWithin,
     cancelWithin,
+    reopenWithin,
     provider,
 
     async create(companyId: string, input: CreateApprovalInput, requestedBy: Actor | null): Promise<Approval> {

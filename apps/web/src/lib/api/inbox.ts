@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnnouncementList, Inbox, SidebarBadges, type InboxView } from "@hindsight-os/shared";
+import { AnnouncementList, Inbox, type InboxView } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -13,10 +13,6 @@ export function fetchInbox(companyId: string, view: InboxView = "all", signal?: 
 
 export function markTaskRead(companyId: string, taskId: string): Promise<void> {
   return apiFetch(`/companies/${companyId}/tasks/${taskId}/read`, { method: "PUT" });
-}
-
-export function dismissInboxTask(companyId: string, taskId: string): Promise<void> {
-  return apiFetch(`/companies/${companyId}/tasks/${taskId}/dismiss`, { method: "POST" });
 }
 
 /**
@@ -58,15 +54,6 @@ export function useUndismissInboxTask(companyId: string) {
     mutationFn: (taskId: string) => apiFetch(`/companies/${companyId}/tasks/${taskId}/dismiss`, { method: "DELETE" }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
-  });
-}
-
-/** Every sidebar count in one request, so a navigation does not fire five. */
-export function useSidebarBadges(companyId: string, options: { enabled?: boolean } = {}) {
-  return useQuery({
-    queryKey: queryKeys.sidebarBadges(companyId),
-    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/sidebar-badges`, { schema: SidebarBadges, signal }),
-    enabled: options.enabled ?? true,
   });
 }
 
@@ -118,16 +105,6 @@ function useHireAnswer(companyId: string, answer: (companyId: string, agentId: s
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: (agentId: string) => answer(companyId, agentId),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
-    onError: (err) => toastError(err),
-  });
-}
-
-export function useDismissInboxTask(companyId: string) {
-  const queryClient = useQueryClient();
-  const toastError = useErrorToast();
-  return useMutation({
-    mutationFn: (taskId: string) => dismissInboxTask(companyId, taskId),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });

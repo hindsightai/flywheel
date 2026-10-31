@@ -11,7 +11,7 @@ export interface StopServiceDeps {
   db: Database;
   log: Logger;
   /** Where a stop that waits puts the act: an approval carrying the effect, for a person to decide. */
-  approvals: Pick<ApprovalService, "createWithin">;
+  approvals: Pick<ApprovalService, "createWithin" | "reopenWithin">;
 }
 
 /**
@@ -297,10 +297,12 @@ export function createStopService(deps: StopServiceDeps) {
     const sentence = `${stop.act} waits for a person. The stop is set to ${IN_WORDS[stop.setting]}.`;
     // A second try waits for the approval the first opened. Two approvals for one act ask the person twice.
     const [open] = await db
-      .select({ id: approvals.id })
+      .select({ id: approvals.id, status: approvals.status })
       .from(approvals)
       .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"]), sql`${approvals.effect}->>'caseId' = ${caseId}`))
       .limit(1);
+    // A try after a change asked is the change made. The same approval goes back to the person.
+    if (open?.status === "revision_requested") await db.transaction((tx) => deps.approvals.reopenWithin(tx, companyId, open.id));
     if (open) throw new ConflictError(`${sentence} It waits for approval ${open.id}.`, { code: "stopped", actKey, setting: stop.setting, approvalId: open.id, caseId });
     const effect: ApprovalEffect = { kind: "publish_deliverable", caseId };
     const approval = await db.transaction(async (tx) => {

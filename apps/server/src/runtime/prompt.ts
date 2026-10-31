@@ -219,6 +219,12 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     lines.push("", "## Open deliverables from this task");
     for (const d of openDeliverables) lines.push(`- ${String(d.identifier ?? "?")}: ${JSON.stringify(String(d.title ?? ""))}`);
   }
+  // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
+  const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
+  if (sentBack) {
+    lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then send it on with resolve_case. The person sees it again.`);
+    if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
+  }
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
   if (input.answers.length > 0) {
     // Directly under the wake reason, above everything older: for a `question_answered` run this is why the run exists.

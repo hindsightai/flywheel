@@ -165,6 +165,14 @@ describe("a task someone else closed", () => {
   });
 });
 
+describe("a deliverable a person sent back", () => {
+  it("names the deliverable, tells the agent to send it on again, and quotes the person's note", () => {
+    const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { approvalId: "a1", caseId: "c1", identifier: "CASE-10", note: "Name the pricing tier." } } });
+    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to CASE-10 before it is published. Make the change, then send it on with resolve_case.");
+    expect(prompt).toContain("The person wrote:\n```\nName the pricing tier.\n```");
+  });
+});
+
 describe("P7: the supervisor's brief and the supervisor's instructions", () => {
   it("a supervision wake lists what paged the supervisor, or says it is the schedule", () => {
     const paged = buildRunPrompt({ ...base, task: null, wakeReason: "supervision", wakeComments: [], wakePayload: { stalls: [{ taskIdentifier: "ACME-7", cause: "unproductive_streak", stoppedForMinutes: 190 }, { taskIdentifier: "ACME-9", cause: "approval_pending" }] } }).prompt;

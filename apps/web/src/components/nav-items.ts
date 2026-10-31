@@ -6,7 +6,6 @@ import {
   FolderKanban,
   Gavel,
   Home,
-  Inbox,
   KeyRound,
   ListChecks,
   Network,
@@ -37,7 +36,6 @@ export type NavId =
   | "home"
   | "needsYou"
   | "overview"
-  | "inbox"
   | "tasks"
   | "projects"
   | "routines"
@@ -46,7 +44,6 @@ export type NavId =
   | "connectors"
   | "browser"
   | "audit"
-  | "approvals"
   | "decisions"
   | "org"
   | "cases"
@@ -138,14 +135,12 @@ export const TEAM_ITEMS: readonly TeamNavItem[] = [
 /** Pages with a route and a palette entry but no rail slot. Each is reached from the palette or from inside a page. */
 export const FOLDED_ITEMS: readonly NavItem[] = [
   { id: "overview", icon: LayoutDashboard, group: "folded", segment: "overview" },
-  { id: "inbox", icon: Inbox, group: "folded", segment: "inbox" },
   { id: "tasks", icon: ListChecks, group: "folded", segment: "tasks" },
   { id: "projects", icon: FolderKanban, group: "folded", segment: "projects" },
   { id: "routines", icon: Repeat, group: "folded", segment: "routines" },
   { id: "agents", icon: Bot, group: "folded", segment: "agents" },
   { id: "skills", icon: BookOpen, group: "folded", segment: "skills" },
   { id: "browser", icon: Globe, group: "folded", segment: "browser" },
-  { id: "approvals", icon: Gavel, group: "folded", segment: "approvals" },
   { id: "decisions", icon: Vote, group: "folded", segment: "decisions" },
   { id: "org", icon: Network, group: "folded", segment: "org" },
   { id: "cases", icon: Workflow, group: "folded", segment: "cases" },

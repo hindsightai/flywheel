@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { approvals as approvalsTable, caseEvents, stops as stopsTable } from "@hindsight-os/db";
+import { agentWakeupRequests, approvals as approvalsTable, caseEvents, stops as stopsTable } from "@hindsight-os/db";
 import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, Solution, type Case, type SolutionInput, type StopRecord } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -497,6 +497,39 @@ describe("a person deciding the act an agent was refused", () => {
     expect(await stopOf(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
     for (const title of ["Five", "Six"]) await decide("approve", title);
     expect(await stopOf(functionId)).toMatchObject({ cleanInARow: 2, changesAsked: 1 });
+  });
+
+  /** A card sent back with a note. The agent that asked must read the note, or the card waits for ever. */
+  it("wakes the agent that asked, with the person's note, when the person sends the act back", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId);
+    const key = await aPublisher();
+    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Too long");
+    const [approval] = await approvalsOfCompany();
+
+    const res = await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Cut the first ten seconds." });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, approval!.requestedById!));
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ reason: "commented" });
+    expect(wakes[0]?.payload).toMatchObject({ sentBack: { approvalId, caseId: video.id, identifier: video.identifier, note: "Cut the first ten seconds." } });
+  });
+
+  /** The second try after a change asked. The person must see the card again, on the same approval. */
+  it("puts a sent-back act in front of the person again on the next try, on the same approval", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeStop(functionId);
+    const key = await aPublisher();
+    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Too long");
+    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Cut it." })).status).toBe(200);
+
+    const again = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Cut it." }, key);
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.details.approvalId).toBe(approvalId);
+    const rows = await approvalsOfCompany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: "pending", decisionNote: null });
   });
 
   /** A rejection counts as a change asked, and the act never happens. */

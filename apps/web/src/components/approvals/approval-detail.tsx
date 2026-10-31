@@ -41,7 +41,7 @@ export function ApprovalDetailPage({ approvalId }: { approvalId: string }) {
           description={t("notFoundHint")}
           action={
             <Button variant="outline" asChild>
-              <Link href={`/c/${company.slug}/approvals`}>{t("backToApprovals")}</Link>
+              <Link href={`/c/${company.slug}/waiting`}>{t("backToWaiting")}</Link>
             </Button>
           }
         />
@@ -68,8 +68,8 @@ export function ApprovalDetailPage({ approvalId }: { approvalId: string }) {
   return (
     <PageContainer>
       <div className="flex flex-wrap items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
-        <Link href={`/c/${company.slug}/approvals`} className="hover:underline">
-          {t("backToApprovals")}
+        <Link href={`/c/${company.slug}/waiting`} className="hover:underline">
+          {t("backToWaiting")}
         </Link>
         <span aria-hidden>/</span>
         <Badge variant={STATUS_TONE[row.status]}>{t(`status.${row.status}`)}</Badge>
