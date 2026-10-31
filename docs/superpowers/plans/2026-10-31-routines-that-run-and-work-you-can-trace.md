@@ -36,13 +36,13 @@ Each task names the recommendation it closes. The numbers refer to section 5 of 
 
 | File | Responsibility |
 | --- | --- |
-| `apps/server/src/services/routines.ts` | The sweep's claim. A late trigger. A delivery policy. |
+| `apps/server/src/services/routines.ts`, `apps/server/src/plugins/service.ts` | The sweep's claim, for routines and for plugin jobs. A late trigger. A delivery policy. |
 | `apps/server/src/services/routine-schedule.ts` | The next fires, for the preview. |
 | `packages/db/migrations/00NN_*.sql` | Repair stuck triggers. Delivery policy columns. Task origin view, if needed. |
 | `apps/server/src/services/tasks.ts`, `apps/server/src/repos/tasks.ts` | A task's origin and chain. |
 | `packages/agent-mcp/src/catalog.ts` | `create_task` takes `blockedByTaskIds`. |
 | `apps/web/src/components/tasks/*` | The origin line, the creating run, order, parent progress. |
-| `apps/server/src/services/agent-audit*.ts`, `apps/web/src/components/audit/*`, `apps/web/src/components/activity/*` | Audit rows as sentences. The timeline by agent. |
+| `apps/server/src/auth/agent-audit.ts` (writes), `apps/server/src/services/audit.ts` (reads, tested in `apps/server/src/routes/activity-audit.test.ts`), `apps/web/src/components/audit/*`, `apps/web/src/components/activity/*` | Audit rows as sentences. The timeline by agent. |
 | `apps/web/src/components/agents/*` | "Can assign tasks". |
 | `apps/web/src/components/runs/*` | Tasks touched, on behalf of. |
 | `apps/web/src/components/routines/*`, `components/nav-items.ts` | Delivery policy, preview, rail entry, copy. |
@@ -58,7 +58,7 @@ The "Daily start" routine in "My organization" has the schedule `15 8 * * *` in 
 - Four other triggers of that organization had the same value.
 - The screen showed "Next run Oct 29, 2026, 9:02 PM, Scheduled", a time in the past.
 
-The cause is in `sweep` (`apps/server/src/services/routines.ts:620-645`):
+The likely cause is in `sweep` (`apps/server/src/services/routines.ts:619-645`). Task 1.1 proves it with a test before the fix:
 1. It selects the due triggers. Drizzle reads `next_due_at` into a JavaScript `Date`, which keeps milliseconds only: `.493`.
 2. It claims a trigger with `where id = … and next_due_at = <that Date>`.
 3. The stored value has microseconds, `.49373`, so the claim matches no row. The loop `continue`s.
@@ -66,25 +66,32 @@ The cause is in `sweep` (`apps/server/src/services/routines.ts:620-645`):
 
 Two more faults sit in the same loop:
 - A trigger with a due time and no schedule (`if (!schedule) continue`) is never moved either. It holds one of the 200 slots for ever.
-- `catchUpRoutines` (`apps/server/src/services/pipelines.ts:562-580`) is the one writer of a due time near 03:02 on 2026-10-30. Task 1.1 finds out whether it wrote the microseconds.
+- `fire` can throw outside its try block: `loadRow` not found, the business-function select, and the `record` insert. The claim has already moved the trigger, and the throw stops the loop, so every trigger after it waits a tick.
+- `catchUpRoutines` (`apps/server/src/services/pipelines.ts:562-580`) wrote a due time near 03:02 on 2026-10-30. Every writer in the code sends a millisecond `Date`, so nothing found yet explains the microseconds.
+- `apps/server/src/plugins/service.ts:783` claims plugin job schedules with the same equality.
+
+"Fired" in this part means a run with outcome `materialised`, not only `last_fired_at` set. A skipped run also sets `last_fired_at`.
 
 ### Task 1.1: A trigger due with sub-millisecond precision still fires
 
-**Files:** `apps/server/src/services/routines.ts:620-645`, test `apps/server/src/services/routines.test.ts` (or the existing sweep test file; find it with `grep -rln "sweep(" apps/server/src --include=*.test.ts`)
+**Files:** `apps/server/src/services/routines.ts:619-645`, `apps/server/src/plugins/service.ts:783`, tests `apps/server/src/routes/routines.test.ts` and the plugin job test (find it with `grep -rln "pluginsService.sweep\|sweep(" apps/server/src | grep test`)
 
-- [ ] **Step 1: Failing test.** Create a routine with a daily schedule. Set its trigger's due time with raw SQL to a value that has microseconds, five minutes in the past (`update … set next_due_at = now() - interval '5 minutes' + interval '0.000437 seconds'`). Call `sweep(now)`. Expect one run recorded, and `last_fired_at` set. Expect `next_due_at` to be the next 08:15 in Chicago after now.
-- [ ] **Step 2: Run. Expected: FAIL (no run).**
+- [ ] **Step 1: Failing test.** Create a routine with a daily schedule. Set its trigger's due time with raw SQL to a value that has microseconds, five minutes in the past (`update … set next_due_at = now() - interval '5 minutes' + interval '0.000437 seconds'`). Call `sweep(now)`. Expect one run with outcome `materialised` and its task. Expect `next_due_at` to be the next 08:15 in Chicago after now.
+- [ ] **Step 1b: Control test.** The same with a due time of millisecond precision. It must pass before the fix. If it fails too, the cause is not precision: stop and report.
+- [ ] **Step 2: Run. Expected: the microsecond test FAILS (no run), the control PASSES.**
 - [ ] **Step 3: Fix the claim.** Claim with `where id = $id and enabled and next_due_at <= $at`, and set `next_due_at = $next` with `$next > $at`. A second sweep that overlaps then sees a future due time and selects nothing. The claim no longer compares a time for equality.
 - [ ] **Step 4: Second failing test.** A due trigger with a null schedule is moved off the due list: its `next_due_at` becomes null and it logs once. Then 200 such triggers no longer hold the window. Implement.
+- [ ] **Step 4b: Third failing test.** Two due triggers. The first one's routine row is deleted after the select, so `fire` throws. The second still fires in the same sweep. Implement: catch and log per trigger.
+- [ ] **Step 4c: The plugin job claim.** The same microsecond test against `plugins/service.ts:783`, and the same fix.
 - [ ] **Step 5: Find the writer.** Read every write to `routineTriggers.nextDueAt` (`routines.ts:248,522,527,636`, `pipelines.ts:578`) and what the driver sends for a `Date`. Write the result in the commit message body: which code wrote `.49373`, or "not found; the claim no longer depends on it".
-- [ ] **Step 6: Run the routine and pipeline tests, typecheck, commit** `fix(server): the routine clock claims a due trigger without comparing times for equality`.
+- [ ] **Step 6: Run the routine, plugin and pipeline tests, typecheck, commit** `fix(server): the routine and plugin clocks claim a due trigger without comparing times for equality`.
 
 ### Task 1.2: Repair the triggers that are stuck now
 
 **Files:** a custom migration (`cd packages/db && npx drizzle-kit generate --custom --name repair_stuck_triggers`), test `packages/db` migrate test if it covers data
 
-- [ ] **Step 1:** The migration moves every enabled schedule trigger with `next_due_at < now() - interval '1 hour'` and a null `last_fired_at` to `now()`. The next sweep fires it once and advances it. A trigger whose routine is off is left alone.
-- [ ] **Step 2:** Apply with `pnpm db:migrate`. Within one minute, check that the five My organization triggers have `last_fired_at` set and a future `next_due_at`. Query: `select r.name, t.next_due_at, t.last_fired_at from hindsight_os.routine_triggers t join hindsight_os.routines r on r.id = t.routine_id join hindsight_os.companies c on c.id = r.company_id where c.slug = 'my-organization'`.
+- [ ] **Step 1:** The migration moves every enabled schedule trigger with `next_due_at < now() - interval '1 hour'` and a null `last_fired_at` to `now()`, joined to `routines` so a routine with `enabled = false` is left alone. The next sweep fires it once and advances it.
+- [ ] **Step 2:** Apply with `pnpm db:migrate`. Within one minute, check that the five My organization triggers have a future `next_due_at` and a `routine_runs` row with outcome `materialised` (or `skipped` with a reason you can read, for example a task still open). Query: `select r.name, t.next_due_at, t.last_fired_at from hindsight_os.routine_triggers t join hindsight_os.routines r on r.id = t.routine_id join hindsight_os.companies c on c.id = r.company_id where c.slug = 'my-organization'`.
 - [ ] **Step 3: Commit** `fix(db): stuck routine triggers fire once and move on`.
 
 ### Task 1.3: A late routine says it is late
@@ -103,7 +110,7 @@ The screen showed a time in the past as "Scheduled". The list showed "Next · 1d
 
 **Files:** `apps/server/src/services/routines.ts` (sweep), the attention feed (`apps/server/src/services/attention.ts`), tests
 
-- [ ] **Step 1: Failing test.** A trigger due more than 15 minutes that the sweep could not fire adds one attention item: "{routine} did not fire at {time}." It clears when the trigger fires.
+- [ ] **Step 1: Failing test.** A trigger due more than 15 minutes that the sweep could not fire adds one attention item: "{routine} did not fire at {time}." It clears when the trigger fires, whatever the outcome.
 - [ ] **Step 2–4: Implement, run, commit** `feat: a routine the clock could not fire reaches the person`.
 
 ---
@@ -132,15 +139,16 @@ A task stores `createdByKind`, `createdById`, `createdByRunId` and `routineRunId
 
 # Part 3: Order between children (recommendation 3)
 
-The `set_dependencies` tool exists (`packages/agent-mcp/src/catalog.ts:85`). The Producer's children have no dependencies. Their plan names the order in prose only.
+The data path exists: `create_task` takes `blockedByTaskIds` (`packages/agent-mcp/src/catalog.ts:68`). `apps/server/src/routes/agent-me.ts:55` and `apps/server/src/services/agent-api.ts:262` write it as a "blocks" relation. `set_dependencies` exists too (`catalog.ts:85`). The Producer's 67 children have no dependencies, because nothing tells an agent to use them.
 
-### Task 3.1: An agent sets the order when it delegates
+### Task 3.1: An agent is told to set the order when it delegates
 
-**Files:** `packages/agent-mcp/src/catalog.ts:68` (`create_task` takes `blockedByTaskIds`), the server route it calls, `packages/skills-catalog/skills/delegation-and-handoffs/SKILL.md` (or the delegation skill; find it), tests `packages/agent-mcp/src/catalog.test.ts`, the server route test
+**Files:** the delegation skill (find it: `grep -rln "create_task" packages/skills-catalog/skills`), the `create_task` description in `catalog.ts:68`, tests `packages/skills-catalog` suite, `apps/server/src/services/agent-api.test.ts` (or the agent-me route test)
 
-- [ ] **Step 1: Failing tests.** `create_task` with `blockedByTaskIds: [A]` creates the task blocked by A. The task does not wake until A is done.
-- [ ] **Step 2–3: Implement. The skill adds, in its own voice: "When one piece needs another first, say so with blockedByTaskIds. The order then holds without you."**
-- [ ] **Step 4: Run the agent-mcp, skills and server tests, commit** `feat: a delegated task can wait for another, as data`.
+- [ ] **Step 1: Guard test.** A child created with `blockedByTaskIds: [A]` gets no wake until A is done, then gets one. It may pass at once: the path exists. Keep it as the guard.
+- [ ] **Step 2: Failing test.** The skills suite asserts the delegation skill names `blockedByTaskIds`. Expected: FAIL.
+- [ ] **Step 3: Write, in the skill's own voice and with no example: "When one piece needs another first, give blockedByTaskIds when you create it. The order then holds without you." Add one sentence to the `create_task` description: "Give blockedByTaskIds when this work needs another task finished first."**
+- [ ] **Step 4: Run the agent-mcp, skills and server tests, commit** `feat: an agent is told to set the order when it delegates`.
 
 ### Task 3.2: The task page shows the order
 
@@ -177,12 +185,12 @@ The `set_dependencies` tool exists (`packages/agent-mcp/src/catalog.ts:85`). The
   - `POST /agents/me/tasks/{id}/reassign` with task MYORGA-79 reads "Producer reassigned MYORGA-79".
   - A refusal reads "Producer tried to block MYORGA-79. Refused: the request was not valid."
   - An unmapped shape falls back to the shape in small type.
-  - Every action the agent surface allows has a sentence: assert over `AGENT_SURFACE`.
+  - Every write tool in `packages/agent-mcp/src/catalog.ts` whose call reaches an `/agents/me/…` or company route has a sentence for that route's shape. Assert over the catalog's write tools. The shapes are those `apps/server/src/auth/agent-audit.ts` records.
 - [ ] **Step 2–4: Implement, run, commit** `feat(web): agent actions read as sentences`.
 
 ### Task 5.2: Each row links its run, says on whose behalf, and filters
 
-**Files:** the agent actions route (`grep -rn "agent_action_audit\|agentActionAudit" apps/server/src/routes`), `audit-hub.tsx`, tests
+**Files:** `apps/server/src/services/audit.ts` (the agent actions read) and its route, test `apps/server/src/routes/activity-audit.test.ts`, `audit-hub.tsx`, test `audit-hub.test.tsx`
 
 - [ ] **Step 1: Failing tests.**
   - The route takes `agentId`, `taskId`, `result`, `from`, `to`.
@@ -237,7 +245,7 @@ Today a routine has one switch, `skipWhenOpen`.
 
 - [ ] **Step 1: Failing tests.**
   - `queue_one` keeps one follow-up queued while a run is open, and records the rest as skipped with the reason.
-  - `catch_up` fires once for windows missed while the routine was off, capped at 3.
+  - `catch_up`: when a routine is turned back on, the server counts the schedule's windows between the trigger's `last_fired_at` and now. It fires one run per missed window, capped at 3, then sets the next due time from now. Today `routines.ts:527` resets the due time from now and the sweep's comment says it never catches up; with `skip` that stays true.
   - `skip_when_quiet` skips when no task of the function changed since the last run, and records "Nothing changed since the last run."
 - [ ] **Step 2–4: Implement, migrate, run, commit** `feat: a routine's policy for overlap, missed windows and quiet days`.
 
