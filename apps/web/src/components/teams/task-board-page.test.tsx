@@ -5,7 +5,7 @@ import { stageIds } from "@/components/cases/test-fixtures";
 import { api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, oneOfEach, outputTaskId, routineRun, stagedFunction, teamRoutes, waitingGroup, waitingItem, workProduct } from "@/components/teams/test-fixtures";
+import { approvalDetail, businessFunction, deliverable, deliverableType, oneOfEach, outputTaskId, routineRun, stagedFunction, teamRoutes, typeIds, waitingGroup, waitingItem, workProduct } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "./task-board-page";
 
 /**
@@ -43,7 +43,7 @@ const blockedLink = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle:
 
 describe("TaskBoardPage", () => {
   it("draws one column per stage of the function's pipeline, in the drawn order", async () => {
-    render({ cases: [open()] });
+    render({ cases: [open({ stageId: stageIds.working, stageName: "Working" })] });
     const columns = await screen.findAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Triage", "Working", "Done"]);
   });
@@ -69,16 +69,42 @@ describe("TaskBoardPage", () => {
   });
 
   it("puts what the person owes in a first column, ahead of the stages", async () => {
-    render({ cases: [open({ asks: { verb: "do", instruction: "x", confirmLabel: "y" } })] });
+    render({ cases: [open({ asks: { verb: "do", instruction: "x", confirmLabel: "y" } }), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", stageId: stageIds.working })] });
     const columns = await screen.findAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Waiting on you", "Triage", "Working", "Done"]);
   });
 
-  /** A finished work item belongs to the gallery. The board is what is still in flight. */
-  it("leaves finished work items off the board", async () => {
-    render({ cases: [deliverable()] });
-    expect(await screen.findByRole("heading", { name: "Nothing is open" })).toBeInTheDocument();
+  /** A deliverable stays on the board for seven days after it is published. Older ones belong to the gallery. */
+  it("leaves a deliverable published more than seven days ago off the board", async () => {
+    render({ cases: [deliverable({ stageId: null, resolvedAt: "2026-01-01T09:00:00.000Z" })] });
+    expect(await screen.findByRole("region", { name: "Published" })).toBeInTheDocument();
     expect(screen.queryByText("Ford's $5 day came with home inspectors")).toBeNull();
+  });
+
+  it("draws the four lanes when no work item sits in a stage, and puts each item where it stands", async () => {
+    const made = open({ stageId: null, title: "Letta battlecard", deliverableTypeId: typeIds.shortVideo, status: "open" });
+    const held = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, status: "open", resolvedAt: null, title: "Zep battlecard", tasks: [] });
+    const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: null, status: "open", resolvedAt: null, title: "Mem0 battlecard", tasks: [] });
+    const published = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-391", stageId: null, title: "Cognee battlecard", resolvedAt: new Date().toISOString() });
+    const { tasks: _tasks, comments: _comments, ...asked } = approvalDetail({ status: "revision_requested", effect: { kind: "publish_deliverable", caseId: sentBack.id } });
+    render({ cases: [made, held, sentBack, published], groups: [waitingGroup({ items: [waitingItem({ case: held })] })], approvals: [asked] });
+    const columns = await screen.findAllByRole("region");
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Being made", "Waiting on you", "Being changed", "Published"]);
+    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Letta battlecard")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByText("Zep battlecard")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Being changed" })).getByText("Mem0 battlecard")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Published" })).getByText("Cognee battlecard")).toBeInTheDocument();
+  });
+
+  it("makes one card of two versions of one competitor's card, and says so", async () => {
+    const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
+    const first = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, resolvedAt: new Date().toISOString() });
+    const second = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [], createdAt: new Date().toISOString() });
+    render({ functions: [stagedFunction({ deliverableTypes: [card] })], cases: [first, second] });
+    const cards = await screen.findAllByTestId("board-card");
+    expect(cards).toHaveLength(1);
+    expect(within(cards[0]!).getByText("Zep battlecard, 2026-10-30")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("2 versions")).toBeInTheDocument();
   });
 
   it("filters to the work items that wait on a person", async () => {
@@ -159,11 +185,11 @@ describe("TaskBoardPage", () => {
     expect(within(screen.getByRole("region", { name: "Nobody" })).getByText("Script for the LEGO video")).toBeInTheDocument();
   });
 
-  /** A function that runs with no pipeline has no stages to draw, so the page says so. */
-  it("says the team has no stages rather than drawing an empty board", async () => {
-    render({ functions: [businessFunction()], cases: [open()] });
-    expect(await screen.findByText("This team has no stages yet")).toBeInTheDocument();
-    expect(screen.queryByTestId("task-board")).toBeNull();
+  /** A function that runs with no pipeline has no stages to draw. Its work items still have the four lanes. */
+  it("draws the four lanes for a running function with no pipeline", async () => {
+    render({ functions: [businessFunction()], cases: [open({ stageId: null })] });
+    expect(await screen.findByRole("region", { name: "Being made" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
 
   it("lists the routines that ran today for this team's functions", async () => {

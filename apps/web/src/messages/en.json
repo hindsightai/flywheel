@@ -3741,11 +3741,15 @@
       "waiting": "Waiting on you",
       "agent": "An agent is on it",
       "settled": "Settled",
-      "no-stage": "Not started"
+      "no-stage": "Not started",
+      "making": "Being made",
+      "changing": "Being changed",
+      "published": "Published"
     },
     "groupByAgent": "Group by agent",
     "nobody": "Nobody",
     "emptyColumn": "Empty.",
+    "versions": "{count, plural, one {1 version} other {# versions}}",
     "unclaimed": "Nobody has it",
     "noTeam": "No such team",
     "noTeamDetail": "The team this board belongs to is gone. Open the dashboard to see the teams you have.",

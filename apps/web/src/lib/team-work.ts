@@ -44,9 +44,13 @@ export const isApprovedNotPublished = (item: Case, types: TypeIndex, waitingCase
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Published inside the window before `now`, read from the work item's own finish time. */
+export const isPublishedSince = (item: Case, types: TypeIndex, now: number, windowMs = SEVEN_DAYS_MS): boolean =>
+  isPublished(item, types) && item.resolvedAt !== null && now - Date.parse(item.resolvedAt) <= windowMs;
+
 /** Published in the last seven days, read from the work item's own finish time. */
 export function publishedSince(items: readonly Case[], types: TypeIndex, now: number): Case[] {
-  return items.filter((item) => isPublished(item, types) && item.resolvedAt !== null && now - Date.parse(item.resolvedAt) <= SEVEN_DAYS_MS);
+  return items.filter((item) => isPublishedSince(item, types, now));
 }
 
 /**

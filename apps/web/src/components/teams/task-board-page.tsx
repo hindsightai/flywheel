@@ -7,8 +7,10 @@ import type { Actor, BusinessFunction, Case, PipelineStage, Routine, RoutineRun 
 import { cn, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
+import { useApprovals } from "@/lib/api/approvals";
 import { usePipelines, useTransitionCase } from "@/lib/api/cases";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
+import { useSolution } from "@/lib/api/solutions";
 import { formatTime } from "@/lib/format";
 import { isDeliverable, isReviewable, useTeamWork, type TypeIndex } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -18,7 +20,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { boardLanes, cardOf, type BoardCard, type BoardLane } from "./board-lanes";
+import { boardLanes, cardOf, foldVersions, identityFields, type BoardCard, type BoardLane } from "./board-lanes";
 
 /** The five ways the board is read. `all` is the board as it stands. */
 const FILTERS = ["all", "waiting", "deliverables", "products", "blocked"] as const;
@@ -30,10 +32,11 @@ const DRAG_TYPE = "application/x-hos-case";
 /**
  * The Task Board.
  *
- * While a function sets up, four lanes: blocked, waiting on you, an agent is on it, settled. While it runs, one
- * column per stage of its pipeline, with what the person owes in a first column. A card is one work item: what
- * it is, the ask or the stall, the agent's face, how long it has sat where it is. A card drags to a stage the
- * pipeline allows.
+ * While a function sets up, four lanes: blocked, waiting on you, an agent is on it, settled. While it runs and
+ * its work items sit in stages, one column per stage of its pipeline, with what the person owes in a first
+ * column. While it runs and no work item sits in a stage, four lanes: being made, waiting on you, being changed,
+ * published. A card is one work item, or the versions of one identity: what it is, the ask or the stall, the
+ * agent's face, how long it has sat where it is. A card drags to a stage the pipeline allows.
  *
  * A team with more than one function shows one board at a time and a chip per function. One board per function
  * on one page was the other choice; the chips were already here and keep the columns at a readable width.
@@ -79,8 +82,8 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
     );
   }
 
-  // A function that sets up has the four lanes. A function that runs has a board only once it has stages.
-  const withBoard = team.functions.filter((fn) => fn.status === "setting_up" || fn.pipelineId !== null);
+  // Every function has a board. One with no pipeline has the four lanes that need no stage.
+  const withBoard = team.functions;
   // A function that sets up comes first: its four lanes are what a new team looks at first.
   const chosen = withBoard.find((fn) => fn.id === functionId) ?? withBoard.find((fn) => fn.status === "setting_up") ?? withBoard[0] ?? null;
   const pipeline = chosen?.pipelineId ? (pipelines.data?.items.find((entry) => entry.id === chosen.pipelineId) ?? null) : null;
@@ -118,7 +121,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
         </div>
       ) : null}
 
-      {chosen === null || (chosen.status !== "setting_up" && pipeline === null) ? (
+      {chosen === null ? (
         <EmptyState icon={Columns3} title={t("noStages")} description={t("noStagesDetail")} />
       ) : (
         <Board
@@ -185,6 +188,14 @@ function Board({
   const t = useTranslations("taskBoard");
   const label = useActorLabel(company.id);
   const transition = useTransitionCase(company.id);
+  // A deliverable the person sent back leaves the queue. Its approval stays open at `revision_requested` and names the work item.
+  const approvals = useApprovals(company.id, "pending");
+  const changing = useMemo(
+    () => new Set((approvals.data ?? []).flatMap((row) => (row.status === "revision_requested" && row.effect?.caseId ? [row.effect.caseId] : []))),
+    [approvals.data],
+  );
+  const solution = useSolution(fn.solutionKey);
+  const identities = useMemo(() => identityFields(fn.deliverableTypes, solution.data), [fn.deliverableTypes, solution.data]);
   // A drop shows at once. The entry clears when the list comes back agreeing, or when the move fails.
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState<string | null>(null);
@@ -197,13 +208,20 @@ function Board({
     });
   }, [items]);
 
-  // The setup lanes hold settled work too. A running board holds only what is open.
-  const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id && (fn.status === "setting_up" || item.status === "open")), [items, fn.id, fn.status]);
+  // Every work item of the function. The lanes decide which finished ones stay on the board.
+  const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id), [items, fn.id]);
   // A moved item loses its next stages: the ones it carries belong to the stage it left. A second drag waits for the refetch.
   const placed = useMemo(() => mine.map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]!, nextStages: [] } : item)), [mine, moved]);
-  const cards = useMemo(() => placed.map((item) => cardOf(item, waiting)), [placed, waiting]);
+  const folded = useMemo(() => foldVersions(placed.map((item) => cardOf(item, waiting, changing)), identities), [placed, waiting, changing, identities]);
+  // The lanes before the chip: the chips count what the board holds, and a lane keeps its place under every chip.
+  const allLanes = useMemo(() => boardLanes({ status: fn.status, stages, cards: folded, types, now: Date.now() }), [fn.status, stages, folded, types]);
+  const cards = useMemo(() => allLanes.flatMap((lane) => lane.cards), [allLanes]);
   const shown = useMemo(() => cards.filter((card) => passes(card, filter, types)), [cards, filter, types]);
-  const lanes = useMemo(() => (grouped ? agentLanes(shown, agentIds, label, t("nobody")) : boardLanes({ status: fn.status, stages, cards: shown })), [grouped, shown, agentIds, label, t, fn.status, stages]);
+  const lanes = useMemo(() => {
+    if (grouped) return agentLanes(shown, agentIds, label, t("nobody"));
+    const keep = new Set(shown.map((card) => card.id));
+    return allLanes.map((lane) => ({ ...lane, cards: lane.cards.filter((card) => keep.has(card.id)) }));
+  }, [grouped, shown, allLanes, agentIds, label, t]);
   const byId = useMemo(() => new Map(shown.map((card) => [card.id, card])), [shown]);
 
   /** A lane takes a card only when it is a stage, and the pipeline draws a move from the card's stage to it. */
@@ -369,6 +387,7 @@ function WorkCard({
         className="flex flex-col gap-2 p-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
       >
         <span className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-foreground">{item.title}</span>
+        {card.versions > 1 ? <span className="text-[11px] text-muted-foreground">{t("versions", { count: card.versions })}</span> : null}
         {card.verb !== null || blocker ? (
           <span className="flex flex-wrap gap-1.5">
             {card.verb !== null ? <Tag tone="waiting">{t(`verb.${card.verb}`)}</Tag> : null}

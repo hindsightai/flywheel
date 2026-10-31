@@ -1,4 +1,4 @@
-import type { Agent, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
+import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Solution, Stop, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
@@ -481,6 +481,8 @@ export function teamRoutes(
     agents?: Agent[];
     /** Fields to change on the video solution the functions read. */
     solution?: Partial<Solution>;
+    /** The open approvals: pending ones, and the ones the person sent back. */
+    approvals?: Approval[];
   } = {},
 ): MockRoute[] {
   const items = options.cases ?? [deliverable(), workProduct()];
@@ -500,6 +502,7 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/routines`), body: { items: options.routines ?? [routine()] } },
     { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
+    { path: api(`/companies/${ids.company}/approvals?status=pending`), body: { items: options.approvals ?? [] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
     // Four routes per function: the numbers of one function, the acts it waits on a person for, and its slots
