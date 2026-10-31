@@ -206,6 +206,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/documents/{id}/annotations/{annotationId}/comments",
       "/api/v1/companies/{companyId}/documents/{id}/revisions",
       "/api/v1/companies/{companyId}/documents/{id}/revisions/{n}",
+      "/api/v1/companies/{companyId}/documents/{id}/revisions/{n}/restore",
       "/api/v1/companies/{companyId}/environment-leases/{id}",
       "/api/v1/companies/{companyId}/environment-leases/{id}/release",
       "/api/v1/companies/{companyId}/environments",

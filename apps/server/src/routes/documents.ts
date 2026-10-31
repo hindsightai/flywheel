@@ -110,6 +110,20 @@ const revisionRoute = createRoute({
   },
 });
 
+const restoreRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/documents/{id}/revisions/{n}/restore",
+  tags,
+  summary: "Put an earlier revision back; the restore is a new revision authored by the person",
+  request: { params: RevisionParam },
+  responses: {
+    200: detailJson("Restored"),
+    400: errorResponse("Malformed id or number, or the revision is the current text"),
+    401: errorResponse("Operator only"),
+    404: errorResponse("Document or revision not found"),
+  },
+});
+
 const deleteRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/documents/{id}",
@@ -162,6 +176,11 @@ export function documentRoutes(deps: DocumentRouteDeps) {
     // The stamp is on the document, so the body of any revision of a quarantined document is hidden with it.
     const { sourceTrust } = await deps.documents.get(companyId, id);
     return c.json({ ...revision, body: deps.trust.bodyForAgent(revision.body, sourceTrust, p.agentId) }, 200);
+  });
+  app.openapi(restoreRoute, async (c) => {
+    const { companyId, id, n } = c.req.valid("param");
+    await requireUser(deps.principal, c);
+    return c.json(await deps.documents.restore(companyId, id, n, await deps.currentActor(c)), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

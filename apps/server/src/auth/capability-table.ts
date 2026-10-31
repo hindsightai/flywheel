@@ -155,6 +155,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "documents/{id}", "tasks:write"],
   ["PATCH", "documents/{id}", "tasks:write"],
   ["PUT", "documents/{id}", "tasks:write"],
+  ["POST", "documents/{id}/revisions/{n}/restore", "tasks:write"],
   ["POST", "environment-leases/{id}/release", "runs:control"],
   ["POST", "environments", "company:configure"],
   ["POST", "environments/probe-config", "company:configure"],

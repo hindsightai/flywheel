@@ -145,6 +145,41 @@ describe("GET .../documents/{id}/revisions and .../revisions/{n}", () => {
   });
 });
 
+describe("POST .../documents/{id}/revisions/{n}/restore", () => {
+  it("writes a new revision with the old body, the person as author, and a summary that names the revision", async () => {
+    const created = (await post(forTask())).body;
+    for (const body of ["# v2", "# v3", "# v4"]) await ctx.request("PUT", `${base()}/${created.id}`, { body, summary: `wrote ${body}` });
+    const res = await ctx.request("POST", `${base()}/${created.id}/revisions/2/restore`);
+    expect(res.status).toBe(200);
+    const restored = await res.json();
+    expect(restored.currentRevision).toMatchObject({ revisionNumber: 5, body: "# v2", summary: "Restored revision 2.", author: { kind: "user", id: ctx.operator.id } });
+    const list = await (await ctx.request("GET", `${base()}/${created.id}/revisions`)).json();
+    expect(list.items.map((r: { revisionNumber: number }) => r.revisionNumber)).toEqual([5, 4, 3, 2, 1]);
+  });
+
+  it("refuses the current revision and a revision that does not exist, each with a plain sentence", async () => {
+    const created = (await post(forTask())).body;
+    await ctx.request("PUT", `${base()}/${created.id}`, { body: "# v2" });
+    const current = await ctx.request("POST", `${base()}/${created.id}/revisions/2/restore`);
+    expect(current.status).toBe(400);
+    expect((await current.json()).error.message).toBe("Revision 2 is the current text. Pick an earlier revision.");
+    const missing = await ctx.request("POST", `${base()}/${created.id}/revisions/9/restore`);
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).error.message).toBe("Revision 9 does not exist.");
+    expect((await ctx.request("POST", `${base()}/${created.id}/revisions/0/restore`)).status).toBe(400);
+  });
+
+  it("is not found in another organization", async () => {
+    const created = (await post(forTask())).body;
+    await ctx.request("PUT", `${base()}/${created.id}`, { body: "# v2" });
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    expect((await ctx.request("POST", `/api/v1/companies/${other.id}/documents/${created.id}/revisions/1/restore`)).status).toBe(404);
+    expect((await ctx.request("POST", `${base()}/${UNKNOWN_ID}/revisions/1/restore`)).status).toBe(404);
+    const detail = await (await ctx.request("GET", `${base()}/${created.id}`)).json();
+    expect(detail.currentRevision.revisionNumber).toBe(2);
+  });
+});
+
 describe("PATCH and DELETE .../documents/{id}", () => {
   it("renames without a revision, rejects anything but the title, and deletes the document with its revisions", async () => {
     const created = (await post(forTask())).body;
@@ -178,6 +213,7 @@ describe("the operator's document routes and an agent key", () => {
       ["PUT", `${base()}/${created.id}`, { body: "# v2" }],
       ["PATCH", `${base()}/${created.id}`, { title: "Renamed" }],
       ["DELETE", `${base()}/${created.id}`, undefined],
+      ["POST", `${base()}/${created.id}/revisions/1/restore`, undefined],
     ] as const) {
       const res = await ctx.request(method, path, payload, key);
       expect(res.status, `${method} ${path}`).toBe(403);

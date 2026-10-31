@@ -198,6 +198,40 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     },
 
     /**
+     * Put an earlier body back. The restore is a new revision, so the history keeps every step.
+     *
+     * The person restores; an agent changes the text with `upsert_document` and a reason.
+     */
+    async restore(companyId: string, id: string, revisionNumber: number, actor: RequestActor): Promise<DocumentDetail> {
+      const row = await db.transaction(async (tx) => {
+        await requireLockedCompany(tx, companyId);
+        const doc = await repo.lockDocument(tx, companyId, id);
+        if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
+        const old = await repo.findRevisionByNumber(tx, companyId, doc.id, revisionNumber);
+        if (!old) throw new NotFoundError(`Revision ${revisionNumber} does not exist.`, { companyId, documentId: id, revisionNumber });
+        if (old.id === doc.currentRevisionId) {
+          throw new ValidationError(`Revision ${revisionNumber} is the current text. Pick an earlier revision.`, { field: "n", revisionNumber });
+        }
+        const revision = await repo.insertRevision(tx, {
+          id: newId(),
+          companyId,
+          documentId: doc.id,
+          revisionNumber: (await repo.maxRevisionNumber(tx, doc.id)) + 1,
+          body: old.body,
+          authorKind: actor.kind,
+          authorId: actor.id,
+          summary: `Restored revision ${revisionNumber}.`,
+          runId: actor.runId ?? null,
+        });
+        const current = await repo.setCurrentRevision(tx, doc.id, revision.id);
+        if (!current) throw new Error("document vanished under its own lock");
+        return current;
+      });
+      log.info("document revision restored", { companyId, documentId: id, revisionNumber });
+      return detail(db, row);
+    },
+
+    /**
      * Add text under the current body, as one revision, on the caller's transaction.
      *
      * The person's answer to a work item lands here, in the same transaction that closes the work item, so a
