@@ -384,13 +384,13 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 **Files:** `packages/db/src/schema.ts`, migration `0021_charter_documents.sql` (drops `agents.charter`), `apps/server/src/services/agents.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/routes/agent-me.ts`, `apps/server/src/runtime/prompt.ts` (`withCurrentRules`), `apps/web/src/components/agents/charter-editor.tsx`, tests `routes/agents.test.ts`, `routes/agent-me.test.ts`, `prompt.test.ts`, `charter-editor.test.tsx`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - A hire writes the charter as a document, owner kind `agent`, key `charter`, revision 1.
   - An agent changes its own charter with `upsert_document` and a summary. The next run's system prompt has the new
     text. With no summary it gets 400 "Say why the charter changed".
   - An agent gets 403 on another agent's charter.
   - The person's charter page lists the revisions and restores one (Task 2.4).
-- [ ] **Step 2:** Implement. `withCurrentRules` reads the document. Drop the column. Commit
+- [x] **Step 2:** Implement. `withCurrentRules` reads the document. Drop the column. Commit
   `feat: an agent owns its charter, with revisions`.
 
 **Part 2 passes when** a battlecards install, after setup, shows a mission the lead wrote, with a reason, and
