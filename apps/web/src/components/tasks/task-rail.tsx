@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { TaskStatus, type TaskDetail, type TaskPatch } from "@hindsight-os/shared";
@@ -128,7 +129,7 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
               </Select>
             </PropertyRow>
             <PropertyRow label={t("dueDate")}>
-              <Input type="date" aria-label={t("dueDate")} value={task.dueDate ?? ""} onChange={(event) => update({ dueDate: event.target.value || null })} disabled={busy} className="h-7 w-auto border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border" />
+              <DueDate value={task.dueDate} onChange={(dueDate) => update({ dueDate })} disabled={busy} />
             </PropertyRow>
             <PropertyRow label={tr("labels")} stacked>
               <TaskLabelsRow companyId={companyId} taskId={task.id} />
@@ -147,7 +148,7 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
                   </Button>
                 </span>
               ) : (
-                <TaskPicker companyId={companyId} excludeId={task.id} actionLabel={tpick("set")} inputLabel={t("parent")} onPick={(found) => update({ parentTaskId: found.id })} />
+                <TaskPicker companyId={companyId} excludeId={task.id} actionLabel={tpick("set")} inputLabel={t("parent")} kind="parent" onPick={(found) => update({ parentTaskId: found.id })} />
               )}
             </PropertyRow>
             <RelationsSection task={task} companyId={companyId} slug={slug} bare />
@@ -196,5 +197,33 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
         </TabsContent>
       </Tabs>
     </ContextPane>
+  );
+}
+
+/**
+ * P24: an empty date input shows "mm/dd/yyyy", which reads as a value. With no date, the row says "No date",
+ * and a click opens the date input.
+ */
+function DueDate({ value, onChange, disabled }: { value: string | null; onChange: (dueDate: string | null) => void; disabled: boolean }) {
+  const t = useTranslations("task");
+  const [editing, setEditing] = useState(false);
+  if (value === null && !editing) {
+    return (
+      <Button variant="ghost" size="sm" aria-label={`${t("dueDate")}: ${t("noDate")}`} className="h-7 px-1.5 text-[13px] font-normal text-muted-foreground" disabled={disabled} onClick={() => setEditing(true)}>
+        {t("noDate")}
+      </Button>
+    );
+  }
+  return (
+    <Input
+      type="date"
+      aria-label={t("dueDate")}
+      value={value ?? ""}
+      autoFocus={editing}
+      onChange={(event) => onChange(event.target.value || null)}
+      onBlur={() => setEditing(false)}
+      disabled={disabled}
+      className="h-7 w-auto border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border"
+    />
   );
 }

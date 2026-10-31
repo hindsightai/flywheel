@@ -687,10 +687,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (ownerRole && owner) {
         // Work that reads the answers waits in the backlog, unwoken. The last answer moves it to todo.
         const held = afterSetup && owesThePerson;
+        // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
         const task = await deps.tasks.createWithin(
           tx,
           companyId,
-          { title: item.title, description: item.description, status: held ? "backlog" : "todo", priority: item.priority, assignee: { kind: "agent", id: owner }, parentTaskId: null, projectId: null, dueDate: null },
+          { title: item.title, description: item.description, status: held ? "backlog" : "todo", priority: 0, assignee: { kind: "agent", id: owner }, parentTaskId: null, projectId: null, dueDate: null },
           actor,
           // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
           { silentAssign: held, createdBy: SYSTEM_ACTOR },

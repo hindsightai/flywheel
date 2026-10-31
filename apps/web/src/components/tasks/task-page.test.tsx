@@ -48,6 +48,19 @@ describe("TaskPage", () => {
     expect(screen.getByTestId("page-skeleton")).toBeInTheDocument();
   });
 
+  /** P24: placeholders that fit and say what goes in the box. */
+  it("asks for a parent task by example, and says No date until a due date is set", async () => {
+    mockFetch([...shared(), ...liveTask(taskDetail({ dueDate: null }))]);
+    open();
+    const parent = await screen.findByLabelText("Parent");
+    expect(parent).toHaveAttribute("placeholder", "Parent task, e.g. ACME-3");
+    expect(parent).not.toHaveClass("uppercase");
+    const due = screen.getByRole("button", { name: "Due date: No date" });
+    expect(due).toHaveTextContent("No date");
+    await userEvent.click(due);
+    expect(screen.getByLabelText("Due date")).toHaveAttribute("type", "date");
+  });
+
   it("explains an unknown identifier with a way back", async () => {
     mockFetch([...shared(), { path: `${base}/tasks/by-identifier/ACME-1`, status: 404, body: apiError("not_found", "Task not found") }]);
     open();

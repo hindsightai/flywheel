@@ -706,6 +706,13 @@ describe("the team starts working", () => {
     }
   });
 
+  /** P24: nobody set a priority on these tasks, so they carry none. Priority 1 is urgent. */
+  it("gives each of those tasks no priority", async () => {
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.priority, row.title).toBe(0);
+  });
+
   /** B16: the person never wrote these lines. The catalog entry wrote them, so the product signs them. */
   it("signs each of those tasks with the system, and names the entry on the task", async () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));

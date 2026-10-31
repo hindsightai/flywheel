@@ -133,7 +133,7 @@ export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: 
                     </Button>
                   </div>
                 ) : (
-                  <TaskPicker companyId={companyId} onPick={(found) => setParent(found)} actionLabel={tpick("set")} inputLabel={t("parent")} />
+                  <TaskPicker companyId={companyId} onPick={(found) => setParent(found)} actionLabel={tpick("set")} inputLabel={t("parent")} kind="parent" />
                 )}
               </Field>
               <Field id="task-due" label={t("dueDate")} error={errors.dueDate}>

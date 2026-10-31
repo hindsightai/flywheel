@@ -814,7 +814,8 @@
       "created": "{identifier} created"
     },
     "picker": {
-      "placeholder": "Identifier, e.g. ACME-3",
+      "placeholder": "Task, e.g. {example}",
+      "parentPlaceholder": "Parent task, e.g. {example}",
       "set": "Set",
       "clear": "Clear",
       "add": "Add",
@@ -926,6 +927,7 @@
     "parent": "Parent",
     "noParent": "No parent",
     "dueDate": "Due date",
+    "noDate": "No date",
     "updated": "Task updated",
     "relations": "Relations",
     "noRelations": "No relations",
@@ -2414,7 +2416,7 @@
     "dismiss": "Dismiss: {title}"
   },
   "labels": {
-    "add": "Label",
+    "add": "Add a label",
     "newLabel": "New label name",
     "newPlaceholder": "New label",
     "colour": "Colour",

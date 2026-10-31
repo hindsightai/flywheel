@@ -25,6 +25,13 @@ describe("TaskLabels", () => {
     expect(screen.getByLabelText("Later")).not.toBeChecked();
   });
 
+  /** P24: with no label on the task, the button says what it does. */
+  it("offers to add a label when the task has none", () => {
+    mockFetch(routes());
+    renderWithProviders(<TaskLabels companyId={ids.company} taskId={ids.task1} labels={[]} />);
+    expect(screen.getByRole("button", { name: "Add a label" })).toBeInTheDocument();
+  });
+
   /**
    * The API takes a set. A control that fired an add and a remove per click would make two requests
    * disagree about what the final set is.
@@ -66,7 +73,7 @@ describe("TaskLabels", () => {
   it("offers only the design system's colours", async () => {
     mockFetch(routes());
     renderWithProviders(<TaskLabels companyId={ids.company} taskId={ids.task1} labels={[]} />);
-    await userEvent.click(screen.getByRole("button", { name: /Label/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Add a label" }));
     await userEvent.click(await screen.findByRole("combobox", { name: "Colour" }));
     for (const name of ["Grey", "Blue", "Green", "Amber", "Red", "Violet"]) expect(await screen.findByRole("option", { name })).toBeInTheDocument();
   });
