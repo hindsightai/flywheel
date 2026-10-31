@@ -89,7 +89,7 @@ describe("what the solution declares", () => {
 
   /** Task 1.4 removes stops. Until then, the rule that holds a deliverable writes the stop the publish hold reads. */
   it("derives one stop from the rule that holds the deliverable, and none for a function with no deliverable", () => {
-    expect(stopsFromRules(RUN_A_YOUTUBE_CHANNEL)).toEqual([{ key: "publish", act: "Publish", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] }]);
+    expect(stopsFromRules(RUN_A_YOUTUBE_CHANNEL)).toEqual([{ key: "publish", act: "Send out the short video", startsAt: "every_one", canLoosenTo: ["a_sample"] }]);
     expect(stopsFromRules(ORDER_TO_CASH)).toEqual([]);
   });
 
@@ -98,7 +98,7 @@ describe("what the solution declares", () => {
       ...(RUN_A_YOUTUBE_CHANNEL as unknown as SolutionInput),
       rules: [{ text: "Hold one short video in three for my approval before it goes out.", act: "send_out_deliverable", setting: { sampleOneIn: 3 } }],
     };
-    expect(stopsFromRules(Solution.parse(declared))).toEqual([{ key: "publish", act: "Publish", startsAt: "a_sample", canLoosenTo: ["never"], sampleOneIn: 3 }]);
+    expect(stopsFromRules(Solution.parse(declared))).toEqual([{ key: "publish", act: "Send out the short video", startsAt: "a_sample", canLoosenTo: ["a_sample"], sampleOneIn: 3 }]);
   });
 
   it("derives no stop from a rule in the prompt only", () => {
@@ -113,7 +113,7 @@ describe("picking a solution", () => {
     expect(made.stopIds).toHaveLength(1);
     const stops = await ctx.services.stops.listForFunction(companyId, made.businessFunctionId);
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toMatchObject({ actKey: "publish", act: "Publish", setting: "every_one", canLoosenTo: ["a_sample", "never"], sampleOneIn: 5, cleanInARow: 0, changesAsked: 0, lastOfferedAt: null });
+    expect(stops[0]).toMatchObject({ actKey: "publish", act: "Send out the short video", setting: "every_one", canLoosenTo: ["a_sample"], sampleOneIn: 5, cleanInARow: 0, changesAsked: 0, lastOfferedAt: null });
   });
 
   it("names each act once per function", async () => {

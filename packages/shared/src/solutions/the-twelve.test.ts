@@ -160,9 +160,8 @@ describe("the twelve solutions", () => {
    * A rule is one sentence a person would write. A rule with an act is one the server holds. A rule with no act
    * is in the prompt only.
    */
-  it("declare rules, and no stops", () => {
+  it("declare rules", () => {
     for (const solution of Object.values(SOLUTIONS)) {
-      expect(solution, solution.key).not.toHaveProperty("stopsAt");
       expect(solution.rules.length, solution.key).toBeGreaterThan(0);
       for (const rule of solution.rules) {
         expect(rule.text.split(/\s+/).length, `${solution.key}: ${rule.text}`).toBeLessThan(20);

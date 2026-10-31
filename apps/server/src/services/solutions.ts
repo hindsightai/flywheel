@@ -279,9 +279,10 @@ export function stopsFromRules(solution: Solution): StopInput[] {
     if (stops.some((stop) => stop.key === key)) continue;
     stops.push({
       key,
-      act: type.completedBy.charAt(0).toUpperCase() + type.completedBy.slice(1),
+      act: `Send out the ${type.label.toLowerCase()}`,
       startsAt: sampleOneIn ? "a_sample" : "every_one",
-      canLoosenTo: sampleOneIn ? ["never"] : ["a_sample", "never"],
+      // A person turns the hold off by removing the rule, so the stop loosens to a sample and no further.
+      canLoosenTo: ["a_sample"],
       ...(sampleOneIn ? { sampleOneIn } : {}),
     });
   }
