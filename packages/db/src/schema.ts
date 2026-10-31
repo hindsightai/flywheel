@@ -5439,6 +5439,8 @@ export const rules = hos.table(
     /** Null means every team in the organization. */
     businessFunctionId: uuid("business_function_id").references(() => businessFunctions.id, { onDelete: "cascade" }),
     text: text("text").notNull(),
+    /** Why this row was written: why an agent proposed it, or why a person changed or dropped it. */
+    reason: text("reason"),
     /** The act the server holds. Null means the rule is in the prompt only. */
     act: actKind("act"),
     setting: jsonb("setting").$type<RuleSetting>(),

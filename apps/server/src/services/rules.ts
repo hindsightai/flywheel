@@ -1,6 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { ActKind, Actor, Rule, RuleChange, RuleCreate, RuleSetting, RuleSource, RuleStatus } from "@hindsight-os/shared";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
 import * as repo from "../repos/rules";
@@ -14,11 +14,15 @@ export interface RuleServiceDeps {
 export interface NewRule {
   businessFunctionId: string | null;
   text: string;
+  reason: string | null;
   act: ActKind | null;
   setting: RuleSetting | null;
   source: RuleSource;
   status: RuleStatus;
 }
+
+/** A blank reason is no reason. */
+const reasonOf = (reason: string | null | undefined): string | null => (reason?.trim() ? reason.trim() : null);
 
 /**
  * Rules: one sentence from the person that every agent obeys until the person changes it.
@@ -51,6 +55,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       companyId,
       businessFunctionId: rule.businessFunctionId,
       text: rule.text,
+      reason: rule.reason,
       act: rule.act,
       setting: rule.setting,
       source: rule.source,
@@ -72,7 +77,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     companyId: string,
     id: string,
     actor: Actor,
-    next: (old: repo.RuleRow) => Pick<NewRule, "text" | "act" | "setting" | "source" | "status">,
+    next: (old: repo.RuleRow) => Pick<NewRule, "text" | "reason" | "act" | "setting" | "source" | "status">,
   ): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
     if (old.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
@@ -100,6 +105,7 @@ export function createRuleService(deps: RuleServiceDeps) {
   async function changeWithin(tx: Executor, companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
     return replaceWithin(tx, companyId, id, actor, (old) => ({
       text: change.text ?? old.text,
+      reason: reasonOf(change.reason),
       act: change.act === undefined ? old.act : change.act,
       setting: change.setting === undefined ? old.setting : change.setting,
       // The person wrote this sentence now, so the rule is theirs. The history keeps where it came from.
@@ -108,14 +114,14 @@ export function createRuleService(deps: RuleServiceDeps) {
     }));
   }
 
-  async function dropWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<Rule> {
-    return replaceWithin(tx, companyId, id, actor, (old) => ({ text: old.text, act: old.act, setting: old.setting, source: old.source, status: "dropped" }));
+  async function dropWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
+    return replaceWithin(tx, companyId, id, actor, (old) => ({ text: old.text, reason: reasonOf(reason), act: old.act, setting: old.setting, source: old.source, status: "dropped" }));
   }
 
-  async function acceptWithin(tx: Executor, companyId: string, id: string, actor: Actor): Promise<Rule> {
+  async function acceptWithin(tx: Executor, companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
     const old = ruleOr404(await repo.findRule(tx, companyId, id), id);
     if (old.status !== "proposed" || old.retiredAt) throw new ConflictError("This rule is not a proposal, so there is nothing to accept.", { ruleId: id, status: old.status });
-    return replaceWithin(tx, companyId, id, actor, (row) => ({ text: row.text, act: row.act, setting: row.setting, source: row.source, status: "active" }));
+    return replaceWithin(tx, companyId, id, actor, (row) => ({ text: row.text, reason: reasonOf(reason), act: row.act, setting: row.setting, source: row.source, status: "active" }));
   }
 
   /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */
@@ -151,7 +157,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     create(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
       return db.transaction(async (tx) => {
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
-        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, act: body.act ?? null, setting: body.setting ?? null, source: "person", status: "active" }, actor);
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason: reasonOf(body.reason), act: body.act ?? null, setting: body.setting ?? null, source: "person", status: "active" }, actor);
         log.info("a person wrote a rule", { companyId, ruleId: rule.id, businessFunctionId });
         return rule;
       });
@@ -159,9 +165,11 @@ export function createRuleService(deps: RuleServiceDeps) {
 
     /** An agent proposes a rule. It waits for a person to accept it or drop it. */
     propose(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
+      const reason = reasonOf(body.reason);
+      if (!reason) throw new ValidationError("Say why you propose this rule", { field: "reason" });
       return db.transaction(async (tx) => {
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
-        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, act: body.act ?? null, setting: body.setting ?? null, source: "proposed", status: "proposed" }, actor);
+        const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason, act: body.act ?? null, setting: body.setting ?? null, source: "proposed", status: "proposed" }, actor);
         log.info("an agent proposed a rule", { companyId, ruleId: rule.id, agentId: actor.id, businessFunctionId });
         return rule;
       });
@@ -171,12 +179,12 @@ export function createRuleService(deps: RuleServiceDeps) {
       return db.transaction((tx) => changeWithin(tx, companyId, id, change, actor));
     },
 
-    drop(companyId: string, id: string, actor: Actor): Promise<Rule> {
-      return db.transaction((tx) => dropWithin(tx, companyId, id, actor));
+    drop(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
+      return db.transaction((tx) => dropWithin(tx, companyId, id, actor, reason));
     },
 
-    accept(companyId: string, id: string, actor: Actor): Promise<Rule> {
-      return db.transaction((tx) => acceptWithin(tx, companyId, id, actor));
+    accept(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
+      return db.transaction((tx) => acceptWithin(tx, companyId, id, actor, reason));
     },
   };
 }

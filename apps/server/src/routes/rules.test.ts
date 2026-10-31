@@ -24,7 +24,7 @@ afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}/rules`;
 
-type RuleBody = { id: string; text: string; status: string; source: string; businessFunctionId: string | null; replacesRuleId: string | null; retiredAt: string | null; act: string | null };
+type RuleBody = { id: string; text: string; reason: string | null; status: string; source: string; businessFunctionId: string | null; replacesRuleId: string | null; retiredAt: string | null; act: string | null };
 
 async function created(body: Record<string, unknown>): Promise<RuleBody> {
   const res = await ctx.request("POST", base(), body);
@@ -111,7 +111,7 @@ describe("a person drops a rule", () => {
 describe("an agent proposes a rule", () => {
   it("lists it as proposed, and a person accepts it", async () => {
     const token = await anAgentKey();
-    const res = await ctx.request("POST", "/api/v1/agents/me/rules", { businessFunctionId: functionId, text: "When two functions want the same slot, my own function keeps it." }, asAgent(token));
+    const res = await ctx.request("POST", "/api/v1/agents/me/rules", { businessFunctionId: functionId, text: "When two functions want the same slot, my own function keeps it.", reason: "DevRel missed two slots while its requests waited." }, asAgent(token));
     expect(res.status, await res.clone().text()).toBe(201);
     const proposal = (await res.json()) as RuleBody;
     expect(proposal).toMatchObject({ status: "proposed", source: "proposed", businessFunctionId: functionId });
@@ -126,7 +126,7 @@ describe("an agent proposes a rule", () => {
 
   it("lets a person drop a proposal", async () => {
     const token = await anAgentKey();
-    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day." }, asAgent(token))).json()) as RuleBody;
+    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
     const res = await ctx.request("POST", `${base()}/${proposal.id}/drop`);
     expect(res.status).toBe(200);
     expect(await listed()).toEqual([]);
@@ -137,8 +137,43 @@ describe("an agent proposes a rule", () => {
     expect((await ctx.request("POST", `${base()}/${rule.id}/accept`)).status).toBe(409);
   });
 
+  it("refuses a proposal with no reason", async () => {
+    const token = await anAgentKey();
+    for (const reason of [undefined, "", "   "]) {
+      const res = await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", ...(reason === undefined ? {} : { reason }) }, asAgent(token));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toBe("Say why you propose this rule");
+    }
+    expect(await listed()).toEqual([]);
+  });
+
   it("refuses a proposal from a person", async () => {
     expect((await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day." })).status).toBe(401);
+  });
+});
+
+describe("the reason for each row", () => {
+  it("is in the history, row by row", async () => {
+    const token = await anAgentKey();
+    const proposal = (await (await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day.", reason: "The channel grows faster with two posts." }, asAgent(token))).json()) as RuleBody;
+    expect(proposal.reason).toBe("The channel grows faster with two posts.");
+    const accepted = (await (await ctx.request("POST", `${base()}/${proposal.id}/accept`)).json()) as RuleBody;
+    const changed = await ctx.request("PATCH", `${base()}/${accepted.id}`, { text: "Post three times a day.", reason: "Two posts a day did not fill the slots." });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    const dropped = await ctx.request("POST", `${base()}/${((await changed.json()) as RuleBody).id}/drop`, { reason: "The team cannot keep up." });
+    expect(dropped.status, await dropped.clone().text()).toBe(200);
+
+    expect((await history(proposal.id)).map((row) => [row.status, row.reason])).toEqual([
+      ["proposed", "The channel grows faster with two posts."],
+      ["active", null],
+      ["active", "Two posts a day did not fill the slots."],
+      ["dropped", "The team cannot keep up."],
+    ]);
+  });
+
+  it("is optional when a person writes a rule", async () => {
+    expect((await created({ text: "Never post on a Sunday." })).reason).toBeNull();
+    expect((await created({ text: "Never post on a Saturday.", reason: "Nobody reads on a Saturday." })).reason).toBe("Nobody reads on a Saturday.");
   });
 });
 

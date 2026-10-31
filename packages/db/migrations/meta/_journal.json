@@ -127,6 +127,13 @@
       "when": 1793477118647,
       "tag": "0017_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1793477509319,
+      "tag": "0018_rule_reason",
+      "breakpoints": true
     }
   ]
 }

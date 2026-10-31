@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
-import { Rule, RuleChange, RuleCreate, RuleList, RuleProposal } from "@hindsight-os/shared";
+import { Rule, RuleChange, RuleCreate, RuleList, RuleProposal, RuleReason } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { RuleService } from "../services/rules";
@@ -14,6 +14,8 @@ export interface RuleRouteDeps {
 const tags = ["Rules"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 const body = <T extends z.ZodType>(schema: T) => ({ body: { required: true, content: { "application/json": { schema } } } });
+/** Drop and accept take a body only to carry an optional reason. */
+const optionalReason = { body: { required: false, content: { "application/json": { schema: RuleReason } } } };
 const notFound = errorResponse("Organization or rule not found");
 const replaced = errorResponse("A later change replaced this rule, or the rule was dropped");
 const personOnly = errorResponse("An agent cannot change a rule");
@@ -71,7 +73,7 @@ const dropRoute = createRoute({
   path: "/api/v1/companies/{companyId}/rules/{id}/drop",
   tags,
   summary: "A person drops a rule or a proposal; the history keeps it as dropped",
-  request: { params: RuleParam },
+  request: { params: RuleParam, ...optionalReason },
   responses: { 200: json("The dropped row", Rule), 403: personOnly, 404: notFound, 409: replaced },
 });
 
@@ -81,12 +83,12 @@ const acceptRoute = createRoute({
   path: "/api/v1/companies/{companyId}/rules/{id}/accept",
   tags,
   summary: "A person accepts a proposal from an agent; the rule becomes active",
-  request: { params: RuleParam },
+  request: { params: RuleParam, ...optionalReason },
   responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a proposal") },
 });
 
 /**
- * An agent proposes a rule for its own organization.
+ * An agent proposes a rule for its own organization, and says why.
  *
  * The proposal waits for a person. Only a person accepts it, and only then do the agents obey it.
  */
@@ -96,7 +98,7 @@ const proposeRoute = createRoute({
   tags: ["Agent (rules)"],
   summary: "propose_rule: an agent proposes a rule; it waits for a person to accept it",
   request: body(RuleProposal),
-  responses: { 201: json("The proposal", Rule), 400: errorResponse("Validation failed"), 401: errorResponse("No agent key"), 404: errorResponse("The business function is not this organization's") },
+  responses: { 201: json("The proposal", Rule), 400: errorResponse("Validation failed, or the proposal has no reason"), 401: errorResponse("No agent key"), 404: errorResponse("The business function is not this organization's") },
 });
 
 export function ruleRoutes(deps: RuleRouteDeps) {
@@ -123,12 +125,12 @@ export function ruleRoutes(deps: RuleRouteDeps) {
   app.openapi(dropRoute, async (c) => {
     const actor = await person(c);
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.rules.drop(companyId, id, actor), 200);
+    return c.json(await deps.rules.drop(companyId, id, actor, c.req.valid("json")?.reason), 200);
   });
   app.openapi(acceptRoute, async (c) => {
     const actor = await person(c);
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.rules.accept(companyId, id, actor), 200);
+    return c.json(await deps.rules.accept(companyId, id, actor, c.req.valid("json")?.reason), 200);
   });
   app.openapi(proposeRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

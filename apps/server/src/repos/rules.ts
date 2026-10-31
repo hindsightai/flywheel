@@ -11,6 +11,7 @@ export function toRule(row: RuleRow): Rule {
     companyId: row.companyId,
     businessFunctionId: row.businessFunctionId,
     text: row.text,
+    reason: row.reason,
     act: row.act,
     setting: row.setting,
     source: row.source,

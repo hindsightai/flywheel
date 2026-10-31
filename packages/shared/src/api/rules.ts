@@ -21,6 +21,8 @@ export type RuleStatus = z.infer<typeof RuleStatus>;
 
 /** The sentence. One sentence, so 500 characters is a wide limit. */
 const RuleText = z.string().trim().min(1).max(500);
+/** Why a row was written. A blank reason is no reason, so the server stores null. */
+const RuleReasonText = z.string().trim().max(1000);
 
 export const Rule = z
   .object({
@@ -29,6 +31,8 @@ export const Rule = z
     /** The function the rule applies to. Null means every team in the organization. */
     businessFunctionId: Id.nullable(),
     text: z.string(),
+    /** Why this row was written: why an agent proposed it, or why a person changed or dropped it. */
+    reason: z.string().nullable(),
     /** The act the server holds for this rule. Null means the rule is in the prompt only. */
     act: ActKind.nullable(),
     setting: RuleSetting.nullable(),
@@ -59,6 +63,7 @@ export const RuleCreate = z
   .object({
     businessFunctionId: Id.nullable().optional(),
     text: RuleText,
+    reason: RuleReasonText.nullable().optional(),
     act: ActKind.nullable().optional(),
     setting: RuleSetting.nullable().optional(),
   })
@@ -69,12 +74,22 @@ export type RuleCreate = z.infer<typeof RuleCreate>;
 export const RuleChange = z
   .object({
     text: RuleText.optional(),
+    /** Why the person changed the rule. It belongs to the new row only. */
+    reason: RuleReasonText.nullable().optional(),
     act: ActKind.nullable().optional(),
     setting: RuleSetting.nullable().optional(),
   })
   .meta({ id: "RuleChange" });
 export type RuleChange = z.infer<typeof RuleChange>;
 
-/** An agent proposes a rule. The body is the body a person writes. Only the person makes it active. */
+/**
+ * An agent proposes a rule. Only the person makes it active.
+ *
+ * The reason is required. The server checks it, so a missing or blank reason gets one plain sentence back.
+ */
 export const RuleProposal = RuleCreate.meta({ id: "RuleProposal" });
+
+/** A person drops or accepts a rule, and may say why. */
+export const RuleReason = z.object({ reason: RuleReasonText.nullable().optional() }).meta({ id: "RuleReason" });
+export type RuleReason = z.infer<typeof RuleReason>;
 export type RuleProposal = z.infer<typeof RuleProposal>;
