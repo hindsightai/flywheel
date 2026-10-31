@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, cases as casesTable } from "@hindsight-os/db";
 import type { Case } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -177,6 +177,45 @@ describe("one open version per identity", () => {
     expect(zep.status).toBe(201);
     const open = await ctx.db.select().from(casesTable).where(eq(casesTable.deliverableTypeId, typeId));
     expect(open).toHaveLength(2);
+  });
+
+  /** Two runs file the same competitor at the same moment. One card comes out. */
+  it("keeps one open card when five of the same competitor are filed at once", async () => {
+    const { functionId, typeId } = await theCards();
+    const body = (n: number) => ({ title: "Mem0 battlecard", description: `Version ${n}.`, businessFunctionId: functionId, deliverableTypeId: typeId, fields: { competitor: "Mem0" } });
+    const codes = (await Promise.all([1, 2, 3, 4, 5].map((n) => ctx.request("POST", `${base()}/cases`, body(n))))).map((res) => res.status).sort();
+    expect(codes).toEqual([200, 200, 200, 200, 201]);
+    const open = await ctx.db.select().from(casesTable).where(eq(casesTable.deliverableTypeId, typeId));
+    expect(open).toHaveLength(1);
+  });
+
+  /** The note on a new version names the run, like the created event, so the card counts as filed from that run. */
+  it("writes the run on the note of a new version", async () => {
+    const { functionId, typeId } = await theCards();
+    const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const task = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id } })) as { id: string };
+    const run = await startRun(ctx, companyId, writer.id, task.id);
+    const body = { title: "Mem0 battlecard", businessFunctionId: functionId, deliverableTypeId: typeId, fields: { competitor: "Mem0" } };
+    const first = await json<Case>("POST", "/cases", body);
+    expect((await ctx.request("POST", `${base()}/cases`, body, boundAgent(writer.apiKey.token, run.id))).status).toBe(200);
+    const notes = (await ctx.services.pipelines.events(companyId, first.id)).filter((event) => event.kind === "note");
+    expect(notes.at(-1)?.data).toMatchObject({ runId: run.id });
+  });
+
+  /** The person is reading the card. A new version under their eyes would change what they approve. */
+  it("refuses a new version while the card waits for the person's approval", async () => {
+    const { functionId, typeId } = await theCards();
+    const body = { title: "Mem0 battlecard", businessFunctionId: functionId, deliverableTypeId: typeId, fields: { competitor: "Mem0" } };
+    const first = await json<Case>("POST", "/cases", body);
+    await ctx.services.approvals.create(
+      companyId,
+      { title: `Publish: ${first.identifier}`, rationale: "", payload: {}, subject: { kind: "task_action", action: "Publish", taskIdentifier: first.identifier, taskTitle: first.title, taskId: null }, taskIds: [], effect: { kind: "publish_deliverable", caseId: first.id } },
+      { kind: "user", id: ctx.operator.id },
+    );
+    const again = await ctx.request("POST", `${base()}/cases`, { ...body, description: "A change." });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.message).toBe(`${first.identifier} waits for the person's approval. File a change after they decide.`);
+    expect((await row(first.id)).description).toBe("");
   });
 
   /** A published card is history. The next version of it is a new card. */

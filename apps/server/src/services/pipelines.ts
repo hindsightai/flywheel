@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import {
   agents,
+  approvals,
   caseBlockers,
   caseEvents,
   caseLabels,
@@ -685,12 +686,15 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     deliverableTypeId: string | null,
     declared: DeliverableField[],
     values: Record<string, unknown>,
-  ): Promise<{ id: string; fields: unknown; identity: string } | null> {
+  ): Promise<{ id: string; identifier: string; fields: unknown; identity: string } | null> {
     const identity = declared.find((field) => field.identity)?.name;
     const value = identity ? values[identity] : undefined;
     if (!deliverableTypeId || !identity || typeof value !== "string" || value.trim() === "") return null;
+    // Two runs that file the same competitor at once both find nothing and both insert. The lock makes the second
+    // wait until the first commits, so the second finds the first. It ends with the transaction.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${companyId}:${deliverableTypeId}:${value.trim().toLowerCase()}`}))`);
     const [row] = await tx
-      .select({ id: cases.id, fields: cases.fields })
+      .select({ id: cases.id, identifier: cases.identifier, fields: cases.fields })
       .from(cases)
       .where(
         and(
@@ -733,10 +737,18 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId, tx);
     const open = await openOfSameIdentity(tx, companyId, deliverableTypeId, declared, kept);
     if (open) {
+      // The person is deciding on this version. A new one now would change what they approve.
+      const [held] = await tx
+        .select({ id: approvals.id })
+        .from(approvals)
+        .where(and(eq(approvals.companyId, companyId), eq(approvals.status, "pending"), sql`${approvals.effect}->>'kind' = 'publish_deliverable'`, sql`${approvals.effect}->>'caseId' = ${open.id}`))
+        .limit(1);
+      if (held) throw new ConflictError(`${open.identifier} waits for the person's approval. File a change after they decide.`, { code: "waits_for_approval", caseId: open.id, approvalId: held.id });
       // The open one takes the new version. Its identity value stays as it was first written.
       const fields = { ...(open.fields as Record<string, unknown>), ...kept, [open.identity]: (open.fields as Record<string, unknown>)[open.identity] };
       await tx.update(cases).set({ description: input.description, fields, updatedAt: now() }).where(eq(cases.id, open.id));
-      await record(tx, companyId, open.id, "note", { body: `Filed again for the same ${open.identity}. This is the new version.` }, actor);
+      // The run, as the created event carries it, so the card counts as filed from this run too.
+      await record(tx, companyId, open.id, "note", { body: `Filed again for the same ${open.identity}. This is the new version.`, ...(actor?.runId ? { runId: actor.runId } : {}) }, actor);
       return { id: open.id, firstStage: undefined, reused: true };
     }
     const id = newId();
