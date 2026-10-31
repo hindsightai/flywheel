@@ -3515,6 +3515,8 @@
     "noFunctions": "No business function yet",
     "noFunctionsHint": "Pick a solution, and it writes the acts it waits on you for.",
     "noStops": "{name} waits on you for nothing.",
+    "approverNamed": "{person} approves",
+    "approverYou": "You approve",
     "record": "Approved with no change: {clean} in a row. Changes asked: {changes}.",
     "loosensTo": "Loosens to {settings}.",
     "neverLoosens": "Never loosens.",
@@ -3528,7 +3530,7 @@
     "offerDeclined": "{act} still waits on {setting}.",
     "lowerOneIn": "one in {count}",
     "word": {
-      "every_one": "Every one",
+      "every_one": "You approve each one",
       "a_sample": "A sample",
       "never": "Never"
     },

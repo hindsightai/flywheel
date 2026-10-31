@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { STOP_SETTINGS, type BusinessFunction, type Stop, type StopSetting } from "@hindsight-os/shared";
 import { Card, CardContent, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useStops, useSetStopSetting } from "@/lib/api/stops";
+import { useMe } from "@/lib/api/me";
 import { useBusinessFunctions } from "@/lib/api/teams";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -74,6 +75,10 @@ function FunctionStops({ fn }: { fn: BusinessFunction }) {
   const t = useTranslations("stops");
   const stops = useStops(company.id, fn.id);
   const move = useSetStopSetting(company.id, fn.id);
+  const me = useMe();
+  const person = me.data?.user?.displayName;
+  /** The setting inside a sentence: lowercase, and a sample as the number a person set. */
+  const words = (stop: Stop, setting: StopSetting) => (setting === "a_sample" ? t("lowerOneIn", { count: stop.sampleOneIn }) : t(`lowerWord.${setting}`));
 
   if (stops.isPending) return <TableSkeleton rows={2} />;
   if (stops.error) return <ErrorState error={stops.error} onRetry={() => void stops.refetch()} />;
@@ -81,6 +86,8 @@ function FunctionStops({ fn }: { fn: BusinessFunction }) {
   return (
     <section className="flex flex-col gap-3" data-testid={`stops-${fn.slug}`}>
       <SectionLabel count={stops.data.items.length}>{fn.name}</SectionLabel>
+      {/* One person approves every function today, so each section names that person. */}
+      <p className="-mt-2 text-[12px] text-muted-foreground">{person ? t("approverNamed", { person }) : t("approverYou")}</p>
       {stops.data.items.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">{t("noStops", { name: fn.name })}</p>
       ) : (
@@ -93,7 +100,7 @@ function FunctionStops({ fn }: { fn: BusinessFunction }) {
                     <span className="truncate text-[13px] font-medium text-foreground">{stop.act}</span>
                     <span className="text-[12px] text-muted-foreground">{t("record", { clean: stop.cleanInARow, changes: stop.changesAsked })}</span>
                     <span className="text-[12px] text-muted-foreground">
-                      {stop.canLoosenTo.length === 0 ? t("neverLoosens") : t("loosensTo", { settings: stop.canLoosenTo.map((setting) => t(`word.${setting}`)).join(", ") })}
+                      {stop.canLoosenTo.length === 0 ? t("neverLoosens") : t("loosensTo", { settings: stop.canLoosenTo.map((setting) => words(stop, setting)).join(", ") })}
                     </span>
                   </span>
                   <Select
@@ -102,11 +109,11 @@ function FunctionStops({ fn }: { fn: BusinessFunction }) {
                     onValueChange={(next) =>
                       move.mutate(
                         { actKey: stop.actKey, setting: next as StopSetting },
-                        { onSuccess: (moved) => toast.success(t("moved", { act: stop.act, setting: t(`word.${moved.setting}`) })) },
+                        { onSuccess: (moved) => toast.success(t("moved", { act: stop.act, setting: words(moved, moved.setting) })) },
                       )
                     }
                   >
-                    <SelectTrigger className="w-[150px]" aria-label={t("settingFor", { act: stop.act })}>
+                    <SelectTrigger className="w-auto min-w-[150px]" aria-label={t("settingFor", { act: stop.act })}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

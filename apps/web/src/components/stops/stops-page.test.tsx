@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Stop } from "@hindsight-os/shared";
 import { businessFunction, functionIds, stop as storedStop } from "@/components/teams/test-fixtures";
-import { api, company, ids } from "@/test/fixtures";
+import { api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { StopsPage } from "./stops-page";
@@ -16,10 +16,19 @@ const stop = (overrides: Partial<Stop> = {}): Stop => storedStop({ cleanInARow: 
 const routes = (items: Stop[], extra: MockRoute[] = []): MockRoute[] => [
   { path: api(`/companies/${ids.company}/business-functions`), body: { items: [businessFunction()] } },
   { path: stopsPath, body: { items } },
+  { path: api("/me"), body: me() },
   ...extra,
 ];
 
 describe("StopsPage", () => {
+  /** P17: the page names who approves, for each function. */
+  it("names the person who approves each function", async () => {
+    mockFetch(routes([stop()]));
+    renderWithProviders(<StopsPage />, { company: company() });
+    const section = await screen.findByTestId("stops-generated-genius-ai");
+    expect(await within(section).findByText("Local Operator approves")).toBeInTheDocument();
+  });
+
   it("lists one row per stop with the act, the record and where it may move", async () => {
     mockFetch(routes([stop(), stop({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f02", actKey: "change-the-strategy", act: "Change the strategy", canLoosenTo: [], cleanInARow: 0, changesAsked: 0 })]));
     renderWithProviders(<StopsPage />, { company: company() });
@@ -27,10 +36,10 @@ describe("StopsPage", () => {
     const section = await screen.findByTestId("stops-generated-genius-ai");
     expect(within(section).getByText("Publish to YouTube")).toBeInTheDocument();
     expect(within(section).getByText("Approved with no change: 23 in a row. Changes asked: 1.")).toBeInTheDocument();
-    expect(within(section).getByText("Loosens to A sample, Never.")).toBeInTheDocument();
+    expect(within(section).getByText("Loosens to one in 5, never.")).toBeInTheDocument();
     expect(within(section).getByText("Change the strategy")).toBeInTheDocument();
     expect(within(section).getByText("Never loosens.")).toBeInTheDocument();
-    expect(within(section).getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("Every one");
+    expect(within(section).getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("You approve each one");
   });
 
   /** The control offers a tightening always, and a loosening only where the solution declared one. */
@@ -39,11 +48,11 @@ describe("StopsPage", () => {
     renderWithProviders(<StopsPage />, { company: company() });
 
     await userEvent.click(await screen.findByRole("combobox", { name: "How often Publish to YouTube waits" }));
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Every one", "One in 5", "Never"]);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["You approve each one", "One in 5", "Never"]);
     await userEvent.keyboard("{Escape}");
 
     await userEvent.click(screen.getByRole("combobox", { name: "How often Change the strategy waits" }));
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Every one"]);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["You approve each one"]);
   });
 
   /** A stop set to never still goes back, because tightening is always allowed. */
@@ -51,7 +60,7 @@ describe("StopsPage", () => {
     mockFetch(routes([stop({ actKey: "reply-to-a-comment", act: "Reply to a comment", setting: "never", canLoosenTo: [] })]));
     renderWithProviders(<StopsPage />, { company: company() });
     await userEvent.click(await screen.findByRole("combobox", { name: "How often Reply to a comment waits" }));
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Every one", "One in 5", "Never"]);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["You approve each one", "One in 5", "Never"]);
   });
 
   it("moves the setting and says so", async () => {
@@ -60,7 +69,7 @@ describe("StopsPage", () => {
 
     await userEvent.click(await screen.findByRole("combobox", { name: "How often Publish to YouTube waits" }));
     await userEvent.click(await screen.findByRole("option", { name: "One in 5" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Publish to YouTube now waits on A sample."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Publish to YouTube now waits on one in 5."));
     expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ setting: "a_sample" });
   });
 
@@ -78,10 +87,10 @@ describe("StopsPage", () => {
 
     const control = await screen.findByRole("combobox", { name: "How often Publish to YouTube waits" });
     await userEvent.click(control);
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Every one", "One in 5"]);
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["You approve each one", "One in 5"]);
     await userEvent.click(await screen.findByRole("option", { name: "One in 5" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Publish to YouTube loosens to a sample, and nothing else", undefined));
-    expect(screen.getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("Every one");
+    expect(screen.getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("You approve each one");
   });
 
   /**
@@ -95,7 +104,7 @@ describe("StopsPage", () => {
     renderWithProviders(<StopsPage />, { company: company() });
     const offer = await screen.findByTestId("stop-offer-publish");
     expect(within(offer).getByText("You approved 23 in a row with no change. Move Publish to YouTube to one in 5?")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("Every one");
+    expect(screen.getByRole("combobox", { name: "How often Publish to YouTube waits" })).toHaveTextContent("You approve each one");
   });
 
   it("makes no offer while the server offers nothing", async () => {
