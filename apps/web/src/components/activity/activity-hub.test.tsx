@@ -73,8 +73,8 @@ describe("the agent actions tab", () => {
   it("shows who did what, and marks a refusal as one", async () => {
     mockFetch(routes([action(), action({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f52", result: "missing_claim", status: 403 })]));
     renderWithProviders(<AgentActionsTab />, { company: company() });
-    expect(await screen.findByText("missing_claim")).toBeInTheDocument();
-    expect(screen.getAllByText("Wren Ito")).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByTestId("agent-action-sentence").map((row) => row.textContent)).toEqual(["Wren Ito created a task", "Wren Ito tried to create a task. Refused: the agent does not have the permission for this."]));
+    expect(screen.getByText("Refused", { selector: "span:not(button span)" })).toBeInTheDocument();
   });
 
   /** Task 3.2: the log holds every team's agents, so an agent's team follows its role. */
@@ -85,7 +85,7 @@ describe("the agent actions tab", () => {
       { path: `${base}/teams`, body: { items: [team({ id: teamIds.video, name: "Battlecards", agentIds: [ids.writer] }), team({ id: teamIds.marketing, name: "Run social media", slug: "run-social-media-team", agentIds: [] })] } },
     ]);
     renderWithProviders(<AgentActionsTab />, { company: company() });
-    expect(await screen.findByText("Writer · Battlecards")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("agent-action-sentence")).toHaveTextContent("Writer · Battlecards created a task"));
   });
 
   /**

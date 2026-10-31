@@ -1,0 +1,68 @@
+/**
+ * An agent's write, as a person reads it in the audit.
+ *
+ * The audit stores the route shape (`POST /agents/me/tasks/{id}/reassign`). The screen shows a sentence. This file
+ * maps each shape to the key of that sentence in the web's messages. The test in `packages/agent-mcp` asserts that
+ * every write tool in the catalog reaches a shape this map knows.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A work item named by its identifier, `CASE-7`. The server's `routes/params.ts` uses the same pattern. */
+const CASE_IDENTIFIER = /^[A-Z0-9]+(?:-[A-Z0-9]+)*-[1-9][0-9]*$/;
+
+/**
+ * The route, not the instance: `/agents/me/tasks/019a…/block` becomes `/agents/me/tasks/{id}/block`.
+ * The ids are already in the audit row's `taskId` and `runId` where they matter.
+ */
+export function shapeOf(path: string): string {
+  return path
+    .replace(/^\/api\/v1/, "")
+    .split("/")
+    .map((segment, i, all) => (UUID.test(segment) || (all[i - 1] === "cases" && CASE_IDENTIFIER.test(segment)) ? "{id}" : segment))
+    .join("/");
+}
+
+export const AGENT_ACTION_SENTENCES = Object.freeze({
+  "POST /agents/me/tasks": "createTask",
+  "PATCH /companies/{id}/tasks/{id}": "updateTask",
+  "POST /agents/me/tasks/{id}/checkout": "checkoutTask",
+  "POST /agents/me/tasks/{id}/release": "releaseTask",
+  "POST /companies/{id}/tasks/{id}/comments": "addComment",
+  "POST /agents/me/documents": "writeDocument",
+  "POST /agents/me/artifacts": "handOver",
+  "POST /agents/me/tasks/{id}/interactions": "askPerson",
+  "POST /agents/me/tasks/{id}/request-review": "requestReview",
+  "POST /agents/me/tasks/{id}/block": "blockTask",
+  "PUT /agents/me/tasks/{id}/dependencies": "setDependencies",
+  "POST /agents/me/tasks/{id}/schedule-wake": "scheduleWake",
+  "POST /agents/me/tasks/{id}/reassign": "reassignTask",
+  "POST /agents/me/hires": "hireAgent",
+  "POST /agents/me/approvals": "requestApproval",
+  "POST /agents/me/decisions": "raiseDecision",
+  "POST /agents/me/secret-proposals": "requestCredential",
+  "POST /agents/me/access-requests": "requestAccess",
+  "POST /agents/me/projects": "createProject",
+  "POST /agents/me/supervision/wake": "wakeAgent",
+  "POST /agents/me/supervision/agents/{id}/pause": "pauseAgent",
+  "POST /agents/me/supervision/agents/{id}/resume": "resumeAgent",
+  "POST /agents/me/supervision/agents/{id}/clear-error": "clearAgentError",
+  "POST /agents/me/supervision/agents/{id}/budget": "setAgentBudget",
+  "POST /agents/me/supervision/runs/{id}/cancel": "cancelRun",
+  "POST /agents/me/supervision/runs/{id}/retry": "retryRun",
+  "POST /agents/me/supervision/tasks/{id}/force-release": "forceRelease",
+  "POST /agents/me/supervision/budget-incidents/{id}/raise": "raiseBudget",
+  "POST /agents/me/supervision/findings": "recordFinding",
+  "POST /companies/{id}/cases": "fileCase",
+  "POST /companies/{id}/cases/{id}/claim": "claimCase",
+  "POST /companies/{id}/cases/{id}/transition": "moveCase",
+  "POST /companies/{id}/cases/{id}/blockers": "blockCase",
+  "POST /companies/{id}/cases/{id}/resolve": "resolveCase",
+  "POST /companies/{id}/facts": "recordFact",
+} as const satisfies Record<string, string>);
+
+export type AgentActionSentenceKey = (typeof AGENT_ACTION_SENTENCES)[keyof typeof AGENT_ACTION_SENTENCES];
+
+/** The sentence key for a stored action (`METHOD /shape`), or null for a shape the map does not know. */
+export function agentActionSentenceKey(action: string): AgentActionSentenceKey | null {
+  return (AGENT_ACTION_SENTENCES as Record<string, AgentActionSentenceKey>)[action] ?? null;
+}

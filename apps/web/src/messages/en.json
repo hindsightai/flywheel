@@ -2512,7 +2512,169 @@
     "empty": "No agent actions yet",
     "emptyHint": "Actions appear here as agents take them.",
     "more": "Load more",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "sentence": {
+      "createTask": {
+        "done": "{agent} created a task",
+        "tried": "{agent} tried to create a task"
+      },
+      "updateTask": {
+        "done": "{agent} updated {task}",
+        "tried": "{agent} tried to update {task}"
+      },
+      "checkoutTask": {
+        "done": "{agent} checked out {task}",
+        "tried": "{agent} tried to check out {task}"
+      },
+      "releaseTask": {
+        "done": "{agent} released {task}",
+        "tried": "{agent} tried to release {task}"
+      },
+      "addComment": {
+        "done": "{agent} commented on {task}",
+        "tried": "{agent} tried to comment on {task}"
+      },
+      "writeDocument": {
+        "done": "{agent} wrote a document",
+        "tried": "{agent} tried to write a document"
+      },
+      "handOver": {
+        "done": "{agent} handed over a deliverable",
+        "tried": "{agent} tried to hand over a deliverable"
+      },
+      "askPerson": {
+        "done": "{agent} asked a person about {task}",
+        "tried": "{agent} tried to ask a person about {task}"
+      },
+      "requestReview": {
+        "done": "{agent} asked for a review of {task}",
+        "tried": "{agent} tried to ask for a review of {task}"
+      },
+      "blockTask": {
+        "done": "{agent} blocked {task}",
+        "tried": "{agent} tried to block {task}"
+      },
+      "setDependencies": {
+        "done": "{agent} set what {task} waits for",
+        "tried": "{agent} tried to set what {task} waits for"
+      },
+      "scheduleWake": {
+        "done": "{agent} set a time to come back to {task}",
+        "tried": "{agent} tried to set a time to come back to {task}"
+      },
+      "reassignTask": {
+        "done": "{agent} reassigned {task}",
+        "tried": "{agent} tried to reassign {task}"
+      },
+      "hireAgent": {
+        "done": "{agent} asked to hire an agent",
+        "tried": "{agent} tried to ask to hire an agent"
+      },
+      "requestApproval": {
+        "done": "{agent} asked for your approval",
+        "tried": "{agent} tried to ask for your approval"
+      },
+      "raiseDecision": {
+        "done": "{agent} raised a decision",
+        "tried": "{agent} tried to raise a decision"
+      },
+      "requestCredential": {
+        "done": "{agent} asked for a credential",
+        "tried": "{agent} tried to ask for a credential"
+      },
+      "requestAccess": {
+        "done": "{agent} asked for access to an account",
+        "tried": "{agent} tried to ask for access to an account"
+      },
+      "createProject": {
+        "done": "{agent} created a project",
+        "tried": "{agent} tried to create a project"
+      },
+      "wakeAgent": {
+        "done": "{agent} woke an agent",
+        "tried": "{agent} tried to wake an agent"
+      },
+      "pauseAgent": {
+        "done": "{agent} paused an agent",
+        "tried": "{agent} tried to pause an agent"
+      },
+      "resumeAgent": {
+        "done": "{agent} resumed an agent",
+        "tried": "{agent} tried to resume an agent"
+      },
+      "clearAgentError": {
+        "done": "{agent} cleared an agent's error",
+        "tried": "{agent} tried to clear an agent's error"
+      },
+      "setAgentBudget": {
+        "done": "{agent} set an agent's budget",
+        "tried": "{agent} tried to set an agent's budget"
+      },
+      "cancelRun": {
+        "done": "{agent} cancelled a run",
+        "tried": "{agent} tried to cancel a run"
+      },
+      "retryRun": {
+        "done": "{agent} started a failed run again",
+        "tried": "{agent} tried to start a failed run again"
+      },
+      "forceRelease": {
+        "done": "{agent} released a task that another agent held",
+        "tried": "{agent} tried to release a task that another agent held"
+      },
+      "raiseBudget": {
+        "done": "{agent} raised a budget",
+        "tried": "{agent} tried to raise a budget"
+      },
+      "recordFinding": {
+        "done": "{agent} recorded a finding",
+        "tried": "{agent} tried to record a finding"
+      },
+      "fileCase": {
+        "done": "{agent} filed a work item",
+        "tried": "{agent} tried to file a work item"
+      },
+      "claimCase": {
+        "done": "{agent} claimed a work item",
+        "tried": "{agent} tried to claim a work item"
+      },
+      "moveCase": {
+        "done": "{agent} moved a work item to the next stage",
+        "tried": "{agent} tried to move a work item to the next stage"
+      },
+      "blockCase": {
+        "done": "{agent} blocked a work item",
+        "tried": "{agent} tried to block a work item"
+      },
+      "resolveCase": {
+        "done": "{agent} resolved a work item",
+        "tried": "{agent} tried to resolve a work item"
+      },
+      "recordFact": {
+        "done": "{agent} recorded a number",
+        "tried": "{agent} tried to record a number"
+      }
+    },
+    "refusal": ". Refused: {reason}.",
+    "refusedFor": {
+      "validation_failed": "the request was not valid",
+      "bad_argument": "the request was not valid",
+      "not_found": "the thing it named does not exist",
+      "conflict": "the request clashed with the current state",
+      "forbidden": "the agent may not do this",
+      "missing_claim": "the agent does not have the permission for this",
+      "outside_boundary": "the target is outside what the agent may touch",
+      "operator_only": "only a person may do this",
+      "run_not_active": "the run had already stopped",
+      "assignment_blocked": "the agent may not assign tasks",
+      "not_project_lead": "only the project's lead may do this",
+      "unauthorized": "the agent's key was not accepted",
+      "internal": "the server failed"
+    },
+    "refusedStatus": "the server answered {status}",
+    "aTask": "a task",
+    "refused": "Refused",
+    "allowed": "Allowed"
   },
   "chats": {
     "title": "Chats",

@@ -1,5 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { AGENT_ACTION_SENTENCES } from "@hindsight-os/shared";
+import messages from "@/messages/en.json";
 import { activityHub, api, cmo, company, costBreakdown, costSummary, ids, me, run, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -79,5 +81,48 @@ describe("AuditHub", () => {
     expect(await screen.findByText("Spent this month")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1); // the hub's header only
     expect(screen.getByRole("link", { name: "Costs" })).toHaveAttribute("aria-current", "page");
+  });
+
+  describe("the agent actions tab", () => {
+    const action = (overrides: Record<string, unknown> = {}) => ({
+      id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f51",
+      agentId: ids.writer,
+      agentName: "Producer",
+      action: "POST /agents/me/tasks/{id}/reassign",
+      status: 200,
+      result: "allowed",
+      runId: ids.run1,
+      taskId: ids.task1,
+      taskIdentifier: "MYORGA-79",
+      createdAt: "2026-10-22T00:00:00.000Z",
+      ...overrides,
+    });
+    const show = (items: ReturnType<typeof action>[]) => {
+      globalThis.__hosTestSearch = "tab=actions";
+      mockFetch([{ path: new RegExp("/audit/agent-actions"), body: { items, nextCursor: null } }, { path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } }, ...routes()]);
+      renderWithProviders(<AuditHub />, { company: company() });
+    };
+
+    it("reads a reassign as Producer reassigned MYORGA-79", async () => {
+      show([action()]);
+      await waitFor(() => expect(screen.getByTestId("agent-action-sentence")).toHaveTextContent(/^Producer reassigned MYORGA-79$/));
+      expect(screen.getByRole("link", { name: "MYORGA-79" })).toHaveAttribute("href", "/c/acme/tasks/MYORGA-79");
+    });
+
+    it("reads a refusal as what the agent tried and why it was refused", async () => {
+      show([action({ action: "POST /agents/me/tasks/{id}/block", status: 400, result: "validation_failed" })]);
+      await waitFor(() => expect(screen.getByTestId("agent-action-sentence")).toHaveTextContent(/^Producer tried to block MYORGA-79\. Refused: the request was not valid\.$/));
+    });
+
+    it("shows a shape it has no sentence for in small type", async () => {
+      show([action({ action: "POST /agents/me/tools/slack_post/call" })]);
+      expect(await screen.findByText("POST /agents/me/tools/slack_post/call")).toHaveClass("font-mono");
+    });
+
+    it("has both sentences in the messages for every shape the map knows", () => {
+      const sentences = (messages as unknown as { audit: { sentence: Record<string, { done?: string; tried?: string }> } }).audit.sentence;
+      const missing = Object.values(AGENT_ACTION_SENTENCES).filter((key) => !sentences[key]?.done?.includes("{agent}") || !sentences[key]?.tried?.includes("{agent}"));
+      expect(missing).toEqual([]);
+    });
   });
 });

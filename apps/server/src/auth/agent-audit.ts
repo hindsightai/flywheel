@@ -3,7 +3,7 @@ import { agentActionAudit, newId, type Database } from "@hindsight-os/db";
 import type { AppEnv } from "../env";
 import type { Logger } from "../log";
 import type { PrincipalResolver } from "./current-actor";
-import { CASE_IDENTIFIER } from "../routes/params";
+import { shapeOf } from "@hindsight-os/shared";
 
 /**
  * Records what every agent did, from one place.
@@ -54,23 +54,8 @@ export function agentActionAuditor(db: Database, principal: PrincipalResolver, l
   };
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * The route, not the instance: `/agents/me/tasks/019a…/block` becomes `/agents/me/tasks/{id}/block`.
- *
- * Stored as a shape so the table can be grouped and counted. The ids are already in `taskId` and `runId`
- * where they matter, and an action string carrying one would make every row unique and the column useless
- * for the question an auditor actually asks: what has this agent been doing?
- */
-export function shapeOf(path: string): string {
-  return path
-    .replace(/^\/api\/v1/, "")
-    .split("/")
-    // A work item named by its identifier (`cases/CASE-7`) is an instance as well.
-    .map((segment, i, all) => (UUID.test(segment) || (all[i - 1] === "cases" && CASE_IDENTIFIER.test(segment)) ? "{id}" : segment))
-    .join("/");
-}
+/** The shape lives in `@hindsight-os/shared`, so the web reads the same shape as a sentence. */
+export { shapeOf };
 
 /**
  * The error code the refusal carried, so a reader sees `missing_claim` rather than `403`.

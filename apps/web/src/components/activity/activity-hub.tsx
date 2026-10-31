@@ -8,6 +8,7 @@ import { AGENT_ACTION_RESULTS, type AgentActionResultFilter } from "@hindsight-o
 import { Badge, Button, Card, CardContent, Input } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { agentActionsCsvHref, useAgentActions, useTimeline, useWriteNote } from "@/lib/api/audit";
+import { AgentActionSentence } from "@/components/audit/agent-action-sentence";
 import { useCompany } from "@/components/company-context";
 import { useAgentLabel } from "@/components/actor-chip";
 import { EmptyState } from "@/components/empty-state";
@@ -127,14 +128,8 @@ export function AgentActionsTab() {
             {items.map((action) => (
               <div key={action.id} className="flex items-center gap-3 px-[21px] py-2.5">
                 <span className="w-[112px] shrink-0 font-mono text-[12px] tabular-nums text-muted-foreground">{new Date(action.createdAt).toLocaleString()}</span>
-                <span className="w-[120px] shrink-0 truncate text-[13px] text-foreground">{agentLabel({ id: action.agentId, name: action.agentName })}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">{action.action}</span>
-                {action.taskIdentifier ? (
-                  <Link href={`/c/${company.slug}/tasks/${action.taskIdentifier}`} className="shrink-0 font-mono text-[12px] text-primary hover:underline">
-                    {action.taskIdentifier}
-                  </Link>
-                ) : null}
-                <Badge variant={action.result === "allowed" ? "neutral" : "destructive"}>{action.result}</Badge>
+                <AgentActionSentence action={action} agent={agentLabel({ id: action.agentId, name: action.agentName }) ?? action.agentName} slug={company.slug} />
+                <Badge variant={action.result === "allowed" ? "neutral" : "destructive"}>{action.result === "allowed" ? t("allowed") : t("refused")}</Badge>
               </div>
             ))}
           </CardContent>
