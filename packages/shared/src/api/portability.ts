@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { ProjectScheduleKind } from "./projects";
+import { RoutineOnMissed, RoutineOnOverlap } from "./routines";
 
 /**
  * A company as a bundle: everything that is the company's own definition, and nothing that is a secret, a
@@ -74,6 +75,10 @@ export const BundleRoutine = z
     priority: z.number().int().min(0).max(4),
     enabled: z.boolean(),
     skipWhenOpen: z.boolean(),
+    /** The delivery policy. A bundle written before the policy has none: import reads `skipWhenOpen` and the defaults. */
+    onOverlap: RoutineOnOverlap.optional(),
+    onMissed: RoutineOnMissed.default("skip"),
+    skipWhenQuiet: z.boolean().default(false),
     /** A public trigger travels as its kind and nothing else: the new company mints its own address and secret. */
     triggers: z.array(z.object({ kind: z.string(), schedule: z.record(z.string(), z.unknown()).nullable(), enabled: z.boolean() })),
   })

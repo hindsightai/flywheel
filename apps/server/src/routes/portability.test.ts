@@ -37,7 +37,7 @@ async function richCompany() {
   await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${parent.id}/comments`, { body: "Start with the audience." });
   const skill = await (await ctx.request("POST", `/api/v1/companies/${companyId}/skills`, { files: [{ path: "SKILL.md", body: "---\nname: house-style\ndescription: How we write.\n---\n\n# House style\n\nShort sentences.\n" }] })).json();
   await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skill.id}/agents`, { agentIds: [writer.id] });
-  await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Weekly digest", taskTitle: "Digest for {date}", instructions: "Summarise the week.", agentId: writer.id, projectId: project.id, trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } } });
+  await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Weekly digest", taskTitle: "Digest for {date}", instructions: "Summarise the week.", agentId: writer.id, projectId: project.id, onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true, trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } } });
   await ctx.request("POST", `/api/v1/companies/${companyId}/pipelines`, { key: "intake", name: "Intake", stages: [{ key: "new", name: "New", position: 0 }, { key: "done", name: "Done", position: 1, isTerminal: true }] });
   const pipelines = await (await ctx.request("GET", `/api/v1/companies/${companyId}/pipelines`)).json();
   const pipeline = pipelines.items[0];
@@ -86,7 +86,7 @@ describe("export", () => {
     expect(plan).toMatchObject({ assigneeSlug: "wren", projectKey: "OPS", labels: ["Urgent"], priority: 2 });
     expect(plan.comments).toEqual([expect.objectContaining({ body: "Start with the audience.", authorSlug: null })]);
     expect(bundle.tasks.find((t) => t.title === "Write the announcement")?.parentIdentifier).toBe(plan.identifier);
-    expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", projectKey: "OPS", triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
+    expect(bundle.routines[0]).toMatchObject({ name: "Weekly digest", agentSlug: "wren", projectKey: "OPS", onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true, triggers: [{ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } }] });
     expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done" }] });
     expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind." }]);
     expect(bundle.projects[0]).toMatchObject({ key: "OPS", leadSlug: "ada" });
@@ -188,7 +188,7 @@ describe("import", () => {
     const routines = (await (await ctx.request("GET", `/api/v1/companies/${target}/routines`)).json()).items;
     // By name, not by position: the order a company's routines are read in is not part of the contract.
     const digest = routines.find((r: { name: string }) => r.name === "Weekly digest");
-    expect(digest).toMatchObject({ name: "Weekly digest", enabled: false, agentId: wren.id });
+    expect(digest).toMatchObject({ name: "Weekly digest", enabled: false, agentId: wren.id, onOverlap: "queue_one", onMissed: "catch_up", skipWhenQuiet: true });
     expect(digest.triggers[0]).toMatchObject({ kind: "schedule", schedule: { kind: "interval", everyMinutes: 10080 } });
     const pipelines = (await (await ctx.request("GET", `/api/v1/companies/${target}/pipelines`)).json()).items;
     expect(pipelines[0].transitions).toHaveLength(1);
@@ -224,6 +224,15 @@ describe("import", () => {
     const skills = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/skills`)).json()).items;
     expect(skills.map((s: { slug: string }) => s.slug).sort()).toEqual(["house-style", "house-style-2"]);
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks`)).json()).items).toHaveLength(4);
+  });
+
+  it("gives a routine from a bundle without a delivery policy the defaults", async () => {
+    const old = { ...bundle, routines: bundle.routines.map(({ onOverlap: _o, onMissed: _m, skipWhenQuiet: _q, ...rest }) => ({ ...rest, skipWhenOpen: false })) };
+    const applied = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle: old }, target: { mode: "new_company", name: "Old Bundle", slug: "old-bundle" } });
+    expect(applied.status, await applied.clone().text()).toBe(201);
+    const target = ((await applied.json()) as ImportResult).company.id;
+    const routines = (await (await ctx.request("GET", `/api/v1/companies/${target}/routines`)).json()).items;
+    expect(routines.find((r: { name: string }) => r.name === "Weekly digest")).toMatchObject({ onOverlap: "queue_all", onMissed: "skip", skipWhenQuiet: false });
   });
 
   it("imports from a kept export by id, and refuses a bundle that is not one", async () => {
