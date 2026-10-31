@@ -393,6 +393,11 @@ describe("the case tools (P4.1)", () => {
     expect(description).not.toContain("and stop");
   });
 
+  /** The battlecards run on 2026-10-31: the Writer asked with request_approval, then resolved, and the person approved each card twice. */
+  it("tells the agent to send out a case by resolving it, not by asking for approval", () => {
+    expect(tool("request_approval").description).toContain("Do not use it to send out a case. Resolve the case with resolve_case");
+  });
+
   it("a close with no sentence never leaves the tool", () => {
     const resolve = z.object(tool("resolve_case").input);
     expect(resolve.safeParse({ caseId: "k1", resolution: "" }).success).toBe(false);
