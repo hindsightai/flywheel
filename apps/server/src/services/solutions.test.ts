@@ -721,6 +721,7 @@ describe("the team starts working", () => {
     const detail = await ctx.services.tasks.getByIdentifier(companyId, rows[0]!.identifier);
     expect(detail.createdBy?.kind).toBe("system");
     expect(detail.fromSolution).toEqual({ key: RUN_A_YOUTUBE_CHANNEL.key, name: RUN_A_YOUTUBE_CHANNEL.identity.name });
+    expect(detail.origin).toEqual({ kind: "entry", solution: { key: RUN_A_YOUTUBE_CHANNEL.key, name: RUN_A_YOUTUBE_CHANNEL.identity.name }, via: [] });
   });
 
   it("links each of those tasks to the work item it does", async () => {

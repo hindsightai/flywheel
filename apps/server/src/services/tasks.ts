@@ -14,6 +14,7 @@ import type {
   TaskDetail,
   TaskList,
   TaskListQuery,
+  TaskOrigin,
   TaskPatch,
   TaskRelation,
   ActorKind,
@@ -87,6 +88,9 @@ export interface ChannelPublishSeam {
 }
 
 const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
+
+/** The origin walk follows at most this many runs back. A longer chain answers no origin. */
+const MAX_ORIGIN_STEPS = 5;
 const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 
 interface ActivityEvent {
@@ -352,6 +356,31 @@ export function createTaskService(deps: TaskServiceDeps) {
    * transaction, so the detail is a single snapshot: a concurrent re-parent or relation change
    * cannot show up in one part of the response and not another.
    */
+  /**
+   * Who asked for the task. The walk follows `createdByRunId` to the task that run worked on, and repeats.
+   * It stops at a person, a routine or a catalog entry. It answers null for an agent that worked on no task.
+   */
+  async function originOf(tx: Executor, companyId: string, row: repo.TaskRow, fromSolution: { key: string; name: string } | null): Promise<TaskOrigin | null> {
+    const via: Actor[] = [];
+    let current: repo.TaskRow | null = row;
+    for (let steps = 0; current && steps <= MAX_ORIGIN_STEPS; steps++) {
+      if (current.routineRunId) {
+        const routine = await repo.findRoutineOfRun(tx, companyId, current.routineRunId);
+        return routine ? { kind: "routine", routine, run: current.routineRunId, via } : null;
+      }
+      if (current.createdByKind === "user" && current.createdById) return { kind: "person", by: { kind: "user", id: current.createdById }, via, run: row.createdByRunId };
+      if (current.createdByKind === "system") {
+        const solution = current.id === row.id ? fromSolution : await solutionOfTask(tx, companyId, current.id);
+        return solution ? { kind: "entry", solution, via } : null;
+      }
+      if (current.createdByKind !== "agent" || !current.createdById || !current.createdByRunId) return null;
+      via.unshift({ kind: "agent", id: current.createdById });
+      const taskId = await repo.findTaskOfRun(tx, companyId, current.createdByRunId);
+      current = taskId ? await repo.findTask(tx, companyId, taskId) : null;
+    }
+    return null;
+  }
+
   async function detail(companyId: string, find: (tx: Executor) => Promise<repo.TaskRow | null>, missing: Record<string, unknown>): Promise<TaskDetail> {
     return db.transaction(
       async (tx) => {
@@ -366,6 +395,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         // carry a dependency while its status still reads todo.
         const waitingOnSomething = row.status === "blocked" || row.blockedReasonCode !== null;
         const chain = waitingOnSomething ? await relations.listBlockingChain(tx, companyId, row.id) : [];
+        const fromSolution = row.createdByKind === "system" ? await solutionOfTask(tx, companyId, row.id) : null;
         return {
           ...repo.toTask(row),
           parent: parent ? repo.toTaskSummary(parent) : null,
@@ -381,7 +411,9 @@ export function createTaskService(deps: TaskServiceDeps) {
             blocked: step.blocked,
           })),
           checkout: checkout ? toTaskCheckout(checkout) : null,
-          fromSolution: row.createdByKind === "system" ? await solutionOfTask(tx, companyId, row.id) : null,
+          fromSolution,
+          origin: await originOf(tx, companyId, row, fromSolution),
+          createdByRunId: row.createdByRunId,
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

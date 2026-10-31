@@ -177,6 +177,23 @@ export const BlockingStep = z
   .meta({ id: "BlockingStep" });
 export type BlockingStep = z.infer<typeof BlockingStep>;
 
+/**
+ * Who asked for a task, and through which agents.
+ *
+ * The server walks the creating run back to the task that run worked on, at most five steps. It stops at a person,
+ * a routine or a catalog entry. `via` lists the agents in the order the work passed through them, nearest the
+ * origin first. `run` on a person origin is the run that created this task. `run` on a routine origin is the routine run.
+ */
+const OriginVia = z.array(Actor);
+export const TaskOrigin = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("person"), by: Actor, via: OriginVia, run: Id.nullable() }),
+    z.object({ kind: z.literal("routine"), routine: z.object({ id: Id, name: z.string() }), run: Id, via: OriginVia }),
+    z.object({ kind: z.literal("entry"), solution: z.object({ key: z.string(), name: z.string() }), via: OriginVia }),
+  ])
+  .meta({ id: "TaskOrigin" });
+export type TaskOrigin = z.infer<typeof TaskOrigin>;
+
 export const TaskDetail = z
   .object({
     ...taskShape,
@@ -197,6 +214,10 @@ export const TaskDetail = z
      * Null for every task an agent or a person created.
      */
     fromSolution: z.object({ key: z.string(), name: z.string() }).nullable(),
+    /** Who asked for the task. Null when the walk reaches no person, routine or entry. */
+    origin: TaskOrigin.nullable(),
+    /** The agent run that created the task. Null for a task a person, a routine or an entry wrote. */
+    createdByRunId: Id.nullable(),
   })
   .meta({ id: "TaskDetail" });
 export type TaskDetail = z.infer<typeof TaskDetail>;

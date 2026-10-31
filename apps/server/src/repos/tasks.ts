@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, caseTaskLinks, cases, taskRelations, tasks, type Executor } from "@hindsight-os/db";
+import { agents, caseTaskLinks, cases, routineRuns, routines, runs, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
@@ -73,6 +73,23 @@ export interface TaskFilter {
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
 export async function findTask(db: Executor, companyId: string, id: string): Promise<TaskRow | null> {
   const [row] = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).limit(1);
+  return row ?? null;
+}
+
+/** The task a run worked on, for the origin walk. Null when the run is gone or worked on no task. */
+export async function findTaskOfRun(db: Executor, companyId: string, runId: string): Promise<string | null> {
+  const [row] = await db.select({ taskId: runs.taskId }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.id, runId))).limit(1);
+  return row?.taskId ?? null;
+}
+
+/** The routine that a routine run fired, by id and name. Null when the run is gone. */
+export async function findRoutineOfRun(db: Executor, companyId: string, routineRunId: string): Promise<{ id: string; name: string } | null> {
+  const [row] = await db
+    .select({ id: routines.id, name: routines.name })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(and(eq(routineRuns.companyId, companyId), eq(routineRuns.id, routineRunId)))
+    .limit(1);
   return row ?? null;
 }
 

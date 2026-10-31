@@ -1082,6 +1082,7 @@ describe("OpenAPI document", () => {
       "TaskInteractionList",
       "TaskList",
       "TaskMonitor",
+      "TaskOrigin",
       "TaskPatch",
       "TaskRelation",
       "TaskRelationCreate",

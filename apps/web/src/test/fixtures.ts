@@ -281,7 +281,18 @@ export function taskSummary(t: Task = task()): TaskSummary {
 }
 
 export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
-  return { ...task(), parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null, ...overrides };
+  return {
+    ...task(),
+    parent: null,
+    children: [],
+    relations: [],
+    blockingChain: [],
+    checkout: null,
+    fromSolution: null,
+    origin: { kind: "person", by: { kind: "user", id: ids.operator }, via: [], run: null },
+    createdByRunId: null,
+    ...overrides,
+  };
 }
 
 export function project(overrides: Partial<Project> = {}): Project {

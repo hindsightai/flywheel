@@ -380,3 +380,63 @@ describe("a comment on a task that belongs to a person", () => {
 });
 
 
+
+/**
+ * Recommendation 2: a task says who asked for it and through whom. The server walks the creating run back to the
+ * task that run worked on, and stops at a person, a routine or a catalog entry.
+ */
+describe("the origin of a task", () => {
+  const detailOf = async (id: string) => (await ctx.request("GET", `${base()}/${id}`)).json();
+
+  it("names the operator for a task the operator files", async () => {
+    const task = await createTask(ctx, companyId, { title: "Filed by hand" });
+    expect((await detailOf(task.id)).origin).toEqual({ kind: "person", by: { kind: "user", id: ctx.operator.id }, via: [], run: null });
+  });
+
+  it("names the operator and the agent for a task the agent creates while it works on the operator's task", async () => {
+    const producer = (await hireAgent(ctx, companyId, { role: "general", name: "Producer" })) as { id: string; apiKey: { token: string } };
+    const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: producer.id } });
+    const run = await startRun(ctx, companyId, producer.id, asked.id);
+    const child = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Draft Monday", parentTaskId: asked.id }, boundAgent(producer.apiKey.token, run.id))).json();
+    expect((await detailOf(child.id)).origin).toEqual({ kind: "person", by: { kind: "user", id: ctx.operator.id }, via: [{ kind: "agent", id: producer.id }], run: run.id });
+  });
+
+  it("names every agent in order when one agent delegates to a second", async () => {
+    const producer = (await hireAgent(ctx, companyId, { role: "general", name: "Producer" })) as { id: string; apiKey: { token: string } };
+    const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: producer.id } });
+    const first = await startRun(ctx, companyId, producer.id, asked.id);
+    const middle = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Write Monday", assignee: { kind: "agent", id: writer.id } }, boundAgent(producer.apiKey.token, first.id))).json();
+    const second = await startRun(ctx, companyId, writer.id, middle.id);
+    const last = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the facts" }, boundAgent(writer.apiKey.token, second.id))).json();
+    expect((await detailOf(last.id)).origin).toEqual({
+      kind: "person",
+      by: { kind: "user", id: ctx.operator.id },
+      via: [
+        { kind: "agent", id: producer.id },
+        { kind: "agent", id: writer.id },
+      ],
+      run: second.id,
+    });
+  });
+
+  it("names the routine and its run for a task a routine made, and for a task the agent made from it", async () => {
+    const producer = (await hireAgent(ctx, companyId, { role: "general", name: "Producer" })) as { id: string; apiKey: { token: string } };
+    const routine = await (await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Daily start", taskTitle: "Start the day", agentId: producer.id })).json();
+    const { run: fired } = await (await ctx.request("POST", `/api/v1/companies/${companyId}/routines/${routine.id}/run`)).json();
+    expect((await detailOf(fired.taskId)).origin).toEqual({ kind: "routine", routine: { id: routine.id, name: "Daily start" }, run: fired.id, via: [] });
+
+    const run = await startRun(ctx, companyId, producer.id, fired.taskId);
+    const child = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Read the inbox" }, boundAgent(producer.apiKey.token, run.id))).json();
+    expect((await detailOf(child.id)).origin).toEqual({ kind: "routine", routine: { id: routine.id, name: "Daily start" }, run: fired.id, via: [{ kind: "agent", id: producer.id }] });
+  });
+
+  it("has no origin for a task an agent creates outside any task", async () => {
+    const producer = (await hireAgent(ctx, companyId, { role: "general", name: "Producer" })) as { id: string; apiKey: { token: string } };
+    const run = await startRun(ctx, companyId, producer.id, null);
+    const task = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "On my own" }, boundAgent(producer.apiKey.token, run.id))).json();
+    const detail = await detailOf(task.id);
+    expect(detail.origin).toBeNull();
+    expect(detail.createdByRunId).toBe(run.id);
+  });
+});
