@@ -2,6 +2,11 @@
 
 Date: 2026-10-31. A proposal. It decides nothing until the person says yes to the decisions in section 7.
 
+The goal it serves: Hotsauce is an agentic operating system. Agents run real business functions, and they get
+better on their own as they work. They learn from their own results and from what people tell them. Memory is how
+they learn. So every choice below is judged by one question: does it close the loop from what happened to what the
+agent does next time?
+
 It answers four questions:
 
 1. What belongs in an instruction file (AGENTS.md, or the charter today)?
@@ -16,19 +21,23 @@ Hindsight documentation, and `/Users/christopher/repos/agent-business-starter`.
 
 | Home | Holds | Who writes it | How it changes | How an agent reads it |
 | --- | --- | --- | --- | --- |
-| Instruction file | What a person decided the agent must do. | A person. An agent may propose a change. | Only by a person's act. Every change is a revision. | In full, in the prompt, on every run. |
+| Team rules | What a person decided the team must do. | A person. An agent may propose a change. | Only by a person's act. Every change is a revision. | In full, in the prompt, on every run. |
+| Role file: the job | What the role is for and its steps. | The catalog entry, then a person. | By a person. Every change is a revision. | In full, in the prompt, on every run. |
+| Role file: the playbook | How the agent now does the job, from what it learned. | The agent itself. | By the agent, with no approval. Every change is a revision with its evidence. A person can revert it. | In full, in the prompt, on every run. |
 | Settings rows | Rules the server enforces: stops, commitments, budgets, tool policies. | A person, or the catalog entry at install. | By a person, on a settings screen. | The server applies them. The agent does not need to read them. |
 | Work records (Postgres) | What is happening now: work items, assignments, who must act, numbers. | Agents and people, through the API. | All the time. | Through tools, and the current item in the prompt. |
 | Hindsight | What happened and what the team learned from it. | Code, at fixed events. | It grows. A correction replaces a fact. Nobody edits it. | Pages and mental models in the prompt, and recall for the task in hand. |
 
 Three tests place a piece of data:
 
-- **Must an agent obey it, every time, from today?** Instruction file, or a settings row if the server can enforce it.
+- **Did a person decide that the team must do it?** Team rules, or a settings row if the server can enforce it.
+- **Did the agent decide to work this way because of what it learned?** The playbook.
 - **Is it the state of one piece of work?** Work records.
 - **Is it something that happened, or a lesson from many things that happened?** Hindsight.
 
-One piece of data has one home. A rule must never live only in memory, because a model can summarize it away. A
-lesson must never go into the instruction file without a person's yes.
+One piece of data has one home. A person's rule must never live only in memory, because a model can summarize it
+away. An agent can never change a person's rule. Everything else an agent learns may change its behaviour with no
+approval: through the knowledge pages in every prompt, and through its own playbook (section 6).
 
 ## 2. The instruction file
 
@@ -85,8 +94,20 @@ variables.
 - On a screen, as today at `/c/{slug}/agents/{id}/charter`, but with revisions, a diff and a restore.
 - In words. The person tells an agent "from now on, post each card to Notion". The agent proposes a revision. The
   person accepts it on a card in Waiting on a person. The agent never writes the file without that yes.
-- From memory. A knowledge page shows a lesson. The person clicks "Make this a rule". The lesson becomes a proposed
-  revision of the team file.
+- From memory. A knowledge page or a playbook shows a lesson. The person clicks "Make this a rule". The lesson
+  becomes a revision of the team file. From then on, no agent can drop it.
+
+### 2.5 How an agent changes its own playbook
+
+The playbook is the part of the role file that the agent owns. It holds how the agent does the job today, for
+example "Check the pricing page last, on the day of the card, because pricing lines fail review most often."
+
+- The agent rewrites it at the end of a work item that was sent back or failed review, and when a results page
+  changes (section 6).
+- It needs no approval. Every change is a revision, with the document ids of the evidence.
+- The person sees each change on the agent's page, and can revert it.
+- The playbook is a separate text from the team rules, so an agent's edit cannot touch a team rule. The prompt puts
+  the team rules first and says that they win over the playbook.
 
 ## 3. Work records: work items, tasks and reviews
 
@@ -207,6 +228,12 @@ there is one.
 | A run fails and the supervisor finds the fix | `finding:<finding id>` | `kind:supervisor` | Retained, with no id |
 | A result arrives for a deliverable (views, a win, a loss) | `result:<work item>:<measure>:<date>` | `kind:result` | Not retained |
 | A person corrects memory | `correction:<id>` | `kind:correction` | No path |
+| An agent looks back on a work item it finished | `retro:<work item>:<agent>` | `kind:retro` | No path |
+| An agent changes its playbook | `playbook:<agent>:r<revision>` | `kind:playbook` | No path |
+
+The last two are the agent's own learnings. Every other row is written by code from an event. These two are written
+by the agent, but code asks for them: the server opens a look-back when a work item closes after a send-back, a
+failed review or a missed slot. The look-back says what went wrong, why, and what the agent will do differently.
 
 Never retain: status, greetings, restated instructions, the rules in the instruction file, raw tool output, whole
 prompts, or secrets. Turn on `memory_defense` redaction. These lists go into the retain mission of each catalog
@@ -247,34 +274,85 @@ A person cannot edit a page. A person who sees a wrong line leaves a correction,
 The per-run recall stays, filtered to the task's work item and entity. It brings back what was said on this card
 before. Pages and mental models carry the rest.
 
-## 6. The whole flow, for one battlecard
+## 6. How a team improves on its own
 
-1. The person answers CASE-2. The answer becomes revision 2 of the team file.
+### 6.1 The loop
+
+1. **Work happens.** An agent does a work item.
+2. **The outcome is recorded.** Code retains the verdicts, the send-backs, the reviews and the results (section 5.2).
+3. **The agent looks back.** On a bad outcome, the agent writes a look-back.
+4. **Memory forms the lesson.** Consolidation turns many outcomes and look-backs into observations. The team's
+   pages and the entity models refresh.
+5. **Behaviour changes.** The next run reads the new pages. When a lesson repeats, the agent rewrites its playbook.
+6. **The numbers check the change.** Section 6.3.
+
+Steps 1 to 5 need no person. A person's input enters at steps 2 and 5: a comment or a send-back note is an outcome,
+and a rule is a change of behaviour that no agent can undo.
+
+### 6.2 Two speeds of learning
+
+| | Through pages and models | Through the playbook |
+| --- | --- | --- |
+| What changes | What the agent knows when it starts | What the agent decides to do |
+| Who changes it | Hindsight, from the evidence | The agent |
+| How fast | After the next consolidation | When a lesson repeats |
+| A person sees it | On the team page | On the agent's page, as revisions |
+
+The pages carry facts and patterns. The playbook carries the agent's own choices. A lesson that only sits on a page
+can be read and ignored. A playbook line is the agent's commitment to act on it.
+
+### 6.3 Proof that the team improves
+
+The goal fails silently if nobody measures it. Each function records, as facts in Postgres, per deliverable:
+
+- the round in which the person approved it (first round is best);
+- how many times the person sent it back, and why;
+- how many times the agent reviewer failed it, and why;
+- the cost and the time from start to approval;
+- whether a review reason repeated after it entered a page or a playbook.
+
+The team page shows these over time: "Is this team getting better?". The supervisor watches them. When a playbook
+revision is followed by worse numbers over the next five deliverables, the supervisor records a finding and
+proposes the revert. The stops already use the same evidence: 20 clean approvals in a row offer to loosen the stop.
+
+### 6.4 The whole flow, for one battlecard
+
+1. The person answers CASE-2. The answer becomes revision 2 of the team rules.
 2. The Watcher reads Mem0's pricing page. Code retains `source:<url>:2026-10-31`.
-3. The Writer gets an assignment on CASE-10. Its prompt holds the team file, its role file, the two team pages, the
-   Mem0 mental model, and recall for CASE-10.
+3. The Writer gets an assignment on CASE-10. Its prompt holds the team rules, its job, its playbook, the team
+   pages, the Mem0 mental model, and recall for CASE-10.
 4. The Analyst fails the card on the pricing line. Code retains `review:CASE-10:r1`.
 5. The Writer fixes it. The stop holds it. The person sends it back with a note. Code retains
    `stop:CASE-10:r1`.
-6. Consolidation runs. "Review fixes" now says the pricing line fails most often, with two counts.
-7. The person approves the second round. Code retains `stop:CASE-10:r2` and `deliverable:CASE-10:v2`.
-8. The person sees the pricing lesson on the team page and clicks "Make this a rule". The Writer's role file gets a
-   proposed revision. The person accepts it.
+6. The person approves the second round. Code retains `stop:CASE-10:r2` and `deliverable:CASE-10:v2`. The fact
+   "approved in round 2" goes to Postgres.
+7. The work item closed after a send-back, so the server asks the Writer to look back. The Writer writes
+   `retro:CASE-10:writer`: "I used the pricing I read on Monday. It changed on Wednesday."
+8. Consolidation runs. "Review fixes" now says the pricing line fails most often, with two counts.
+9. The lesson repeats on CASE-11. The Writer rewrites its playbook: "Read the pricing page again on the day you
+   write." Code retains `playbook:writer:r3`.
+10. The next five cards pass in round 1. The team page shows the rate going up.
+11. The person sees the playbook line and clicks "Make this a rule". It becomes part of the team rules for every
+    role.
 
 ## 7. Decisions for the person
 
 1. **One noun.** The person sees work items. Tasks become assignments inside them, with no default top-level list.
 2. **One kind of "a person must act".** The six ways in section 3.1 become one record with two verbs, shown in one
    list.
-3. **Two instruction levels, versioned.** A team file per function and a role file per agent. Agents propose, a
-   person accepts. Setup answers write the team file, which closes D1.
+3. **Team rules and role files, versioned.** Team rules per function and a role file per agent. For the rules and
+   the job, agents propose and a person accepts. Setup answers write the team rules, which closes D1.
 4. **The retain table in section 5.2,** with stable document ids, in each catalog entry's bank settings.
 5. **Mental models per entity, knowledge pages per function,** put into the prompt by code.
+6. **The agent owns its playbook.** It rewrites it with no approval, after a look-back. A person can revert it, or
+   promote a line to a team rule.
+7. **The improvement numbers in section 6.3,** on the team page, watched by the supervisor.
 
-Suggested order of work: 3, then 4, then 5, then 1 and 2. Decision 3 fixes a live fault (the unfilled
-`{{team_name}}`). Decisions 1 and 2 change the most screens.
+Suggested order of work: 3, 4, 7, 5, 6, then 1 and 2. Decision 3 fixes a live fault (the unfilled
+`{{team_name}}`). Decision 7 comes before 5 and 6, so the numbers exist before the learning starts and show whether
+it helps. Decisions 1 and 2 change the most screens.
 
-## 8. What this note did not do
+## 9. What this note did not do
 
 - I did not check whether the Hindsight client in `packages` supports mental models or knowledge pages. The
   server's code has no call to either.
