@@ -1,0 +1,854 @@
+# Teams that learn: Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A team gets better on its own as it works. It learns from its own results and from what the person tells
+it. The test: a person picks the YouTube channel entry, spends 15 minutes on setup, and a month later sees views
+climb, with the choices that caused the climb on one timeline.
+
+**Architecture:** Five things hold all the data a person needs: mission, rules, agents, tasks and memory
+(`docs/superpowers/specs/2026-10-31-data-strategy.md`, section 2). Eight parts.
+
+- Part 0 makes this the live plan and brings the specs and mocks in line.
+- Part 1 adds rules, in place of stops.
+- Part 2 adds the mission, and closes decision D1.
+- Part 3 makes the task the one object for work, and one request kind for "a person must act".
+- Part 4 ties every number to the deliverable it is about, and to that deliverable's choices.
+- Part 5 makes memory record the events and build what the team learned, into every prompt.
+
+Part 3 comes before Parts 4 and 5 because both key their data on a deliverable task. Until Part 3, a deliverable is
+a case.
+- Part 6 adds "Start from nothing" to the catalog.
+- Part 7 runs battlecards and the YouTube channel, and checks the goal.
+
+Each part ends with a run a person can watch. Do not start a part before the run of the part before it passes.
+
+**Tech Stack:** TypeScript. Hono and Drizzle on the server (`apps/server`). Next.js, next-intl and TanStack Query on
+the web (`apps/web`). Zod in `packages/shared`. Agent tools in `packages/agent-mcp`. Skills in
+`packages/skills-catalog`. The Hindsight library `@vectorize-io/hindsight-client` 1.0.0, wrapped by
+`packages/hindsight-client`. Vitest on the server and packages, Jest on the web.
+
+---
+
+## Read before any task
+
+- `docs/superpowers/specs/2026-10-31-data-strategy.md`: what this plan builds and why. Section 8 is the check
+  against two real teams.
+- `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md`, after Part 0 has updated it.
+- `docs/superpowers/specs/2026-10-31-changing-how-work-behaves-hotsauce-vs-paperclip.md`: the gaps a person meets
+  when they change a team.
+
+## Rules for every task
+
+- Write the failing test first. Run it. Watch it fail. Then write the code.
+- `pnpm typecheck` prints nothing on failure. Read the exit code. Never pipe it into `head`.
+- Server tests share one test database. Never run two server Vitest processes at once. Never run two implementers
+  at once: one agent's commit takes the other's staged files.
+- Stage only your own files. No `Co-Authored-By` trailer.
+- Every string a person reads lives in `apps/web/src/messages/en.json`. Run `pnpm lint:words` before every commit.
+- Sentences under twenty words. No em dashes. No banned words.
+- Existing data in the dev database is thrown away. No task copies old rows. A migration may drop a table.
+- The migration numbers in this plan show the order only. Take the next free number when you write each one.
+- Run the tasks of a part in the order they are listed, unless a task says to run after another.
+- Skills teach a method. They never hold example output.
+
+## The words
+
+Use these words and no others on screens, in prompts and in skills.
+
+| Word | Means |
+| --- | --- |
+| Mission | What the team is trying to achieve, and its current strategy. The agents rewrite it. |
+| Rule | One sentence from the person that every agent obeys until the person changes it. |
+| Guardrail | A standard rule, from the product, that a team starts with when its entry names none. |
+| Agent, charter | Who does the work, and how it does its part. |
+| Task | Every piece of work. A deliverable is a task whose result goes out. |
+| Waiting on you | A task that needs the person to *approve* or to *answer*. |
+| Memory, what the team learned | What happened, and the mental models Hindsight builds from it. |
+
+## File map
+
+| File | Responsibility |
+| --- | --- |
+| `packages/db/src/schema.ts`, `packages/db/migrations/0017_*.sql` onward | `rules`; task columns from cases; dropped tables. |
+| `packages/shared/src/domain/guardrails.ts` (new) | The six standard guardrails and the act kinds. |
+| `packages/shared/src/api/solutions.ts`, `packages/shared/src/solutions/*.ts` | `rules` and `mission` on an entry, in place of `stopsAt` and variables a pick cannot fill. |
+| `apps/server/src/services/rules.ts` (new), `apps/server/src/services/stops.ts` (deleted in 1.4) | Rules, their history, the hold on an act, the trust count. |
+| `apps/server/src/services/solutions.ts` | Install writes rules, the mission, and the mental models. |
+| `apps/server/src/runtime/prompt.ts`, `apps/server/src/runtime/executor.ts` | The prompt: rules, then mission, then what the team learned. |
+| `apps/server/src/services/memory.ts`, `packages/hindsight-client/src/*` | Events retained with stable ids. Mental models. |
+| `apps/server/src/services/facts.ts`, `packages/agent-mcp/src/catalog.ts` | `record_reading`, with the deliverable's choices. |
+| `apps/web/src/components/teams/*` | Rules, mission, "Is this team getting better?", what the team learned. |
+
+---
+
+# Part 0: The live plan, the specs and the mocks
+
+### Task 0.1: Make this the live plan
+
+**Files:** `docs/superpowers/README.md`, `CLAUDE.md`, `docs/superpowers/plans/2026-10-31-routines-that-run-and-work-you-can-trace.md`
+
+- [ ] **Step 1:** In the old plan, mark Task 9.1 "Closed by Part 2 of `2026-10-31-teams-that-learn.md`". Move the
+  old plan to `docs/superpowers/archive/plans/`.
+- [ ] **Step 2:** In `docs/superpowers/README.md`, replace the plan row with this plan. Add a row for
+  `specs/2026-10-31-data-strategy.md`.
+- [ ] **Step 3:** In `CLAUDE.md` "Read this first", name this plan and the data strategy. Add one paragraph, the goal,
+  from section 1 of the data strategy.
+- [ ] **Step 4:** Commit `docs: teams that learn is the live plan`.
+
+### Task 0.2: Bring the rules spec in line
+
+**Files:** `docs/superpowers/specs/2026-10-28-the-ux-we-are-building.md`, `docs/superpowers/specs/2026-10-28-the-solution-catalog.md`
+
+- [ ] **Step 1:** In the UX spec, section 1 gets the goal. Section 2 ("The words") becomes the table in "The words"
+  above. Section 3 ("Deliverable and work product") says: a deliverable is a task whose result goes out.
+- [ ] **Step 2:** Section 5.4 ("Waiting on a person") becomes "Waiting on you": one list, two verbs. Section 5.5
+  opens a deliverable task. Sections 5.6 (decide) and 5.7 (connect) become a task with a request to answer. Section 5.8 ("Settings") loses Stops. Add section 5.9, the team page: rules, mission,
+  "Is this team getting better?", and what the team learned.
+- [ ] **Step 3:** Section 6 ("What must hold") adds:
+  - The server holds an act a rule names, where the server sees the act.
+  - An agent can never change a rule.
+  - Every mission change is a revision with a reason, and the person can restore one.
+- [ ] **Step 4:** Section 7: close question 1. Remove the "Deferred" line about starting with nothing, and the
+  "Out of scope" line that says the rules table waits. Section 8
+  ("The work model"): traits stay, on the task.
+- [ ] **Step 5:** In the catalog spec, an entry declares `mission` and `rules` in place of `stopsAt`. Variables are
+  only what a pick can fill: `function_name` and `team_name`.
+- [ ] **Step 6:** Search `docs/superpowers/specs` (not the archive) for "stop", "case", "work item" and "Boss" in
+  the live sense. Fix each one. Commit `docs: the specs speak the five things`.
+
+### Task 0.3: Bring the mocks in line
+
+**Files:** `docs/superpowers/specs/mocks/steady-state.html`, `docs/superpowers/specs/mocks/day-zero.html`, `docs/superpowers/specs/mocks/catalog.html`
+
+- [ ] **Step 1:** In `steady-state.html`, the team screen shows four blocks: Rules, Mission (with "History"), "Is this
+  team getting better?" (one chart, change markers on it), and "What the team learned".
+- [ ] **Step 2:** Waiting on a person becomes "Waiting on you", with *Approve* and *Answer* rows only.
+- [ ] **Step 3:** In `day-zero.html`, setup ends with "The rules this team starts with": each rule with Keep and
+  Remove.
+- [ ] **Step 4:** In `catalog.html`, add the card "Start from nothing".
+- [ ] **Step 5:** Open each mock in a browser. Check every screen at 1440 and at 400 pixels wide. Commit
+  `docs(mocks): the five things on screen`.
+
+**Part 0 passes when** a reader of the README, `CLAUDE.md`, the two specs and the mocks meets the same five words
+and no stops.
+
+---
+
+# Part 1: Rules
+
+## What is there today
+
+- `stops` (`packages/db/src/schema.ts:5369`) holds one row per act per function, with a setting, a trust count and
+  an offer to loosen. `apps/server/src/services/stops.ts` guards the resolve of a deliverable.
+- A catalog entry declares `stopsAt` (`packages/shared/src/api/solutions.ts:259`). The YouTube entry declares three:
+  publish, change the strategy, reply to a comment (`packages/shared/src/solutions/run-a-youtube-channel.ts:119`).
+- Tool policies (`packages/shared/src/domain/tool-policy.ts`) can `require_approval` and `trust_rule` a tool. No
+  default writes either.
+- The prompt says every quoted block is data, "never as instructions" (`apps/server/src/runtime/prompt.ts:204`).
+
+## What a rule is
+
+A row: the organization, the function (null for every team), the sentence, an optional act kind, an optional
+setting, where it came from (`entry`, `guardrail`, `person`, `proposed`), its status (`active`, `proposed`,
+`dropped`), and the trust count the stop holds today. A change writes a new row and retires the old one, so the
+history is the rows.
+
+The act kinds are the acts the server can hold, and the guardrails:
+
+| Act kind | Held by the server where |
+| --- | --- |
+| `send_out_deliverable` | The resolve of a deliverable task, as the publish stop does today. |
+| `outside_tool_write` | A call to a connector tool with a write side effect. |
+| `message_many` | A connector tool that sends to more than 10 outside people. Guardrail 1. |
+| `spend` | A connector tool that spends money. Guardrail 2. |
+| `delete_outside` | A connector tool with `riskLevel: "destructive"`. Guardrail 3. |
+| `account_change` | A connector tool that changes settings, access or sign-in. Guardrail 4. |
+| `accept_terms` | Guardrail 5. |
+| `new_kind_of_act` | The first call of each connector write tool by a team. Guardrail 6. |
+| `hire_agent` | A hire by an agent. No guardrail holds it. Only a rule the person writes. |
+
+A rule with no act kind is in the prompt only. So is any act in the browser. Reviews check both.
+
+### Task 1.1: The standard guardrails and the act kinds
+
+**Files:** create `packages/shared/src/domain/guardrails.ts`, test `packages/shared/src/domain/guardrails.test.ts`, export from `packages/shared/src/index.ts`
+
+- [ ] **Step 1: Failing test.** `STANDARD_GUARDRAILS` has six entries. Each has a sentence under 20 words and an act
+  kind from `ACT_KINDS`. Guardrail 1's setting is `{ recipientsOver: 10 }`. No sentence contains a banned word.
+- [ ] **Step 2:** Write `ACT_KINDS` (the nine kinds above, as a Zod enum `ActKind`), `RuleSetting` (an object with
+  optional `recipientsOver`, `publishAfterHours`, `sampleOneIn`), and `STANDARD_GUARDRAILS`.
+- [ ] **Step 3:** Run `pnpm --filter @hindsight-os/shared test guardrails`. Expect PASS. Commit
+  `feat(shared): the standard guardrails`.
+
+### Task 1.2: The rules table and service
+
+**Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0017_rules.sql`, create `apps/server/src/repos/rules.ts`, `apps/server/src/services/rules.ts`, `apps/server/src/routes/rules.ts`, test `apps/server/src/routes/rules.test.ts`, `packages/shared/src/api/rules.ts`
+
+- [ ] **Step 1: Failing tests** in `rules.test.ts`:
+  - A person creates a rule. It lists as `active`, source `person`.
+  - A person changes its sentence. The list shows the new sentence. The history shows both, oldest first.
+  - An agent's key gets 403 on create, change and drop.
+  - An agent proposes a rule. It lists as `proposed`. A person accepts it and it becomes `active`.
+- [ ] **Step 2:** Add the `rules` table with the columns in "What a rule is", plus `cleanInARow`, `changesAsked`,
+  `lastOfferedAt` from `stops`, and `replacesRuleId`. Index on organization and function.
+- [ ] **Step 3:** Write the repo, the service and the routes: list, history, create, change, drop, accept, propose
+  (agents only). Register the routes and the OpenAPI schemas. Add them to `apps/server/src/routes/openapi.test.ts`.
+- [ ] **Step 4:** Run the test file. Expect PASS. Run `pnpm typecheck`, read the exit code. Commit
+  `feat(server): rules, with their history`.
+
+### Task 1.3: The catalog declares rules
+
+**Files:** `packages/shared/src/api/solutions.ts`, every file in `packages/shared/src/solutions/`, `apps/server/src/services/solutions.ts`, tests `packages/shared/src/solutions/the-twelve.test.ts`, `apps/server/src/routes/solutions.test.ts`
+
+- [ ] **Step 1: Failing tests.**
+  - Every entry has `rules`, and no entry has `stopsAt`.
+  - Installing an entry with rules writes them as `active`, source `entry`.
+  - Installing an entry with no rules writes the six guardrails, source `guardrail`.
+- [ ] **Step 2:** Replace `SolutionStop` with `SolutionRule { text, act?, setting? }`. Move each `stopsAt` line to a
+  rule:
+  - `publish` at `every_one` becomes "Hold every <deliverable> for my approval before it goes out", act
+    `send_out_deliverable`.
+  - A stop that starts at `a_sample` keeps its act, with `setting.sampleOneIn` from the stop.
+  - A stop that starts at `never` is dropped. With no rule, an agent may act.
+  - The YouTube stop "Change the strategy" is dropped. The mission belongs to the agents (data strategy, decision 2).
+- [ ] **Step 3:** In `instantiateWithin`, write the rules in place of `stopsOf`. Run both tests. Expect PASS. Commit
+  `feat(catalog): an entry declares rules`.
+
+### Task 1.4: The server holds a deliverable at its rule
+
+**Files:** `apps/server/src/services/rules.ts`, `apps/server/src/services/stops.ts` (delete), `apps/server/src/repos/stops.ts` (delete), `apps/server/src/routes/stops.ts` and `routes/stops.test.ts` (delete), `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/tasks.ts` (lines 53 and 259: `ANY_CHANGE` and the close hold), `apps/server/src/routes/pipelines.ts` (lines 35 and 253: the guard on resolve), `apps/server/src/services/solutions.ts` (`stopsOf`), `apps/server/src/app.ts`, tests moved from `apps/server/src/services/stops.test.ts` to `apps/server/src/services/rule-holds.test.ts`
+
+- [ ] **Step 1:** Move every test in `stops.test.ts` to `rule-holds.test.ts`. Rename stop to rule in each. Run them.
+  Expect FAIL: no hold on rules yet.
+- [ ] **Step 2:** Move `guard`, `checkWithin`, `recordDecisionWithin` and the offer logic from `stops.ts` into
+  `rules.ts`. They read the active rule with act `send_out_deliverable` for the function. Keep
+  `CLEAN_APPROVALS_BEFORE_AN_OFFER_20` and `QUIET_DAYS_AFTER_AN_OFFER_30`.
+- [ ] **Step 2b:** `ANY_CHANGE` and `FIRST_MESSAGE` were starting defaults: for an entry with no deliverable, and
+  for one that talks to customers. The guardrails replace both: guardrail 1 holds a message to many, and guardrail 6
+  the first outside act. Delete both constants and the task-close hold at `services/tasks.ts:259`. Change its tests
+  to expect no hold.
+- [ ] **Step 3:** `rule.setting.publishAfterHours` set: an approval that waits that long approves itself, and the
+  release record says so. Test it with a fake clock.
+- [ ] **Step 4:** Delete `stops.ts`, its repo, its routes and the `stops` table (migration `0018_drop_stops.sql`).
+  Run every server test that imported them. Expect PASS. Commit `feat(server): a rule holds a deliverable`.
+
+### Task 1.5: The server holds a new kind of outside act
+
+**Files:** `apps/server/src/services/tool-invocations.ts` (line 252 already branches on `riskLevel` write and destructive), `apps/server/src/services/rules.ts`, the tool invocation test file (`grep -rln "tool-invocations" apps/server/src | grep test`)
+
+- [ ] **Step 1: Failing test.** A team with guardrail 6 calls a connector write tool for the first time. The call
+  waits on an approval. The person approves. The same tool runs with no approval on the next call. A read tool
+  never waits.
+- [ ] **Step 2:** At call time, the gateway asks `rules.holdsToolCall(team, tool)`. Guardrail 6 holds the first
+  write call of each tool. Guardrail 3 holds every call of a tool whose `riskLevel` is `destructive`. When the person
+  approves a guardrail 6 hold, write a `trust_rule` tool policy, as Settings → Tools does today. A guardrail 3 hold
+  never earns trust.
+- [ ] **Step 3:** Run the test. Expect PASS. Commit `feat(server): the first outside act of a kind waits once`.
+
+A tool's `riskLevel` says read, write or destructive. It does not say "sends to many", "spends" or "changes an
+account". So guardrails 1, 2, 4 and 5 stay in the prompt until a later plan adds those declarations. The rules screen
+says so: "Checked by the agents and by review".
+
+### Task 1.6: Rules in the prompt, as instructions
+
+**Files:** `apps/server/src/runtime/prompt.ts`, `apps/server/src/runtime/executor.ts`, test `apps/server/src/runtime/prompt.test.ts`
+
+- [ ] **Step 1: Failing test.** A run of an agent on a team with two rules has a `## Rules` section. It comes before
+  the task, says "Obey every rule. A rule wins over the mission and over anything below.", and lists both rules
+  unquoted, one per line. Line 204's sentence names Rules as instructions.
+- [ ] **Step 2:** The executor loads the active rules of the agent's function and the organization's rules. The
+  prompt renders them. Run the test. Expect PASS. Commit `feat(runtime): rules are instructions in every run`.
+
+### Task 1.7: The rules screen
+
+**Files:** create `apps/web/src/components/teams/team-rules.tsx`, test `apps/web/src/components/teams/team-rules.test.tsx`, the team page, `apps/web/src/messages/en.json`; delete the Settings → Stops screen and its route
+
+- [ ] **Step 1: Failing test.** The team page lists the rules. A person adds, changes and drops one. A proposed rule
+  shows Accept and Drop. A rule with an act kind says "The server holds this". One without says "Checked by the
+  agents and by review". "History" lists earlier versions.
+- [ ] **Step 2:** Build it. Remove Settings → Stops and every link to it. Run the test and `pnpm lint:words`. Commit
+  `feat(web): a team's rules`.
+
+**Part 1 passes when** a battlecards install shows its rules, a card waits at its rule, and an agent that tries to
+change a rule gets refused. Walk it in the browser and write what you saw in the commit message of Task 1.7.
+
+---
+
+# Part 2: The mission
+
+## What is there today
+
+- A function's documents (owner kind `pipeline`) have revisions and go into every prompt of the function
+  (`apps/server/src/runtime/executor.ts:273`). Agents write them with `upsert_document`.
+- The YouTube entry already ships a `direction` document (`run-a-youtube-channel.ts:298`). It is the mission in all
+  but name.
+- `fillVariables` (in `packages/shared`) fills variables at pick time. `apps/server/src/services/solutions.ts:487`
+  builds the values from `input.variables`, and the web passes none. So no variable is ever filled. All 8 installed
+  charters hold `{{team_name}}`. The YouTube entry's `handle`, `subject`, `format` and `goal`
+  (`run-a-youtube-channel.ts:48`) are never filled either. Some, like `competitors`, only the person can answer,
+  after the pick.
+- The organization has `companies.mission`, a column with no history, set at create
+  (`apps/server/src/services/companies.ts:88`).
+- `agents.charter` is a column with no history. No agent tool changes it. Documents with owner kind `agent` exist.
+- No route restores a document revision.
+
+### Task 2.1: Every installed text is filled
+
+**Files:** `apps/server/src/services/solutions.ts`, every entry in `packages/shared/src/solutions/`, tests `apps/server/src/routes/solutions.test.ts`, `packages/shared/src/solutions/the-twelve.test.ts`
+
+- [ ] **Step 1: Failing tests.**
+  - After an install, no charter, document, routine, task or rule holds `{{`.
+  - No entry declares a variable other than `function_name` and `team_name`.
+- [ ] **Step 2:** At line 487, default `team_name` to the team's name and `function_name` to the function's name.
+  For every other variable in every entry:
+  - Make sure a setup question asks for it. Add one if none does. For YouTube: "Which channel, under which handle?",
+    "What is the channel about, and in what format?", "What do you want the channel to reach?".
+  - The answer lands in "What the person told the team", as every answer does today.
+  - Replace the variable in the text with a pointer, such as "The mission names the channel's handle and subject."
+  - Remove the variable from `identity.variables`.
+- [ ] **Step 3:** Run both tests. Expect PASS. Commit `fix(catalog): every installed text is filled`. This closes
+  decision D1.
+
+### Task 2.2: An entry declares its mission
+
+**Files:** `packages/shared/src/api/solutions.ts`, every entry, `apps/server/src/services/solutions.ts`, tests as in 2.1
+
+- [ ] **Step 1: Failing test.** Every entry has `mission`, a template with the headings "What we are trying to
+  achieve", "Our strategy now", "What we are testing" and "What we learned". Install writes it as the function
+  document with key `mission`, title "Mission".
+- [ ] **Step 2:** Add `mission` to `Solution`. Fold the YouTube `direction` template into the YouTube mission. Write a
+  mission for each of the other entries, in Simplified Technical English, with no example output.
+- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat(catalog): an entry declares its mission`.
+
+### Task 2.3: The mission in the prompt, and agents change it with a reason
+
+**Files:** `apps/server/src/runtime/prompt.ts`, `apps/server/src/runtime/executor.ts`, `apps/server/src/routes/agent-me.ts` (`upsertDocumentRoute`), tests `apps/server/src/runtime/prompt.test.ts`, `apps/server/src/routes/agent-me.test.ts`
+
+- [ ] **Step 1: Failing tests.**
+  - The prompt has `## Mission` after `## Rules`, unfenced, with the text "The team's agents own this. Change it when
+    the person tells you something new, or when the numbers show a strategy works or fails. Give the reason."
+  - The mission does not appear again under `## Documents`.
+  - An agent's `upsert_document` on key `mission` with no `summary` gets 400 "Say why the mission changed".
+  - The mission section also says: "When you start work nobody asked for, name the number it moves with `moves` on
+    `create_task`." (Task 4.5 adds `moves`.)
+- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat(runtime): the mission leads every run`.
+
+### Task 2.4: Restore a revision
+
+**Files:** `apps/server/src/routes/documents.ts`, `apps/server/src/services/documents.ts`, test `apps/server/src/routes/documents.test.ts`
+
+- [ ] **Step 1: Failing test.** A person restores revision 2 of a document at revision 4. Revision 5 has revision
+  2's body, the person as author, and the summary "Restored revision 2". An agent's key gets 403.
+- [ ] **Step 2:** Add `POST /api/v1/companies/{companyId}/documents/{id}/revisions/{n}/restore`, beside the revision
+  route at `routes/documents.ts:102`. Run the test.
+  Expect PASS. Commit `feat(server): restore a document revision`.
+
+### Task 2.5: The setup answers write the mission and the rules
+
+**Files:** `apps/server/src/services/pipelines.ts` (where an answer lands in "What the person told the team"), `packages/agent-mcp/src/catalog.ts`, `packages/agent-mcp/src/catalog.test.ts`, `packages/skills-catalog/skills/working-a-case/SKILL.md`, test `apps/server/src/routes/solutions.test.ts`
+
+- [ ] **Step 1: Failing test.** When the last setup answer is saved, the lead agent gets a task "Write the mission and
+  propose rules". Its description names the answers document.
+- [ ] **Step 2:** Add the `propose_rule` agent tool in `packages/agent-mcp/src/catalog.ts`, calling the propose route
+  of Task 1.2. Update `packages/agent-mcp/src/catalog.test.ts`.
+- [ ] **Step 3:** Teach the method in the skill: read the answers, write the mission's first version with a reason,
+  propose a rule only for a limit the person stated or a guardrail the work needs. No example output.
+- [ ] **Step 4:** Run the tests. Expect PASS. Commit `feat: the lead writes the mission and proposes rules`.
+
+### Task 2.6: The mission screen
+
+**Files:** create `apps/web/src/components/teams/team-mission.tsx`, test `team-mission.test.tsx`, `apps/web/src/messages/en.json`
+
+- [ ] **Step 1: Failing test.** The team page shows the mission and "History". History lists each revision with
+  author, time and reason. A person can restore one.
+- [ ] **Step 2:** Build it on the documents API. Run the test and `pnpm lint:words`. Commit
+  `feat(web): a team's mission and its history`.
+
+### Task 2.7: The organization's mission
+
+**Files:** `apps/server/src/services/companies.ts`, `apps/server/src/runtime/executor.ts`, `prompt.ts`, tests `apps/server/src/routes/companies.test.ts`, `prompt.test.ts`
+
+- [ ] **Step 1: Failing tests.** Creating an organization writes a document, owner kind `company`, key `mission`,
+  from `companies.mission`. Every run in the organization has `## The organization's mission` before the team's
+  mission. A team lead may change it, with a reason. Other agents get 403.
+- [ ] **Step 2:** Implement. Keep `companies.mission` in step, because the bank's reflect mission reads it. Commit
+  `feat: the organization's mission`.
+
+### Task 2.8: Agents change their own charter
+
+**Files:** `packages/db/src/schema.ts`, migration `0019_charter_documents.sql` (drops `agents.charter`), `apps/server/src/services/agents.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/routes/agent-me.ts`, `apps/server/src/runtime/prompt.ts` (`withCurrentRules`), `apps/web/src/components/agents/charter-editor.tsx`, tests `routes/agents.test.ts`, `routes/agent-me.test.ts`, `prompt.test.ts`, `charter-editor.test.tsx`
+
+- [ ] **Step 1: Failing tests.**
+  - A hire writes the charter as a document, owner kind `agent`, key `charter`, revision 1.
+  - An agent changes its own charter with `upsert_document` and a summary. The next run's system prompt has the new
+    text. With no summary it gets 400 "Say why the charter changed".
+  - An agent gets 403 on another agent's charter.
+  - The person's charter page lists the revisions and restores one (Task 2.4).
+- [ ] **Step 2:** Implement. `withCurrentRules` reads the document. Drop the column. Commit
+  `feat: an agent owns its charter, with revisions`.
+
+**Part 2 passes when** a battlecards install, after setup, shows a mission the lead wrote, with a reason, and
+proposed rules on the rules screen. No charter shows `{{`.
+
+---
+
+# Part 3: One kind of work
+
+## What is there today
+
+The map below comes from a read-only pass over the tree on 2026-10-31. Line numbers drift. Search by name.
+
+- `cases` (`packages/db/src/schema.ts:3983`) holds 10 columns that `tasks` lacks: `pipelineId`, `stageId`,
+  `businessFunctionId`, `deliverableTypeId`, `asks`, `fields`, `claimedByAgentId`/`claimedAt`,
+  `waitingOn`/`waitingSince`, `enteredStageAt`, `resolution`.
+- Tables that hang on a case: `case_events`, `case_blockers`, `case_task_links`, `case_labels`, `case_attachments`,
+  `pipeline_automation_executions`. Each has a task twin except the links and the automation log.
+- Columns that point at a case: `access_requests.caseId`, `commitment_slots.caseId`, `facts.caseId`, and the approval
+  effect `{ kind: "publish_deliverable", caseId }` (`packages/shared/src/api/approvals.ts:61`).
+- `apps/server/src/services/pipelines.ts` (about 1,520 lines) is the case service. Other server files that read cases:
+  `stops.ts` (gone after Part 1), `waiting.ts`, `solutions.ts`, `approval-effects.ts`, `approvals.ts`,
+  `access-requests.ts`, `tasks.ts` (`CaseCloseSeam`), `repos/cases-of-task.ts`, `repos/function-of-task.ts`,
+  `repos/facts.ts` (`COUNTS`), `business-functions.ts`, `routines.ts`, `documents.ts`, `search.ts`, `supervision.ts`,
+  `portability.ts`, `sentences.ts`, `auth/capability-table.ts`, `auth/agent-surface.ts`, `auth/agent-audit.ts`,
+  `plugins/service.ts`, `app.ts`.
+- Six agent tools: `read_case_context`, `claim_case`, `move_case`, `block_case`, `resolve_case`, `file_case`. The skill
+  `working-a-case` is about cases. Fourteen entry files list it (`grep -rl working-a-case packages/shared/src/solutions`).
+- Web: the routes `cases`, `pipelines`, `review-queue`, `review/[caseId]`, and the components in `components/cases/`,
+  `components/review/`, `components/work/`, and in `components/teams/` the published work, board lanes, task board
+  and waiting pages.
+
+The six ways a person must act, and where each lives:
+
+| Way | Store | Tool |
+| --- | --- | --- |
+| Approvals | `approvals`, `task_approvals`, `approval_comments` | `request_approval`, `get_approval_context` |
+| Review | `tasks.status = in_review` | `request_review` |
+| Case asks | `cases.asks` | install only |
+| Questions and confirmations | `task_interactions` | `ask_user_questions` |
+| Decisions | `decisions` and six more `decision_*` tables | `raise_decision`, `get_decisions` |
+| Blocked on the person | `task_blockers`, `tasks.blockedReasonCode` | `block_task` |
+
+## What the task becomes
+
+- A task may have a function, a deliverable type, fields, a stage, a party it waits on, and a resolution sentence.
+- A deliverable task with an identity field value (`competitor: Mem0`) is the one lasting home of that deliverable.
+  Filing a second one with the same value returns the first. Each refresh is a child task under it.
+- Marking a deliverable task done sends it out. The rule of Part 1 holds it there.
+- A function keeps its stages and the moves between them, as rows the person never sees by name. A task moved to a
+  stage is assigned to that stage's owner. This replaces stage automation and its log.
+- "A person must act" is one store: `task_interactions`. It gains the kind `approve`, which may carry an effect that
+  runs when the person approves. Every request has a task. A request with no task today (a held tool call, or a hire
+  that a rule holds) gets a task of its own. A hire waits only when a rule with act `hire_agent` holds it.
+
+### Task 3.1: The task holds what a case held
+
+**Files:** `packages/db/src/schema.ts` (`tasks`, `taskActivityKind`), `packages/db/migrations/0020_tasks_hold_work.sql`, `packages/shared/src/api/tasks.ts`, `apps/server/src/repos/tasks.ts`, `apps/server/src/services/tasks.ts`, test `apps/server/src/routes/tasks.test.ts`
+
+- [ ] **Step 1: Failing tests.**
+  - A task created with a function, a deliverable type and fields reads them back.
+  - A field the type does not declare, or a missing required field, gets 400 with the field's name. Move the checks
+    from `validateFields` and `validateDeliverableValues` in `services/pipelines.ts`.
+  - A second open deliverable task with the same identity value returns the first, with 200 and no new row.
+- [ ] **Step 2:** Add the columns. Add `transitioned` and `reopened` to `taskActivityKind`. Move the validation.
+- [ ] **Step 3:** Run the test file. Expect PASS. Run `pnpm typecheck`. Commit `feat(tasks): a task holds its type, fields and stage`.
+
+### Task 3.2: Stages on tasks
+
+**Files:** `apps/server/src/services/tasks.ts`, the transition code from `apps/server/src/services/pipelines.ts`, tests moved from `apps/server/src/routes/pipelines.test.ts` (the transition and stage cases only)
+
+- [ ] **Step 1:** Move the transition tests. Rename case to task. Run them. Expect FAIL.
+- [ ] **Step 2:** A move along an edge that is not drawn is refused with the stage names, as today. A move sets
+  `enteredStageAt` and assigns the task to the stage's owner. Implement.
+- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat(tasks): a task moves through its function's stages`.
+
+### Task 3.3: Done on a deliverable sends it out
+
+**Files:** `apps/server/src/services/tasks.ts`, `apps/server/src/services/rules.ts`, `apps/server/src/services/approval-effects.ts`, `packages/shared/src/api/approvals.ts`, tests `apps/server/src/services/rule-holds.test.ts`, `apps/server/src/routes/tasks.test.ts`
+
+- [ ] **Step 1: Failing tests.** An agent marks a deliverable task done. With a hold rule, the task stays open and a
+  request to approve appears on it. The person approves. The task is done, its resolution is set, and Published work
+  lists it. With no hold rule, it is done at once.
+- [ ] **Step 2:** The effect becomes `{ kind: "send_out", taskId }`. Implement. Remove `CaseCloseSeam` and
+  `repos/cases-of-task.ts`.
+- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat: done on a deliverable sends it out`.
+
+### Task 3.4: Numbers point at tasks
+
+**Files:** `packages/db/src/schema.ts` (`facts.caseId`), migration `0021_facts_task_id.sql`, `apps/server/src/repos/facts.ts` (`COUNTS`), `services/facts.ts`, `packages/shared/src/api/facts.ts`; tests `services/facts.test.ts`, `routes/facts.test.ts`, `routes/kpis.test.ts`, `services/kpis.test.ts`
+
+- [ ] **Step 1:** Change case to task in the tests. Run them. Expect FAIL.
+- [ ] **Step 2:** Rename the column to `task_id`. `COUNTS` counts deliverable tasks done, the percent approved with no
+  change, and the median days from created to done.
+- [ ] **Step 3:** Run each test file, one at a time. Expect PASS. Commit `refactor: facts point at tasks`.
+
+### Task 3.5: Slots and functions point at tasks
+
+**Files:** `commitment_slots.caseId` in the schema, migration `0022_slots_task_id.sql`, `repos/business-functions.ts:195`, `services/business-functions.ts:72,241-251`, `packages/shared/src/api/business-functions.ts`, `repos/tasks.ts:345`, `services/routines.ts:418`, `repos/function-of-task.ts`; tests `services/business-functions.test.ts`, the `routine-policy` tests, `repos/function-of-task.test.ts`
+
+- [ ] **Step 1:** Change the tests. A task's function is its own `businessFunctionId`. Run them. Expect FAIL.
+- [ ] **Step 2:** Implement. Run each test file. Expect PASS. Commit `refactor: slots and functions read tasks`.
+
+### Task 3.6: Sign-ins, search, export and plugins point at tasks
+
+**Files:** `access_requests.caseId` in the schema, migration `0023_access_task_id.sql`, `services/access-requests.ts`, `repos/access-requests.ts:74`, `services/search.ts`, `services/supervision.ts:539`, `services/portability.ts`, `services/portability-map.ts`, `plugins/service.ts:76`; tests `routes/access-requests.test.ts`, `routes/search.test.ts`, `routes/portability.test.ts`, the supervision and plugin tests
+
+- [ ] **Step 1:** Change the tests. The plugin API `cases.list` becomes `tasks.list` with a type filter. Run them.
+  Expect FAIL.
+- [ ] **Step 2:** Implement. Run each test file. Expect PASS. Commit `refactor: sign-ins, search and export read tasks`.
+
+### Task 3.7: Install makes tasks
+
+**Files:** `apps/server/src/services/solutions.ts` (`startingWork`, `instantiateWithin`), `packages/shared/src/api/solutions.ts` (`SolutionAsk`, `SolutionStartingWork`, `SolutionInstantiated`), tests `apps/server/src/services/solutions.test.ts` (51 lines name case), `apps/server/src/routes/solutions.test.ts` (4 lines)
+
+- [ ] **Step 1:** Change the tests. An install makes one task per setup question, each with a request to answer.
+  It makes one task per connection, with its sign-in request. It makes one task per BEGINS line, on the owner, held
+  in the backlog until setup ends. `SolutionInstantiated` returns `taskIds` and no `caseIds`.
+- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat(catalog): install makes tasks`.
+
+### Task 3.8: Agent tools and skills
+
+**Files:** `packages/agent-mcp/src/catalog.ts`, `packages/agent-mcp/src/catalog.test.ts`, `apps/server/src/auth/agent-surface.ts`, `apps/server/src/auth/capability-table.ts`, `packages/shared/src/domain/claims.ts`, `apps/server/src/services/sentences.ts`, `packages/skills-catalog/skills/working-a-case/` (rename), `accounts-and-vault/SKILL.md`, `memory-protocol/SKILL.md`, `packages/skills-catalog/src/catalog.test.ts`, the fourteen entries that list `working-a-case`
+
+- [ ] **Step 1: Failing test** in `catalog.test.ts`: no tool name contains `case`. `create_task` takes
+  `deliverableTypeId` and `fields`. `update_task` with status `done` on a deliverable says, in its description, that
+  it sends the deliverable out and that a rule may hold it.
+- [ ] **Step 2:** Remove the six case tools. `get_task_context` covers `read_case_context`. Remove `cases:read` and
+  `cases:write` from `claims.ts`, the capability table and the sentences.
+- [ ] **Step 3:** Rename the skill to `working-a-deliverable`. Rewrite it for tasks: one lasting task per deliverable,
+  a child task per refresh, done sends it out. No example output. Bump its version. Update the fourteen entries.
+- [ ] **Step 4:** Run `pnpm --filter @hindsight-os/agent-mcp test` and the skills catalog test. Commit
+  `feat(agent-mcp): agents work deliverables as tasks`.
+
+### Task 3.9: The prompt
+
+**Files:** `apps/server/src/runtime/prompt.ts` (lines 55 and 252-268), `apps/server/src/runtime/executor.ts` (273, 340), tests `prompt.test.ts`, `executor.test.ts`
+
+- [ ] **Step 1:** Change the tests: the prompt names the task's deliverable type and fields. It tells the agent to
+  file a deliverable with `create_task`, and to mark it done to send it out. It never says "case" or
+  `read_case_context`.
+- [ ] **Step 2:** Implement. Run both tests. Expect PASS. Commit `feat(runtime): the prompt speaks of tasks`.
+
+### Task 3.10: The board shows tasks
+
+**Files:** `components/teams/board-lanes.tsx`, `task-board-page.tsx`, `lib/team-work.ts`, `lib/traits.ts`, `lib/api/keys.ts`, `lib/api/teams.ts`; their tests
+
+- [ ] **Step 1:** Change the tests: the lanes are stages, filled with tasks. Run them. Expect FAIL.
+- [ ] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): the board shows tasks`.
+
+### Task 3.11: Published work and review show tasks
+
+**Files:** `app/[locale]/c/[slug]/review/[caseId]` (move to `[taskId]`), `components/review/review-deliverable-page.tsx`, `components/teams/published-work-page.tsx`, `deliverable-card.tsx`, `deliverable-media.tsx`; their tests
+
+- [ ] **Step 1:** Change the tests: Published work lists deliverable tasks that are done. Review opens a task. Run
+  them. Expect FAIL.
+- [ ] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): published work and review read tasks`.
+
+### Task 3.12: Setup and the team pages show tasks
+
+**Files:** `components/teams/team-dashboard.tsx`, `setup-progress.tsx`, `work-table.tsx`, `function-card.tsx`, `business-functions/business-function-page.tsx`, `connectors/requested-connections.tsx`, `documents/documents-panel.tsx`, `portability/export-page.tsx`; their tests
+
+- [ ] **Step 1:** Change the tests: a setup question opens its task, with the request at the top. Run them. Expect
+  FAIL.
+- [ ] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): setup reads tasks`.
+
+### Task 3.13: Remove the case screens
+
+**Files:** delete `app/[locale]/c/[slug]/cases/`, `pipelines/page.tsx`, `review-queue/`, `components/cases/case-page.tsx`, `cases-page.tsx`, `review-queue-page.tsx`, `pipelines-page.tsx`, `event-sentence.tsx`, `components/work/work-item.tsx`, `connect-work-item.tsx`, `lib/api/cases.ts`; change `command-palette.tsx`, `lib/linkify-identifiers.ts`, `nav-items.ts`
+
+- [ ] **Step 1:** Delete the screens and every link to them. Run the web suite and `pnpm lint:words`. Expect PASS.
+  Commit `feat(web): no case screens`.
+
+Run this task before Task 3.14.
+
+### Task 3.14: Drop cases
+
+**Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0026_drop_cases.sql`, `packages/shared/src/api/cases.ts` (keep only stage and transition types, move them to `packages/shared/src/api/stages.ts`), `apps/server/src/services/pipelines.ts`, `apps/server/src/routes/pipelines.ts`, `apps/server/src/routes/params.ts`, `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
+
+- [ ] **Step 0:** Run this task after Task 3.13, so no screen calls a route this task removes.
+- [ ] **Step 1:** Drop `cases`, `case_events`, `case_blockers`, `case_task_links`, `case_labels`, `case_attachments`,
+  `pipeline_automation_executions`, the `case` document owner kind, the `cases` folder kind and
+  `companies.nextCaseNumber`.
+- [ ] **Step 2:** Delete the case functions from `pipelines.ts`. Keep stage and transition editing. Delete the case
+  routes and `CompanyScopedCaseParam`. Remove the case schemas from `openapi.test.ts`.
+- [ ] **Step 3:** Delete `routes/pipelines.test.ts` cases, `case-work-items.test.ts` and `case-answer.test.ts` once
+  Tasks 3.1 to 3.5 hold every behaviour they tested. List any behaviour with no new test, and stop if the list is not
+  empty.
+- [ ] **Step 4:** Run the full server suite once. Expect PASS, except the known flaky `wakes.test.ts` case. Run
+  `pnpm typecheck`. Commit `refactor: drop cases`.
+
+### Task 3.15: The `approve` request, and the rule hold uses it
+
+**Files:** `packages/db/src/schema.ts` (`interactionKind`, `task_interactions`), migration `0024_approve_request.sql`, `packages/shared/src/api/interactions.ts`, `apps/server/src/services/interactions.ts`, `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/rules.ts`; tests in `routes/` for interactions, `services/rule-holds.test.ts`
+
+- [ ] **Step 1: Failing tests.** A rule hold makes a pending `approve` request on the deliverable task. Approving runs
+  the effect. Asking for a change records the note and wakes the agent, as approvals do today.
+- [ ] **Step 2:** Add `approve` with an optional `effect`. Move `runEffect` to run on an accepted `approve` request.
+  Run the tests. Expect PASS. Commit `feat: the approve request`.
+
+### Task 3.16: The agent's own requests
+
+**Files:** `apps/server/src/services/agent-api.ts` (`requestReview`, `blockTask`), the `request_approval` route in `routes/agent-governance.ts`, `apps/server/src/services/waiting.ts`; tests `routes/agent-me.test.ts`, `routes/waiting.test.ts`
+
+- [ ] **Step 1: Failing tests.**
+  - `request_approval` and `request_review` make a pending `approve` request.
+  - `block_task` with the reason "needs the person" makes a pending `answer` request. Other blocks do not reach
+    Waiting on you.
+  - `GET /waiting` returns pending requests only, each with its task, its verb and its age.
+- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: an agent's requests are approve or answer`.
+
+### Task 3.17: A held tool call or hire waits on a task
+
+**Files:** `apps/server/src/services/tool-invocations.ts`, the hire path (`grep -rn "hire_agent" apps/server/src/services | grep -v test`), `apps/server/src/services/rules.ts`; their tests
+
+- [ ] **Step 1: Failing tests.** A held tool call makes a task "Approve <tool> for <team>" with an `approve` request.
+  A hire waits only when a rule with act `hire_agent` holds it, and then the same way. With no such rule, the hire
+  happens at once.
+- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: a held call or hire waits on a task`.
+
+### Task 3.18: Waiting on you
+
+**Files:** `apps/web/src/components/teams/waiting-page.tsx`, `waiting-card.tsx`, `waiting-question-card.tsx`, `approval-chain.tsx`, `components/tasks/interaction-card.tsx`, `task-conversation.tsx`, delete `components/approvals/*`, `components/decisions/*`, `tasks/task-decisions.tsx`, the `approvals/[approvalId]` and `decisions/queues/[key]` routes; tests beside each; `apps/web/src/messages/en.json`
+
+- [ ] **Step 1: Failing test.** "Waiting on you" lists rows with *Approve* or *Answer*. Each opens its task, with the
+  request at the top of the task page. An approve request on a deliverable shows the deliverable.
+- [ ] **Step 2:** Build it. Delete the approval and decision screens. Run the web suite and `pnpm lint:words`. Commit
+  `feat(web): waiting on you`.
+
+### Task 3.19: Drop approvals and decisions
+
+**Files:** `packages/db/src/schema.ts`, migration `0025_drop_approvals_decisions.sql`, `apps/server/src/services/approvals.ts`, `repos/approvals.ts`, `routes/approvals.ts`, `services/decisions.ts`, `routes/decisions.ts`, `routes/agent-governance.ts`, `services/attention.ts`, `packages/agent-mcp/src/catalog.ts`, `routes/openapi.test.ts`
+
+- [ ] **Step 1:** Run this task after Task 3.18, so no screen calls a dropped route. Drop `approvals`,
+  `task_approvals`, `approval_comments` and the seven `decision_*` tables. Remove `raise_decision`, `get_decisions`
+  and `get_approval_context`, with their routes.
+- [ ] **Step 2:** Run the full server suite once, then the web suite. Expect PASS. Commit
+  `refactor: one store for what a person must act on`.
+
+**Part 3 passes when** a battlecards install has no CASE identifiers anywhere on screen, each card is one task, and
+"Waiting on you" holds every request the run made. Walk it in the browser.
+
+---
+
+# Part 4: Numbers tied to deliverables
+
+## What is there today
+
+- `facts` (`packages/db/src/schema.ts:5278`) has `task_id` (after Task 3.4) and `dimensions`. A fact is immutable. The server decides
+  its source, and proves `browser` when the agent's browser is on the measure's page (`services/facts.ts`).
+- The YouTube entry reports views, watch time and engagement from YouTube Studio, by browser.
+- No agent tool records a fact. Agents keep their own number tables in documents, such as "Card record".
+
+### Task 4.1: A deliverable type declares its choices
+
+**Files:** `packages/shared/src/api/solutions.ts` (`SolutionType` fields), `packages/shared/src/solutions/run-a-youtube-channel.ts`, `watch-competitors.ts`, test `the-twelve.test.ts`
+
+- [ ] **Step 1: Failing test.** A type's field may say `choice: true`. In the YouTube short video type
+  (`run-a-youtube-channel.ts:52`), `hook` and `duration-seconds` are choices. Two new fields, `topic` and
+  `thumbnail-style`, are choices too. The battlecard has none.
+- [ ] **Step 2:** Implement. Run the test. Expect PASS. Commit `feat(catalog): a deliverable records its choices`.
+
+### Task 4.2: `record_reading`
+
+**Files:** `packages/agent-mcp/src/catalog.ts`, `apps/server/src/routes/facts.ts`, `apps/server/src/services/facts.ts`, tests `packages/agent-mcp/src/catalog.test.ts`, `apps/server/src/routes/facts.test.ts`
+
+- [ ] **Step 1: Failing test.** An agent records views of 1,200 for a deliverable, read at a time. The fact names
+  the deliverable, and its dimensions hold that deliverable's choices, copied by the server. A second reading of the
+  same deliverable and measure at the same time is refused as a duplicate.
+- [ ] **Step 2:** Add the tool: measure key, value, deliverable id, read time. The server copies the choices.
+- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat: agents record a reading for a deliverable`.
+
+### Task 4.3: No number tables in documents
+
+**Files:** `packages/shared/src/solutions/watch-competitors.ts:156` (the "Card record" template), every other template with a table of numbers (`grep -rn "| Date |" packages/shared/src/solutions`), `packages/skills-catalog/skills/metrics-and-ledger/SKILL.md`
+
+- [ ] **Step 1:** Remove count tables from templates. The skill teaches: numbers go in with `record_reading`; the
+  server counts what it can count.
+- [ ] **Step 2:** Run `the-twelve.test.ts`. Commit `fix(catalog): numbers live in readings`.
+
+### Task 4.4: "Is this team getting better?"
+
+**Files:** create `apps/web/src/components/teams/team-progress.tsx`, test `team-progress.test.tsx`, a read route `GET /api/v1/companies/{companyId}/business-functions/{id}/progress` in `apps/server/src/routes/business-functions.ts`, test beside it
+
+- [ ] **Step 1: Failing server test.** The route returns, per measure, one point per day, and the changes in that
+  window: mission revisions (Task 2.3), rule changes (Task 1.2), charter revisions (Task 2.8), and new deliverable
+  types and routines (Task 6.2), each with its time and reason. Given a choice name, it also returns the median per
+  value of that choice, with the sample size.
+- [ ] **Step 2: Failing web test.** One chart per measure, with a marker per change. A marker opens the reason.
+- [ ] **Step 3:** Implement both. Load the `dataviz` skill before the chart. Run the tests. Commit
+  `feat: is this team getting better`.
+
+### Task 4.5: Work nobody asked for names its number
+
+**Files:** `packages/agent-mcp/src/catalog.ts` (`create_task`), `apps/server/src/services/tasks.ts`, `packages/shared/src/api/tasks.ts`, tests `catalog.test.ts`, `routes/tasks.test.ts`
+
+- [ ] **Step 1: Failing test.** An agent creates a root task that no person asked for. Without `moves` (a measure key
+  of its function) it gets 400 "Name the number this moves". With it, the task shows "Moves: <measure>". A child of a
+  person's task needs no `moves`.
+- [ ] **Step 2:** Implement. Commit `feat: initiative names the number it moves`.
+
+### Task 4.6: A strategy test
+
+**Files:** create `packages/skills-catalog/skills/testing-a-strategy/SKILL.md`, `packages/skills-catalog/src/catalog.test.ts`, the progress route of Task 4.4 and its test
+
+- [ ] **Step 1: Failing test.** Readings with the choice `thumbnail-style` at two values, one week each, come back
+  from the progress route as two medians with their sample sizes.
+- [ ] **Step 2:** Teach the method in the skill: pick one choice, run two values for equal time, compare the medians
+  and the sample sizes, then write the result and the next strategy into the mission with the reason. No example
+  output. Add the skill to the YouTube entry. Commit `feat: a team tests a strategy`.
+
+**Part 4 passes when** a YouTube install with a signed-in Studio records a reading per video with its choices, and
+the team page draws it.
+
+---
+
+# Part 5: Memory that learns
+
+## What is there today
+
+- `apps/server/src/services/memory.ts` retains a person's comments, verdicts and reactions as `kind:feedback`, and
+  supervisor findings, all with `documentId: null`. It recalls 1,500 tokens per run.
+- `packages/hindsight-client/src/banks.ts` exposes `countMentalModels` only. The library has `createMentalModel`,
+  `getMentalModel`, `refreshMentalModel`, `getMentalModelHistory`, `listMentalModels` and `deleteMentalModel`.
+- One bank per organization (`bankIdFor(slug)`, `apps/server/src/services/companies.ts:84`). It gets a reflect
+  mission at create (`:88`), and no retain or observations mission. Every team of the organization shares the bank.
+
+### Task 5.1: Mental models in the wrapper
+
+**Files:** `packages/hindsight-client/src/banks.ts`, `real.ts`, `fake.ts`, tests `real.unit.test.ts`, `fake.test.ts`
+
+- [ ] **Step 1: Failing tests.** The fake creates a model with a name, a source query, tags, a token limit and the
+  trigger `refresh_after_consolidation`. It returns the content, the history and the time of the last refresh. The
+  real client sends each call to the library and maps a 404 to `HindsightError` with status 404.
+- [ ] **Step 2:** Add `createMentalModel`, `getMentalModel`, `listMentalModels`, `refreshMentalModel`,
+  `getMentalModelHistory`, `deleteMentalModel` to `HindsightBanks`. Run the tests. Expect PASS. Commit
+  `feat(hindsight-client): mental models`.
+
+### Task 5.2: Events retained with stable ids
+
+**Files:** `apps/server/src/services/memory.ts`, its callers in `services/tasks.ts`, `services/supervision.ts`, the approval decide path, the deliverable send-out effect, the documents service, `services/facts.ts`; test `apps/server/src/services/memory.test.ts`
+
+- [ ] **Step 1: Failing tests.** Each event retains once, with this id and tag. A second call with the same id
+  replaces it.
+
+  | Event | Document id | Tag |
+  | --- | --- | --- |
+  | A person's comment | `comment:<comment id>` | `kind:feedback` |
+  | A person answers a setup question or an agent's question | `answer:<request id>` | `kind:answer` |
+  | A person approves or sends back, with the note | `verdict:<task>:r<round>` | `kind:verdict` |
+  | An agent reviewer passes or fails a deliverable | `review:<task>:r<round>` | `kind:review` |
+  | A deliverable goes out | `deliverable:<task>:v<revision>` | `kind:published` |
+  | A mission or charter change, with its reason | `change:<document>:r<revision>` | `kind:change` |
+  | A reading for a deliverable | `reading:<fact id>` | `kind:result` |
+  | A supervisor finding | `finding:<finding id>` | `kind:supervisor` |
+  | A person's correction | `correction:<id>` | `kind:correction` |
+  | An agent's look-back | `lookback:<task>:<agent>` | `kind:lookback` |
+
+  Each also carries `team:<function slug>`, and the deliverable's identity field as an entity, such as
+  `competitor:mem0`. A round is the number of `approve` requests the task has had, this one included.
+- [ ] **Step 2:** Implement in `memory.ts` and call it from each path. A Hindsight failure is logged and never fails
+  the person's write, as today.
+- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat(memory): every event once, with a stable id`.
+
+### Task 5.3: The look-back
+
+**Files:** `apps/server/src/services/tasks.ts` (close), `packages/shared/src/api/runtime.ts:57` (`WakeReason`), `packages/db/src/schema.ts:88` (`wake_reason`) with migration `0027_wake_look_back.sql`, `apps/server/src/runtime/prompt.ts` (`WAKE_WORDS`), `packages/agent-mcp/src/catalog.ts` (`record_lookback`), tests `apps/server/src/routes/tasks.test.ts`, `prompt.test.ts`
+
+- [ ] **Step 1: Failing test.** A deliverable task closes after a send-back. Its agent is woken with reason
+  `look_back`. The prompt asks what went wrong, why, and what it will do differently, through `record_lookback`. A
+  task that closed clean wakes nobody.
+- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: an agent looks back after a bad outcome`.
+
+### Task 5.4: The bank set up for the work
+
+**Files:** `apps/server/src/services/companies.ts`, `packages/shared/src/api/solutions.ts` (`memory` on an entry), every entry, `apps/server/src/services/solutions.ts`, `packages/hindsight-client/src/banks.ts`, tests `apps/server/src/routes/companies.test.ts`, `apps/server/src/routes/solutions.test.ts`
+
+The bank belongs to the organization. A team's install must never overwrite what another team set.
+
+- [ ] **Step 1: Failing tests.**
+  - Creating an organization sets one retain mission and redaction on its bank. The retain mission names what to
+    keep, and what never to keep: status, greetings, restated instructions, raw tool output, secrets.
+  - Installing a team adds that team's observation strategy, scoped to `team:<slug>`, from the entry's `memory`.
+  - Installing a second team leaves the first team's strategy as it was.
+- [ ] **Step 2:** Implement. Read `~/.claude/skills/hindsight-docs/references/developer/api/memory-banks.md` and the
+  library's types for the config names. Commit `feat(memory): the bank set up for each team's work`.
+
+### Task 5.5: What the team learned
+
+**Files:** `apps/server/src/services/solutions.ts`, `apps/server/src/services/memory.ts`, `apps/server/src/runtime/executor.ts`, `prompt.ts`, tests in `solutions.test.ts`, `memory.test.ts`, `prompt.test.ts`
+
+- [ ] **Step 1: Failing tests.**
+  - Install creates "What works" for the team, tag `team:<slug>`, refreshed after consolidation.
+  - The first deliverable for a new identity value creates "What we know about <value>".
+  - The first verdict of a person creates "What <person> sends back, and why".
+  - A run of the team has `## What the team learned` after `## Mission`, with the content of "What works", the entity
+    model of the task's deliverable, and the person's model. Each block names the model and its refresh time.
+- [ ] **Step 2:** Implement. A missing model or a Hindsight failure leaves the section out and logs it.
+- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat: what the team learned, in every run`.
+
+### Task 5.6: The person reads, corrects and promotes
+
+**Files:** create `apps/web/src/components/teams/team-learned.tsx`, test `team-learned.test.tsx`, routes in `apps/server/src/routes/` for list, read and correct, tests beside them
+
+- [ ] **Step 1: Failing tests.** The team page lists the team's models with their content and refresh time. "Correct
+  this" retains a `kind:correction` with the person's words. "Make this a rule" opens the rule form with the
+  selected text.
+- [ ] **Step 2:** Implement. Run the tests and `pnpm lint:words`. Commit `feat(web): what the team learned`.
+
+**Part 5 passes when** a battlecards run with two send-backs shows, within an hour, a "What works" that names the
+send-back reasons, and the next card's prompt carries it.
+
+---
+
+# Part 6: Start from nothing
+
+### Task 6.1: The entry
+
+**Files:** create `packages/shared/src/solutions/start-from-nothing.ts`, `packages/shared/src/solutions/index.ts`, test `the-twelve.test.ts`, `apps/server/src/routes/solutions.test.ts`
+
+- [ ] **Step 1: Failing tests.** The entry has one role, the lead, with `canHire: true`. Its mission is empty under
+  each heading. It declares no rules, so install writes the six guardrails. It asks one question: "What do you want
+  this team to do first?". It declares no deliverable type and no routine.
+- [ ] **Step 2:** Write the entry. The lead's charter teaches: do the first task, write the mission from what the
+  person asked, propose rules, hire when the mission needs a role.
+- [ ] **Step 3:** Run the tests. Commit `feat(catalog): start from nothing`.
+
+### Task 6.2: The lead may create a deliverable type and a routine
+
+**Files:** `packages/agent-mcp/src/catalog.ts` (new tools `declare_deliverable_type`, which calls `POST /api/v1/companies/{companyId}/business-functions/{id}/deliverable-types`, and `create_routine`, which calls the create route in `apps/server/src/routes/routines.ts`), `apps/server/src/auth/agent-surface.ts`, tests `catalog.test.ts`, `routes/business-functions.test.ts`, `routes/routines.test.ts`
+
+- [ ] **Step 1: Failing test.** The lead of a team declares a deliverable type with fields and choices, and a
+  routine with a schedule, each with a reason. A non-lead gets 403. Both changes come back from the progress route of
+  Task 4.4.
+- [ ] **Step 2:** Implement. Commit `feat: a team's lead shapes its work`.
+
+**Part 6 passes when** a person starts from nothing, asks for "a weekly summary of what our competitors shipped",
+and within one day the team has a mission, proposed rules, and a first summary.
+
+---
+
+# Part 7: The runs
+
+### Task 7.1: Battlecards again
+
+- [ ] **Step 1:** With the person's yes, delete `memory-battlecards` and install it again.
+- [ ] **Step 2:** Act as the person: answer setup, approve one card, send one back with a note.
+- [ ] **Step 3:** Pass when:
+  - The mission has a revision by the lead, with a reason.
+  - The rules screen shows the entry's rules and any proposals.
+  - The card that was sent back produced a look-back and a `kind:verdict`.
+  - The next card's prompt carries "What works" with that reason.
+  - Each card is one task. "Waiting on you" shows approve rows only.
+- [ ] **Step 4:** Write the result as a new spec `docs/superpowers/specs/2026-11-xx-battlecards-run-five.md`.
+
+### Task 7.2: The YouTube channel, for four weeks
+
+- [ ] **Step 1:** With the person's yes, install the YouTube entry on a channel the person names. Time the setup.
+  Pass if it takes 15 minutes or less.
+- [ ] **Step 2:** Each week, record: views a day, comments per video, watch time, and every change to the mission,
+  rules, charters and routines, with its reason.
+- [ ] **Step 3:** Pass after four weeks when:
+  - The team page shows the trend and the change markers.
+  - At least one strategy test ran, with a result and a mission change from it.
+  - At least one task an agent started on its own names the number it moves.
+- [ ] **Step 4:** Write the result as a spec. Say plainly whether the views grew.
