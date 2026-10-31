@@ -529,6 +529,8 @@ describe("routines.createWithin", () => {
     priority: 0,
     enabled: true,
     skipWhenOpen: true,
+    onMissed: "skip",
+    skipWhenQuiet: false,
     trigger: null,
     ...over,
   });

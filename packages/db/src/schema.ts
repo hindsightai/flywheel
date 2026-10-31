@@ -207,6 +207,10 @@ export const routineRunTrigger = hos.enum("routine_run_trigger", ["schedule", "p
  * produced a task and could not, and it carries the sentence saying why.
  */
 export const routineRunOutcome = hos.enum("routine_run_outcome", ["materialised", "skipped", "refused"]);
+/** What a firing does while the last task the routine made is still open. `skip` is what `skip_when_open` did. */
+export const routineOnOverlap = hos.enum("routine_on_overlap", ["skip", "queue_one", "queue_all"]);
+/** What a routine does with the times it missed while it was off. */
+export const routineOnMissed = hos.enum("routine_on_missed", ["skip", "catch_up"]);
 
 // ---- P6b W9 decisions ----
 export const decisionStatus = hos.enum("decision_status", ["open", "decided", "dismissed", "cancelled"]);
@@ -4228,6 +4232,15 @@ export const routines = hos.table(
      * same work, and the operator has to work out which one anybody is doing.
      */
     skipWhenOpen: boolean("skip_when_open").notNull().default(true),
+    /**
+     * Task 8.1: the delivery policy. `on_overlap` replaces `skip_when_open` as the source of truth.
+     *
+     * The server writes `skip_when_open` in step with it, so a reader of the old column still reads the truth.
+     */
+    onOverlap: routineOnOverlap("on_overlap").notNull().default("skip"),
+    onMissed: routineOnMissed("on_missed").notNull().default("skip"),
+    /** Skip a firing when no task of the routine's function changed since its last task. */
+    skipWhenQuiet: boolean("skip_when_quiet").notNull().default(false),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),

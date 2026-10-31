@@ -93,6 +93,14 @@ export type RoutineRun = z.infer<typeof RoutineRun>;
 export const RoutineRunList = z.object({ items: z.array(RoutineRun) }).meta({ id: "RoutineRunList" });
 export type RoutineRunList = z.infer<typeof RoutineRunList>;
 
+/** What a firing does while the last task the routine made is still open. */
+export const RoutineOnOverlap = z.enum(["skip", "queue_one", "queue_all"]).meta({ id: "RoutineOnOverlap" });
+export type RoutineOnOverlap = z.infer<typeof RoutineOnOverlap>;
+
+/** What a routine does with the times it missed while it was off. `catch_up` fires up to 3 of them. */
+export const RoutineOnMissed = z.enum(["skip", "catch_up"]).meta({ id: "RoutineOnMissed" });
+export type RoutineOnMissed = z.infer<typeof RoutineOnMissed>;
+
 /**
  * A recurring piece of work, written once.
  *
@@ -114,7 +122,12 @@ export const Routine = z
     businessFunctionId: Id.nullable(),
     priority: z.number().int().min(0).max(4),
     enabled: z.boolean(),
+    /** True when `onOverlap` is `skip`. Kept for readers written before the policy. */
     skipWhenOpen: z.boolean(),
+    onOverlap: RoutineOnOverlap,
+    onMissed: RoutineOnMissed,
+    /** Skip a firing when no task of the routine's function changed since its last task. */
+    skipWhenQuiet: z.boolean(),
     triggers: z.array(RoutineTrigger),
     /** The last firing, so the list can say when and how it went without a second request. */
     lastRun: RoutineRun.nullable(),
@@ -153,7 +166,11 @@ export const RoutineCreate = z
     businessFunctionId: Id.nullable().default(null),
     priority: z.number().int().min(0).max(4).default(0),
     enabled: z.boolean().default(true),
+    /** Read only when `onOverlap` is absent: on is `skip`, off is `queue_all`. */
     skipWhenOpen: z.boolean().default(true),
+    onOverlap: RoutineOnOverlap.optional(),
+    onMissed: RoutineOnMissed.default("skip"),
+    skipWhenQuiet: z.boolean().default(false),
     /** Created with its first trigger, so a routine is never a definition with no way to start. */
     trigger: RoutineTriggerCreate.nullable().default(null),
   })
@@ -170,7 +187,11 @@ export const RoutinePatch = z
     projectId: Id.nullable().optional(),
     priority: z.number().int().min(0).max(4).optional(),
     enabled: z.boolean().optional(),
+    /** Read only when `onOverlap` is absent: on is `skip`, off is `queue_all`. */
     skipWhenOpen: z.boolean().optional(),
+    onOverlap: RoutineOnOverlap.optional(),
+    onMissed: RoutineOnMissed.optional(),
+    skipWhenQuiet: z.boolean().optional(),
     /** The sentence that goes on the revision this patch writes. */
     summary: z.string().max(500).optional(),
   })

@@ -634,6 +634,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           priority: 0,
           enabled: runs,
           skipWhenOpen: true,
+          onMissed: "skip",
+          skipWhenQuiet: false,
           trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone }, enabled: runs },
         },
         actor,

@@ -626,7 +626,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
             const [first, ...rest] = routine.triggers;
             const made = await deps.routines.create(
               tid,
-              { name: p.plannedRef === routine.name.toLowerCase() ? routine.name : p.plannedRef, description: routine.description, instructions: routine.instructions, taskTitle: routine.taskTitle, agentId: agentRef(routine.agentSlug), projectId: projectRef(routine.projectKey), businessFunctionId: null, priority: routine.priority, enabled: routine.enabled && !request.pauseAutomations, skipWhenOpen: routine.skipWhenOpen, trigger: first ? ({ kind: first.kind, schedule: first.schedule, enabled: first.enabled } as never) : null },
+              { name: p.plannedRef === routine.name.toLowerCase() ? routine.name : p.plannedRef, description: routine.description, instructions: routine.instructions, taskTitle: routine.taskTitle, agentId: agentRef(routine.agentSlug), projectId: projectRef(routine.projectKey), businessFunctionId: null, priority: routine.priority, enabled: routine.enabled && !request.pauseAutomations, skipWhenOpen: routine.skipWhenOpen, onMissed: "skip", skipWhenQuiet: false, trigger: first ? ({ kind: first.kind, schedule: first.schedule, enabled: first.enabled } as never) : null },
               actor,
             );
             for (const trigger of rest) await deps.routines.addTrigger(tid, made.routine.id, { kind: trigger.kind, schedule: trigger.schedule, enabled: trigger.enabled } as never);

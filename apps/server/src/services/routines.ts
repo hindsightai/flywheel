@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, inArray, isNotNull, lte, type SQL } from "drizzle-orm";
-import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, runs, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte, ne, type SQL } from "drizzle-orm";
+import { agents, businessFunctions, caseTaskLinks, cases, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, runs, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   Routine,
   RoutineCreate,
+  RoutineOnOverlap,
   RoutinePatch,
   RoutineRevision,
   RoutineRun,
@@ -36,6 +37,23 @@ export interface RoutineServiceDeps {
 /** A trigger due longer ago than this has been missed. The sweep runs each tick, well inside it. */
 const LATE_AFTER_MS = 5 * 60_000;
 
+/** The most runs a routine fires for the windows it missed while it was off. */
+const CATCH_UP_CAP = 3;
+
+/** The detail of a firing the clock made while the routine was off. Catch-up counts from the run before these. */
+const OFF_DETAIL = "The routine is off.";
+
+/**
+ * The overlap policy a write asks for.
+ *
+ * `onOverlap` wins. A writer from before the policy sends `skipWhenOpen`: on is `skip`, off is `queue_all`.
+ */
+function overlapOf(input: { onOverlap?: RoutineOnOverlap | undefined; skipWhenOpen?: boolean | undefined }): RoutineOnOverlap | undefined {
+  if (input.onOverlap !== undefined) return input.onOverlap;
+  if (input.skipWhenOpen === undefined) return undefined;
+  return input.skipWhenOpen ? "skip" : "queue_all";
+}
+
 type RoutineRow = typeof routines.$inferSelect;
 type TriggerRow = typeof routineTriggers.$inferSelect;
 type RunRow = typeof routineRuns.$inferSelect;
@@ -58,6 +76,9 @@ const definitionOf = (row: RoutineRow): Record<string, unknown> => ({
   priority: row.priority,
   enabled: row.enabled,
   skipWhenOpen: row.skipWhenOpen,
+  onOverlap: row.onOverlap,
+  onMissed: row.onMissed,
+  skipWhenQuiet: row.skipWhenQuiet,
 });
 
 /**
@@ -174,7 +195,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         businessFunctionId: row.businessFunctionId,
         priority: row.priority,
         enabled: row.enabled,
-        skipWhenOpen: row.skipWhenOpen,
+        skipWhenOpen: row.onOverlap === "skip",
+        onOverlap: row.onOverlap,
+        onMissed: row.onMissed,
+        skipWhenQuiet: row.skipWhenQuiet,
         triggers: mine.map(toTrigger),
         lastRun: lastRunRow ? toRun(lastRunRow.run, row.name, taskOf(lastRunRow)) : null,
         nextDueAt: due?.toISOString() ?? null,
@@ -271,6 +295,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
    */
   async function createWithin(tx: Executor, companyId: string, input: RoutineCreate, actor: RequestActor | null): Promise<{ id: string; secret: string | null }> {
     const id = newId();
+    const onOverlap = overlapOf(input) ?? "skip";
     const [row] = await tx
       .insert(routines)
       .values({
@@ -285,7 +310,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         businessFunctionId: input.businessFunctionId,
         priority: input.priority,
         enabled: input.enabled,
-        skipWhenOpen: input.skipWhenOpen,
+        skipWhenOpen: onOverlap === "skip",
+        onOverlap,
+        onMissed: input.onMissed ?? "skip",
+        skipWhenQuiet: input.skipWhenQuiet ?? false,
         createdByKind: actor?.kind ?? null,
         createdById: actor?.id ?? null,
       })
@@ -337,7 +365,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       return toRun(await record("skipped", "Test fire: the address and the secret are right, and nothing was created.", null), row.name, null);
     }
     if (!row.enabled) {
-      return toRun(await record("skipped", "The routine is off.", null), row.name, null);
+      return toRun(await record("skipped", OFF_DETAIL, null), row.name, null);
     }
     /*
      * A function that is still setting up has work nobody has done yet.
@@ -353,16 +381,44 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         return toRun(await record("skipped", `${fn.name} is still setting up. It runs once the work it waits on is done.`, null), row.name, null);
       }
     }
-    if (row.skipWhenOpen) {
+    // The overlap policy. `skip` allows one open task, `queue_one` allows a second behind it, `queue_all` any number.
+    if (row.onOverlap !== "queue_all") {
       const open = await db
         .select({ id: tasks.id, identifier: tasks.identifier })
         .from(tasks)
         .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
         .where(and(eq(routineRuns.routineId, routineId), inArray(tasks.status, ["todo", "in_progress", "in_review", "blocked"])))
-        .limit(1);
-      const stillOpen = open[0];
-      if (stillOpen) {
+        .orderBy(asc(tasks.createdAt))
+        .limit(2);
+      const [stillOpen, queued] = open;
+      if (row.onOverlap === "skip" && stillOpen) {
         return toRun(await record("skipped", `The last one it made (${stillOpen.identifier}) is still open.`, null), row.name, null);
+      }
+      if (row.onOverlap === "queue_one" && stillOpen && queued) {
+        return toRun(await record("skipped", `${stillOpen.identifier} is still open and ${queued.identifier} waits behind it.`, null), row.name, null);
+      }
+    }
+    /*
+     * A quiet day. "Changed" is a task of one of the function's work items with an update after the routine's last
+     * task. The routine's own tasks are not work items, so its own output does not count. A routine with no
+     * function has nothing to watch, so it never skips for quiet.
+     */
+    if (row.skipWhenQuiet && row.businessFunctionId) {
+      const [last] = await db
+        .select({ createdAt: routineRuns.createdAt })
+        .from(routineRuns)
+        .where(and(eq(routineRuns.routineId, routineId), eq(routineRuns.outcome, "materialised")))
+        .orderBy(desc(routineRuns.createdAt))
+        .limit(1);
+      if (last) {
+        const [changed] = await db
+          .select({ id: tasks.id })
+          .from(caseTaskLinks)
+          .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
+          .innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId))
+          .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, row.businessFunctionId), gt(tasks.updatedAt, last.createdAt)))
+          .limit(1);
+        if (!changed) return toRun(await record("skipped", "Nothing changed since the last run.", null), row.name, null);
       }
     }
 
@@ -409,6 +465,32 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     }
   }
 
+  /**
+   * Task 8.1: the windows a trigger missed, fired with `catch_up`.
+   *
+   * The server counts the schedule's times after `since` and up to now. It fires one run per time, the newest 3
+   * at most, each with the time it stands for. The caller has already set the next due time from now.
+   */
+  async function catchUp(companyId: string, routineId: string, trigger: TriggerRow, since: Date | null): Promise<void> {
+    const schedule = trigger.schedule as RoutineSchedule | null;
+    if (!schedule || !since) return;
+    const until = now();
+    const windows: Date[] = [];
+    // The bound keeps a one-minute schedule that was off for a year from looping for long.
+    let at = nextDueAt(schedule, since);
+    for (let steps = 0; at && at.getTime() <= until.getTime() && steps < 1_000_000; steps += 1) {
+      windows.push(at);
+      if (windows.length > CATCH_UP_CAP) windows.shift();
+      at = nextDueAt(schedule, at);
+    }
+    if (windows.length === 0) return;
+    for (const window of windows) {
+      await fire(companyId, routineId, { trigger: "schedule", triggerId: trigger.id, actor: null, at: window });
+    }
+    await db.update(routineTriggers).set({ lastFiredAt: until }).where(eq(routineTriggers.id, trigger.id));
+    log.info("routine caught up on missed windows", { companyId, routineId, triggerId: trigger.id, fired: windows.length });
+  }
+
   const service = {
     async list(companyId: string): Promise<Routine[]> {
       await requireCompany(companyId);
@@ -431,7 +513,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
 
     /** Every change writes a revision, so the one before it can always be put back. */
     async patch(companyId: string, routineId: string, input: RoutinePatch, actor: RequestActor | null): Promise<Routine> {
-      await loadRow(companyId, routineId);
+      const before = await loadRow(companyId, routineId);
       const changes: Record<string, unknown> = { updatedAt: now() };
       if (input.name !== undefined) changes.name = input.name.trim();
       if (input.description !== undefined) changes.description = input.description;
@@ -441,12 +523,33 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       if (input.projectId !== undefined) changes.projectId = input.projectId;
       if (input.priority !== undefined) changes.priority = input.priority;
       if (input.enabled !== undefined) changes.enabled = input.enabled;
-      if (input.skipWhenOpen !== undefined) changes.skipWhenOpen = input.skipWhenOpen;
-      await db.transaction(async (tx) => {
+      const onOverlap = overlapOf(input);
+      if (onOverlap !== undefined) {
+        changes.onOverlap = onOverlap;
+        changes.skipWhenOpen = onOverlap === "skip";
+      }
+      if (input.onMissed !== undefined) changes.onMissed = input.onMissed;
+      if (input.skipWhenQuiet !== undefined) changes.skipWhenQuiet = input.skipWhenQuiet;
+      const after = await db.transaction(async (tx) => {
         const [updated] = await tx.update(routines).set(changes).where(eq(routines.id, routineId)).returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
         await writeRevision(tx, companyId, updated, input.summary ?? null, actor);
+        return updated;
       });
+      // Turned back on with `catch_up`. While it was off the clock recorded each window as "off", so each trigger
+      // counts from its newest run that was not one of those.
+      if (!before.enabled && after.enabled && after.onMissed === "catch_up") {
+        const mine = await db.select().from(routineTriggers).where(and(eq(routineTriggers.routineId, routineId), eq(routineTriggers.enabled, true), eq(routineTriggers.kind, "schedule")));
+        for (const trigger of mine) {
+          const [last] = await db
+            .select({ createdAt: routineRuns.createdAt })
+            .from(routineRuns)
+            .where(and(eq(routineRuns.triggerId, trigger.id), ne(routineRuns.detail, OFF_DETAIL)))
+            .orderBy(desc(routineRuns.createdAt))
+            .limit(1);
+          await catchUp(companyId, routineId, trigger, last?.createdAt ?? null);
+        }
+      }
       return one(companyId, routineId);
     },
 
@@ -494,7 +597,20 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             projectId: (definition.projectId as string | null) ?? null,
             priority: Number(definition.priority ?? 0),
             enabled: Boolean(definition.enabled),
-            skipWhenOpen: Boolean(definition.skipWhenOpen),
+            // A revision from before the policy has `skipWhenOpen` only.
+            ...(() => {
+              const onOverlap =
+                overlapOf({
+                  onOverlap: typeof definition.onOverlap === "string" ? (definition.onOverlap as RoutineOnOverlap) : undefined,
+                  skipWhenOpen: definition.skipWhenOpen === undefined ? undefined : Boolean(definition.skipWhenOpen),
+                }) ?? "skip";
+              return {
+                onOverlap,
+                skipWhenOpen: onOverlap === "skip",
+                onMissed: definition.onMissed === "catch_up" ? ("catch_up" as const) : ("skip" as const),
+                skipWhenQuiet: Boolean(definition.skipWhenQuiet),
+              };
+            })(),
             updatedAt: now(),
           })
           .where(eq(routines.id, routineId))
@@ -529,11 +645,19 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       }
       if (input.enabled !== undefined) {
         changes.enabled = input.enabled;
-        // Re-enabling must not fire for every minute it was off, so the clock restarts now.
+        // The clock restarts now. With `skip` the missed windows stay missed. With `catch_up` they fire below.
         if (input.enabled && existing.schedule) changes.nextDueAt = nextDueAt(existing.schedule as RoutineSchedule, now());
       }
       const [updated] = await db.update(routineTriggers).set(changes).where(eq(routineTriggers.id, triggerId)).returning();
       if (!updated) throw new NotFoundError("Trigger not found", { triggerId });
+      if (input.enabled && !existing.enabled) {
+        const routine = await loadRow(companyId, routineId);
+        if (routine.enabled && routine.onMissed === "catch_up") {
+          await catchUp(companyId, routineId, updated, existing.lastFiredAt);
+          const [after] = await db.select().from(routineTriggers).where(eq(routineTriggers.id, triggerId)).limit(1);
+          if (after) return toTrigger(after);
+        }
+      }
       return toTrigger(updated);
     },
 
@@ -619,8 +743,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
      *
      * `nextDueAt` is advanced from the time that was due rather than from now, so a sweep that ran late does
      * not push the whole schedule later — an hourly routine swept at 09:02 is next due at 10:00, not 10:02.
-     * A routine that was off for a week does not then fire a week's worth of catch-up runs: the loop walks
-     * forward to the next time in the future, which is what everybody means by "every day at nine".
+     * The sweep never catches up: the loop walks forward to the next time in the future. A routine with
+     * `catch_up` fires its missed windows when a person turns it back on, in `patch` and `patchTrigger`.
      */
     async sweep(at: Date = now()): Promise<{ fired: number }> {
       const due = await db
