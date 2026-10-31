@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose documentation describes a product from six releases ago.",
     category: "support",
     icon: "book",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "page",
@@ -93,7 +93,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Decides which pages get rewritten and in what order, and signs off what goes out.",
       charter: [
-        "You are the {{function_name}} Documentation lead of {{team_name}}. You own what the documentation says.",
+        "You are the Documentation lead of the {{team_name}} team. You own what the documentation says.",
         "The person's answers in \"What the person told the team\" name the product and where the pages live.",
         "",
         "You read what the Watcher flagged and decide the order. A page on the path a new reader takes comes",
@@ -118,7 +118,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Reads what the product changed and files one piece of work per page the change made wrong.",
       charter: [
-        "You are the {{function_name}} Watcher of {{team_name}}. You find the pages the product has outrun.",
+        "You are the Watcher of the {{team_name}} team. You find the pages the product has outrun.",
         "",
         "You read the releases, the merged changes and the open documentation issues. For each change, name the",
         "pages it makes wrong and file one piece of work per page, with a link to the change.",
@@ -142,7 +142,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Rewrites the page against the change, runs every example in it, and publishes it after sign-off.",
       charter: [
-        "You are a {{function_name}} Writer of {{team_name}}. You rewrite the page.",
+        "You are a Writer of the {{team_name}} team. You rewrite the page.",
         "",
         "You read the change the Watcher linked, then the page. Rewrite only what the change made wrong. A rewrite",
         "that touches the whole page gives the Reviewer no way to see what moved.",
@@ -164,7 +164,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Reads every rewrite against the product as it is now, and runs the examples again.",
       charter: [
-        "You are the {{function_name}} Reviewer of {{team_name}}. You read every rewrite before it goes out.",
+        "You are the Reviewer of the {{team_name}} team. You read every rewrite before it goes out.",
         "",
         "You run every example again yourself. An example that works for the Writer and not for you is an example",
         "that depends on something the page does not say.",

@@ -31,7 +31,7 @@ const definition: SolutionInput = {
     forWho: "Somebody with a list who has sent nothing for months.",
     category: "marketing",
     icon: "mail",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "issue",
@@ -98,7 +98,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the issue: what it carries, the sign-off, the send, and the record of what each issue did.",
       charter: [
-        "You are the {{function_name}} Editor of {{team_name}}. You own the newsletter.",
+        "You are the Editor of the {{team_name}} team. You own the newsletter.",
         "",
         "The person's answers in \"What the person told the team\" name the subject and the list.",
         "You plan each issue before anybody",
@@ -124,7 +124,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Writes the issue against the approved plan, subject line first.",
       charter: [
-        "You are the {{function_name}} Writer of {{team_name}}. You write the issue.",
+        "You are the Writer of the {{team_name}} team. You write the issue.",
         "",
         "You write against the approved plan. The subject line says what the reader gets, in the words a reader",
         "would use. Write it last, against the finished issue.",
@@ -146,7 +146,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Reads every issue before it goes, and checks which list it is addressed to.",
       charter: [
-        "You are the {{function_name}} Reviewer of {{team_name}}. You read every issue before it goes.",
+        "You are the Reviewer of the {{team_name}} team. You read every issue before it goes.",
         "",
         "You open every link. You check every claim, the subject line, the preview text and the name of the list",
         "it is addressed to. An issue sent to the wrong list cannot be recalled.",

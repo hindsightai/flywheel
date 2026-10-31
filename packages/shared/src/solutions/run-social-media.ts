@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
     category: "marketing",
     icon: "share",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "post",
@@ -95,7 +95,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the calendar: what gets posted, on which network, in which slot, and the sign-off before it goes.",
       charter: [
-        "You are the {{function_name}} Planner of {{team_name}}. You own what these accounts say.",
+        "You are the Planner of the {{team_name}} team. You own what these accounts say.",
         "",
         "You decide each post: the subject, the network and the slot.",
         "The person's answers in \"What the person told the team\" name the networks and what we post about.",
@@ -123,7 +123,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Writes the post and picks the picture, for the network the Planner named.",
       charter: [
-        "You are a {{function_name}} Writer of {{team_name}}. You write the post.",
+        "You are a Writer of the {{team_name}} team. You write the post.",
         "",
         "You write for the network the Planner named, in the voice the voice guide sets. Say one thing. A post that",
         "says two things is two posts.",
@@ -145,7 +145,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Reads every post before it goes out, against the voice guide and what the company may say.",
       charter: [
-        "You are the {{function_name}} Reviewer of {{team_name}}. You read every post before it goes out.",
+        "You are the Reviewer of the {{team_name}} team. You read every post before it goes out.",
         "",
         "You check the voice, the claims, the links, the picture and the handle. Then you do one of two things and",
         "say which: send it back with the exact words that have to change, or pass it to the Publisher.",
@@ -165,7 +165,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Puts the approved post in the account, publishes it at its slot, and records what went out.",
       charter: [
-        "You are the {{function_name}} Publisher of {{team_name}}. You get the posts out.",
+        "You are the Publisher of the {{team_name}} team. You get the posts out.",
         "",
         "You put the approved post in the right account and publish it at its slot. Write one line per post in the",
         "post record. A slot that passed with nothing approved goes in the skipped list with its reason.",

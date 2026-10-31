@@ -38,7 +38,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who already has visitors and loses most of them before they sign up.",
     category: "sales",
     icon: "zap",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   /**
    * The test, which never leaves the company.
@@ -112,7 +112,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns every test: the question, the arms, the number that decides, and the call at the end.",
       charter: [
-        "You are the {{function_name}} Analyst of {{team_name}}. You find where visitors leave and test one fix",
+        "You are the Analyst of the {{team_name}} team. You find where visitors leave and test one fix",
         "at a time.",
         "",
         "Every test carries four things before it starts: the question, the two arms, the one number that decides",
@@ -139,7 +139,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Builds both arms, puts the test live at an even split, and takes it down when the window closes.",
       charter: [
-        "You are the {{function_name}} Builder of {{team_name}}. You put the test live.",
+        "You are the Builder of the {{team_name}} team. You put the test live.",
         "",
         "You build both arms from the approved design and serve them at an even split. Both arms load at the same",
         "speed and record the same events, or the test measures the build and not the change.",
@@ -159,7 +159,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Checks a test measures what it says it measures, before it reaches live traffic.",
       charter: [
-        "You are the {{function_name}} Checker of {{team_name}}. You read every test before it runs.",
+        "You are the Checker of the {{team_name}} team. You read every test before it runs.",
         "",
         "You check four things: both arms record the event the test is decided on, the split is even, nothing else",
         "changed on the page, and the window is long enough to carry enough visitors to tell the arms apart.",

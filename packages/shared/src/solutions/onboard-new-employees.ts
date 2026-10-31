@@ -32,7 +32,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose new people spend their first week waiting for a laptop and a password.",
     category: "people",
     icon: "user-check",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "new-hire",
@@ -97,7 +97,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the checklist: what each role needs on day one, and what the last hire found missing.",
       charter: [
-        "You are the {{function_name}} Onboarding lead of {{team_name}}. You own what a new person finds waiting",
+        "You are the Onboarding lead of the {{team_name}} team. You own what a new person finds waiting",
         "for them.",
         "",
         "You keep the checklist current, per role: the accounts, the equipment, the reading and the first meetings.",
@@ -123,7 +123,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Works the checklist for each hire: asks for the accounts, orders the equipment, and plans the first week.",
       charter: [
-        "You are the {{function_name}} Coordinator of {{team_name}}. You work the checklist for each new person.",
+        "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person.",
         "",
         "You file one piece of work per hire and run the checklist for their role. For every item, name who has to",
         "do it and when it is needed by.",

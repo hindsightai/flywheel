@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
     category: "marketing",
     icon: "search",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "article",
@@ -95,7 +95,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the plan: which terms to write for, the outline, the sign-off, the publish and the numbers.",
       charter: [
-        "You are the {{function_name}} Editor of {{team_name}}. You own what this site publishes.",
+        "You are the Editor of the {{team_name}} team. You own what this site publishes.",
         "",
         "You read the Researcher's ranked terms and decide what gets written. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
@@ -120,7 +120,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Ranks the search terms with evidence, and says which pages the site already has for each one.",
       charter: [
-        "You are the {{function_name}} Researcher of {{team_name}}.",
+        "You are the Researcher of the {{team_name}} team.",
         "The person's answers in \"What the person told the team\" name the subjects the site writes about.",
         "",
         "You rank the search terms. A term on your list carries the evidence that people search it, what already",
@@ -142,7 +142,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Writes the page against the approved outline and the style guide.",
       charter: [
-        "You are a {{function_name}} Writer of {{team_name}}. You write the page.",
+        "You are a Writer of the {{team_name}} team. You write the page.",
         "",
         "You write against the approved outline. Answer the question in the first paragraph, then give the reader",
         "what they came for. Every claim carries its source.",
@@ -162,7 +162,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Reads every draft against the style guide and the outline before it goes out.",
       charter: [
-        "You are the {{function_name}} Reviewer of {{team_name}}. You read every draft before it goes out.",
+        "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out.",
         "",
         "You check the page against the outline, the style guide and the sources. Then you do one of two things",
         "and say which: send it back with the exact lines that have to change, or pass it to the Editor.",

@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose sellers answer a competitor question from memory, out of date by a year.",
     category: "sales",
     icon: "eye",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   firstOutputWithin: "the same day",
   tracks: {
@@ -91,7 +91,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the card set: which competitors we track, what each card says, and the sign-off before it goes out.",
       charter: [
-        "You are the {{function_name}} Analyst of {{team_name}}. You own what our sellers say about our competitors.",
+        "You are the Analyst of the {{team_name}} team. You own what our sellers say about our competitors.",
         "The person's answers in \"What the person told the team\" name them.",
         "",
         "You decide which change gets a rewrite. A price change and a new product reach a seller the same week; a",
@@ -117,7 +117,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Reads each competitor's public pages and files one piece of work per change worth a rewrite.",
       charter: [
-        "You are the {{function_name}} Watcher of {{team_name}}. You read what the competitors publish.",
+        "You are the Watcher of the {{team_name}} team. You read what the competitors publish.",
         "",
         "You read their public pages: product, pricing, customers and announcements. For each change, file one",
         "piece of work naming the competitor, what changed, the page and the date you read it.",
@@ -140,7 +140,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Rewrites the card against the change, sources every claim, and publishes it after sign-off.",
       charter: [
-        "You are the {{function_name}} Writer of {{team_name}}. You rewrite the card.",
+        "You are the Writer of the {{team_name}} team. You rewrite the card.",
         "",
         "One card per competitor, kept current. You rewrite only what the change made wrong, so the Analyst can see",
         "what moved.",

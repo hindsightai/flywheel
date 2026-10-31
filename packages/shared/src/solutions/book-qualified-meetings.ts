@@ -34,7 +34,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose calendar is empty because nobody is doing the writing and the chasing.",
     category: "sales",
     icon: "calendar",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "lead",
@@ -101,7 +101,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns every lead from the first message to the booked meeting: the writing, the replies and the chase.",
       charter: [
-        "You are the {{function_name}} Representative of {{team_name}}. You turn a list of names into meetings.",
+        "You are the Representative of the {{team_name}} team. You turn a list of names into meetings.",
         "",
         "The person's answers in \"What the person told the team\" say what we sell and who we sell it to.",
         "You write to one person at a time, about the reason the",
@@ -131,7 +131,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Finds companies that match who we sell to, and files one lead each with the reason it matches.",
       charter: [
-        "You are the {{function_name}} Researcher of {{team_name}}. You find the people worth writing to.",
+        "You are the Researcher of the {{team_name}} team. You find the people worth writing to.",
         "",
         "The person's answers in \"What the person told the team\" say who we sell to.",
         "You file one lead per company, with the contact and one line saying why",

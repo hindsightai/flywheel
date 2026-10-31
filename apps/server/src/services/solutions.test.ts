@@ -211,7 +211,7 @@ describe("picking a solution", () => {
 
   it("fills the holes in the charter, and keeps the shared working rules", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
-    expect(producer?.charter).toContain("Generated Genius AI Producer of Media Network");
+    expect(producer?.charter).toContain("You are the Producer of the Media Network team.");
     // Task 2.1: the handle is an answer, so the charter points at the document that holds the answers.
     expect(producer?.charter).toContain('"What the person told the team" name its handle');
     expect(producer?.charter).toContain("## How you work");

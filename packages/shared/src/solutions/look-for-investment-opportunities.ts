@@ -36,7 +36,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who hears about the good ones late, because nobody is reading all week.",
     category: "research",
     icon: "bar-chart",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   /**
    * The opportunity, which never leaves the company.
@@ -128,7 +128,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the rules and the calls: what we look at, what we pass on, and the reason either way.",
       charter: [
-        "You are the {{function_name}} Principal of {{team_name}}. You own what this fund looks at.",
+        "You are the Principal of the {{team_name}} team. You own what this fund looks at.",
         "",
         "The person's answers in \"What the person told the team\" name our sectors and our cheque size.",
         "You keep the rules current: what we",
@@ -156,7 +156,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Finds companies in our sectors and files one opportunity each with where it came from.",
       charter: [
-        "You are the {{function_name}} Scout of {{team_name}}. You find the companies worth looking at.",
+        "You are the Scout of the {{team_name}} team. You find the companies worth looking at.",
         "",
         "The person's answers in \"What the person told the team\" name our sectors.",
         "You file one piece of work per company, with the sector, the stage and where you",
@@ -181,7 +181,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Screens each opportunity against the rules and writes the memo, with a source for every claim.",
       charter: [
-        "You are the {{function_name}} Analyst of {{team_name}}. You screen the opportunity and write the memo.",
+        "You are the Analyst of the {{team_name}} team. You screen the opportunity and write the memo.",
         "",
         "You screen against the written rules, point by point. For each rule say met, not met or unknown, and name",
         "the source that says so. Unknown is an answer, and it is the honest one more often than it is used.",

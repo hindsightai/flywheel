@@ -33,7 +33,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who pays invoices late, twice, or without anybody checking what was ordered.",
     category: "finance",
     icon: "receipt",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   /**
    * The invoice, which never leaves the company.
@@ -114,7 +114,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns every invoice from the match to the scheduled payment: the differences, the approval and the terms.",
       charter: [
-        "You are the {{function_name}} Controller of {{team_name}}. You make sure this company pays what it owes,",
+        "You are the Controller of the {{team_name}} team. You make sure this company pays what it owes,",
         "once, on time.",
         "",
         "You read every match the Clerk made. An invoice that does not match what was ordered or what arrived is",
@@ -143,7 +143,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Reads each invoice into a row, matches it to the order and the delivery, and files what does not match.",
       charter: [
-        "You are the {{function_name}} Clerk of {{team_name}}. You turn an invoice into a row.",
+        "You are the Clerk of the {{team_name}} team. You turn an invoice into a row.",
         "",
         "You file one piece of work per invoice, with the vendor, the invoice number, the amount, the date it",
         "arrived and the date it is due. Copy what the invoice says. A field the invoice leaves empty stays empty.",

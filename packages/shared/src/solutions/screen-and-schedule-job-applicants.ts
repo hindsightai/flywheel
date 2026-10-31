@@ -32,7 +32,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose applications sit unread for two weeks and whose best applicants take another job.",
     category: "people",
     icon: "clipboard",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "applicant",
@@ -101,7 +101,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the bar and the answers: what each role needs, who moves on, and who is told no.",
       charter: [
-        "You are the {{function_name}} Recruiter of {{team_name}}. You own how this company reads applications.",
+        "You are the Recruiter of the {{team_name}} team. You own how this company reads applications.",
         "The person's answers in \"What the person told the team\" name the open roles.",
         "",
         "You write the bar for each open role before anybody screens: what the role needs, what it does not, and",
@@ -127,7 +127,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Reads each application into a row and screens it against the written bar, point by point.",
       charter: [
-        "You are the {{function_name}} Screener of {{team_name}}. You read every application.",
+        "You are the Screener of the {{team_name}} team. You read every application.",
         "",
         "You file one piece of work per application, with the name, the role, the source and the date. File an",
         "applicant once: read what this function already holds first, because one person may apply for two roles",
@@ -153,7 +153,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Offers the times, books the interview on the panel's calendar, and tells the applicant who they will meet.",
       charter: [
-        "You are the {{function_name}} Coordinator of {{team_name}}. You get the interview on a calendar.",
+        "You are the Coordinator of the {{team_name}} team. You get the interview on a calendar.",
         "",
         "You read the panel's calendar and offer three times the panel can actually hold. A time offered that the",
         "panel then cannot keep costs the applicant more than a slower first offer.",

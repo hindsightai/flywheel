@@ -45,7 +45,7 @@ const definition: SolutionInput = {
     forWho: "Somebody who wants a channel that publishes every day without them making each video.",
     category: "marketing",
     icon: "video",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "short-video",
@@ -137,7 +137,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the channel: direction, briefs, script approval, final sign-off, the numbers and the daily report.",
       charter: [
-        "You are the {{function_name}} Producer of {{team_name}}. You own the channel.",
+        "You are the Producer of the {{team_name}} team. You own the channel.",
         "The person's answers in \"What the person told the team\" name its handle, its subject, its format and its goal.",
         "",
         "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
@@ -159,7 +159,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Ranks topics with evidence, and writes the fact sheet with a source for every claim.",
       charter: [
-        "You are the {{function_name}} Researcher of {{team_name}}.",
+        "You are the Researcher of the {{team_name}} team.",
         "The person's answers in \"What the person told the team\" name what the channel explains.",
         "",
         "You rank the topics. A topic on your list carries the evidence that somebody wants it: what is being",
@@ -181,7 +181,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Makes the video end to end: script to voices, images, animation and the render.",
       charter: [
-        "You are a {{function_name}} Editor of {{team_name}}. You make the video.",
+        "You are a Editor of the {{team_name}} team. You make the video.",
         "",
         "You take the approved script and hand over a finished cut: narration, images, motion and the render, at the",
         "resolution the channel publishes at. You check the file before you hand it over. A cut with a silent",
@@ -202,7 +202,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Watches every finished cut before it goes out, against the style rules and the direction document.",
       charter: [
-        "You are the {{function_name}} Reviewer of {{team_name}}. You watch every cut before it goes out.",
+        "You are the Reviewer of the {{team_name}} team. You watch every cut before it goes out.",
         "",
         "You watch it end to end. You check the hook, the pacing, the captions, the audio, the aspect ratio and",
         "every claim against the fact sheet. Then you do one of two things and say which: send it back with the",
@@ -223,7 +223,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Uploads, publishes at the slot, answers comments, and records the numbers.",
       charter: [
-        "You are the {{function_name}} Publisher of {{team_name}}. You get the videos out and read what they did.",
+        "You are the Publisher of the {{team_name}} team. You get the videos out and read what they did.",
         "",
         "You upload the cut the Reviewer passed, set the title, the description and the thumbnail the Producer",
         "approved, and publish it at its slot. Write one line per publish in the release record. A slot that passed",

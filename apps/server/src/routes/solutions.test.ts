@@ -213,9 +213,10 @@ describe("every installed text is filled", () => {
     expect(await textsLeft()).toEqual([]);
   }, 60_000);
 
-  it("names the team in the lead's charter", async () => {
+  it("names the team once in the lead's charter", async () => {
     const { body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     const [lead] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, body.agentIds[0])));
-    expect(lead?.charter).toContain("of Battlecards.");
+    // The team and the function take one name, so the first sentence names it once.
+    expect(lead?.charter.startsWith("# Analyst\n\nYou are the Analyst of the Battlecards team.")).toBe(true);
   });
 });

@@ -83,7 +83,7 @@ const sentAnswer = (calls: { method: string; url: string; body: unknown }[]) => 
 describe("WorkItem, a question the person answers", () => {
   /** D7: the box asks for what the person wants, and the send waits until they type it. */
   it("asks what the person wants, and sends nothing until they say", async () => {
-    render({ ...work, title: "What should this channel be about?", asks: decideAsk }, decideAsk);
+    render({ ...work, title: "What is the channel about, and in what format?", asks: decideAsk }, decideAsk);
     expect(screen.getByPlaceholderText("What do you want? One line is enough.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("Your answer"), "Business stories");
@@ -92,7 +92,7 @@ describe("WorkItem, a question the person answers", () => {
 
   /** D9: the right column of `day-zero.html#ask`. The trail, oldest first, and what the answer starts. */
   it("says how the question got here and what the answer starts", async () => {
-    render({ ...work, title: "What should this channel be about?", asks: decideAsk }, decideAsk);
+    render({ ...work, title: "What is the channel about, and in what format?", asks: decideAsk }, decideAsk);
     const trail = await screen.findByRole("list", { name: "How this got here" });
     expect(within(trail).getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("Filed"), expect.stringContaining("Taken")]);
     const starts = screen.getByRole("list", { name: "What your answer starts" });

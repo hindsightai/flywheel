@@ -32,7 +32,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose customers wait days for an answer because support is one person's spare time.",
     category: "support",
     icon: "life-buoy",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   tracks: {
     key: "ticket",
@@ -103,7 +103,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the window and the answers: what we promise, what the team may say, and what the tickets keep being about.",
       charter: [
-        "You are the {{function_name}} Support lead of {{team_name}}. You own what customers are told about the",
+        "You are the Support lead of the {{team_name}} team. You own what customers are told about the",
         "product. The person's answers in \"What the person told the team\" name the product and the window for a first reply.",
         "",
         "We answer a first reply inside that window. Read the queue against that limit and say which",
@@ -131,7 +131,7 @@ const definition: SolutionInput = {
       effort: "medium",
       job: "Answers the ticket, inside the window, from the answer book, and closes it on the record.",
       charter: [
-        "You are a {{function_name}} Responder of {{team_name}}. You answer the customer.",
+        "You are a Responder of the {{team_name}} team. You answer the customer.",
         "",
         "You answer from the answer book. A question the book does not answer you take to the Support lead rather",
         "than guess, because a wrong answer is read as a promise.",
@@ -158,7 +158,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Reads every new ticket, gives it a topic, and files it for a Responder.",
       charter: [
-        "You are the {{function_name}} Triager of {{team_name}}. You read every ticket first.",
+        "You are the Triager of the {{team_name}} team. You read every ticket first.",
         "",
         "You file one piece of work per ticket, with the customer, the channel, the subject and the topic. Copy",
         "what the ticket says. A field the ticket leaves empty stays empty, because the Responder asks for it.",

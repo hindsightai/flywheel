@@ -294,20 +294,20 @@ describe("the twelve solutions", () => {
       for (const document of solution.documents) [document.title, document.template].forEach(scan);
       for (const ask of solution.startingWork.asks) [ask.title, ask.detail].forEach(scan);
       expect([...used].sort(), solution.key).toEqual([...solution.identity.variables].sort());
-      expect(used.has("function_name"), solution.key).toBe(true);
       expect(used.has("team_name"), solution.key).toBe(true);
     }
   });
 
   /**
-   * Task 2.1: the server fills the team's name and the function's name, and nothing else.
+   * Task 2.1: the server fills the team's name, and an entry declares nothing else.
    *
    * Every other hole waited for a value the web never sends. The person answers a setup question instead,
-   * and the answer lands in "What the person told the team".
+   * and the answer lands in "What the person told the team". The team and the function take one name, so a
+   * charter names the team once and never uses `function_name`.
    */
-  it("declare no variable other than the function's name and the team's name", () => {
+  it("declare no variable other than the team's name", () => {
     for (const solution of Object.values(SOLUTIONS)) {
-      expect([...solution.identity.variables].sort(), solution.key).toEqual(["function_name", "team_name"]);
+      expect([...solution.identity.variables], solution.key).toEqual(["team_name"]);
     }
   });
 });

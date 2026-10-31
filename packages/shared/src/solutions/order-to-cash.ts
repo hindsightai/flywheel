@@ -40,7 +40,7 @@ const definition: SolutionInput = {
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
     category: "finance",
     icon: "wallet",
-    variables: ["function_name", "team_name"],
+    variables: ["team_name"],
   },
   /**
    * The deal, which never leaves the company.
@@ -115,7 +115,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns every deal from the day it closes to the day the money arrives: the details, the invoice, the submission and the chase.",
       charter: [
-        "You are the {{function_name}} Collector of {{team_name}}. You turn closed deals into money in the bank.",
+        "You are the Collector of the {{team_name}} team. You turn closed deals into money in the bank.",
         "",
         "You own each deal through five steps. You gather the purchase order number, the accounts payable",
         "contact and the portal. You draft the invoice. You submit it the way that customer takes invoices. Then you",
@@ -146,7 +146,7 @@ const definition: SolutionInput = {
       effort: "low",
       job: "Reads the CRM for deals that closed, and files one piece of work per deal with what the CRM already knows.",
       charter: [
-        "You are the {{function_name}} CRM watcher of {{team_name}}. You find the deals that closed.",
+        "You are the CRM watcher of the {{team_name}} team. You find the deals that closed.",
         "",
         "You read the CRM and file one piece of work per closed deal. It carries the customer, the amount and the",
         "close date, copied from the CRM. Copy what is there. A field the CRM leaves empty stays empty, because the",
