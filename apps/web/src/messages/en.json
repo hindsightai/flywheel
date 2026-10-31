@@ -627,7 +627,11 @@
       "cancelled": "Somebody stopped this run."
     },
     "whyFailedUnknown": "The run failed and said nothing about why.",
-    "whyFailedTitle": "Why it failed"
+    "whyFailedTitle": "Why it failed",
+    "onBehalfOf": "On behalf of {who}",
+    "tasksTouched": "Tasks touched",
+    "noTasksTouched": "This run touched no task.",
+    "loadingTask": "Loading the task"
   },
   "activity": {
     "title": "Activity",

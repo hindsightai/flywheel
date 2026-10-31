@@ -2,7 +2,8 @@ import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ActivityFeedItem } from "./overview";
 import { Actor } from "./actors";
-import { Run } from "./runtime";
+import { Run, type WakeReason } from "./runtime";
+import type { TaskOrigin } from "./tasks";
 
 /** The company Activity hub: recent runs, today's run and cost counts, and the activity feed. Costs beyond the two numbers are P3. */
 export const ActivityHub = z
@@ -34,6 +35,26 @@ export const AgentActionOnBehalfOf = z
   ])
   .meta({ id: "AgentActionOnBehalfOf" });
 export type AgentActionOnBehalfOf = z.infer<typeof AgentActionOnBehalfOf>;
+
+/** The ids of the tasks a run touched or made. */
+export const RunTaskIds = z.object({ taskIds: z.array(Id) }).meta({ id: "RunTaskIds" });
+export type RunTaskIds = z.infer<typeof RunTaskIds>;
+
+/** A run with no task that one of these started acted for the clock. */
+export const CLOCK_WAKES: readonly WakeReason[] = ["timer", "scheduled"];
+
+/**
+ * On whose behalf a run acted, from its task's origin, or from what woke it when it has no task.
+ *
+ * The audit tab and the run page both read this, so they say the same thing for one run.
+ */
+export function onBehalfOfRun(origin: TaskOrigin | null, hasTask: boolean, wake: WakeReason | null): AgentActionOnBehalfOf | null {
+  if (!hasTask) return wake && CLOCK_WAKES.includes(wake) ? { kind: "clock" } : null;
+  if (!origin) return null;
+  if (origin.kind === "person") return { kind: "person", by: origin.by };
+  if (origin.kind === "routine") return { kind: "routine", routine: origin.routine };
+  return { kind: "entry", solution: origin.solution };
+}
 
 export const AgentAction = z
   .object({

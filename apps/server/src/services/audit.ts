@@ -1,12 +1,9 @@
 import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { agentActionAudit, agentPermissionChanges, agents, approvals, companyNotes, newId, runs, taskActivity, tasks, users, type Database } from "@hindsight-os/db";
-import type { AgentAction, AgentActionOnBehalfOf, AgentActionResultFilter, TimelineEntry, WakeReason } from "@hindsight-os/shared";
+import { onBehalfOfRun, type AgentAction, type AgentActionOnBehalfOf, type AgentActionResultFilter, type TimelineEntry, type WakeReason } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { originOfTask } from "./task-origin";
-
-/** A run with no task that one of these started acted for the clock. */
-const CLOCK_WAKES: readonly WakeReason[] = ["timer", "scheduled"];
 
 export interface AgentActionFilters {
   result: AgentActionResultFilter;
@@ -76,15 +73,10 @@ export function createAuditService(deps: AuditServiceDeps) {
       // One origin walk per task on the page, not per row: a run writes many rows on the same task.
       const origins = new Map<string, Promise<AgentActionOnBehalfOf | null>>();
       const onBehalfOf = (taskId: string | null, wake: WakeReason | null): Promise<AgentActionOnBehalfOf | null> => {
-        if (!taskId) return Promise.resolve(wake && CLOCK_WAKES.includes(wake) ? { kind: "clock" } : null);
+        if (!taskId) return Promise.resolve(onBehalfOfRun(null, false, wake));
         let found = origins.get(taskId);
         if (!found) {
-          found = originOfTask(db, companyId, taskId).then((origin) => {
-            if (!origin) return null;
-            if (origin.kind === "person") return { kind: "person", by: origin.by };
-            if (origin.kind === "routine") return { kind: "routine", routine: origin.routine };
-            return { kind: "entry", solution: origin.solution };
-          });
+          found = originOfTask(db, companyId, taskId).then((origin) => onBehalfOfRun(origin, true, wake));
           origins.set(taskId, found);
         }
         return found;

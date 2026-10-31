@@ -77,6 +77,7 @@ export const queryKeys = {
   runs: (companyId: string, filters: unknown) => ["company", companyId, "runs", "list", filters] as const,
   liveRuns: (companyId: string) => ["company", companyId, "runs", "live"] as const,
   run: (companyId: string, runId: string) => ["company", companyId, "runs", "detail", runId] as const,
+  runTasks: (companyId: string, runId: string) => ["company", companyId, "runs", "tasks", runId] as const,
   runEvents: (companyId: string, runId: string) => ["company", companyId, "runs", "detail", runId, "events"] as const,
   runLog: (companyId: string, runId: string, offset: number) => ["company", companyId, "runs", "detail", runId, "log", offset] as const,
   taskRuns: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "runs"] as const,

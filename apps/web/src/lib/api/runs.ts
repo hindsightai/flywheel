@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LiveRuns, Run, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsight-os/shared";
+import { LiveRuns, Run, RunTaskIds, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -85,6 +85,14 @@ export function useRun(companyId: string, runId: string) {
     queryKey: queryKeys.run(companyId, runId),
     queryFn: ({ signal }) => fetchRun(companyId, runId, signal),
     refetchInterval: (query) => (query.state.data && isLiveStatus(query.state.data.status) ? 5000 : false),
+  });
+}
+
+/** Task 8.4: the ids of the tasks a run touched or made. */
+export function useRunTasks(companyId: string, runId: string) {
+  return useQuery({
+    queryKey: queryKeys.runTasks(companyId, runId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/runs/${runId}/tasks`, { schema: RunTaskIds, signal }),
   });
 }
 

@@ -12,6 +12,8 @@ const routes = (current = run()): MockRoute[] => [
   { path: `${base}/agents/${ids.writer}`, body: writer() },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: `${base}/tasks/${ids.task1}`, body: taskDetail({ status: "in_progress" }) },
+  { path: `${base}/tasks/${ids.task2}`, body: taskDetail({ id: ids.task2, identifier: "ACME-2", title: "Record voiceover", status: "in_review" }) },
+  { path: `${base}/runs/${ids.run1}/tasks`, body: { taskIds: [ids.task1, ids.task2] } },
   { path: `${base}/runs/${ids.run1}/events?after=0&limit=1000`, body: { items: [], nextAfter: null } },
   { path: new RegExp(`${base}/runs/${ids.run1}/events\\?after=\\d+&limit=200`), body: { items: [], nextAfter: null } },
   { path: api("/me"), body: me() },
@@ -51,5 +53,36 @@ describe("RunPage", () => {
     await user.click(within(group).getByRole("button", { name: "Keep waiting 30 min" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Waiting 30 more minutes"));
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ decision: "snooze", snoozeMinutes: 30 });
+  });
+
+  it("lists the tasks the run touched, each with its status", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    const touched = await screen.findByRole("region", { name: "Tasks touched" });
+    const rows = await within(touched).findAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    await waitFor(() => expect(rows[0]).toHaveTextContent("In progress"));
+    expect(within(rows[0]!).getByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    await waitFor(() => expect(rows[1]).toHaveTextContent("Record voiceover"));
+    expect(rows[1]).toHaveTextContent("In review");
+  });
+
+  it("says the run touched no task when it touched none", async () => {
+    mockFetch([{ path: `${base}/runs/${ids.run1}/tasks`, body: { taskIds: [] } }, ...routes()]);
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    const touched = await screen.findByRole("region", { name: "Tasks touched" });
+    expect(await within(touched).findByText("This run touched no task.")).toBeInTheDocument();
+  });
+
+  it("says on whose behalf it ran, from the origin of the run's task", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    expect(await screen.findByTestId("run-behalf")).toHaveTextContent("On behalf of You");
+  });
+
+  it("says the clock for a timer run with no task", async () => {
+    mockFetch(routes(run({ taskId: null, invocationSource: "timer" })));
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} />, { company: company() });
+    expect(await screen.findByTestId("run-behalf")).toHaveTextContent("On behalf of the clock");
   });
 });

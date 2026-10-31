@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ActivityHub, AgentActionList, AgentActionQuery, CompanyNote, Timeline, TimelineEntry } from "@hindsight-os/shared";
+import { ActivityHub, AgentActionList, AgentActionQuery, CompanyNote, RunTaskIds, Timeline, TimelineEntry } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { ActivityService } from "../services/activity";
@@ -64,7 +64,7 @@ const runTasksRoute = createRoute({
   tags: ["Activity"],
   summary: "Which tasks a run touched or made",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: json("Task ids", z.object({ taskIds: z.array(z.uuid()) })), 404: errorResponse("Run not found") },
+  responses: { 200: json("Task ids", RunTaskIds), 404: errorResponse("Run not found") },
 });
 
 export function activityRoutes(deps: { activity: ActivityService; audit: AuditService; principal: PrincipalResolver }) {
