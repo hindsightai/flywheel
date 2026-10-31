@@ -217,13 +217,17 @@ All times UTC.
 | 14:25:14 | | The brief, as "I have a task in mind". |
 | 14:25:56 | | Me: accept the proposed task. MEMAA-2 starts. |
 | 14:30 | Still waiting on the approval. 111 runs, 101 of them check-ins. 0 failed. | MEMAA-2 done. Three documents on the task. MEMAA-1 stays open, and the agent starts a closeout loop. |
+| 14:34 | Me: approve CASE-7. It publishes. The approval wakes the Writer on no task. It finds "no assigned task or open work item" and stops. MEMORY-2 stays blocked. | |
+| 14:53 | Me: a comment on MEMORY-2, "Send the Zep and Letta cards for approval too." The Writer asks with `request_approval`, twice. "Waiting on a person" says "Nothing waits on you". | |
+| 15:08 | Me: approve both. They carry no publish. The Writer then resolves CASE-8 and CASE-9, and the stop asks again. | |
+| 15:18 | Me: "Approve all 2". CASE-8 and CASE-9 publish. Published work shows 3. MEMORY-2 goes to review. | |
 
 | | Hotsauce | Paperclip |
 | --- | --- | --- |
 | Time from setup or brief to three cards | 1 minute (06:14:45 to 06:16) | 5 minutes (14:25:14 to 14:30) |
-| Time to cards a person can see as done | Not reached. One approval waits on the person. | 5 minutes |
-| Actions the product asked for | 2 answers, 2 skips, 1 approval | 1 radio and the brief, 1 accept, 1 sign-in |
-| Recovery actions the product did not ask for | 0 | 0 |
+| Time to cards a person can see as done | Not comparable. I held the first approval for 8 hours, then all three published 44 minutes after it. | 5 minutes |
+| Actions the product asked for | 2 answers, 2 skips, 5 approvals for 3 cards | 1 radio and the brief, 1 accept, 1 sign-in |
+| Recovery actions the product did not ask for | 1 comment | 0 |
 | Failed runs | 0 of 111 | 0 |
 
 **What changed since run three.**
@@ -232,8 +236,26 @@ All times UTC.
 - The publish stop fired. Hotsauce asked the person before it published. In run three the Analyst approved the
   cards itself, and I resolved them by hand.
 - No role filed a baseline as a battlecard. Run three had three of them.
-- Hotsauce asked for one approval, for CASE-7. CASE-8 and CASE-9 have no approval. The Writer's reason names all
-  three cards.
+- Hotsauce asked for one approval, for CASE-7. The Writer then blocked MEMORY-2 with the sentence "The operator must
+  clear approval 01a190a0-… before I can resolve CASE-7, CASE-8, and CASE-9". The id meant nothing to a person,
+  and nothing linked to the approval.
+
+**Why the publish stalled.** Five faults, each fixed on this branch:
+
+1. The stop linked its approval to the work item's tasks. An agent's card has none, so MEMORY-2 named no approval,
+   and the approval woke the Writer on no task. The stop now also links the run's task (6660f33).
+2. The refusal ended "It waits for approval <id>", and `resolve_case` and the `working-a-case` skill said "say so on
+   your task and stop". The Writer did, and never sent CASE-8 and CASE-9. The refusal names no id now, and all three
+   say to go on with the other cases (6660f33).
+3. A block on a task that an open approval holds replaced the approval's sentence, and nothing cleared it. The
+   approval keeps its sentence now (6660f33).
+4. "Waiting on a person" listed no approval an agent asked for on a task. It lists them now, with a link to the
+   approval (2b06bd5).
+5. `request_approval` did not say that a case goes out through `resolve_case`. So the person approved CASE-8 and
+   CASE-9 twice. Its description says so now (e9aded2).
+
+The approval page for a `request_approval` names CASE-8 but does not show the card. The person approves a card they
+cannot read on that page. This is not fixed.
 
 **The cards.** Paperclip wrote the better cards again.
 
@@ -250,7 +272,8 @@ come from the JSON of each work item and are approximate.
 
 **What run four did not do.**
 
-- I did not approve CASE-7. Publishing is a decision for the person.
+- I held CASE-7 for 8 hours, because I treated the approval as the person's. In this run I am the person. The
+  Hotsauce time to published cards is not comparable for that reason.
 - I did not read the Zep and Letta cards of either product in full.
 - I did not check any claim against its source page.
 - The Paperclip sign-in took three codes over 8 hours, because the person was asleep. The Paperclip times start
