@@ -38,8 +38,8 @@ function useCaseWrite<TArgs, TResult>(companyId: string, call: (args: TArgs) => 
   });
 }
 
-export function usePipelines(companyId: string) {
-  return useQuery({ queryKey: queryKeys.pipelines(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pipelines`, { schema: PipelineList, signal }) });
+export function usePipelines(companyId: string, enabled = true) {
+  return useQuery({ queryKey: queryKeys.pipelines(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pipelines`, { schema: PipelineList, signal }), enabled });
 }
 
 export function usePipeline(companyId: string, pipelineId: string, enabled = true) {

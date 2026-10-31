@@ -3,6 +3,8 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@hindsight-os/ui";
+import { useCompanyMaybe } from "@/components/company-context";
+import { usePipelines } from "@/lib/api/cases";
 import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
 
 /**
@@ -12,8 +14,12 @@ import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
  * document never adds a second page h1; only http(s) links open in a new tab.
  */
 export function Markdown({ children, className, slug }: { children: string; className?: string | undefined; slug?: string | undefined }) {
-  // With a company to point at, a task identifier written in prose becomes a link to that task.
-  const plugins = slug ? [remarkGfm, linkifyIdentifiers(slug)] : [remarkGfm];
+  // With a company to point at, an identifier written in prose becomes a link to its task or work item.
+  // The pipeline keys say which prefixes name a work item.
+  const company = useCompanyMaybe();
+  const pipelines = usePipelines(company?.id ?? "", Boolean(slug && company));
+  const caseKeys = (pipelines.data?.items ?? []).map((pipeline) => pipeline.key);
+  const plugins = slug ? [remarkGfm, linkifyIdentifiers(slug, caseKeys)] : [remarkGfm];
   return (
     <div className={cn("flex flex-col gap-3 text-[13px] leading-[19px] text-foreground", className)}>
       <ReactMarkdown
