@@ -779,6 +779,7 @@ export function agentTrust(overrides: Partial<AgentTrust> = {}): AgentTrust {
     boundary: null,
     assignment: { mode: "company_default", blockAssignment: false },
     effectiveClaims: [...PRESET_CLAIMS.standard],
+    canAssignTasks: true,
     ...overrides,
   };
 }

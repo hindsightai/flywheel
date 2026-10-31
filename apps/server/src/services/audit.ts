@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
-import { agentActionAudit, agents, approvals, companyNotes, newId, runs, taskActivity, tasks, users, type Database } from "@hindsight-os/db";
+import { agentActionAudit, agentPermissionChanges, agents, approvals, companyNotes, newId, runs, taskActivity, tasks, users, type Database } from "@hindsight-os/db";
 import type { AgentAction, AgentActionOnBehalfOf, AgentActionResultFilter, TimelineEntry, WakeReason } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -167,6 +167,15 @@ export function createAuditService(deps: AuditServiceDeps) {
         .orderBy(desc(companyNotes.createdAt))
         .limit(cap);
 
+      const permissionRows = await db
+        .select({ change: agentPermissionChanges, agentName: agents.name, userName: users.displayName })
+        .from(agentPermissionChanges)
+        .innerJoin(agents, eq(agents.id, agentPermissionChanges.agentId))
+        .leftJoin(users, eq(users.id, agentPermissionChanges.changedByUserId))
+        .where(and(eq(agentPermissionChanges.companyId, companyId), ...(before ? [lt(agentPermissionChanges.createdAt, before)] : [])))
+        .orderBy(desc(agentPermissionChanges.createdAt))
+        .limit(cap);
+
       const entries: TimelineEntry[] = [
         ...activityRows.map(({ activity, identifier, title }) => ({
           kind: "task" as const,
@@ -199,6 +208,14 @@ export function createAuditService(deps: AuditServiceDeps) {
           summary: `${agent.name} hired as ${agent.title}`,
           actorName: agent.name,
           href: `agents/${agent.id}`,
+        })),
+        ...permissionRows.map(({ change, agentName, userName }) => ({
+          kind: "permission" as const,
+          id: change.id,
+          at: change.createdAt.toISOString(),
+          summary: change.allowed ? `${agentName} can assign tasks` : `${agentName} can no longer assign tasks`,
+          actorName: userName,
+          href: `agents/${change.agentId}`,
         })),
         ...noteRows.map(({ note, authorName }) => ({
           kind: "note" as const,

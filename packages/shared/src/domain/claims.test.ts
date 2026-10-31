@@ -1,4 +1,4 @@
-import { CLAIMS, effectiveClaims, PRESET_CLAIMS } from "./claims";
+import { CLAIMS, effectiveClaims, PRESET_CLAIMS, withDelegation, canAssignTasks, DELEGATION_CLAIMS } from "./claims";
 
 describe("claims", () => {
   it("names every claim of the inventory namespace exactly once", () => {
@@ -46,5 +46,20 @@ describe("the P5a claims", () => {
       expect(preset).not.toContain("secrets:metadata:read");
     }
     expect(PRESET_CLAIMS.low_trust_review).toEqual([]);
+  });
+});
+
+describe("withDelegation", () => {
+  it("turns the three delegation claims off and on for a standard agent", () => {
+    const off = withDelegation({ preset: "standard", extraClaims: [], revokedClaims: ["tools:use"] }, false);
+    expect(canAssignTasks(effectiveClaims({ preset: "standard", ...off }))).toBe(false);
+    expect(off.revokedClaims).toEqual(["tools:use", ...DELEGATION_CLAIMS]);
+    const on = withDelegation({ preset: "standard", ...off }, true);
+    expect(on).toEqual({ extraClaims: [], revokedClaims: ["tools:use"] });
+  });
+
+  it("grants the claims as extras to a preset that has none", () => {
+    const on = withDelegation({ preset: "low_trust_review", extraClaims: [], revokedClaims: [] }, true);
+    expect(canAssignTasks(effectiveClaims({ preset: "low_trust_review", ...on }))).toBe(true);
   });
 });

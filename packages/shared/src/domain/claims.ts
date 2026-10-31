@@ -113,3 +113,25 @@ export function capClaims(effective: readonly Claim[], keyClaims: readonly strin
   if (keyClaims.includes("*")) return [...effective];
   return effective.filter((claim) => keyClaims.includes(claim));
 }
+
+/** The three claims that hand out work: create_task, reassign_task and hire_agent. "Can assign tasks" turns all three. */
+export const DELEGATION_CLAIMS: readonly Claim[] = Object.freeze(["delegation:tasks:create", "delegation:tasks:assign", "delegation:agents:create"]);
+
+/** Whether the effective claims let the agent hand out work. The create claim decides: create_task is how it delegates. */
+export const canAssignTasks = (effective: readonly Claim[]): boolean => effective.includes("delegation:tasks:create");
+
+/**
+ * The extra and revoked claims with "Can assign tasks" set. On removes the three from the revoked list and adds
+ * to the extra list any the preset does not grant. Off does the reverse.
+ */
+export function withDelegation(input: ClaimsInput, on: boolean): { extraClaims: string[]; revokedClaims: string[] } {
+  const preset = new Set<Claim>(PRESET_CLAIMS[input.preset]);
+  const delegation = new Set<string>(DELEGATION_CLAIMS);
+  const extraClaims = input.extraClaims.filter((claim) => !delegation.has(claim));
+  const revokedClaims = input.revokedClaims.filter((claim) => !delegation.has(claim));
+  for (const claim of DELEGATION_CLAIMS) {
+    if (on && !preset.has(claim)) extraClaims.push(claim);
+    if (!on && preset.has(claim)) revokedClaims.push(claim);
+  }
+  return { extraClaims, revokedClaims };
+}

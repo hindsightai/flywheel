@@ -99,6 +99,13 @@
       "when": 1793419045880,
       "tag": "0013_repair_stuck_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1793422970640,
+      "tag": "0014_agent_permission_changes",
+      "breakpoints": true
     }
   ]
 }

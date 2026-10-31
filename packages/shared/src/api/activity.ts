@@ -69,7 +69,7 @@ export const AgentActionQuery = z.object({
 });
 export type AgentActionQuery = z.infer<typeof AgentActionQuery>;
 
-export const TIMELINE_KINDS = ["task", "run", "approval", "agent", "decision", "note"] as const;
+export const TIMELINE_KINDS = ["task", "run", "approval", "agent", "decision", "note", "permission"] as const;
 export const TimelineKind = z.enum(TIMELINE_KINDS);
 export type TimelineKind = z.infer<typeof TimelineKind>;
 

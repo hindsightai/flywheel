@@ -60,8 +60,8 @@ export function trustRoutes(deps: { trust: TrustService; principal: PrincipalRes
   // back to standard, which drops the boundary and the quarantine, and every check that reads them with it.
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    await requireUser(deps.principal, c);
-    return c.json(await deps.trust.patch(companyId, id, c.req.valid("json")), 200);
+    const user = await requireUser(deps.principal, c);
+    return c.json(await deps.trust.patch(companyId, id, c.req.valid("json"), user.id), 200);
   });
   // The row's own title is the first line of the quarantined text, so this list is the operator's alone.
   app.openapi(promotionsRoute, async (c) => {

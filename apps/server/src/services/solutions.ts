@@ -32,8 +32,11 @@ import {
   type SolutionSummary,
   type SolutionType,
   SYSTEM_ACTOR,
+  DEFAULT_AGENT_PERMISSIONS,
+  withDelegation,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
+import { findAgent, setAgentPermissions } from "../repos/agents";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken } from "../repos/business-functions";
@@ -533,6 +536,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         actor,
       );
       agentIds.push(agent.id);
+      /*
+       * A role that may not use the harness's "Agent" tool never delegates. It may not call create_task,
+       * reassign_task or hire_agent either, so its agent page shows "Can assign tasks: Off" until a person turns it on.
+       */
+      if (hire.role.toolsDenied.includes("Agent")) {
+        const permissions = (await findAgent(tx, companyId, agent.id))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
+        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, false) });
+      }
       if (hire.role.lead) leadAgentId = agent.id;
       // The first instance of a role owns that role's step and its routines. The second Editor does the same
       // work and owns neither.

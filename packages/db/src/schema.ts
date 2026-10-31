@@ -3202,6 +3202,27 @@ export const companyNotes = hos.table(
   (t) => [index("company_notes_company_created_idx").on(t.companyId, t.createdAt)],
 );
 
+/**
+ * A person changed what an agent may do. One row per change, so the audit says who turned it and when.
+ *
+ * `permission` names the switch: `can_assign_tasks` today. `allowed` is the value after the change.
+ */
+export const agentPermissionChanges = hos.table(
+  "agent_permission_changes",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    changedByUserId: uuid("changed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    permission: text("permission").notNull(),
+    allowed: boolean("allowed").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_permission_changes_company_created_idx").on(t.companyId, t.createdAt)],
+);
+
 
 // ---- P6b W6: what the agents actually produced ----
 

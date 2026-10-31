@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, businessFunctions, tasks } from "@hindsight-os/db";
+import { accessRequests, agents, agentWakeupRequests, businessFunctions, tasks } from "@hindsight-os/db";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -102,6 +102,15 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.businessFunctionSlug).toBe("generated-genius-ai-2");
     const agents = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json();
     expect(agents.items).toHaveLength(10);
+  });
+
+  it("hires a role that never delegates unable to assign tasks, and the lead able to", async () => {
+    await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const hired = await ctx.db.select({ id: agents.id, role: agents.solutionRoleKey }).from(agents).where(eq(agents.companyId, companyId));
+    const can = async (role: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${hired.find((agent) => agent.role === role)!.id}/trust`)).json()).canAssignTasks;
+    expect(await can("writer")).toBe(false);
+    expect(await can("watcher")).toBe(false);
+    expect(await can("analyst")).toBe(true);
   });
 
   /** The same capability that hires, because hiring a roster is the biggest part of what one call does. */

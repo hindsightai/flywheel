@@ -72,6 +72,19 @@ describe("TrustSection", () => {
     await waitFor(() => expect(screen.getByRole("radio", { name: /Under review/ })).toBeChecked());
   });
 
+  it("shows Can assign tasks: Off for a role that never delegates, and turning it on saves at once", async () => {
+    const user = userEvent.setup();
+    const off = agentTrust({ canAssignTasks: false, revokedClaims: ["delegation:tasks:create", "delegation:tasks:assign", "delegation:agents:create"] });
+    const calls = mockFetch([...routes(off), { method: "PATCH", path: trustPath, body: agentTrust({ canAssignTasks: true }) }]);
+    open();
+    const toggle = await screen.findByRole("switch", { name: "Can assign tasks" });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText("Off")).toBeInTheDocument();
+    await user.click(toggle);
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ canAssignTasks: true }));
+    expect(toast.success).toHaveBeenCalledWith("Saved. Its next run can assign tasks.");
+  });
+
   it("shows a skeleton while loading and the error state when the API is down", async () => {
     pendingFetch();
     const { unmount } = open();

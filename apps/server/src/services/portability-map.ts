@@ -14,6 +14,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   access_requests: "runtime",
   agent_action_audit: "runtime",
   agent_api_keys: "secret",
+  agent_permission_changes: "runtime",
   agent_skills: "exported",
   agent_task_sessions: "runtime",
   agent_wakeup_requests: "runtime",

@@ -46,6 +46,7 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
   const [preset, setPreset] = useState<TrustPreset>(trust.preset);
   const [boundary, setBoundary] = useState<LowTrustBoundary>(trust.boundary ?? EMPTY_BOUNDARY);
   const [blockAssignment, setBlockAssignment] = useState(trust.assignment.blockAssignment);
+  const [canAssign, setCanAssign] = useState(trust.canAssignTasks);
   const [taskLabels, setTaskLabels] = useState<Record<string, string>>({});
 
   const reviewed = preset === "low_trust_review";
@@ -66,8 +67,30 @@ function TrustForm({ companyId, agentId, trust }: { companyId: string; agentId: 
     patch.mutate(next, { onSuccess: () => toast.success(t("saved")) });
   };
 
+  // Saved at once, on its own: the switch is the whole decision, and the next run reads it.
+  const turnAssign = (on: boolean) => {
+    setCanAssign(on);
+    patch.mutate({ canAssignTasks: on }, { onSuccess: () => toast.success(on ? t("canAssignOn") : t("canAssignOff")), onError: () => setCanAssign(!on) });
+  };
+
   return (
     <section className="flex flex-col gap-6 rounded-lg border border-border bg-card p-[21px]">
+      <div className="flex flex-col gap-3">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("permissions")}</h2>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-0.5">
+            <Label htmlFor={`${base}-can-assign`} className="text-[13px]">
+              {t("canAssign")}
+            </Label>
+            <p className="text-[12px] leading-[17px] text-muted-foreground">{t("canAssignHint")}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] text-muted-foreground">{canAssign ? t("on") : t("off")}</span>
+            <Switch id={`${base}-can-assign`} aria-label={t("canAssign")} checked={canAssign} onCheckedChange={turnAssign} disabled={patch.isPending} />
+          </div>
+        </div>
+      </div>
+
       <div className="flex flex-col gap-3">
         <h2 className="text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground">{t("legend")}</h2>
         <RadioGroup value={preset} onValueChange={(value) => setPreset(value === "low_trust_review" ? "low_trust_review" : "standard")} aria-label={t("legend")}>

@@ -42,12 +42,22 @@ export const DEFAULT_AGENT_PERMISSIONS: Readonly<AgentPermissions> = Object.free
 
 /** What the agent page's Trust section shows: the stored choice and the computed result. */
 export const AgentTrust = z
-  .object({ agentId: Id, preset: TrustPreset, extraClaims: z.array(ClaimSchema), revokedClaims: z.array(ClaimSchema), boundary: LowTrustBoundary.nullable(), assignment: AssignmentPolicy, effectiveClaims: z.array(ClaimSchema) })
+  .object({
+    agentId: Id,
+    preset: TrustPreset,
+    extraClaims: z.array(ClaimSchema),
+    revokedClaims: z.array(ClaimSchema),
+    boundary: LowTrustBoundary.nullable(),
+    assignment: AssignmentPolicy,
+    effectiveClaims: z.array(ClaimSchema),
+    /** Whether the agent's next run may call create_task, reassign_task and hire_agent. */
+    canAssignTasks: z.boolean(),
+  })
   .meta({ id: "AgentTrust" });
 export type AgentTrust = z.infer<typeof AgentTrust>;
 
 export const AgentTrustPatch = z
-  .object({ preset: TrustPreset.optional(), extraClaims: z.array(ClaimSchema).optional(), revokedClaims: z.array(ClaimSchema).optional(), boundary: LowTrustBoundary.nullable().optional(), assignment: AssignmentPolicy.optional() })
+  .object({ preset: TrustPreset.optional(), extraClaims: z.array(ClaimSchema).optional(), revokedClaims: z.array(ClaimSchema).optional(), boundary: LowTrustBoundary.nullable().optional(), assignment: AssignmentPolicy.optional(), canAssignTasks: z.boolean().optional() })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
   .meta({ id: "AgentTrustPatch" });

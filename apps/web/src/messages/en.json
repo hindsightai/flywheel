@@ -1901,6 +1901,13 @@
     "claimsHint": "These follow from the choice above.",
     "noClaims": "Nothing yet.",
     "assignment": "Only its manager assigns work to it",
+    "permissions": "Permissions",
+    "canAssign": "Can assign tasks",
+    "canAssignHint": "Lets the agent create tasks for others, hand tasks on and ask to hire. The change applies from its next run.",
+    "on": "On",
+    "off": "Off",
+    "canAssignOn": "Saved. Its next run can assign tasks.",
+    "canAssignOff": "Saved. Its next run cannot assign tasks.",
     "save": "Save",
     "saving": "Saving…",
     "saved": "Trust saved",
@@ -2479,7 +2486,8 @@
       "approval": "Approval",
       "agent": "Hire",
       "decision": "Decision",
-      "note": "Note"
+      "note": "Note",
+      "permission": "Permission"
     },
     "more": "Load more",
     "loading": "Loading…"

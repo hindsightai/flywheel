@@ -1,6 +1,7 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { documents, taskComments, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { agentPermissionChanges, documents, newId, taskComments, tasks, type Database, type Executor } from "@hindsight-os/db";
 import {
+  canAssignTasks,
   capClaims,
   DEFAULT_AGENT_PERMISSIONS,
   effectiveClaims,
@@ -12,6 +13,7 @@ import {
   type Claim,
   type Promotion,
   type SourceTrust,
+  withDelegation,
 } from "@hindsight-os/shared";
 import type { Principal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -58,6 +60,7 @@ export function createTrustService(deps: TrustServiceDeps) {
     boundary: permissions.boundary,
     assignment: permissions.assignment,
     effectiveClaims: effectiveClaims(permissions),
+    canAssignTasks: canAssignTasks(effectiveClaims(permissions)),
   });
 
   return {
@@ -67,7 +70,7 @@ export function createTrustService(deps: TrustServiceDeps) {
     },
 
     /** Low trust without a boundary would be a free agent; the patch is refused rather than guessed at. */
-    async patch(companyId: string, agentId: string, patch: AgentTrustPatch): Promise<AgentTrust> {
+    async patch(companyId: string, agentId: string, patch: AgentTrustPatch, changedByUserId: string | null = null): Promise<AgentTrust> {
       const agent = await load(db, companyId, agentId);
       const current = stored(agent.permissions);
       const next: AgentPermissions = {
@@ -77,13 +80,21 @@ export function createTrustService(deps: TrustServiceDeps) {
         boundary: patch.boundary !== undefined ? patch.boundary : current.boundary,
         assignment: patch.assignment ?? current.assignment,
       };
+      // "Can assign tasks" is the three delegation claims, set last so it wins over the lists in the same patch.
+      if (patch.canAssignTasks !== undefined) Object.assign(next, withDelegation(next, patch.canAssignTasks));
       if (next.preset === "low_trust_review" && !next.boundary) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "boundary", message: sentences.boundaryRequired() }] });
       }
       // A standard agent has no boundary: leaving a stale one behind would quietly fence an agent nothing is reviewing.
       // A boundary belongs to the low-trust preset alone; any other preset is the company (P7: the supervisor too; P10a: the Chief).
       if (next.preset === "standard" || next.preset === "supervisor") next.boundary = null;
-      await setAgentPermissions(db, companyId, agentId, next);
+      const before = canAssignTasks(effectiveClaims(current));
+      const after = canAssignTasks(effectiveClaims(next));
+      await db.transaction(async (tx) => {
+        await setAgentPermissions(tx, companyId, agentId, next);
+        // The audit says who let an agent hand out work, or stopped it.
+        if (before !== after) await tx.insert(agentPermissionChanges).values({ id: newId(), companyId, agentId, changedByUserId, permission: "can_assign_tasks", allowed: after });
+      });
       deps.log.info("agent trust changed", { companyId, agentId, preset: next.preset, boundary: next.boundary !== null });
       return view(agentId, next);
     },

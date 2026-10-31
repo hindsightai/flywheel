@@ -1,4 +1,4 @@
-import { asAgent, createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -9,6 +9,38 @@ afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
 
 describe("trust routes", () => {
+  it("turns off and on whether an agent may hand out work, and records each change as the person's", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Nora" })) as { id: string; apiKey: { token: string } };
+    const path = `/api/v1/companies/${company.id}/agents/${agent.id}/trust`;
+    const inRun = boundAgent(agent.apiKey.token, (await startRun(ctx, company.id, agent.id, null)).id);
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ canAssignTasks: true });
+
+    const off = await (await ctx.request("PATCH", path, { canAssignTasks: false })).json();
+    expect(off.canAssignTasks).toBe(false);
+    expect(off.effectiveClaims).not.toContain("delegation:tasks:create");
+    expect(off.effectiveClaims).not.toContain("delegation:agents:create");
+    const refused = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Hand it out" }, inRun);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.code).toBe("missing_claim");
+
+    expect((await (await ctx.request("PATCH", path, { canAssignTasks: true })).json()).canAssignTasks).toBe(true);
+    expect((await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Hand it out" }, inRun)).status).toBe(201);
+
+    const timeline = await (await ctx.request("GET", `/api/v1/companies/${company.id}/timeline`)).json();
+    const changes = (timeline.items as { kind: string; summary: string; actorName: string | null }[]).filter((entry) => entry.kind === "permission");
+    expect(changes.map((entry) => entry.summary)).toEqual(["Nora can assign tasks", "Nora can no longer assign tasks"]);
+    expect(changes.every((entry) => entry.actorName === ctx.operator.displayName)).toBe(true);
+  });
+
+  it("records nothing when a patch leaves the permission as it was", async () => {
+    const company = (await createCompany(ctx)) as { id: string };
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Nora" })) as { id: string };
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { canAssignTasks: true });
+    const timeline = await (await ctx.request("GET", `/api/v1/companies/${company.id}/timeline`)).json();
+    expect((timeline.items as { kind: string }[]).filter((entry) => entry.kind === "permission")).toEqual([]);
+  });
+
   it("reads and patches an agent's trust and refuses a boundaryless low-trust patch", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Intern" })) as { id: string };
