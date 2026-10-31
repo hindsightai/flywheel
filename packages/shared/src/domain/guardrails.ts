@@ -28,7 +28,7 @@ export const RuleSetting = z
   .strict();
 export type RuleSetting = z.infer<typeof RuleSetting>;
 
-/** One guardrail. A team starts with these when its catalog entry names no rules. */
+/** One guardrail. Every team starts with the six, beside its catalog entry's own rules. */
 export interface StandardGuardrail {
   readonly key: string;
   readonly text: string;
@@ -36,7 +36,7 @@ export interface StandardGuardrail {
   readonly setting?: RuleSetting;
 }
 
-/** The six guardrails a team starts with when its catalog entry names no rules. */
+/** The six guardrails every team starts with. The person can remove any of them. */
 export const STANDARD_GUARDRAILS: readonly StandardGuardrail[] = [
   {
     key: "message-many",

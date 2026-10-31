@@ -27,7 +27,7 @@ five come from reading what it actually takes to run the channel.
 | PROMISES | timing shape, and the work in progress cap |
 | REPORTS | the KPIs, and where each number comes from |
 | MISSION | what the team is trying to achieve, and the strategy it starts with |
-| RULES | the person's limits, one sentence each. Empty means the standard guardrails |
+| RULES | the person's limits, one sentence each. Added to the standard guardrails |
 | **ROLES** | the agents to hire: model, job, instructions, skills, tools |
 | **SKILLS** | which skills to install, and which roles get each one |
 | **ROUTINES** | the recurring work: cron, owner, instruction |
@@ -196,8 +196,8 @@ team's own way of working survives.
 ### 5.2 RULES
 
 An entry declares `rules`, in place of `stopsAt`. Each rule is one sentence, in the words the person would use. It
-may name an act the server can hold, and a setting such as a sample size. An entry that declares no rules starts with the
-standard guardrails of `2026-10-31-data-strategy.md`, section 2.2.
+may name an act the server can hold, and a setting such as a sample size. Every team also starts with the standard
+guardrails of `2026-10-31-data-strategy.md`, section 2.2. The person can remove any of them at setup.
 
 The YouTube entry declares one rule: "Hold every video for my approval before it goes out." It names the act of
 sending out a deliverable. The old stops "Change the strategy" and "Reply to a comment" are gone. The mission

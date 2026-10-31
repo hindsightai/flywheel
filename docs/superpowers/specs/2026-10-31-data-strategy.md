@@ -51,7 +51,8 @@ obeys a rule until the person changes it. Only the person writes, changes or del
 **Where the first rules come from:**
 
 - **From a catalog entry,** the entry defines the team's rules. The YouTube entry holds every video for review.
-- **From nothing, or from an entry with no rules,** the team starts with the standard guardrails below.
+- **Every team starts with the standard guardrails below,** from nothing or from an entry. The person decided this
+  on 2026-10-31. An entry adds its own rules to them.
 - **Either way, the lead agent proposes more.** When the lead has written the first mission, it opens a task that
   asks the person to accept, change or drop each proposed rule.
 

@@ -47,7 +47,7 @@ US spelling. Write **catalog**, never catalogue. The existing file
 | --- | --- |
 | **Mission** | What the team is trying to achieve, and its current strategy. The agents rewrite it. |
 | **Rule** | One sentence from the person that every agent obeys until the person changes it. |
-| **Guardrail** | A standard rule, from the product, that a team starts with when its entry names none. |
+| **Guardrail** | A standard rule, from the product. Every team starts with the six guardrails. |
 | **Agent, charter** | Who does the work, and how it does its part. |
 | **Task** | Every piece of work. A deliverable is a task whose result goes out. |
 | **Waiting on you** | A task that needs the person to *approve* or to *answer*. |

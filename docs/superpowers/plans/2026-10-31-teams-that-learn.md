@@ -61,7 +61,7 @@ and commitment, as section 2 of the UX spec defines them.
 | --- | --- |
 | Mission | What the team is trying to achieve, and its current strategy. The agents rewrite it. |
 | Rule | One sentence from the person that every agent obeys until the person changes it. |
-| Guardrail | A standard rule, from the product, that a team starts with when its entry names none. |
+| Guardrail | A standard rule, from the product. Every team starts with the six guardrails. |
 | Agent, charter | Who does the work, and how it does its part. |
 | Task | Every piece of work. A deliverable is a task whose result goes out. |
 | Waiting on you | A task that needs the person to *approve* or to *answer*. |
@@ -204,8 +204,9 @@ A rule with no act kind is in the prompt only. So is any act in the browser. Rev
 
 - [ ] **Step 1: Failing tests.**
   - Every entry has `rules`, and no entry has `stopsAt`.
-  - Installing an entry with rules writes them as `active`, source `entry`.
-  - Installing an entry with no rules writes the six guardrails, source `guardrail`.
+  - Installing an entry writes its rules as `active`, source `entry`.
+  - Every install also writes the six guardrails, source `guardrail`, for that business function. An entry with no
+    rules gets the guardrails only.
 - [ ] **Step 2:** Replace `SolutionStop` with `SolutionRule { text, act?, setting? }`. Move each `stopsAt` line to a
   rule:
   - `publish` at `every_one` becomes "Hold every <deliverable> for my approval before it goes out", act
@@ -808,7 +809,7 @@ send-back reasons, and the next card's prompt carries it.
 **Files:** create `packages/shared/src/solutions/start-from-nothing.ts`, `packages/shared/src/solutions/index.ts`, test `the-twelve.test.ts`, `apps/server/src/routes/solutions.test.ts`
 
 - [ ] **Step 1: Failing tests.** The entry has one role, the lead, with `canHire: true`. Its mission is empty under
-  each heading. It declares no rules, so install writes the six guardrails. It asks one question: "What do you want
+  each heading. It declares no rules, so install writes the six guardrails only. It asks one question: "What do you want
   this team to do first?". It declares no deliverable type and no routine.
 - [ ] **Step 2:** Write the entry. The lead's charter teaches: do the first task, write the mission from what the
   person asked, propose rules, hire when the mission needs a role.
