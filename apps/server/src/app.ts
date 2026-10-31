@@ -765,12 +765,13 @@ export function createApp({ config, deps, services = createServices({ config, de
   // Default deny for an agent key: everything under /api/v1 that the MCP catalog does not call is the operator's,
   // except a channel's inbound door, which is nobody's API and authenticates itself (`auth/agent-surface.ts`).
   // Mounted ahead of every route, so a route added later needs no guard of its own.
-  app.use("/api/v1/*", agentSurfaceGuard(principal));
   /**
-   * P6b W5: what every agent did, recorded once rather than at each of the thirty claim checks. Mounted on
-   * the agent surface only, and only for writes — a row per `GET /agents/me/tasks` would bury the actions.
+   * P6b W5: what every agent did, recorded once rather than at each of the thirty claim checks. Only writes are
+   * recorded. A row per `GET /agents/me/tasks` would bury the actions. It is mounted ahead of the guard, so a
+   * write the guard refuses is recorded too.
    */
-  app.use("/api/v1/agents/me/*", agentActionAuditor(deps.db, principal, deps.log));
+  app.use("/api/v1/*", agentActionAuditor(deps.db, principal, deps.log));
+  app.use("/api/v1/*", agentSurfaceGuard(principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
   /**
    * P6b W1: the person-side gate, in front of every company-scoped route rather than inside forty of them.

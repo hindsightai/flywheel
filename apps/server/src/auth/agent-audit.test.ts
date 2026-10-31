@@ -6,7 +6,7 @@ import { agentActionAuditor, shapeOf } from "./agent-audit";
 /** The two things the resolver reads off a context, and a response to inspect afterwards. */
 function context(method: string, path: string, status = 201) {
   return {
-    req: { method, path, header: () => undefined },
+    req: { method, path, header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer hos_ak_test" : undefined) },
     res: new Response(JSON.stringify({ ok: true }), { status, headers: { "content-type": "application/json" } }),
     set: () => {},
     get: () => undefined,
@@ -53,7 +53,7 @@ describe("the agent action auditor", () => {
     const captured: Record<string, unknown>[] = [];
     const db = { insert: () => ({ values: async (row: Record<string, unknown>) => void captured.push(row) }) } as unknown as Database;
     const forbidden = {
-      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: () => undefined },
+      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer hos_ak_test" : undefined) },
       res: new Response(JSON.stringify({ error: { code: "missing_claim" } }), { status: 403, headers: { "content-type": "application/json" } }),
       set: () => {},
       get: () => undefined,
@@ -66,13 +66,32 @@ describe("the agent action auditor", () => {
     const captured: Record<string, unknown>[] = [];
     const db = { insert: () => ({ values: async (row: Record<string, unknown>) => void captured.push(row) }) } as unknown as Database;
     const opaque = {
-      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: () => undefined },
+      req: { method: "POST", path: "/api/v1/agents/me/tasks", header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer hos_ak_test" : undefined) },
       res: new Response("not json", { status: 502 }),
       set: () => {},
       get: () => undefined,
     } as never;
     await agentActionAuditor(db, agentPrincipal, silentLog)(opaque, async () => {});
     expect(captured[0]).toMatchObject({ status: 502, result: "status_502" });
+  });
+
+  it("records nothing for a call with no bearer, without resolving who is asking", async () => {
+    const insert = vi.fn();
+    const principal = vi.fn();
+    const noBearer = { req: { method: "POST", path: "/api/v1/companies/c/projects", header: () => undefined }, res: new Response(null, { status: 201 }), set: () => {}, get: () => undefined } as never;
+    await agentActionAuditor({ insert } as unknown as Database, principal as never, silentLog)(noBearer, async () => {});
+    expect(insert).not.toHaveBeenCalled();
+    expect(principal).not.toHaveBeenCalled();
+  });
+
+  it("records the task the path names before the task of the run", async () => {
+    const captured: Record<string, unknown>[] = [];
+    const db = { insert: () => ({ values: async (row: Record<string, unknown>) => void captured.push(row) }) } as unknown as Database;
+    const onRunTask = (async () => ({ kind: "agent" as const, agentId: "a", companyId: "c", keyId: "k", claims: [], runId: "r", taskId: "run-task" })) as never;
+    const task = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01";
+    await agentActionAuditor(db, onRunTask, silentLog)(context("POST", `/api/v1/companies/c/tasks/${task}/comments`), async () => {});
+    await agentActionAuditor(db, onRunTask, silentLog)(context("POST", "/api/v1/companies/c/cases/CASE-7/resolve"), async () => {});
+    expect(captured.map((row) => row.taskId)).toEqual([task, "run-task"]);
   });
 
   it("keeps the shape of a path and never an id", () => {

@@ -2,7 +2,7 @@
 
 import { Fragment } from "react";
 import { useTranslations } from "next-intl";
-import { agentActionSentenceKey, type AgentAction, type AgentActionOnBehalfOf } from "@hindsight-os/shared";
+import { agentActionSentenceKey, agentActionTool, type AgentAction, type AgentActionOnBehalfOf } from "@hindsight-os/shared";
 import { Link } from "@/i18n/navigation";
 import { useUserDirectory } from "@/lib/api/auth";
 import { useMe } from "@/lib/api/me";
@@ -20,7 +20,7 @@ function useSentenceParts() {
     const key = agentActionSentenceKey(action.action);
     if (!key) return null;
     const refused = action.result !== "allowed";
-    const parts = t(`sentence.${key}.${refused ? "tried" : "done"}`, { agent, task: TASK_MARK }).split(TASK_MARK);
+    const parts = t(`sentence.${key}.${refused ? "tried" : "done"}`, { agent, task: TASK_MARK, tool: agentActionTool(action.action) ?? "" }).split(TASK_MARK);
     if (!refused) return { parts, refusal: null };
     const reason = KNOWN_REFUSALS.has(action.result) ? t(`refusedFor.${action.result}`) : t("refusedStatus", { status: STATUS_CODE.exec(action.result)?.[1] ?? String(action.status) });
     return { parts, refusal: t("refusal", { reason }) };

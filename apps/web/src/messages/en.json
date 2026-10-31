@@ -2514,6 +2514,10 @@
     "more": "Load more",
     "loading": "Loading…",
     "sentence": {
+      "useTool": {
+        "done": "{agent} used the {tool} tool",
+        "tried": "{agent} tried to use the {tool} tool"
+      },
       "createTask": {
         "done": "{agent} created a task",
         "tried": "{agent} tried to create a task"

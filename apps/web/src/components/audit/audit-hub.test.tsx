@@ -117,8 +117,13 @@ describe("AuditHub", () => {
     });
 
     it("shows a shape it has no sentence for in small type", async () => {
-      show([action({ action: "POST /agents/me/tools/slack_post/call" })]);
-      expect(await screen.findByText("POST /agents/me/tools/slack_post/call")).toHaveClass("font-mono");
+      show([action({ action: "POST /agents/me/something-new" })]);
+      expect(await screen.findByText("POST /agents/me/something-new")).toHaveClass("font-mono");
+    });
+
+    it("reads a tool call as the use of the tool the path names", async () => {
+      show([action({ action: "POST /agents/me/tools/slack_post/call", taskId: null, taskIdentifier: null })]);
+      await waitFor(() => expect(screen.getByTestId("agent-action-sentence")).toHaveTextContent(/^Producer used the slack_post tool$/));
     });
 
     it("has both sentences in the messages for every shape the map knows", () => {

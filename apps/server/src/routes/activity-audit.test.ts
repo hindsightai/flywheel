@@ -37,6 +37,32 @@ describe("what agents did", () => {
     expect(await ctx.db.select().from(agentActionAudit)).toEqual([]);
   });
 
+  it("records an agent's write to a task route of the organization, with the run and the task", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const run = await startRun(ctx, companyId, agent.id, null);
+    const headers = boundAgent(agent.apiKey.token, run.id);
+    const patched = await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { title: "Work, renamed" }, headers);
+    const commented = await ctx.request("POST", `${base()}/tasks/${task.id}/comments`, { body: "Done the first part." }, headers);
+    const rows = await ctx.db.select().from(agentActionAudit);
+    expect(rows.map((row) => row.action).sort()).toEqual(["PATCH /companies/{id}/tasks/{id}", "POST /companies/{id}/tasks/{id}/comments"]);
+    expect(rows.find((row) => row.action.startsWith("PATCH"))).toMatchObject({ agentId: agent.id, runId: run.id, taskId: task.id, status: patched.status });
+    expect(rows.find((row) => row.action.startsWith("POST"))).toMatchObject({ runId: run.id, taskId: task.id, status: commented.status });
+  });
+
+  it("records a write the agent surface refuses", async () => {
+    const refused = await ctx.request("POST", `${base()}/projects`, { name: "Not mine to make" }, inRun);
+    expect(refused.status).toBe(403);
+    const rows = await ctx.db.select().from(agentActionAudit);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ action: "POST /companies/{id}/projects", status: 403, result: "operator_only" });
+  });
+
+  it("records no row for a person's write to the same route", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Work" })) as { id: string };
+    await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { title: "Renamed by a person" });
+    expect(await ctx.db.select().from(agentActionAudit)).toEqual([]);
+  });
+
   it("separates the refusals from the successes", async () => {
     await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Fine" }, inRun);
     // A task that does not exist: the action was allowed by the claim check and then 404ed.

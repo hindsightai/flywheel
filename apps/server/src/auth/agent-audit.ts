@@ -3,12 +3,18 @@ import { agentActionAudit, newId, type Database } from "@hindsight-os/db";
 import type { AppEnv } from "../env";
 import type { Logger } from "../log";
 import type { PrincipalResolver } from "./current-actor";
+import { parseBearer } from "./agent-keys";
+import { isSelfAuthenticatingPath } from "./agent-surface";
 import { shapeOf } from "@hindsight-os/shared";
+
+/** A task named in the path: `/agents/me/tasks/<id>/block` or `/companies/<id>/tasks/<id>/comments`. */
+const TASK_IN_PATH = /\/tasks\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
 
 /**
  * Records what every agent did, from one place.
  *
- * Mounted on the agent surface rather than called at each of the thirty sites that enforce a claim. Two
+ * Mounted on all of `/api/v1`, ahead of the agent surface guard, so it records the writes an agent makes to the
+ * organization's routes and the writes the guard refuses. It is not called at each of the thirty sites that enforce a claim. Two
  * reasons, and the second is the one that matters: a middleware cannot be forgotten by the next route
  * somebody adds, and it sees the *outcome* — a claim check only knows about its own refusal, not about the
  * 404 or the 409 the action got afterwards.
@@ -21,6 +27,8 @@ export function agentActionAuditor(db: Database, principal: PrincipalResolver, l
   return async (c, next) => {
     const method = c.req.method.toUpperCase();
     if (method === "GET" || method === "HEAD" || method === "OPTIONS") return next();
+    // No bearer is the operator, and a channel's inbound door is nobody's API. Neither is an agent.
+    if (isSelfAuthenticatingPath(c.req.path) || parseBearer(c.req.header("authorization")) === null) return next();
     let who;
     try {
       who = await principal(c);
@@ -46,7 +54,8 @@ export function agentActionAuditor(db: Database, principal: PrincipalResolver, l
         status,
         result: status >= 200 && status < 300 ? "allowed" : await codeOf(c),
         runId: who.runId,
-        taskId: who.taskId,
+        // The task the action names. Else the task of the run. A case route names a case, so it gets the run's task.
+        taskId: TASK_IN_PATH.exec(c.req.path)?.[1] ?? who.taskId,
       });
     } catch (cause) {
       log.warn("agent action audit row was not written", { path: c.req.path, reason: cause instanceof Error ? cause.message : "unknown" });

@@ -60,9 +60,24 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /companies/{id}/facts": "recordFact",
 } as const satisfies Record<string, string>);
 
-export type AgentActionSentenceKey = (typeof AGENT_ACTION_SENTENCES)[keyof typeof AGENT_ACTION_SENTENCES];
+/** A call to a tool the agent was granted. The shape keeps the tool's name: it is a name, not an id. */
+const TOOL_CALL = /^POST \/agents\/me\/tools\/([^/]+)\/call$/;
+
+export type AgentActionSentenceKey = (typeof AGENT_ACTION_SENTENCES)[keyof typeof AGENT_ACTION_SENTENCES] | "useTool";
 
 /** The sentence key for a stored action (`METHOD /shape`), or null for a shape the map does not know. */
 export function agentActionSentenceKey(action: string): AgentActionSentenceKey | null {
+  if (TOOL_CALL.test(action)) return "useTool";
   return (AGENT_ACTION_SENTENCES as Record<string, AgentActionSentenceKey>)[action] ?? null;
+}
+
+/** The tool a stored action called (`notion__search_pages`), or null when the action is not a tool call. */
+export function agentActionTool(action: string): string | null {
+  const name = TOOL_CALL.exec(action)?.[1];
+  if (!name) return null;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 }
