@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, liveRun, me, project, revision, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
+import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, liveRun, me, project, revision, run, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -59,6 +59,18 @@ describe("TaskPage", () => {
     expect(due).toHaveTextContent("No date");
     await userEvent.click(due);
     expect(screen.getByLabelText("Due date")).toHaveAttribute("type", "date");
+  });
+
+  /** P27: lines from the runtime sat between two comments. Consecutive ones fold into one line that opens. */
+  it("folds consecutive runtime lines into one, and opens them on a click", async () => {
+    const note = (n: number) => ({ type: "activity" as const, activity: activity({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`, actor: null, kind: "wake_refused", data: { code: "budget_exhausted" }, createdAt: `2026-10-18T12:1${n}:00.000Z` }) });
+    const items = [{ type: "comment" as const, comment: comment() }, note(1), note(2), note(3), { type: "comment" as const, comment: comment({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b09", body: "Second", createdAt: "2026-10-18T12:20:00.000Z" }) }];
+    mockFetch([{ path: `${base}/tasks/${ids.task1}/thread`, body: { items } }, ...shared(), ...liveTask()]);
+    open();
+    const fold = await screen.findByRole("button", { name: "3 runtime notes" });
+    expect(screen.queryAllByText(/^The runtime$/)).toHaveLength(0);
+    await userEvent.click(fold);
+    expect(screen.getAllByText("The runtime")).toHaveLength(3);
   });
 
   it("explains an unknown identifier with a way back", async () => {

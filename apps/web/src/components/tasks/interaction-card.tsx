@@ -48,18 +48,27 @@ export function InteractionCard({ interaction, companyId, readOnly = false }: { 
   }
 }
 
+/** The value "Something else" takes in a radio group. No option id can collide with it: ids are slugs. */
+const OTHER = "__other__";
+
+/**
+ * P29: each question carries its number, and a line divides one from the next. "Something else" is the last
+ * option, and its box appears only when the person chooses it.
+ */
 function QuestionsForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
   const t = useTranslations("interactions");
   const respond = useRespondToInteraction(companyId);
   const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [otherOn, setOtherOn] = useState<Record<string, boolean>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const parsed = QuestionsPayload.safeParse(interaction.payload);
   if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
   const { questions } = parsed.data;
 
-  const answerFor = (id: string) => ({ optionIds: picked[id] ?? [], otherText: (other[id] ?? "").trim() });
+  const answerFor = (id: string) => ({ optionIds: picked[id] ?? [], otherText: otherOn[id] ? (other[id] ?? "").trim() : "" });
   const answered = (id: string) => answerFor(id).optionIds.length > 0 || answerFor(id).otherText !== "";
   const ready = questions.every((question) => !question.required || answered(question.id));
+  const numbered = questions.length > 1;
 
   const submit = () => {
     const answers = questions
@@ -73,50 +82,69 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
 
   return (
     <Shell title={interaction.title}>
-      {questions.map((question) => (
-        <fieldset key={question.id} className="flex flex-col gap-2">
-          <legend className="pb-1 text-[13px] leading-[19px] text-foreground">{question.prompt}</legend>
-          {question.selectionMode === "single" ? (
-            <RadioGroup
-              aria-label={question.prompt}
-              value={picked[question.id]?.[0] ?? ""}
-              onValueChange={(next) => setPicked((current) => ({ ...current, [question.id]: [next] }))}
-            >
-              {question.options.map((option) => (
-                <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
-                  <RadioGroupItem id={`${question.id}-${option.id}`} value={option.id} aria-labelledby={`${question.id}-${option.id}-label`} />
-                  <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
-                </label>
-              ))}
-            </RadioGroup>
-          ) : (
-            question.options.map((option) => (
-              <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
-                <Checkbox
-                  id={`${question.id}-${option.id}`}
-                  aria-labelledby={`${question.id}-${option.id}-label`}
-                  checked={(picked[question.id] ?? []).includes(option.id)}
-                  onCheckedChange={(checked) =>
-                    setPicked((current) => {
-                      const selected = new Set(current[question.id] ?? []);
-                      if (checked === true) selected.add(option.id);
-                      else selected.delete(option.id);
-                      return { ...current, [question.id]: question.options.filter((candidate) => selected.has(candidate.id)).map((candidate) => candidate.id) };
-                    })
-                  }
-                />
-                <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
-              </label>
-            ))
-          )}
-          {question.allowOther ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${question.id}-other`}>{t("other")}</Label>
-              <Textarea id={`${question.id}-other`} rows={2} placeholder={t("otherPlaceholder")} value={other[question.id] ?? ""} onChange={(event) => setOther((current) => ({ ...current, [question.id]: event.target.value }))} />
-            </div>
-          ) : null}
-        </fieldset>
-      ))}
+      {questions.map((question, index) => {
+        const prompt = numbered ? `${index + 1}. ${question.prompt}` : question.prompt;
+        const otherId = `${question.id}-${OTHER}`;
+        return (
+          <fieldset key={question.id} className="flex flex-col gap-2 border-t border-border/60 pt-3 first-of-type:border-t-0 first-of-type:pt-0">
+            <legend className="pb-1 text-[13px] leading-[19px] text-foreground">{prompt}</legend>
+            {question.selectionMode === "single" ? (
+              <RadioGroup
+                aria-label={prompt}
+                value={otherOn[question.id] ? OTHER : (picked[question.id]?.[0] ?? "")}
+                onValueChange={(next) => {
+                  setOtherOn((current) => ({ ...current, [question.id]: next === OTHER }));
+                  setPicked((current) => ({ ...current, [question.id]: next === OTHER ? [] : [next] }));
+                }}
+              >
+                {[...question.options, ...(question.allowOther ? [{ id: OTHER, label: t("other") }] : [])].map((option) => (
+                  <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                    <RadioGroupItem id={`${question.id}-${option.id}`} value={option.id} aria-labelledby={`${question.id}-${option.id}-label`} />
+                    <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
+                  </label>
+                ))}
+              </RadioGroup>
+            ) : (
+              <>
+                {question.options.map((option) => (
+                  <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                    <Checkbox
+                      id={`${question.id}-${option.id}`}
+                      aria-labelledby={`${question.id}-${option.id}-label`}
+                      checked={(picked[question.id] ?? []).includes(option.id)}
+                      onCheckedChange={(checked) =>
+                        setPicked((current) => {
+                          const selected = new Set(current[question.id] ?? []);
+                          if (checked === true) selected.add(option.id);
+                          else selected.delete(option.id);
+                          return { ...current, [question.id]: question.options.filter((candidate) => selected.has(candidate.id)).map((candidate) => candidate.id) };
+                        })
+                      }
+                    />
+                    <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
+                  </label>
+                ))}
+                {question.allowOther ? (
+                  <label htmlFor={otherId} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                    <Checkbox id={otherId} aria-labelledby={`${otherId}-label`} checked={otherOn[question.id] === true} onCheckedChange={(checked) => setOtherOn((current) => ({ ...current, [question.id]: checked === true }))} />
+                    <span id={`${otherId}-label`}>{t("other")}</span>
+                  </label>
+                ) : null}
+              </>
+            )}
+            {question.allowOther && otherOn[question.id] ? (
+              <Textarea
+                aria-label={t("otherAnswer")}
+                rows={2}
+                autoFocus
+                placeholder={t("otherPlaceholder")}
+                value={other[question.id] ?? ""}
+                onChange={(event) => setOther((current) => ({ ...current, [question.id]: event.target.value }))}
+              />
+            ) : null}
+          </fieldset>
+        );
+      })}
       <div className="flex justify-end">
         <Button size="sm" disabled={!ready || respond.isPending} onClick={submit}>
           {t("submit")}

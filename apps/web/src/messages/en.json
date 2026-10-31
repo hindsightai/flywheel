@@ -906,6 +906,7 @@
       "completed": "Completed"
     },
     "threadEmpty": "No comments yet",
+    "runtimeNotes": "{count, plural, one {# runtime note} other {# runtime notes}}",
     "threadEmptyHint": "Start the conversation. Activity on the task appears here too.",
     "composerLabel": "Comment",
     "composerPlaceholder": "Write a comment in markdown…",
@@ -1137,6 +1138,7 @@
     "create": "Create",
     "details": "Details",
     "other": "Something else",
+    "otherAnswer": "Your answer",
     "otherPlaceholder": "Type your answer",
     "reason": "Why?",
     "reasonFor": "{item}: Why?",

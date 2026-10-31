@@ -35,6 +35,7 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
+import { Disclosure } from "@/components/disclosure";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { LiveRunBlock, useElapsed } from "@/components/runs/live-run-block";
 import { ArtifactEntry } from "@/components/tasks/artifact-entry";
@@ -43,6 +44,29 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; artifact: Artifact };
+
+/** A line the runtime wrote. It has no actor. */
+const isRuntimeLine = (entry: Entry): boolean => "item" in entry && entry.item.type === "activity" && entry.item.activity.actor === null;
+
+/** P27: two or more runtime lines in a row fold into one group. Every other entry stands alone. */
+export function foldRuntimeLines(entries: readonly Entry[]): (Entry | { runtime: Entry[] })[] {
+  const out: (Entry | { runtime: Entry[] })[] = [];
+  let run: Entry[] = [];
+  const flush = () => {
+    if (run.length > 1) out.push({ runtime: run });
+    else out.push(...run);
+    run = [];
+  };
+  for (const entry of entries) {
+    if (isRuntimeLine(entry)) run.push(entry);
+    else {
+      flush();
+      out.push(entry);
+    }
+  }
+  flush();
+  return out;
+}
 
 /** When a thread item happened. An interaction is timed by the moment the agent asked. */
 function threadItemAt(item: ThreadItem): string {
@@ -132,8 +156,16 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
       ) : (
         <ol aria-label={t("tabThread")} className="flex flex-col gap-3">
-          {entries.map((entry) =>
-            "run" in entry ? (
+          {foldRuntimeLines(entries).map((entry) =>
+            "runtime" in entry ? (
+              <li key={`runtime-${entry.runtime.map((line) => ("item" in line && line.item.type === "activity" ? line.item.activity.id : "")).join("-")}`} className="px-3">
+                <Disclosure label={t("runtimeNotes", { count: entry.runtime.length })} className="gap-2">
+                  {entry.runtime.map((line) =>
+                    "item" in line && line.item.type === "activity" ? <ActivityLine key={line.item.activity.id} activity={line.item.activity} companyId={companyId} projectKeys={projectKeys} /> : null,
+                  )}
+                </Disclosure>
+              </li>
+            ) : "run" in entry ? (
               <li key={`run-${entry.run.id}`}>
                 <RunEntry run={entry.run} task={task} companyId={companyId} />
               </li>

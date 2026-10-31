@@ -23,7 +23,7 @@ If a choice is somebody else's — a budget, a publish, a hire, a customer-facin
 
 ## Say what you did, in the thread
 
-Every run ends with a comment that a colleague could read cold: what changed, what did not, what is next. Links to documents and tasks, not descriptions of them.
+Every run ends with a comment that a colleague could read cold: what changed, what did not, what is next. Links to documents and tasks, not descriptions of them. Post one comment per step. Do not restate a comment you just posted.
 
 ## Leave the work better than you found it
 

@@ -22,6 +22,12 @@ describe("the shipped skills", () => {
     for (const skill of shippedSkills()) for (const required of skill.frontmatter.requires) expect(names.has(required), `${skill.slug} requires ${required}`).toBe(true);
   });
 
+  /** P27: agents posted two near-identical comments in a row. The principles every agent reads say not to. */
+  it("tell every agent to post one comment per step", () => {
+    const principles = shippedSkills().find((skill) => skill.slug === "operating-principles");
+    expect(principles?.files[0]?.body).toContain("Post one comment per step. Do not restate a comment you just posted.");
+  });
+
   /** Nothing in the shipped set names the product it was modelled on, and nothing names the memory system. */
   it("carry no borrowed names", () => {
     for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body.toLowerCase(), `${skill.slug}/${file.path}`).not.toMatch(/paperclip|hindsight/);

@@ -46,15 +46,37 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [{ questionId: "name", optionIds: ["acme"] }, { questionId: "channels", optionIds: ["li"] }] }));
   });
 
-  it("offers the free-text field only when the question allows it", async () => {
+  /** P29: four questions stacked with no numbers read as one wall. Each question carries its number. */
+  it("numbers the questions", () => {
+    open(questions());
+    expect(screen.getByRole("group", { name: "1. Which name should we use?" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "2. Which channels?" })).toBeInTheDocument();
+  });
+
+  /** P29: "Something else" is the last option. Its box appears only when it is chosen. */
+  it("offers Something else as the last option only when the question allows it, and opens its box when chosen", async () => {
     const { unmount } = renderWithProviders(<InteractionCard interaction={questions()} companyId={ids.company} />, { company: company() });
-    expect(screen.queryByLabelText("Something else")).toBeNull();
+    expect(screen.queryByRole("radio", { name: "Something else" })).toBeNull();
     unmount();
     const withOther = questions({ questions: [{ id: "name", prompt: "Which name should we use?", selectionMode: "single", required: true, allowOther: true, options: [{ id: "acme", label: "Acme" }] }] });
     const calls = open(withOther);
-    await userEvent.type(screen.getByLabelText("Something else"), "Something better");
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((radio) => radio.getAttribute("aria-labelledby") && document.getElementById(radio.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Acme", "Something else"]);
+    expect(screen.queryByLabelText("Your answer")).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: "Something else" }));
+    await userEvent.type(screen.getByLabelText("Your answer"), "Something better");
     await userEvent.click(screen.getByRole("button", { name: "Submit" }));
     await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [{ questionId: "name", optionIds: [], otherText: "Something better" }] }));
+  });
+
+  it("drops the typed answer when the person picks a listed option after Something else", async () => {
+    const withOther = questions({ questions: [{ id: "name", prompt: "Which name should we use?", selectionMode: "single", required: true, allowOther: true, options: [{ id: "acme", label: "Acme" }] }] });
+    const calls = open(withOther);
+    await userEvent.click(screen.getByRole("radio", { name: "Something else" }));
+    await userEvent.type(screen.getByLabelText("Your answer"), "Something better");
+    await userEvent.click(screen.getByRole("radio", { name: "Acme" }));
+    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [{ questionId: "name", optionIds: ["acme"] }] }));
   });
 
   it("puts the agent's own words on a confirmation and will not take a refusal without a reason", async () => {

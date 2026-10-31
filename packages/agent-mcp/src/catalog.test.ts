@@ -3,6 +3,11 @@ import { CATALOG, CLAIMS, liveTools } from "./catalog";
 import { ApiCallError } from "./client";
 
 describe("tool catalog", () => {
+  /** P29: one question was a paragraph about "HTTP 401" and a tool name. The tool says to use the person's words. */
+  it("tells an agent to ask in the person's words", () => {
+    expect(CATALOG.find((t) => t.name === "ask_user_questions")?.description).toContain("Ask in words the person uses. No status codes or tool names.");
+  });
+
   /** P18: an agent reads every tool description. None of them calls the person "the Boss". */
   it("never calls the person the Boss in a tool description", () => {
     for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/\bBoss\b/);
