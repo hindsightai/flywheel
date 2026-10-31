@@ -91,7 +91,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "lead",
-      name: "{{function_name}} Onboarding lead",
+      name: "Onboarding lead",
       title: "Onboarding lead",
       role: "pm",
       count: 1,
@@ -118,7 +118,7 @@ const definition: SolutionInput = {
     },
     {
       key: "coordinator",
-      name: "{{function_name}} Coordinator",
+      name: "Coordinator",
       title: "Coordinator",
       role: "general",
       count: 1,

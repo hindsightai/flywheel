@@ -91,7 +91,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "editor",
-      name: "{{function_name}} Editor",
+      name: "Editor",
       title: "Editor",
       role: "pm",
       count: 1,
@@ -117,7 +117,7 @@ const definition: SolutionInput = {
     },
     {
       key: "writer",
-      name: "{{function_name}} Writer",
+      name: "Writer",
       title: "Writer",
       role: "general",
       count: 1,
@@ -139,7 +139,7 @@ const definition: SolutionInput = {
     },
     {
       key: "reviewer",
-      name: "{{function_name}} Reviewer",
+      name: "Reviewer",
       title: "Reviewer",
       role: "qa",
       count: 1,

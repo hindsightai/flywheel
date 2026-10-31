@@ -249,6 +249,21 @@ describe("the twelve solutions", () => {
    * person reads. An identity that declares `site` and no template that writes it asks the person a question
    * nothing uses.
    */
+  /**
+   * Task 3.1: an agent is named by its role.
+   *
+   * A name that starts with the function's name makes every agent of a team read the same in a list that
+   * cuts the text. The team name shows once, in the page header.
+   */
+  it("name every role by its role alone, with no function name in it", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const role of solution.roles) {
+        expect(role.name, `${solution.key}/${role.key}`).not.toContain("{{");
+        expect(role.name, `${solution.key}/${role.key}`).toBe(role.title);
+      }
+    }
+  });
+
   it("declare exactly the holes their templates write", () => {
     for (const solution of twelve()) {
       const used = new Set<string>();

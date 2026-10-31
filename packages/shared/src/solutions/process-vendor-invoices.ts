@@ -108,7 +108,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "controller",
-      name: "{{function_name}} Controller",
+      name: "Controller",
       title: "Controller",
       role: "pm",
       count: 1,
@@ -137,7 +137,7 @@ const definition: SolutionInput = {
     },
     {
       key: "clerk",
-      name: "{{function_name}} Clerk",
+      name: "Clerk",
       title: "Clerk",
       role: "general",
       count: 1,

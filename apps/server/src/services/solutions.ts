@@ -6,7 +6,6 @@ import {
   fillVariables,
   findSolution,
   hiresOf,
-  instanceName,
   type Hire,
   slugify,
   solutionSummaries,
@@ -506,7 +505,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         companyId,
         {
           role: hire.role.role,
-          name: hire.name,
+          /*
+           * The role alone, such as "Writer". Agent names are unique in the organization, so the hire takes the
+           * next free number: the second Writer of a team is "Writer 2", and a second team goes on to "Writer 3".
+           */
+          name: fillVariables(hire.role.name, values),
           title: fillVariables(hire.role.title, values),
           charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillVariables(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
           status: "active",

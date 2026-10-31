@@ -71,6 +71,13 @@
       "when": 1793403741457,
       "tag": "0009_wake_task_closed_by_other",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1793407657390,
+      "tag": "0010_short_agent_names",
+      "breakpoints": true
     }
   ]
 }

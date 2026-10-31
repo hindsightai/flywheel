@@ -225,7 +225,10 @@ export function createAgentService(deps: AgentServiceDeps) {
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
     const base = input.name ?? AGENT_ROLE_NAMES[input.role];
-    const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, taken);
+    // A renamed agent keeps its old slug, so a name is taken when its slug or its name is. Two agents of one
+    // organization never share a name.
+    const namesTaken = new Set([...taken, ...existing.map((agent) => slugify(agent.name))]);
+    const identity = input.slug ? { name: base, slug: input.slug } : uniqueAgentName(base, namesTaken);
     if (!Slug.safeParse(identity.slug).success) {
       throw new ValidationError("Request validation failed", {
         fields: [{ path: "name", message: "Provide a name with at least two letters or digits" }],

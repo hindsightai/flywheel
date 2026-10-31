@@ -78,7 +78,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
       traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false },
     });
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
-    expect(teams.items[0]).toMatchObject({ slug: "generated-genius-ai-team", leadAgentName: "Generated Genius AI Producer" });
+    expect(teams.items[0]).toMatchObject({ slug: "generated-genius-ai-team", leadAgentName: "Producer" });
     expect(teams.items[0].agentIds).toHaveLength(5);
   });
 

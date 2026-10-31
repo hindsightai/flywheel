@@ -106,7 +106,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "collector",
-      name: "{{function_name}} Collector",
+      name: "Collector",
       title: "Collector",
       role: "pm",
       count: 1,
@@ -137,7 +137,7 @@ const definition: SolutionInput = {
     },
     {
       key: "crm-watcher",
-      name: "{{function_name}} CRM watcher",
+      name: "CRM watcher",
       title: "CRM watcher",
       role: "general",
       count: 1,

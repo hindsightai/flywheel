@@ -285,7 +285,7 @@ export type Effort = z.infer<typeof Effort>;
 export const SolutionRole = z
   .object({
     key: Slug,
-    /** The name template. `{{function_name}} Producer` becomes `Generated Genius AI Producer`. */
+    /** The agent's name: the role alone, such as `Producer`. The page header shows the team once. */
     name: z.string().min(1).max(120),
     title: z.string().min(1).max(120),
     /** The hire preset the agent starts from. */
@@ -652,9 +652,14 @@ export function fillVariables(template: string, values: Record<string, string>):
   return template.replaceAll(/\{\{([a-z][a-z0-9_]*)\}\}/g, (whole, name: string) => values[name] ?? whole);
 }
 
-/** The name of one instance of a role. A role of one keeps its name; a role of two is numbered. */
-export function instanceName(role: Pick<SolutionRole, "count">, name: string, index: number): string {
-  return role.count === 1 ? name : `${name} ${index + 1}`;
+/**
+ * The name of one instance of a role. The first instance keeps the role's name; the next ones are numbered.
+ *
+ * The server numbers the same way when the name is taken in the organization, so a second team's Writer is
+ * "Writer 3" after the first team's "Writer" and "Writer 2".
+ */
+export function instanceName(_role: Pick<SolutionRole, "count">, name: string, index: number): string {
+  return index === 0 ? name : `${name} ${index + 1}`;
 }
 
 /**

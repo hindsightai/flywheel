@@ -96,7 +96,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "lead",
-      name: "{{function_name}} Support lead",
+      name: "Support lead",
       title: "Support lead",
       role: "pm",
       count: 1,
@@ -125,7 +125,7 @@ const definition: SolutionInput = {
     {
       /** Two instances on the same model. A four hour window on every ticket is more than one responder holds. */
       key: "responder",
-      name: "{{function_name}} Responder",
+      name: "Responder",
       title: "Responder",
       role: "general",
       count: 2,
@@ -152,7 +152,7 @@ const definition: SolutionInput = {
     },
     {
       key: "triager",
-      name: "{{function_name}} Triager",
+      name: "Triager",
       title: "Triager",
       role: "general",
       count: 1,

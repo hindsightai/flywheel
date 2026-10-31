@@ -87,7 +87,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "planner",
-      name: "{{function_name}} Planner",
+      name: "Planner",
       title: "Planner",
       role: "pm",
       count: 1,
@@ -115,7 +115,7 @@ const definition: SolutionInput = {
     {
       /** Two instances on the same model. Three slots a day is more posts than one writer finishes well. */
       key: "writer",
-      name: "{{function_name}} Writer",
+      name: "Writer",
       title: "Writer",
       role: "general",
       count: 2,
@@ -137,7 +137,7 @@ const definition: SolutionInput = {
     },
     {
       key: "reviewer",
-      name: "{{function_name}} Reviewer",
+      name: "Reviewer",
       title: "Reviewer",
       role: "qa",
       count: 1,
@@ -157,7 +157,7 @@ const definition: SolutionInput = {
     },
     {
       key: "publisher",
-      name: "{{function_name}} Publisher",
+      name: "Publisher",
       title: "Publisher",
       role: "general",
       count: 1,

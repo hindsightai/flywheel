@@ -124,7 +124,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "producer",
-      name: "{{function_name}} Producer",
+      name: "Producer",
       title: "Producer",
       role: "pm",
       count: 1,
@@ -147,7 +147,7 @@ const definition: SolutionInput = {
     },
     {
       key: "researcher",
-      name: "{{function_name}} Researcher",
+      name: "Researcher",
       title: "Researcher",
       role: "researcher",
       count: 1,
@@ -168,7 +168,7 @@ const definition: SolutionInput = {
     },
     {
       key: "editor",
-      name: "{{function_name}} Editor",
+      name: "Editor",
       title: "Editor",
       role: "general",
       count: 1,
@@ -189,7 +189,7 @@ const definition: SolutionInput = {
     },
     {
       key: "reviewer",
-      name: "{{function_name}} Reviewer",
+      name: "Reviewer",
       title: "Reviewer",
       role: "qa",
       count: 1,
@@ -210,7 +210,7 @@ const definition: SolutionInput = {
     },
     {
       key: "publisher",
-      name: "{{function_name}} Publisher",
+      name: "Publisher",
       title: "Publisher",
       role: "general",
       count: 1,

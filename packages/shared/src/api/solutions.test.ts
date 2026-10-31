@@ -128,10 +128,10 @@ describe("reading a template", () => {
     expect(fillVariables("The {{function_name}} Producer of {{team_name}}", { function_name: "Generated Genius AI" })).toBe("The Generated Genius AI Producer of {{team_name}}");
   });
 
-  it("numbers an instance only when the role has more than one", () => {
-    expect(instanceName({ count: 1 }, "GG Producer", 0)).toBe("GG Producer");
-    expect(instanceName({ count: 2 }, "GG Editor", 0)).toBe("GG Editor 1");
-    expect(instanceName({ count: 2 }, "GG Editor", 1)).toBe("GG Editor 2");
+  it("numbers the second instance of a role and leaves the first one plain", () => {
+    expect(instanceName({ count: 1 }, "Producer", 0)).toBe("Producer");
+    expect(instanceName({ count: 2 }, "Editor", 0)).toBe("Editor");
+    expect(instanceName({ count: 2 }, "Editor", 1)).toBe("Editor 2");
   });
 
   it("puts the title, the role, the job and the shared rules in the charter", () => {

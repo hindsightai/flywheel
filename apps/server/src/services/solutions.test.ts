@@ -40,7 +40,7 @@ async function counts() {
 describe("reading a solution before anything is written", () => {
   it("names every agent, the lead first, one per role", () => {
     const hires = hiresOf(RUN_A_YOUTUBE_CHANNEL, { function_name: "GG" });
-    expect(hires.map((hire) => hire.name)).toEqual(["GG Producer", "GG Researcher", "GG Editor", "GG Reviewer", "GG Publisher"]);
+    expect(hires.map((hire) => hire.name)).toEqual(["Producer", "Researcher", "Editor", "Reviewer", "Publisher"]);
     expect(hires[0]?.role.lead).toBe(true);
     expect(hires.map((hire) => hire.model)).toEqual(["opus", "sonnet", "opus", "sonnet", "sonnet"]);
   });
@@ -109,11 +109,11 @@ describe("picking a solution", () => {
       "operating-principles", "review-protocol", "script-craft", "visual-review", "working-a-case", "youtube-channel-playbook",
     ]);
     // The seven every role gets, including the playbook this solution ships.
-    expect(holders("operating-principles")).toEqual(["Generated Genius AI Editor", "Generated Genius AI Producer", "Generated Genius AI Publisher", "Generated Genius AI Researcher", "Generated Genius AI Reviewer"]);
+    expect(holders("operating-principles")).toEqual(["Editor", "Producer", "Publisher", "Researcher", "Reviewer"]);
     expect(holders("youtube-channel-playbook")).toHaveLength(5);
     // The three only the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
     for (const slug of ["motion-design", "script-craft", "visual-review"]) {
-      expect(holders(slug), slug).toEqual(["Generated Genius AI Editor", "Generated Genius AI Producer", "Generated Genius AI Reviewer"]);
+      expect(holders(slug), slug).toEqual(["Editor", "Producer", "Reviewer"]);
     }
   });
 
@@ -151,7 +151,7 @@ describe("picking a solution", () => {
     const members = await ctx.db.select().from(agents).where(eq(agents.teamId, made.teamId));
     expect(members).toHaveLength(5);
     const lead = members.find((agent) => agent.id === team?.leadAgentId);
-    expect(lead?.name).toBe("Generated Genius AI Producer");
+    expect(lead?.name).toBe("Producer");
     // The lead reports to nobody; everybody else reports to the lead.
     expect(lead?.reportsToAgentId).toBeNull();
     for (const member of members.filter((agent) => agent.id !== lead?.id)) expect(member.reportsToAgentId).toBe(lead?.id);
@@ -160,10 +160,10 @@ describe("picking a solution", () => {
   it("hires each instance on the model and the effort the solution declares", async () => {
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     const config = (name: string) => rows.find((row) => row.name === name)?.harness?.config as Record<string, unknown> | undefined;
-    expect(config("Generated Genius AI Producer")).toMatchObject({ model: "opus", effort: "high" });
-    expect(config("Generated Genius AI Editor")).toMatchObject({ model: "opus", effort: "medium" });
-    expect(config("Generated Genius AI Reviewer")).toMatchObject({ model: "sonnet", effort: "medium" });
-    expect(config("Generated Genius AI Publisher")).toMatchObject({ model: "sonnet", effort: "low" });
+    expect(config("Producer")).toMatchObject({ model: "opus", effort: "high" });
+    expect(config("Editor")).toMatchObject({ model: "opus", effort: "medium" });
+    expect(config("Reviewer")).toMatchObject({ model: "sonnet", effort: "medium" });
+    expect(config("Publisher")).toMatchObject({ model: "sonnet", effort: "low" });
     // The operator picked the solution, so every hire is active and none waits for approval.
     for (const row of rows) expect(row.status).toBe("active");
   });
@@ -187,8 +187,8 @@ describe("picking a solution", () => {
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     const config = (name: string) => rows.find((row) => row.name === name)?.harness?.config as Record<string, unknown> | undefined;
     for (const row of rows) expect(row.harness?.kind).toBe("fake");
-    expect(config("GG Producer")).toMatchObject({ model: "haiku", effort: "high" });
-    expect(config("GG Researcher")).toMatchObject({ model: "haiku", effort: "medium" });
+    expect(config("Producer")).toMatchObject({ model: "haiku", effort: "high" });
+    expect(config("Researcher")).toMatchObject({ model: "haiku", effort: "medium" });
   });
 
   /**
@@ -210,7 +210,7 @@ describe("picking a solution", () => {
   });
 
   it("fills the holes in the charter, and keeps the shared working rules", async () => {
-    const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Generated Genius AI Producer")));
+    const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
     expect(producer?.charter).toContain("Generated Genius AI Producer of Media Network");
     expect(producer?.charter).toContain("(@generatedgeniusai)");
     expect(producer?.charter).toContain("## How you work");
@@ -239,10 +239,10 @@ describe("picking a solution", () => {
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     const nameOf = (id: string | null) => rows.find((row) => row.id === id)?.name ?? null;
     expect(stages.map((stage) => [stage.key, nameOf(stage.ownerAgentId)])).toEqual([
-      ["fact-sheet", "Generated Genius AI Researcher"],
-      ["script", "Generated Genius AI Editor"],
-      ["build", "Generated Genius AI Editor"],
-      ["upload", "Generated Genius AI Publisher"],
+      ["fact-sheet", "Researcher"],
+      ["script", "Editor"],
+      ["build", "Editor"],
+      ["upload", "Publisher"],
     ]);
     expect(stages.filter((stage) => stage.isTerminal).map((stage) => stage.key)).toEqual(["upload"]);
     expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, made.pipelineId))).toHaveLength(3);
@@ -255,9 +255,9 @@ describe("picking a solution", () => {
     const built = await ctx.services.routines.list(companyId);
     expect(built).toHaveLength(7);
     const byName = new Map(built.map((routine) => [routine.name, routine]));
-    expect(byName.get("Daily start")?.agentName).toBe("Generated Genius AI Producer");
-    expect(byName.get("Topic backlog")?.agentName).toBe("Generated Genius AI Researcher");
-    expect(byName.get("Studio reading")?.agentName).toBe("Generated Genius AI Publisher");
+    expect(byName.get("Daily start")?.agentName).toBe("Producer");
+    expect(byName.get("Topic backlog")?.agentName).toBe("Researcher");
+    expect(byName.get("Studio reading")?.agentName).toBe("Publisher");
     expect(byName.get("Daily start")?.triggers[0]?.schedule).toEqual({ kind: "cron", expression: "15 8 * * *", timeZone: "America/Chicago" });
     // One line of work, so no routine belongs to a strategy anybody switched off.
     expect(built.filter((routine) => routine.enabled)).toHaveLength(7);
@@ -265,7 +265,7 @@ describe("picking a solution", () => {
     for (const routine of built) expect(routine.businessFunctionId, routine.name).toBe(made.businessFunctionId);
     // No routine belongs to an Editor or the Reviewer: their work arrives from the Producer.
     const owners = new Set(built.map((routine) => routine.agentName));
-    expect(owners).toEqual(new Set(["Generated Genius AI Producer", "Generated Genius AI Researcher", "Generated Genius AI Publisher"]));
+    expect(owners).toEqual(new Set(["Producer", "Researcher", "Publisher"]));
   });
 
   it("keeps the four declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
@@ -469,12 +469,12 @@ describe("a case solution beside the video one", () => {
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     const nameOf = (id: string | null) => rows.find((row) => row.id === id)?.name ?? null;
     expect(stages.map((stage) => [stage.key, nameOf(stage.ownerAgentId)])).toEqual([
-      ["closed", "Collect what we are owed CRM watcher"],
-      ["details-gathered", "Collect what we are owed Collector"],
-      ["invoice-drafted", "Collect what we are owed Collector"],
-      ["submitted", "Collect what we are owed Collector"],
-      ["chasing", "Collect what we are owed Collector"],
-      ["paid", "Collect what we are owed Collector"],
+      ["closed", "CRM watcher"],
+      ["details-gathered", "Collector"],
+      ["invoice-drafted", "Collector"],
+      ["submitted", "Collector"],
+      ["chasing", "Collector"],
+      ["paid", "Collector"],
     ]);
     expect(stages.filter((stage) => stage.isTerminal).map((stage) => stage.key)).toEqual(["paid"]);
     expect(await ctx.db.select().from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, cash.pipelineId))).toHaveLength(5);
@@ -486,10 +486,10 @@ describe("a case solution beside the video one", () => {
     const held = await ctx.services.skills.audit(companyId);
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
-    const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).filter((name) => name?.startsWith("Collect")).sort();
-    expect(holders("working-a-case")).toEqual(["Collect what we are owed CRM watcher", "Collect what we are owed Collector"]);
-    expect(holders("hosted-browser")).toEqual(["Collect what we are owed Collector"]);
-    expect(holders("metrics-and-ledger")).toEqual(["Collect what we are owed Collector"]);
+    const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).filter((name) => name === "CRM watcher" || name === "Collector").sort();
+    expect(holders("working-a-case")).toEqual(["CRM watcher", "Collector"]);
+    expect(holders("hosted-browser")).toEqual(["Collector"]);
+    expect(holders("metrics-and-ledger")).toEqual(["Collector"]);
   });
 
   /** Every number is a count over our own rows, so no measure names a page and none has a reading time. */
@@ -585,6 +585,36 @@ describe("picking each of the twelve", () => {
       for (const tile of readings) expect(tile.reading.value, `${key}/${tile.kpi.key}`).toBeNull();
     });
   }
+
+  /**
+   * Task 3.1: an agent is named by its role. The team name shows once, in the page header.
+   *
+   * Agent names are unique in an organization, so a second team numbers its hires after the first team's.
+   */
+  it("names each hire by its role, and numbers the hires of a second pick", async () => {
+    const names = async () => (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).map((hire) => hire.name).sort();
+    await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
+    expect(await names()).toEqual(["Analyst", "Watcher", "Writer"]);
+    await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
+    expect(await names()).toEqual(["Analyst", "Analyst 2", "Watcher", "Watcher 2", "Writer", "Writer 2"]);
+  });
+
+  it("numbers a hire whose role name an agent holds under an older slug", async () => {
+    await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
+    // A renamed agent keeps the slug it was hired with, so its name and its slug no longer agree.
+    await ctx.db.update(agents).set({ slug: "battlecards-analyst" }).where(and(eq(agents.companyId, companyId), eq(agents.name, "Analyst")));
+    await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
+    const analysts = (await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.title, "Analyst")))).map((hire) => hire.name).sort();
+    expect(analysts).toEqual(["Analyst", "Analyst 2"]);
+  });
+
+  it("numbers the second instance of a role, and goes on counting in a second team", async () => {
+    const writers = async () => (await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.title, "Writer")))).map((hire) => hire.name).sort();
+    await ctx.services.solutions.instantiate(companyId, "run-social-media", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    expect(await writers()).toEqual(["Writer", "Writer 2"]);
+    await ctx.services.solutions.instantiate(companyId, "run-social-media", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    expect(await writers()).toEqual(["Writer", "Writer 2", "Writer 3", "Writer 4"]);
+  });
 
   it("writes on each hire the role it was hired for", async () => {
     await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "", variables: {} }, { kind: "user", id: operatorId });
