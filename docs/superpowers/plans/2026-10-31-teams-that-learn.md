@@ -304,17 +304,17 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 **Files:** `apps/server/src/services/solutions.ts`, every entry in `packages/shared/src/solutions/`, tests `apps/server/src/routes/solutions.test.ts`, `packages/shared/src/solutions/the-twelve.test.ts`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - After an install, no charter, document, routine, task or rule holds `{{`.
   - No entry declares a variable other than `function_name` and `team_name`.
-- [ ] **Step 2:** At line 487, default `team_name` to the team's name and `function_name` to the function's name.
+- [x] **Step 2:** At line 487, default `team_name` to the team's name and `function_name` to the function's name.
   For every other variable in every entry:
   - Make sure a setup question asks for it. Add one if none does. For YouTube: "Which channel, under which handle?",
     "What is the channel about, and in what format?", "What do you want the channel to reach?".
   - The answer lands in "What the person told the team", as every answer does today.
   - Replace the variable in the text with a pointer, such as "The mission names the channel's handle and subject."
   - Remove the variable from `identity.variables`.
-- [ ] **Step 3:** Run both tests. Expect PASS. Commit `fix(catalog): every installed text is filled`. This closes
+- [x] **Step 3:** Run both tests. Expect PASS. Commit `fix(catalog): every installed text is filled`. This closes
   decision D1.
 
 ### Task 2.2: An entry declares its mission
