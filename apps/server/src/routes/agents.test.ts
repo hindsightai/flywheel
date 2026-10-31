@@ -294,3 +294,66 @@ describe("pausing an agent", () => {
     expect(await (await ctx.request("GET", `${base(companyId)}/${hire.id}`)).json()).toMatchObject({ status: "paused", pauseReason: "budget" });
   });
 });
+
+/**
+ * Task 2.8: the charter is a document, owner kind agent, key charter.
+ *
+ * The column keeps the current text, so every reader of the agent reads the charter as before.
+ */
+describe("the charter has revisions", () => {
+  const charterOf = async (agentId: string) => (await ctx.services.documents.list(companyId, "agent", agentId)).find((doc) => doc.key === "charter");
+  const revisionsOf = async (documentId: string) => (await ctx.services.documents.revisions(companyId, documentId)).items;
+
+  it("a hire writes the charter document, revision 1, with the charter as its body", async () => {
+    const { body: agent } = await hire({ name: "Juno Hale", title: "Writer", charter: "# Juno\nWrite short." });
+    const doc = await charterOf(agent.id);
+    expect(doc).toMatchObject({ ownerKind: "agent", ownerId: agent.id, key: "charter", title: "Charter" });
+    const detail = await ctx.services.documents.get(companyId, doc!.id);
+    expect(detail.currentRevision).toMatchObject({ revisionNumber: 1, body: "# Juno\nWrite short.", author: { kind: "user", id: ctx.operator.id } });
+  });
+
+  it("the person's change of the charter is a new revision, with the person as its author", async () => {
+    const { body: agent } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
+    const res = await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { charter: "Write long." });
+    expect(res.status).toBe(200);
+    expect((await res.json()).charter).toBe("Write long.");
+    const doc = await charterOf(agent.id);
+    const detail = await ctx.services.documents.get(companyId, doc!.id);
+    expect(detail.currentRevision).toMatchObject({ revisionNumber: 2, body: "Write long.", author: { kind: "user", id: ctx.operator.id } });
+  });
+
+  it("the same text writes no revision", async () => {
+    const { body: agent } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
+    expect((await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { charter: "Write short." })).status).toBe(200);
+    expect(await revisionsOf((await charterOf(agent.id))!.id)).toHaveLength(1);
+  });
+
+  it("the person restores an earlier revision, and the column follows", async () => {
+    const { body: agent } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
+    await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { charter: "Write long." });
+    const doc = await charterOf(agent.id);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/documents/${doc!.id}/revisions/1/restore`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await res.json()).currentRevision).toMatchObject({ revisionNumber: 3, body: "Write short.", summary: "Restored revision 1." });
+    expect((await (await ctx.request("GET", `${base(companyId)}/${agent.id}`)).json()).charter).toBe("Write short.");
+  });
+
+  it("an agent hired before the charter had a document starts its history at the current text", async () => {
+    const { body: agent } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
+    // The state of an agent hired before Task 2.8: the column and no document.
+    await ctx.services.documents.remove(companyId, (await charterOf(agent.id))!.id);
+    await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { charter: "Write long." });
+    const items = await revisionsOf((await charterOf(agent.id))!.id);
+    expect(items.map((row) => row.revisionNumber).sort()).toEqual([1, 2]);
+    const first = await ctx.services.documents.revision(companyId, (await charterOf(agent.id))!.id, 1);
+    expect(first).toMatchObject({ body: "Write short.", author: { kind: "system" }, summary: "The charter when its history started." });
+  });
+
+  it("an agent key gets 403 on another agent's charter", async () => {
+    const { body: one } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
+    const { body: two } = await hire({ name: "Ada Park", title: "Editor", charter: "Edit hard." });
+    const res = await ctx.request("PATCH", `${base(companyId)}/${two.id}`, { charter: "Edit nothing." }, { authorization: `Bearer ${one.apiKey.token}` });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("An agent changes only its own charter.");
+  });
+});

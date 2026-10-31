@@ -27,7 +27,12 @@ export type AgentHarness = z.infer<typeof AgentHarness>;
 
 const AgentName = z.string().trim().min(1).max(120);
 const AgentTitle = z.string().trim().min(1).max(120);
-const Charter = z.string().max(20000);
+/** The longest charter. An agent that writes its own charter gets 400 above it. */
+export const CHARTER_MAX_CHARS = 20_000;
+const Charter = z.string().max(CHARTER_MAX_CHARS);
+
+/** The key and the title of the agent document that holds the charter and its history. */
+export const CHARTER_DOCUMENT = { key: "charter", title: "Charter" } as const;
 
 export const Agent = z
   .object({

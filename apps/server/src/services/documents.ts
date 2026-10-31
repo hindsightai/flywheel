@@ -24,6 +24,7 @@ import { findCompanyById, lockCompany, updateCompany } from "../repos/companies"
 import * as repo from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
+import { keepCharterInStep } from "./charter";
 
 export interface DocumentServiceDeps {
   db: Database;
@@ -88,6 +89,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
    */
   async function keepMissionInStep(tx: Executor, doc: repo.DocumentRow, body: string): Promise<void> {
     if (isOrganizationMission(doc)) await updateCompany(tx, doc.companyId, { mission: body.slice(0, MISSION_MAX_CHARS) });
+    // Task 2.8: the charter column follows the agent's charter document the same way.
+    await keepCharterInStep(tx, doc, body);
   }
 
   /** After the commit, the bank follows. A Hindsight failure does not undo the document. The next change tries again. */

@@ -349,7 +349,7 @@ export function createExecutor(deps: ExecutorDeps) {
     // check-in, because the server cannot choose one.
     if (!task && scope.businessFunctionId) mission = await missionOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
     const built = buildRunPrompt({
-      agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
+      agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
       task: task
         ? {

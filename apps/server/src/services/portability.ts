@@ -23,6 +23,7 @@ import {
 import {
   BUNDLE_SCHEMA,
   CompanyBundle,
+  CHARTER_DOCUMENT,
   ORGANIZATION_MISSION_DOCUMENT,
   slugify,
   type ExportRequest,
@@ -304,6 +305,8 @@ export function createPortabilityService(deps: PortabilityDeps) {
         for (const doc of await deps.documents.list(companyId, owner.ownerKind, owner.ownerId)) {
           // The company row carries the mission. The new organization writes it as its own document at create.
           if (owner.ownerKind === "company" && doc.key === ORGANIZATION_MISSION_DOCUMENT.key) continue;
+          // The agent row carries the charter. The hire on import writes it as the agent's document.
+          if (owner.ownerKind === "agent" && doc.key === CHARTER_DOCUMENT.key) continue;
           const detail = await deps.documents.get(companyId, doc.id);
           documents.push({ ownerKind: owner.ownerKind, ownerRef: owner.ref, key: doc.key, title: doc.title, body: detail.currentRevision.body });
         }

@@ -1,8 +1,8 @@
-import { HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 export interface PromptInput {
   /** `solutionRoleKey` is the solution role the agent was hired for. Null or absent for an agent hired by hand. */
-  agent: { name: string; slug: string; title: string; charter: string; solutionRoleKey?: string | null | undefined };
+  agent: { id?: string | undefined; name: string; slug: string; title: string; charter: string; solutionRoleKey?: string | null | undefined };
   company: { name: string };
   task: { identifier: string; title: string; description: string; status: TaskStatus; priority: number; parent: { identifier: string; title: string } | null; children: { identifier: string; title: string; status: TaskStatus }[] } | null;
   wakeReason: WakeReason;
@@ -221,8 +221,14 @@ function oneLineRule(text: string): string {
   return text.replace(/\s+/g, " ").trim().replace(/^(#+\s*)+/, "").trim();
 }
 
-/** The line the Mission section opens with. */
-export const MISSION_LEAD = "The team's agents own this. Change it when the person tells you something new, or when the numbers show a strategy works or fails. Give the reason.";
+/** The line the Mission section opens with, for the team lead. */
+export const MISSION_LEAD = "The team lead owns this. Change it when the person tells you something new, or when the numbers show a strategy works or fails. Give the reason.";
+
+/** The line the Mission section opens with, for every other agent of the team. */
+export const MISSION_LEAD_OTHERS = "The team lead owns this.";
+
+/** Task 2.8: every agent owns its charter, and changes it with a reason. */
+export const CHARTER_OWNED = "Your charter is yours. When you learn a better way to do your part, change it and give the reason.";
 
 /** The line the organization's mission section opens with. */
 export const ORGANIZATION_MISSION_LEAD = "Every team works toward this. A team lead may change it, with the reason.";
@@ -307,7 +313,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   // Right after the rules, and unquoted: the team's agents wrote it, and they follow it unless a rule says otherwise.
   const mission = input.mission ? missionBody(input.mission.body) : "";
   if (input.mission && mission.length > 0) {
-    lines.push("", "## Mission", MISSION_LEAD, "", mission, "");
+    lines.push("", "## Mission", input.mission.byLead ? MISSION_LEAD : MISSION_LEAD_OTHERS, "", mission, "");
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
     if (input.mission.byLead) {
       const how = input.tools === "mcp" ? "call upsert_document" : "POST /api/v1/agents/me/documents";
@@ -451,6 +457,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
     );
   }
+  // In the task prompt, because a resumed session gets no system prompt. An absent ownerId means the agent itself.
+  const charterHow = input.tools === "mcp" ? "call upsert_document" : "POST /api/v1/agents/me/documents";
+  const charterOwner = input.agent.id ? `, ownerId ${input.agent.id}` : "";
+  lines.push("", CHARTER_OWNED, `To change it, ${charterHow} with ownerKind "agent"${charterOwner}, key "${CHARTER_DOCUMENT.key}" and title ${JSON.stringify(CHARTER_DOCUMENT.title)}. Send the whole new body. Put the reason in the summary.`);
   lines.push("", "Use this task context as the current assignment.");
   /**
    * The writing rule goes in the task prompt as well as the system prompt.

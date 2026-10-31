@@ -1,11 +1,12 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, MISSION_DOCUMENT, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
+import { AgentInbox, AgentMe, Artifact, CHARTER_DOCUMENT, CHARTER_MAX_CHARS, DocumentDetail, DocumentKey, DocumentOwnerKind, Id, MISSION_DOCUMENT, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, Task, TaskCheckout, TaskDetail, TaskPriority, WakeupResult } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";
 import { leadOfPipeline, leadsATeam } from "../repos/function-of-task";
 import type { AgentApiService } from "../services/agent-api";
+import { CHARTER_NEEDS_REASON, CHARTER_NOT_YOURS, CHARTER_TOO_LONG, ensureCharter } from "../services/charter";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -66,7 +67,7 @@ const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
 
 const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, or project not found") } });
-const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the mission with no reason, or one too long"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, or a mission and not its lead"), 404: errorResponse("Owner not found") } });
+const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the mission or the charter with no reason, or one too long"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, a mission and not its lead, or another agent's charter"), 404: errorResponse("Owner not found") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the company made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
 const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for a person: comment and move to in review", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
 const blockRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/block", tags, summary: "The agent cannot continue: one sentence why; the task becomes blocked and shows it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: BlockBody } } } }, responses: { 200: { description: "Blocked", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
@@ -133,6 +134,17 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
         throw new ValidationError("The mission is too long. Keep it under 20,000 characters.", { fields: [{ path: "body", message: `at most ${MISSION_MAX_CHARS} characters` }] });
       }
       if (!reason) throw new ValidationError("Say why the mission changed.", { fields: [{ path: "summary", message: "required for the mission" }] });
+    }
+    if (body.ownerKind === "agent" && body.key === CHARTER_DOCUMENT.key) {
+      // Task 2.8: an agent changes its own charter. An agent that reads outside text could be steered into rewriting another's.
+      if ((body.ownerId ?? p.agentId) !== p.agentId) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+      if (body.body.length > CHARTER_MAX_CHARS) {
+        throw new ValidationError(CHARTER_TOO_LONG, { fields: [{ path: "body", message: `at most ${CHARTER_MAX_CHARS} characters` }] });
+      }
+      // Every change of the charter is a revision with its reason, so the person can read why the agent works differently.
+      if (!reason) throw new ValidationError(CHARTER_NEEDS_REASON, { fields: [{ path: "summary", message: "required for the charter" }] });
+      // An agent hired before Task 2.8 has no charter document. Revision 1 is then the current text, so the history starts there.
+      await ensureCharter(deps.db, p.companyId, p.agentId);
     }
     return c.json(await deps.agentApi.upsertDocument(p, { ...body, ...(reason ? { summary: reason } : {}) }), 200);
   });

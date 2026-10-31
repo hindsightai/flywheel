@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, caseTaskLinks, cases, documents, tasks, teams } from "@hindsight-os/db";
 import { CaseAnswer, isNeedsYou } from "@hindsight-os/shared";
-import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -333,6 +333,20 @@ describe("result contract", () => {
     expect(call.env).toMatchObject({ HOS_COMPANY_ID: companyId, HOS_AGENT_ID: agentId, HOS_TASK_ID: t.id, HOS_WAKE_REASON: "assigned" });
     expect(call.mcp.args[0]).toMatch(/hos-agent-mcp\.mjs$/);
   });
+  /** Task 2.8: an agent changes its own charter, and its next run reads the new text. */
+  it("the next run's system prompt has the charter the agent wrote with upsert_document", async () => {
+    const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "E", charter: "Edit hard.", harness: { kind: "fake", config: {} } });
+    const first = await startRun(ctx, companyId, editor.id, null);
+    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "agent", ownerId: editor.id, key: "charter", title: "Charter", body: "Edit hard. Cut every draft by a third.", summary: "Shorter drafts got more replies." }, boundAgent(editor.apiKey.token, first.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    await finishRun(ctx, first.id);
+    await createTask(ctx, companyId, { title: "Edit the hook", assignee: { kind: "agent", id: editor.id }, status: "todo" });
+    await run();
+    const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === editor.id).at(-1);
+    expect(call, "a run of the Editor").toBeDefined();
+    expect(call!.systemPrompt).toContain("Cut every draft by a third.");
+    expect(call!.prompt).toContain(`ownerKind "agent", ownerId ${editor.id}, key "charter"`);
+  });
   /**
    * The run of a function's task reads what the person told the team.
    *
@@ -378,11 +392,11 @@ describe("result contract", () => {
     expect(byOther, "a run of another agent").toBeDefined();
     // Only the lead writes the mission. Every other agent tells the lead.
     expect(byLead!.prompt).toContain(`ownerId ${made.pipelineId}, key "mission"`);
-    expect(byOther!.prompt).toContain("## Mission\nThe team's agents own this.");
+    expect(byOther!.prompt).toContain("## Mission\nThe team lead owns this.\n");
     expect(byOther!.prompt).toContain("Tell the team lead what should change.");
     expect(byOther!.prompt).not.toContain(`ownerId ${made.pipelineId}, key "mission"`);
     const prompt = byLead!.prompt;
-    expect(prompt).toContain("## Mission\nThe team's agents own this.");
+    expect(prompt).toContain("## Mission\nThe team lead owns this. Change it when");
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Mission"));
     expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Why you were woken"));
     expect(prompt).toContain("#### Our strategy now");
@@ -403,7 +417,7 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
     expect(call, "a check-in of the Producer").toBeDefined();
-    expect(call!.prompt).toContain("## Mission\nThe team's agents own this.");
+    expect(call!.prompt).toContain("## Mission\nThe team lead owns this.");
   });
   /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
   it("the prompt of a function's task carries the organization's mission after the rules and before the team's mission", async () => {

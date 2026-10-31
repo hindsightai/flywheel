@@ -6,6 +6,7 @@ import { ForbiddenError } from "../errors";
 import type { RunService } from "../runtime/runs";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
+import { CHARTER_NOT_YOURS } from "../services/charter";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -67,6 +68,7 @@ const patchRoute = createRoute({
     200: agentJson("Updated"),
     400: errorResponse("Validation failed"),
     401: errorResponse("An agent key cannot change a harness"),
+    403: errorResponse("An agent key cannot change another agent's charter"),
     404: errorResponse("Agent or manager not found"),
     409: errorResponse("Cycle, self-report, retired manager, or retired agent"),
   },
@@ -236,7 +238,10 @@ export function agentRoutes(deps: AgentRouteDeps) {
     const patch = c.req.valid("json");
     // Which binary an agent runs is the operator's call: an agent key may edit its own words, never its harness.
     if (patch.harness !== undefined) await requireUser(deps.principal, c);
-    return c.json(await deps.agents.patch(companyId, id, patch), 200);
+    const actor = await deps.currentActor(c);
+    // An agent that reads outside text could be steered into rewriting another agent's charter.
+    if (patch.charter !== undefined && actor.kind === "agent" && actor.id !== id) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+    return c.json(await deps.agents.patch(companyId, id, patch, actor), 200);
   });
   app.openapi(retireRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

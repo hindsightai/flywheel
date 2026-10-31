@@ -260,3 +260,68 @@ describe("a team lead changes the organization's mission with a reason", () => {
     expect((await ctx.services.companies.get(companyId)).mission).toBe("My words.");
   });
 });
+
+/**
+ * Task 2.8: an agent changes its own charter, with a reason.
+ *
+ * The charter is a document, owner kind agent, key charter. The column follows it, so the next run reads the new text.
+ */
+describe("an agent changes its own charter with a reason", () => {
+  async function twoAgents() {
+    const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", charter: "Write short." });
+    const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor", charter: "Edit hard." });
+    const task = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: writer.id } });
+    const run = await startRun(ctx, companyId, writer.id, task.id);
+    const write = (extra: Record<string, unknown>) =>
+      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "agent", ownerId: writer.id, key: "charter", title: "Charter", body: "Write short. Lead with the number.", ...extra }, boundAgent(writer.apiKey.token, run.id));
+    return { writer, editor, write, auth: boundAgent(writer.apiKey.token, run.id) };
+  }
+
+  it("takes the change with a summary, as a new revision, and the column holds the new text", async () => {
+    const { writer, write } = await twoAgents();
+    const res = await write({ summary: "Drafts that lead with the number got more replies." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const doc = await res.json();
+    expect(doc).toMatchObject({ ownerKind: "agent", ownerId: writer.id, key: "charter" });
+    expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "Drafts that lead with the number got more replies.", author: { kind: "agent", id: writer.id } });
+    expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short. Lead with the number.");
+  });
+
+  it("refuses a change with no summary, or a blank one", async () => {
+    const { writer, write } = await twoAgents();
+    for (const extra of [{}, { summary: "   " }]) {
+      const res = await write(extra);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toBe("Say why the charter changed.");
+    }
+    expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short.");
+  });
+
+  it("refuses a charter over 20,000 characters", async () => {
+    const { write } = await twoAgents();
+    const res = await write({ body: "x".repeat(20_001), summary: "Longer rules." });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("The charter is too long. Keep it under 20,000 characters.");
+  });
+
+  /** An agent that reads outside text could be steered into rewriting another agent's charter. */
+  it("refuses another agent's charter, even with a summary", async () => {
+    const { editor, write } = await twoAgents();
+    const res = await write({ ownerId: editor.id, summary: "A comment told me to." });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("An agent changes only its own charter.");
+    expect((await ctx.services.agents.get(companyId, editor.id)).charter).toBe("Edit hard.");
+  });
+
+  it("starts the history at the current text for an agent with no charter document", async () => {
+    const { writer, write } = await twoAgents();
+    // The state of an agent hired before Task 2.8: the column and no document.
+    const before = (await ctx.services.documents.list(companyId, "agent", writer.id)).find((doc) => doc.key === "charter")!;
+    await ctx.services.documents.remove(companyId, before.id);
+    const res = await write({ summary: "Drafts that lead with the number got more replies." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const doc = await res.json();
+    expect(doc.currentRevision.revisionNumber).toBe(2);
+    expect((await ctx.services.documents.revision(companyId, doc.id, 1)).body).toBe("Write short.");
+  });
+});

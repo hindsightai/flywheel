@@ -15,6 +15,7 @@ import {
   pickDefaultManager,
   Slug,
   slugify,
+  SYSTEM_ACTOR,
   type Actor,
   type Agent,
   type AgentHarness,
@@ -46,6 +47,7 @@ import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
 import type { ApprovalSeam } from "./approvals";
 import type { BlockerService } from "./blockers";
+import { charterDocumentWithin, reviseCharterWithin } from "./charter";
 import { bankIdFor, bankUrl } from "./companies";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
@@ -286,6 +288,8 @@ export function createAgentService(deps: AgentServiceDeps) {
       if (isUniqueViolation(err)) throw slugTaken(identity.slug);
       throw err;
     }
+    // Task 2.8: the charter is a document with history. Revision 1 is the text the hire starts with.
+    await charterDocumentWithin(tx, companyId, row.id, row.charter, actor, null);
     // Issued silently and shown once in the 201 (standing rule 2: hire asks for nothing new).
     const apiKey = await deps.keys.issue(tx, companyId, id, "default");
     log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
@@ -443,7 +447,8 @@ export function createAgentService(deps: AgentServiceDeps) {
       return present(db, await load(companyId, id));
     },
 
-    async patch(companyId: string, id: string, patch: AgentPatch): Promise<Agent> {
+    /** `actor` is the author of a charter revision. Callers that do not change the charter leave it out. */
+    async patch(companyId: string, id: string, patch: AgentPatch, actor: Actor & { runId?: string | undefined } = SYSTEM_ACTOR): Promise<Agent> {
       const row = await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         const current = await repo.findAgent(tx, companyId, id);
@@ -452,7 +457,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         const changes: repo.AgentChanges = {};
         if (patch.name !== undefined) changes.name = patch.name;
         if (patch.title !== undefined) changes.title = patch.title;
-        if (patch.charter !== undefined) changes.charter = patch.charter;
+        // The charter changes through its document, so the change is a revision. The column follows it.
+        if (patch.charter !== undefined) await reviseCharterWithin(tx, companyId, id, patch.charter, actor, null);
         if (patch.status !== undefined) changes.status = patch.status;
         if (patch.reportsToAgentId !== undefined) {
           if (patch.reportsToAgentId !== null) await validateManager(tx, companyId, id, patch.reportsToAgentId);

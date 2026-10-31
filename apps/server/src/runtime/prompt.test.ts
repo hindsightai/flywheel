@@ -428,7 +428,7 @@ describe("rules in the prompt", () => {
  * after the rules, and its headings sit below the prompt's own, so it cannot open a section of the prompt.
  */
 describe("the mission in the prompt", () => {
-  const LEAD = "The team's agents own this. Change it when the person tells you something new, or when the numbers show a strategy works or fails. Give the reason.";
+  const LEAD = "The team lead owns this. Change it when the person tells you something new, or when the numbers show a strategy works or fails. Give the reason.";
   const body = ["# Mission", "", "## What we are trying to achieve", "", "Grow the views.", "", "## Our strategy now", "", "Post daily.", "", "### Next topics", "", "## What we are testing", "", "## What we learned", ""].join("\n");
   const mission = { body, pipelineId: "01a1-pipe", byLead: true };
   const rules = ["Hold every short video for my approval before it goes out."];
@@ -483,6 +483,9 @@ describe("the mission in the prompt", () => {
     expect(section).toContain("Tell the team lead what should change.");
     expect(section).not.toContain("upsert_document");
     expect(section).not.toContain("01a1-pipe");
+    // Task 2.8: the section names the owner. Only the lead is told to change it.
+    expect(section.startsWith("## Mission\nThe team lead owns this.\n")).toBe(true);
+    expect(section).not.toContain("Change it when");
   });
 
   it("cuts a mission over 20,000 characters, and says so", () => {
@@ -569,5 +572,31 @@ describe("the organization's mission in the prompt", () => {
     expect(buildRunPrompt(base).prompt).not.toContain("## The organization's mission");
     expect(buildRunPrompt({ ...base, organizationMission: null }).prompt).not.toContain("## The organization's mission");
     expect(buildRunPrompt({ ...base, organizationMission: { body: " \n", byLead: true } }).prompt).not.toContain("## The organization's mission");
+  });
+});
+
+/**
+ * Task 2.8: every agent owns its charter.
+ *
+ * The line is in the task prompt, because a resumed session gets no system prompt.
+ */
+describe("the charter in the prompt", () => {
+  const agent = { ...base.agent, id: "01a1-agent" };
+
+  it("tells the agent its charter is its own, and how to change it with a reason", () => {
+    const { prompt } = buildRunPrompt({ ...base, agent });
+    expect(prompt).toContain("Your charter is yours. When you learn a better way to do your part, change it and give the reason.");
+    expect(prompt).toContain('To change it, call upsert_document with ownerKind "agent", ownerId 01a1-agent, key "charter" and title "Charter".');
+    expect(prompt).toContain("Put the reason in the summary.");
+  });
+
+  it("names the agent route when the agent has no MCP tools", () => {
+    const { prompt } = buildRunPrompt({ ...base, agent, tools: "http" as const });
+    expect(prompt).toContain('POST /api/v1/agents/me/documents with ownerKind "agent", ownerId 01a1-agent, key "charter"');
+  });
+
+  it("says it once", () => {
+    const { prompt } = buildRunPrompt({ ...base, agent });
+    expect(prompt.split("Your charter is yours.")).toHaveLength(2);
   });
 });
