@@ -100,7 +100,7 @@ One object for all work. Cases merge into tasks.
 - **One card is one task.** When the Writer starts three cards, it creates three tasks under its own. Child tasks
   already exist.
 - **A person must act: the task waits on the person.** It carries one request, *approve* or *answer*. One list shows
-  them: Waiting on a person. This replaces the six kinds of request (approvals, `in_review`, case asks, agent
+  them: Waiting on you. This replaces the six kinds of request (approvals, `in_review`, case asks, agent
   questions, confirmations, decision cards).
 - **A routine creates tasks,** as today.
 
