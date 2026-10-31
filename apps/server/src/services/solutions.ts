@@ -31,6 +31,7 @@ import {
   type SolutionStop,
   type SolutionSummary,
   type SolutionType,
+  SYSTEM_ACTOR,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -691,7 +692,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           companyId,
           { title: item.title, description: item.description, status: held ? "backlog" : "todo", priority: item.priority, assignee: { kind: "agent", id: owner }, parentTaskId: null, projectId: null, dueDate: null },
           actor,
-          { silentAssign: held },
+          // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
+          { silentAssign: held, createdBy: SYSTEM_ACTOR },
         );
         taskIds.push(task.id);
         await deps.pipelines.linkTaskWithin(tx, companyId, created.id, task.id, "work", actor);

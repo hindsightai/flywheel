@@ -30,7 +30,7 @@ import { isLiveStatus, useTaskRuns } from "@/lib/api/runs";
 import { useDeleteComment, usePatchComment, usePatchTask, useReactToComment, useThread } from "@/lib/api/tasks";
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
-import { ActorMark, useActorLabel } from "@/components/actor-chip";
+import { ActorMark, SystemMark, useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -181,7 +181,8 @@ function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: st
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.description);
   const [expanded, setExpanded] = useState(false);
-  const author = task.createdBy ? label(task.createdBy) : null;
+  // B16: a task the system wrote names the catalog entry it came from, so it never reads as the person's words.
+  const author = task.createdBy?.kind === "system" && task.fromSolution ? t("fromSolution", { name: task.fromSolution.name }) : task.createdBy ? label(task.createdBy) : null;
   const long = task.description.length > DESCRIPTION_FOLD;
 
   const save = (event: FormEvent) => {
@@ -287,7 +288,8 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.body);
   const [verdict, setVerdict] = useState<"up" | "down" | null>(null);
-  const author = label(comment.author) ?? tt("someone");
+  // B15: a comment with no author is text the product wrote, so it reads as the product.
+  const author = comment.author ? (label(comment.author) ?? tt("someone")) : tt("system");
   const byAgent = comment.author?.kind === "agent";
 
   const save = (event: FormEvent) => {
@@ -319,7 +321,7 @@ function CommentEntry({ comment, companyId, own }: { comment: TaskComment; compa
   return (
     <article aria-label={author} className="group flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
       <header className="flex items-center gap-2 text-[12px] leading-[17px] text-muted-foreground">
-        {comment.author ? <ActorMark actor={comment.author} name={author} size="xs" /> : null}
+        {comment.author ? <ActorMark actor={comment.author} name={author} size="xs" /> : <SystemMark size="xs" />}
         <span className="font-medium text-foreground">{author}</span>
         <RelativeTime at={comment.createdAt} ago />
         {comment.editedAt ? <span>· {t("edited")}</span> : null}

@@ -1,0 +1,1 @@
+ALTER TYPE "hindsight_os"."actor_kind" ADD VALUE 'system';

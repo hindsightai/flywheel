@@ -32,6 +32,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, findAgentBySlug } from "../repos/agents";
 import { openDeliverablesOfTask, openWorkItemsOfTask } from "../repos/cases-of-task";
+import { solutionOfTask } from "../repos/function-of-task";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
@@ -380,6 +381,7 @@ export function createTaskService(deps: TaskServiceDeps) {
             blocked: step.blocked,
           })),
           checkout: checkout ? toTaskCheckout(checkout) : null,
+          fromSolution: row.createdByKind === "system" ? await solutionOfTask(tx, companyId, row.id) : null,
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -458,10 +460,13 @@ export function createTaskService(deps: TaskServiceDeps) {
    * transaction: a task that exists without saying which routine made it would show up in a list that was
    * filtering routine output out, which is the one thing the stamp exists to prevent.
    *
+   * `extra.createdBy` signs the task with another author than the actor who caused it. A catalog pick passes the
+   * system actor, because the entry wrote the task and the person did not. The activity and the wake keep the actor.
+   *
    * `extra.silentAssign` skips only the `assigned` wake: a conversation the person starts gives the agent nothing to
    * answer yet, and the person speaks first. The `created` activity is written either way.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean } = {}): Promise<Task> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor } = {}): Promise<Task> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
     const identifier = await allocateIdentifier(tx, companyId, input.projectId);
@@ -480,9 +485,9 @@ export function createTaskService(deps: TaskServiceDeps) {
       assigneeId: assignee.id,
       parentTaskId: input.parentTaskId,
       dueDate: input.dueDate,
-      createdByKind: actor?.kind ?? null,
-      createdById: actor?.id ?? null,
-      createdByRunId: actor?.runId ?? null,
+      createdByKind: extra.createdBy?.kind ?? actor?.kind ?? null,
+      createdById: extra.createdBy?.id ?? actor?.id ?? null,
+      createdByRunId: extra.createdBy ? null : (actor?.runId ?? null),
       completedAt: input.status === "done" ? new Date() : null,
       routineRunId: extra.routineRunId ?? null,
     });

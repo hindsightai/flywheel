@@ -706,6 +706,16 @@ describe("the team starts working", () => {
     }
   });
 
+  /** B16: the person never wrote these lines. The catalog entry wrote them, so the product signs them. */
+  it("signs each of those tasks with the system, and names the entry on the task", async () => {
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.createdByKind, row.title).toBe("system");
+    const detail = await ctx.services.tasks.getByIdentifier(companyId, rows[0]!.identifier);
+    expect(detail.createdBy?.kind).toBe("system");
+    expect(detail.fromSolution).toEqual({ key: RUN_A_YOUTUBE_CHANNEL.key, name: RUN_A_YOUTUBE_CHANNEL.identity.name });
+  });
+
   it("links each of those tasks to the work item it does", async () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const links = await ctx.db.select().from(caseTaskLinks);

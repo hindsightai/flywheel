@@ -4,7 +4,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { TaskCreate, TaskListQuery, type AgentHarness } from "@hindsight-os/shared";
+import { TaskCreate, TaskListQuery, type Actor, type AgentHarness } from "@hindsight-os/shared";
 import type postgres from "postgres";
 import { EXAMPLE_PLUGINS } from "@hindsight-os/plugin-examples";
 import { createPluginService, type PluginService } from "./plugins/service";
@@ -324,7 +324,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // And the sixth (P5.2): approving an act does the act. It closes a work item and counts on a stop, so it is
   // built after the case service and the stop service, and both of those are built after the approval service.
   const approvalEffectsRef: ApprovalEffectsSeam = { settleWithin: notBuiltYet };
-  const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: { kind: "agent" | "user"; id: string }) => Promise<void>) | null } = { current: null };
+  const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: Actor) => Promise<void>) | null } = { current: null };
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,

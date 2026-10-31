@@ -255,7 +255,7 @@ describe("TaskPage", () => {
     const calls = mockFetch([
       ...shared(),
       ...liveTask(withRelation),
-      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], blockingChain: [], checkout: null } },
+      { path: `${base}/tasks/${ids.task2}`, body: { ...secondTask(), parent: null, children: [], relations: [], blockingChain: [], checkout: null, fromSolution: null } },
       { path: `${base}/tasks/by-identifier/ACME-3`, body: taskDetail({ id: ids.task3, identifier: "ACME-3", title: "Book the studio" }) },
       { method: "POST", path: `${base}/tasks/${ids.task1}/relations`, body: { id: ids.activity, companyId: ids.company, taskId: ids.task1, relatedTaskId: ids.task3, kind: "blocks", createdAt: at } },
       { method: "DELETE", path: `${base}/relations/${ids.relation}` },
@@ -385,6 +385,30 @@ describe("TaskPage", () => {
       expect(within(crumbs).getByRole("link", { name: "Tasks" })).toHaveAttribute("href", "/c/acme/tasks");
       expect(within(crumbs).getByText("ACME-1")).toBeInTheDocument();
       expect(await screen.findByPlaceholderText("Message Wren Ito — say what you want done")).toBeInTheDocument();
+    });
+
+    /** B15: a comment with no author is text the product wrote. It reads as the product, with the product's mark. */
+    it("signs a comment with no author as Hindsight OS, with the system mark", async () => {
+      mockFetch([
+        ...shared().filter((r) => !String(r.path).endsWith("/thread")),
+        ...liveTask(),
+        { path: `${base}/tasks/${ids.task1}/thread`, body: { items: [{ type: "comment", comment: comment({ author: null, body: "Setup is done." }) }] } },
+      ]);
+      open();
+      const entry = await screen.findByRole("article", { name: "Hindsight OS" });
+      expect(within(entry).getByTestId("system-mark")).toBeInTheDocument();
+      expect(within(entry).queryByText("Someone")).not.toBeInTheDocument();
+    });
+
+    /** B16: the person never wrote a BEGINS task. The catalog entry did, and the opener says so. */
+    it("opens a task the system wrote with the entry it came from, and not the person's name", async () => {
+      const system = { kind: "system" as const, id: "00000000-0000-0000-0000-000000000000" };
+      mockFetch([...shared(), ...liveTask(taskDetail({ description: "Make the first cards.", createdBy: system, fromSolution: { key: "watch-competitors", name: "Watch competitors" } }))]);
+      open();
+      const description = await screen.findByRole("article", { name: "Description" });
+      expect(await within(description).findByText("From the Watch competitors entry")).toBeInTheDocument();
+      expect(within(description).getByTestId("system-mark")).toBeInTheDocument();
+      expect(within(description).queryByText("Local Operator")).not.toBeInTheDocument();
     });
 
     /**

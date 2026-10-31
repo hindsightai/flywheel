@@ -1,10 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import type { Actor } from "@hindsight-os/shared";
-import { Avatar, Identity } from "@hindsight-os/ui";
+import { Avatar, Identity, cn } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { useTeams } from "@/lib/api/teams";
@@ -48,7 +49,10 @@ export function useAgentLabel(companyId: string, options: { withTeam?: boolean |
   );
 }
 
-/** Names for the spec §5 actor pattern: agents through `useAgentLabel`, the person from /me (local mode has one). */
+/**
+ * Names for the spec §5 actor pattern: agents through `useAgentLabel`, the person from /me (local mode has one).
+ * The system actor is the product. It reads as the product's name.
+ */
 export function useActorLabel(companyId: string, options: { withTeam?: boolean | undefined } = {}) {
   const t = useTranslations("tasks");
   const agentLabel = useAgentLabel(companyId, options);
@@ -57,6 +61,7 @@ export function useActorLabel(companyId: string, options: { withTeam?: boolean |
     (actor: Actor | null): string | null => {
       if (!actor) return null;
       if (actor.kind === "agent") return agentLabel({ id: actor.id }) ?? t("unknownAgent");
+      if (actor.kind === "system") return t("system");
       return me.data?.user.id === actor.id ? me.data.user.displayName : t("someone");
     },
     [agentLabel, me.data, t],
@@ -65,9 +70,17 @@ export function useActorLabel(companyId: string, options: { withTeam?: boolean |
 
 type MarkSize = "xs" | "sm" | "md" | "lg";
 
+const MARK_SIZES: Record<MarkSize, string> = { xs: "size-5", sm: "size-6", md: "size-8", lg: "size-10" };
+
+/** The product's own mark, for text the product wrote. It has the size of an Avatar, so a row keeps its height. */
+export function SystemMark({ size = "xs", className }: { size?: MarkSize | undefined; className?: string | undefined }) {
+  return <Image src="/hindsight-mark.svg" alt="" aria-hidden width={40} height={40} unoptimized data-testid="system-mark" className={cn(MARK_SIZES[size], "shrink-0 rounded-full", className)} />;
+}
+
 /** P9 rule 5: an agent is an Identity (a face on its palette), a person is an Avatar (initials in a circle). */
 export function ActorMark({ actor, name, size = "xs", className }: { actor: Actor; name: string; size?: MarkSize | undefined; className?: string | undefined }) {
   if (actor.kind === "agent") return <Identity id={actor.id} name={name} size={size} className={className} />;
+  if (actor.kind === "system") return <SystemMark size={size} className={className} />;
   return <Avatar name={name} size={size} className={className} />;
 }
 

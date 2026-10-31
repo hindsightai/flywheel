@@ -113,3 +113,20 @@ async function countsOf(db: Executor, companyId: string, functionId: string): Pr
   }
   return counts;
 }
+
+/**
+ * The catalog entry whose pick raised this task, through the work item the task does. Null when no entry did.
+ *
+ * B16: a task the system wrote names this entry in its opener, so the person does not read it as their own words.
+ */
+export async function solutionOfTask(db: Executor, companyId: string, taskId: string): Promise<{ key: string; name: string } | null> {
+  const [row] = await db
+    .select({ solutionKey: businessFunctions.solutionKey })
+    .from(caseTaskLinks)
+    .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
+    .innerJoin(businessFunctions, eq(businessFunctions.id, cases.businessFunctionId))
+    .where(and(eq(caseTaskLinks.taskId, taskId), eq(cases.companyId, companyId)))
+    .limit(1);
+  const solution = row?.solutionKey ? findSolution(row.solutionKey) : null;
+  return solution ? { key: solution.key, name: solution.identity.name } : null;
+}

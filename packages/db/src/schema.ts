@@ -22,7 +22,7 @@ import type { AgentHarness, AgentPermissions, ApprovalEffect, ApprovalSubject, B
 export const hos = pgSchema("hindsight_os");
 
 // Enums (one Postgres type each, inside the schema).
-export const actorKind = hos.enum("actor_kind", ["agent", "user"]);
+export const actorKind = hos.enum("actor_kind", ["agent", "user", "system"]);
 /**
  * What a person may do, in the five levels the product distinguishes.
  *

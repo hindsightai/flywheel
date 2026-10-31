@@ -706,6 +706,7 @@
     "agents": "Agents",
     "someone": "Someone",
     "unknownAgent": "Unknown agent",
+    "system": "Hindsight OS",
     "agentOfTeam": "{agent} · {team}",
     "columns": {
       "identifier": "ID",
@@ -857,6 +858,7 @@
     "titleSaved": "Title saved",
     "description": "Description",
     "descriptionEmpty": "No description yet. Add what done looks like.",
+    "fromSolution": "From the {name} entry",
     "edit": "Edit",
     "save": "Save",
     "saving": "Saving…",
