@@ -1269,7 +1269,8 @@
       "connected": "Connected",
       "skipped": "Skipped",
       "notConnected": "Not connected",
-      "connect": "Connect {tool}"
+      "connect": "Connect {tool}",
+      "find": "Find a tool"
     },
     "accounts": {
       "title": "Your accounts",

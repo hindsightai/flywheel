@@ -256,7 +256,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "social-accounts", label: "Your accounts", purpose: "Post and read the comments. Sign in to each network this team runs.", options: [{ provider: "social-network", label: "Your accounts", signInUrl: "" }] },
+      { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", required: false, options: [{ provider: "social-network", label: "Social network", signInUrl: "" }] },
       { key: "file-store", label: "Google Drive", purpose: "Hold the pictures a post uses.", options: [{ provider: "google-drive", label: "Google Drive", signInUrl: "https://drive.google.com" }] },
     ],
     begins: [

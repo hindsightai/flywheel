@@ -247,7 +247,7 @@ const definition: SolutionInput = {
     connections: [
       { key: "accounting", label: "Xero", purpose: "Read the bills awaiting payment and record the invoice.", options: [{ provider: "xero", label: "Xero", signInUrl: "https://login.xero.com" }] },
       { key: "invoice-inbox", label: "Gmail", purpose: "Read the invoices vendors send by email.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-      { key: "bank", label: "Your bank", purpose: "Confirm the money left. Nothing else may set a payment date.", options: [{ provider: "bank", label: "Your bank", signInUrl: "" }] },
+      { key: "bank", label: "Where the money leaves", purpose: "Confirm the money left. Without it, Xero confirms the payment.", required: false, options: [{ provider: "bank", label: "Bank", signInUrl: "" }] },
     ],
     begins: [
       {

@@ -264,14 +264,14 @@ export function connectionStates(solution: Solution | undefined, functionId: str
 /**
  * The platform a function publishes through.
  *
- * No column holds it. The solution a function came from declares its connector slots, and the first required
- * one is the account the work goes out on, so the chip names that. A function whose solution declares no
- * required connection gets no chip rather than a guessed one. A connection the person skipped is not real,
- * so it gets no chip either: nothing went out on it.
+ * No column holds it. The solution a function came from declares its connector slots, and the first one is
+ * the account the work goes out on, so the chip names that. An optional first slot names a job and no
+ * product, so it gets no chip. A later required slot holds files or reads numbers, so it gets no chip either.
+ * A connection the person skipped is not real, so it gets no chip: nothing went out on it.
  */
 export function platformOf(solution: Solution | undefined, functionId: string, items: readonly Case[]): string | null {
-  const state = connectionStates(solution, functionId, items).find((candidate) => candidate.slot.required);
-  return state && state.skippedAt === null ? state.slot.label : null;
+  const state = connectionStates(solution, functionId, items)[0];
+  return state && state.slot.required && state.skippedAt === null ? state.slot.label : null;
 }
 
 /** The platform chip of one function, from its solution and the work items it filed. Null for no function. */

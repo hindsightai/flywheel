@@ -439,7 +439,7 @@ describe("a case solution beside the video one", () => {
   /** A slot with no sign-in page is a choice of tools. The work item says pick, because there is nothing to connect yet. */
   it("asks the person to pick a tool where the slot names no product", async () => {
     const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, cash.businessFunctionId)));
-    expect(rows.map((row) => row.title)).toContain("Pick your CRM");
+    expect(rows.map((row) => row.title)).toEqual(expect.arrayContaining(["Connect HubSpot", "Pick where invoices are filed"]));
   });
 
   /**

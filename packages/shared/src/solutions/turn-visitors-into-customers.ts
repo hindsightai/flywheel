@@ -236,7 +236,7 @@ const definition: SolutionInput = {
     ],
     connections: [
       { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", options: [{ provider: "posthog", label: "PostHog", signInUrl: "https://posthog.com" }] },
-      { key: "site", label: "Your site", purpose: "Serve both arms of a test. Pick the tool the site runs on.", options: [{ provider: "cms", label: "Your site", signInUrl: "" }] },
+      { key: "site", label: "Where your pages are published", purpose: "Serve both arms of a test. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
     ],
     begins: [
       {

@@ -53,7 +53,7 @@ export function RequestedConnections({ companyId, slug }: { companyId: string; s
               </div>
               {open && tool ? (
                 <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(tool.label)}`} className="text-[13px] font-medium text-primary hover:underline">
-                  {t("connect", { tool: tool.label })}
+                  {tool.signInUrl ? t("connect", { tool: tool.label }) : t("find")}
                 </Link>
               ) : null}
             </li>

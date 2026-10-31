@@ -253,7 +253,7 @@ const definition: SolutionInput = {
     ],
     connections: [
       { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", options: [{ provider: "google-search-console", label: "Search Console", signInUrl: "https://search.google.com/search-console" }] },
-      { key: "site", label: "Your site", purpose: "Publish the page. Pick the tool the site runs on.", options: [{ provider: "cms", label: "Your site", signInUrl: "" }] },
+      { key: "site", label: "Where your pages are published", purpose: "Publish the page. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
     ],
     begins: [
       {

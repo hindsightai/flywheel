@@ -252,7 +252,7 @@ const definition: SolutionInput = {
     ],
     connections: [
       { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", options: [{ provider: "github", label: "GitHub", signInUrl: "https://github.com" }] },
-      { key: "docs-site", label: "Your documentation site", purpose: "Publish the rewritten page. Pick the tool the site runs on.", options: [{ provider: "docs-site", label: "Your documentation site", signInUrl: "" }] },
+      { key: "docs-site", label: "Where your documentation is published", purpose: "Publish the rewritten page. Pick the tool the site runs on.", required: false, options: [{ provider: "docs-site", label: "Documentation site", signInUrl: "" }] },
     ],
     begins: [
       {

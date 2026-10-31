@@ -1,6 +1,6 @@
-import type { Case } from "@hindsight-os/shared";
+import { findSolution, type Case } from "@hindsight-os/shared";
 import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, team, teamIds, typeIds, waitingGroup, waitingItem } from "@/components/teams/test-fixtures";
-import { splitByTeam, waitingOnPerson } from "./team-work";
+import { platformOf, splitByTeam, waitingOnPerson } from "./team-work";
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
 describe("waitingOnPerson", () => {
@@ -80,5 +80,18 @@ describe("boardCount", () => {
     ];
     const [work] = splitByTeam({ teams: [team()], functions: [fn], cases, queue: { groups: [] }, now });
     expect(work!.boardCount).toBe(2);
+  });
+});
+
+/** The chip names the account the work goes out on. That is the first slot, and only when it is required. */
+describe("platformOf", () => {
+  it("names the first slot when it is required", () => {
+    expect(platformOf(findSolution("order-to-cash")!, "fn", [])).toBe("HubSpot");
+  });
+
+  it("names nothing when the first slot is optional, even when a later slot is required", () => {
+    const social = findSolution("run-social-media")!;
+    expect(social.startingWork.connections.map((slot) => slot.required)).toEqual([false, true]);
+    expect(platformOf(social, "fn", [])).toBeNull();
   });
 });

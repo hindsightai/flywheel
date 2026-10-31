@@ -3,6 +3,7 @@ import { PRESETS, SOLUTION_CATEGORIES, Solution, type SolutionCategory, type Pre
 import { slugify } from "../domain/slug";
 import { HOW_YOU_WORK } from "../domain/roles";
 import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
+import { connectionWorkTitle } from "./connection-work";
 
 /**
  * P6.1 task 1.2: the twelve solutions the catalog screen needs, checked as a set.
@@ -231,6 +232,23 @@ describe("the twelve solutions", () => {
           expect(slot.label, `${solution.key}/${slot.key}`).not.toMatch(/^(a|an|the|your|where)\b/i);
           expect(tool.label, `${solution.key}/${slot.key}`).toBe(slot.label);
         }
+      }
+    }
+  });
+
+  /**
+   * C6: ten entries had a slot that rendered "Connect Your CRM" with no page to sign in on. A slot names a
+   * product with its sign-in page, or it is optional and says the job it does, such as "Where your leads live".
+   */
+  it("give every slot a place to sign in, or make it optional with a job label", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const slot of solution.startingWork.connections) {
+        const at = `${solution.key}/${slot.key}`;
+        if (slot.options.every((option) => option.signInUrl !== "")) continue;
+        expect(slot.required, at).toBe(false);
+        expect(slot.label, at).not.toMatch(/^(a|an|the|your)\b/i);
+        for (const option of slot.options) expect(option.label, at).not.toMatch(/^(a|an|the|your|where)\b/i);
+        expect(connectionWorkTitle(slot), at).toMatch(/^Pick [a-z]/);
       }
     }
   });

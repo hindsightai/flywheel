@@ -229,7 +229,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "sender", label: "Your sending tool", purpose: "Send the issue to the list and read the open rate. Pick one.", options: [{ provider: "newsletter-sender", label: "Your sending tool", signInUrl: "" }] },
+      { key: "sender", label: "Mailchimp", purpose: "Send the issue to the list and read the open rate.", options: [{ provider: "mailchimp", label: "Mailchimp", signInUrl: "https://login.mailchimp.com" }] },
     ],
     begins: [
       {

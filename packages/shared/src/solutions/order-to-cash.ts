@@ -239,10 +239,10 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "crm", label: "Your CRM", purpose: "Watch for deals that closed.", options: [{ provider: "crm", label: "Your CRM", signInUrl: "" }] },
-      { key: "email", label: "Your email", purpose: "Send the invoice and chase it.", options: [{ provider: "email", label: "Email", signInUrl: "" }] },
-      { key: "bank", label: "Your bank", purpose: "Confirm the money arrived. Nothing else may set a payment date.", options: [{ provider: "bank", label: "Your bank", signInUrl: "" }] },
-      { key: "accounting", label: "Your accounting system", purpose: "File the invoice.", required: false, options: [{ provider: "accounting", label: "Your accounting system", signInUrl: "" }] },
+      { key: "crm", label: "HubSpot", purpose: "Watch for deals that closed.", options: [{ provider: "hubspot", label: "HubSpot", signInUrl: "https://app.hubspot.com/login" }] },
+      { key: "email", label: "Gmail", purpose: "Send the invoice and chase it.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
+      { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", options: [{ provider: "mercury", label: "Mercury", signInUrl: "https://app.mercury.com/login" }] },
+      { key: "accounting", label: "Where invoices are filed", purpose: "File the invoice.", required: false, options: [{ provider: "accounting", label: "Accounting system", signInUrl: "" }] },
     ],
     begins: [
       {

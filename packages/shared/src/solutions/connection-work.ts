@@ -5,11 +5,12 @@ import type { SolutionConnection } from "../api/solutions";
  *
  * Picking a solution files one work item per connection slot. The work item stores no slot key, so the
  * title is what ties the two. The server writes the title from this, and a screen reads it with the same
- * function. One tool with a page reads "Connect Slack". A choice of tools reads "Pick your CRM".
+ * function. One tool with a page reads "Connect Slack". A job with no product named reads "Pick where your
+ * leads live".
  */
 export function connectionWorkTitle(connection: SolutionConnection): string {
   const tool = connection.options.length === 1 ? connection.options[0] : undefined;
-  return tool?.signInUrl ? `Connect ${tool.label}` : `Pick ${connection.label.replace(/^(A|An|The|Your) /, (m) => m.toLowerCase())}`;
+  return tool?.signInUrl ? `Connect ${tool.label}` : `Pick ${connection.label.replace(/^(A|An|The|Your|Where) /, (m) => m.toLowerCase())}`;
 }
 
 /** The first word of the resolution a declined connection gets, on either path that declines one. */
