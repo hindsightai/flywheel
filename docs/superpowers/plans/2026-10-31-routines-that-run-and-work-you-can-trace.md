@@ -284,14 +284,14 @@ Decision D1 is still open: fill `{{variables}}` at pick time, or read them at ru
 
 ### Task 9.2: The comparison runs, again
 
-- [ ] **Step 1:** With the person's yes, delete the Hotsauce organization `memory-battlecards` and archive Paperclip's `MEMA`.
-- [ ] **Step 2:** Run the battlecards job of `2026-10-30-memory-battlecards-run-three.md` side by side. The pass criteria are Part 12 of the archived plan.
-- [ ] **Step 3:** Walk delegation, audit and routines again in "My organization", against section 5 of the comparison. Pass when:
+- [x] **Step 1:** With the person's yes, delete the Hotsauce organization `memory-battlecards` and archive Paperclip's `MEMA`.
+- [x] **Step 2:** Run the battlecards job of `2026-10-30-memory-battlecards-run-three.md` side by side. The pass criteria are Part 12 of the archived plan.
+- [x] **Step 3:** Walk delegation, audit and routines again in "My organization", against section 5 of the comparison. Pass when:
   - The "Daily start" routine fired at 08:15 Chicago.
   - A child task shows its origin, its order and its creating run.
   - An agent action reads as a sentence with "View run".
   - The timeline shows one row per agent.
-- [ ] **Step 4:** Write both results as new sections of the two specs. Commit `docs: run four, and delegation and routines walked again`.
+- [x] **Step 4:** Write both results as new sections of the two specs. Commit `docs: run four, and delegation and routines walked again`.
 
 ---
 

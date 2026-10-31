@@ -207,3 +207,27 @@ In order of what a person needs to trust a team that delegates.
 - I did not find why the Hotsauce trigger's next due time is wrong. Section 5, item 1, names where to look.
 - Paperclip's approval of a plan with one checkbox per hire is in `2026-10-30-paperclip-vs-hotsauce-one-job.md`
   section 7. I did not see it again here.
+
+## 7. Walked again, 2026-10-31, after the plan
+
+I walked "My organization" again at 14:20 to 14:35 UTC, at f643c47, against the pass criteria of Task 9.2.
+
+| Criterion | Result |
+| --- | --- |
+| "Daily start" fired at 08:15 Chicago | Pass. It fired at 13:15:18 UTC and skipped, because its last task MYORGA-11 is still open. The next time is 2026-11-01 14:15 UTC, still 08:15 Chicago after the clock change. |
+| A child task shows its origin, its order and its creating run | Pass after a fix. MYORGA-30 shows "Waits for MYORGA-24" and a "How" fold. It showed no origin. |
+| An agent action reads as a sentence with "View run" | Pass. For example, "Producer commented on MYORGA-85, on behalf of the Daily report routine", with "View run". |
+| The timeline shows one row per agent | Pass. Producer 67, Publisher 67, Researcher 66. |
+
+**The fault found and fixed.** A check-in run works on no task. 1,280 of 1,280 check-in runs in the dev
+database have no task. The origin walk followed the creating run to its task, found none, and answered no origin.
+MYORGA-30 was made in a check-in. Commit f643c47 makes the walk follow the parent when the run has no task.
+MYORGA-30 now reads "Daily start routine via Producer".
+
+**Still wrong.**
+
+- Check-ins fill the record. My organization made 483 runs today, nearly all check-ins every 5 minutes. The
+  timeline reads the newest 200 runs, so it covers less than half of one day.
+- An agent action "on behalf of the clock" links to no task. For example, "Researcher blocked a task".
+- No agent has made a child task since the delegation skill learned "waits for" (2a9dacd). The only
+  "Waits for" relations in the dev database are older, so I could not see an agent set one.

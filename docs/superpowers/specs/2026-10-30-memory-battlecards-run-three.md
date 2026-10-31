@@ -196,3 +196,62 @@ Hotsauce is better at:
 
 Artifacts of the run: the six cards are in the session scratchpad under `cards/hotsauce` and
 `cards/paperclip`. The organizations stay up for review.
+
+## 9. Run four, 2026-10-31
+
+The same job, the same answers and the same brief, after the plan
+`2026-10-31-routines-that-run-and-work-you-can-trace.md`. Hotsauce ran at branch `team-runs-on-day-one`, f643c47.
+Before the run I deleted the Hotsauce organization `memory-battlecards` and archived Paperclip's `MEMA`.
+
+All times UTC.
+
+| Time | Hotsauce | Paperclip |
+| --- | --- | --- |
+| 06:11 | Start. The switcher creates "Memory Battlecards". | Start. Wizard steps 1 and 2. |
+| 06:12 | Codex, build. Two starting tasks wait in the backlog. 0 runs. | Step 3 needs a device sign-in on the remote host. |
+| 06:14:45 | Two answers, two skips. Setup done. All three agents start in the same second. | Waiting on the sign-in. The first code expired at 06:31. The second SSH session dropped. |
+| 06:16 | Draft cards for Mem0, Zep and Letta. | |
+| 06:24 | One approval waits on the person: "Publish a card to the people who sell: CASE-7". | |
+| 06:38 | The Writer blocks MEMORY-2. Its reason: the person must clear the approval first. | |
+| 14:24 | | Third code. Sign-in done. "Get started". |
+| 14:25:14 | | The brief, as "I have a task in mind". |
+| 14:25:56 | | Me: accept the proposed task. MEMAA-2 starts. |
+| 14:30 | Still waiting on the approval. 111 runs, 101 of them check-ins. 0 failed. | MEMAA-2 done. Three documents on the task. MEMAA-1 stays open, and the agent starts a closeout loop. |
+
+| | Hotsauce | Paperclip |
+| --- | --- | --- |
+| Time from setup or brief to three cards | 1 minute (06:14:45 to 06:16) | 5 minutes (14:25:14 to 14:30) |
+| Time to cards a person can see as done | Not reached. One approval waits on the person. | 5 minutes |
+| Actions the product asked for | 2 answers, 2 skips, 1 approval | 1 radio and the brief, 1 accept, 1 sign-in |
+| Recovery actions the product did not ask for | 0 | 0 |
+| Failed runs | 0 of 111 | 0 |
+
+**What changed since run three.**
+
+- Hotsauce held the work until both answers were in. The agents started in the same second as the last skip.
+- The publish stop fired. Hotsauce asked the person before it published. In run three the Analyst approved the
+  cards itself, and I resolved them by hand.
+- No role filed a baseline as a battlecard. Run three had three of them.
+- Hotsauce asked for one approval, for CASE-7. CASE-8 and CASE-9 have no approval. The Writer's reason names all
+  three cards.
+
+**The cards.** Paperclip wrote the better cards again.
+
+| | Hotsauce | Paperclip |
+| --- | --- | --- |
+| Mem0 | about 380 words, 3 sources | 667 words, 8 sources |
+| Zep | about 370 words, 4 sources | 709 words, 9 sources |
+| Letta | about 390 words, 5 sources | 754 words, 7 sources |
+
+The Hotsauce Mem0 card cites only the Hindsight docs home, Mem0's pricing page and one blog post. Its "Where we
+win" section says no public source supports a win. The Paperclip Mem0 card compares retrieval, learning across
+sessions, the integration boundary and self-hosting, and it cites a page for each one. The Hotsauce word counts
+come from the JSON of each work item and are approximate.
+
+**What run four did not do.**
+
+- I did not approve CASE-7. Publishing is a decision for the person.
+- I did not read the Zep and Letta cards of either product in full.
+- I did not check any claim against its source page.
+- The Paperclip sign-in took three codes over 8 hours, because the person was asleep. The Paperclip times start
+  at the brief.
