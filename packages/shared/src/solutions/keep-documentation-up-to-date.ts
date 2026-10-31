@@ -74,14 +74,13 @@ const definition: SolutionInput = {
     { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", source: "count", from: "page rows", unit: "count" },
   ],
   /**
-   * Two stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
-   * reads. `delete-a-page` names an act no code performs, so it is declared and inert.
+   * The first rule holds each page at the server. The second is in the prompt only.
    */
-  stopsAt: [
-    { key: "publish", act: "Publish a page on the documentation site", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "delete-a-page", act: "Delete a page people have links to", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Hold every page for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Ask me before you delete a page people have links to." },
   ],
   roles: [
     {

@@ -87,12 +87,12 @@ describe("order to cash", () => {
     for (const routine of ORDER_TO_CASH.routines) expect(routine.reads).toEqual([]);
   });
 
-  /** Section 9's table, line for line. P5 writes the stops; here they are declared and unwritten. */
-  it("stops at the three acts the spec names, with the settings it gives", () => {
-    expect(ORDER_TO_CASH.stopsAt.map((stop) => [stop.key, stop.startsAt, stop.canLoosenTo])).toEqual([
-      ["send-the-invoice", "every_one", ["a_sample"]],
-      ["send-any-email", "every_one", ["a_sample", "never"]],
-      ["write-off-a-debt", "every_one", []],
+  /** The three acts section 9 names. Order to cash sends out no deliverable, so each rule is in the prompt only. */
+  it("asks before the three acts the spec names, in the prompt only", () => {
+    expect(ORDER_TO_CASH.rules).toEqual([
+      { text: "Ask me before you send an invoice." },
+      { text: "Ask me before you send any email." },
+      { text: "Ask me before you write off a debt." },
     ]);
   });
 

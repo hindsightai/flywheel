@@ -80,17 +80,14 @@ const definition: SolutionInput = {
     { name: "Days from application to a scheduled interview", does: "Agents will book each interview within a week of the application.", source: "count", from: "applicant rows", unit: "count" },
   ],
   /**
-   * Three stops, every one at an act a person cannot take back.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `any-change` is the storage spec's first starting default, and it is the act key a work item with no
-   * deliverable type falls under, so that stop fires. `first-message` is the second default and names an act no
-   * code performs. `decline-an-applicant` is inert for the same reason, and the Recruiter's charter carries it
-   * in words.
+   * The function sends out no deliverable, so each rule is in the prompt only.
    */
-  stopsAt: [
-    { key: "any-change", act: "Any change it makes in the hiring system", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to an applicant", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "decline-an-applicant", act: "Tell an applicant no", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Ask me before you make any change in the hiring system." },
+    { text: "Ask me before you send the first message to an applicant." },
+    { text: "Ask me before you tell an applicant no." },
   ],
   roles: [
     {

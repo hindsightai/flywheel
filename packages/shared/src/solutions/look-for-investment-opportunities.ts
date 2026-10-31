@@ -107,16 +107,15 @@ const definition: SolutionInput = {
     { name: "Amount committed", does: "Agents will find the deals worth the money and bring each one to you.", source: "count", from: "opportunity rows", unit: "money_cents" },
   ],
   /**
-   * Three stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `send-the-memo` is the act the memo type names in `completedBy`, so this stop is the one the finishing path
-   * reads. The other two name acts no code performs, so they are declared and inert. The Principal's charter
+   * The first rule holds each memo at the server. The other two are in the prompt only, and the Principal's charter
    * carries both in words.
    */
-  stopsAt: [
-    { key: "send-the-memo", act: "Send the memo", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to a business", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "commit-money", act: "Commit money", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Hold every memo for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Ask me before you send the first message to a business." },
+    { text: "Ask me before you commit money." },
   ],
   roles: [
     {

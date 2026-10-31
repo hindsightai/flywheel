@@ -93,15 +93,15 @@ const definition: SolutionInput = {
     { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents" },
   ],
   /**
-   * Three stops, every one at an act that reaches a customer or cannot be undone.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * A function that talks to a customer stops before the first message, so even a chase email waits at the
-   * start. P5 writes the stop table; here they are declared and unwritten.
+   * Each rule is at an act that reaches a customer or cannot be undone. The function sends out no deliverable, so
+   * each rule is in the prompt only.
    */
-  stopsAt: [
-    { key: "send-the-invoice", act: "Send the invoice", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "send-any-email", act: "Send any email", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "write-off-a-debt", act: "Write off a debt", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Ask me before you send an invoice." },
+    { text: "Ask me before you send any email." },
+    { text: "Ask me before you write off a debt." },
   ],
   roles: [
     {

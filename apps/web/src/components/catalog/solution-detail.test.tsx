@@ -22,6 +22,7 @@ const made = {
   caseIds: [],
   measureIds: [],
   kpiIds: [],
+  ruleIds: [],
   stopIds: [],
 };
 

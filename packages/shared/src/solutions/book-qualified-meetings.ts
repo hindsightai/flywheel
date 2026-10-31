@@ -81,15 +81,13 @@ const definition: SolutionInput = {
     { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until it books a meeting.", source: "count", from: "lead rows", unit: "count" },
   ],
   /**
-   * Two stops, and they are the storage spec's two starting defaults.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `any-change` is the act key a work item with no deliverable type falls under, so that stop fires.
-   * `first-message` names an act no code performs, so it is declared and inert. The Representative's charter
-   * carries the same rule in words, which is what holds until an act path reads the row.
+   * The function sends out no deliverable, so each rule is in the prompt only.
    */
-  stopsAt: [
-    { key: "any-change", act: "Any change it makes outside this product", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to a person outside the organization", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+  rules: [
+    { text: "Ask me before you make any change outside Hotsauce." },
+    { text: "Ask me before you send the first message to a person outside the organization." },
   ],
   roles: [
     {

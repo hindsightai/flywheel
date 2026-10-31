@@ -3,8 +3,8 @@ import { agentWakeupRequests, approvals as approvalsTable, caseEvents, stops as 
 import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, Solution, type Case, type SolutionInput, type StopRecord } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { stopsOf } from "./solutions";
-import { ANY_CHANGE, CLEAN_APPROVALS_BEFORE_AN_OFFER_20, FIRST_MESSAGE, QUIET_DAYS_AFTER_AN_OFFER_30, actKeyOf, offerFor, positionOf } from "./stops";
+import { stopsFromRules } from "./solutions";
+import { ANY_CHANGE, CLEAN_APPROVALS_BEFORE_AN_OFFER_20, QUIET_DAYS_AFTER_AN_OFFER_30, actKeyOf, offerFor, positionOf } from "./stops";
 
 /**
  * Stops: the acts a function waits on a person for.
@@ -87,47 +87,33 @@ describe("what the solution declares", () => {
     expect(positionOf("GGA")).toBeNull();
   });
 
-  it("writes every STOPS AT line and adds no default, because both solutions declare their stops", () => {
-    expect(stopsOf(RUN_A_YOUTUBE_CHANNEL).map((stop) => stop.key)).toEqual(["publish", "change-the-strategy", "reply-to-a-comment"]);
-    expect(stopsOf(ORDER_TO_CASH).map((stop) => stop.key)).toEqual(["send-the-invoice", "send-any-email", "write-off-a-debt"]);
+  /** Task 1.4 removes stops. Until then, the rule that holds a deliverable writes the stop the publish hold reads. */
+  it("derives one stop from the rule that holds the deliverable, and none for a function with no deliverable", () => {
+    expect(stopsFromRules(RUN_A_YOUTUBE_CHANNEL)).toEqual([{ key: "publish", act: "Publish", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] }]);
+    expect(stopsFromRules(ORDER_TO_CASH)).toEqual([]);
   });
 
-  /** Spec section 9, the first starting default: a function with no deliverable asks before it changes anything. */
-  it("gives a solution that declares no stop and no deliverable an every-one stop on any change", () => {
+  it("starts the stop at a sample when the rule names one", () => {
     const declared: SolutionInput = {
       ...(RUN_A_YOUTUBE_CHANNEL as unknown as SolutionInput),
-      key: "keep-the-systems-up",
-      produces: [],
-      behavesLike: "incident",
-      stopsAt: [],
+      rules: [{ text: "Hold one short video in three for my approval before it goes out.", act: "send_out_deliverable", setting: { sampleOneIn: 3 } }],
     };
-    const stops = stopsOf(Solution.parse(declared));
-    expect(stops).toEqual([{ key: ANY_CHANGE, act: "Any change it makes", startsAt: "every_one", canLoosenTo: ["a_sample"] }]);
+    expect(stopsFromRules(Solution.parse(declared))).toEqual([{ key: "publish", act: "Publish", startsAt: "a_sample", canLoosenTo: ["never"], sampleOneIn: 3 }]);
   });
 
-  /**
-   * Spec section 9, the second starting default: a function that talks to a customer asks before the first
-   * message. Order to cash is both defaults at once: it declares no deliverable and it works with a customer.
-   */
-  it("gives a solution that declares no stop and works outside the company both starting defaults", () => {
-    const declared: SolutionInput = { ...(ORDER_TO_CASH as unknown as SolutionInput), key: "chase-the-money", stopsAt: [] };
-    const stops = stopsOf(Solution.parse(declared));
-    expect(stops.map((stop) => stop.key)).toEqual([ANY_CHANGE, FIRST_MESSAGE]);
-    for (const stop of stops) expect(stop).toMatchObject({ startsAt: "every_one", canLoosenTo: ["a_sample"] });
+  it("derives no stop from a rule in the prompt only", () => {
+    const declared: SolutionInput = { ...(RUN_A_YOUTUBE_CHANNEL as unknown as SolutionInput), rules: [{ text: "Ask me before you reply to a comment." }] };
+    expect(stopsFromRules(Solution.parse(declared))).toEqual([]);
   });
 });
 
 describe("picking a solution", () => {
-  it("leaves three stops, with publish at every one and a reply to a comment at never", async () => {
+  it("leaves one stop, publish at every one, from the rule that holds each video", async () => {
     const made = await pickTheChannel();
-    expect(made.stopIds).toHaveLength(3);
+    expect(made.stopIds).toHaveLength(1);
     const stops = await ctx.services.stops.listForFunction(companyId, made.businessFunctionId);
-    expect(stops.map((stop) => stop.actKey).sort()).toEqual(["change-the-strategy", "publish", "reply-to-a-comment"]);
-    const by = (actKey: string) => stops.find((stop) => stop.actKey === actKey)!;
-    expect(by("publish")).toMatchObject({ act: "Publish to YouTube", setting: "every_one", canLoosenTo: ["a_sample", "never"], sampleOneIn: 5, cleanInARow: 0, changesAsked: 0, lastOfferedAt: null });
-    expect(by("reply-to-a-comment")).toMatchObject({ setting: "never", canLoosenTo: [] });
-    // The strategy stop never loosens, which is the case decision 3 exists for.
-    expect(by("change-the-strategy")).toMatchObject({ setting: "every_one", canLoosenTo: [] });
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatchObject({ actKey: "publish", act: "Publish", setting: "every_one", canLoosenTo: ["a_sample", "never"], sampleOneIn: 5, cleanInARow: 0, changesAsked: 0, lastOfferedAt: null });
   });
 
   it("names each act once per function", async () => {
@@ -211,17 +197,12 @@ describe("the offer to loosen", () => {
     expect(offerFor(record({ lastOfferedAt: asked(QUIET_DAYS_AFTER_AN_OFFER_30 + 1) }), now)).toBe("a_sample");
   });
 
-  /**
-   * Six of the eight stored stops are read by no act path, so their count never moves.
-   *
-   * The act key comes from the deliverable type's `completedBy`, and only `publish` matches an act path. A stop
-   * nothing fires keeps a count of zero, and a count of zero offers nothing.
-   */
-  it("offers nothing on the stops a pick writes, because no act has reached them yet", async () => {
+  /** A new stop has a count of zero, and a count of zero offers nothing. */
+  it("offers nothing on the stop a pick writes, because no act has reached it yet", async () => {
     const made = await pickTheChannel();
     const stops = await ctx.services.stops.listForFunction(companyId, made.businessFunctionId);
-    expect(stops.map((stop) => stop.cleanInARow)).toEqual([0, 0, 0]);
-    expect(stops.map((stop) => stop.offer)).toEqual([null, null, null]);
+    expect(stops.map((stop) => stop.cleanInARow)).toEqual([0]);
+    expect(stops.map((stop) => stop.offer)).toEqual([null]);
   });
 
   it("offers the sample on the publish stop once the record earns it", async () => {

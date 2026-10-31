@@ -72,13 +72,12 @@ const definition: SolutionInput = {
     { name: "Days from a change to a published card", does: "Agents will read each competitor twice a week and publish the change the same day.", source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**
-   * One stop.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
-   * reads. The entry declares no stop on an act that no code performs.
+   * The rule holds each card at the server. The entry declares no rule on an act that no code performs.
    */
-  stopsAt: [
-    { key: "publish", act: "Publish a card to the people who sell", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+  rules: [
+    { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   roles: [
     {

@@ -144,17 +144,15 @@ describe("run a YouTube channel", () => {
     for (const begin of begins) expect(roles.has(begin.ownerRole)).toBe(true);
   });
 
-  it("reads three numbers from a page, and stops at three acts", () => {
+  it("reads three numbers from a page, and holds each video for approval", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.reports).toHaveLength(3);
     // `browser` and not `connector`: no connector can read a view count, so the solution names what reads it.
     // Each line names the page as well, which is what the server compares the agent's browser against.
     for (const report of RUN_A_YOUTUBE_CHANNEL.reports) {
       expect(report).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00" });
     }
-    expect(RUN_A_YOUTUBE_CHANNEL.stopsAt.map((stop) => [stop.key, stop.startsAt, stop.canLoosenTo])).toEqual([
-      ["publish", "every_one", ["a_sample", "never"]],
-      ["change-the-strategy", "every_one", []],
-      ["reply-to-a-comment", "never", []],
-    ]);
+    // The old stop on a change of strategy is gone: the mission belongs to the agents. A reply to a comment
+    // started at never, so it has no rule, and an agent may reply.
+    expect(RUN_A_YOUTUBE_CHANNEL.rules).toEqual([{ text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" }]);
   });
 });

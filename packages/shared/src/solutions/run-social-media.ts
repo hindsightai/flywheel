@@ -74,15 +74,14 @@ const definition: SolutionInput = {
     { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count" },
   ],
   /**
-   * Three stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
-   * reads. The other two name acts no code performs, so they are declared and inert.
+   * The first rule holds each post at the server. The other two are in the prompt only.
    */
-  stopsAt: [
-    { key: "publish", act: "Publish a post", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "reply-to-a-comment", act: "Reply to a comment", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "change-the-voice", act: "Change the voice guide", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Hold every post for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Ask me before you reply to a comment." },
+    { text: "Ask me before you change the voice guide." },
   ],
   roles: [
     {

@@ -344,7 +344,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
       { name: "Average percent watched", does: "", source: "connector", from: "YouTube Studio", origin: null, readAt: "07:00", unit: "percent" },
       { name: "Engaged views", does: "", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
     ],
-    stopsAt: [{ key: "publish", act: "publish to YouTube", startsAt: "every_one", canLoosenTo: [] }],
+    rules: [{ text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" }],
     roles: [{ key: "editor", name: "Editor", title: "Editor", role: "general", count: 1, models: ["opus"], effort: "medium", lead: true, job: "Build the video", charter: "Build it.", toolsDenied: [] }],
     skills: [],
     routines: [],
@@ -366,7 +366,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
 
 /** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
 export const otherSolution = (key: string): Solution =>
-  solution({ key, identity: { name: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], stopsAt: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
+  solution({ key, identity: { name: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], rules: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
 
 /**
  * One stop, as the server answers it: the act, the setting now, the record, and what it offers.

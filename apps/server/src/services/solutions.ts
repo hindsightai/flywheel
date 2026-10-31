@@ -28,9 +28,9 @@ import {
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
-  type SolutionStop,
   type SolutionSummary,
   type SolutionType,
+  STANDARD_GUARDRAILS,
   SYSTEM_ACTOR,
   DEFAULT_AGENT_PERMISSIONS,
   withDelegation,
@@ -53,7 +53,8 @@ import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
 import { modelForHire } from "./harness-model";
-import { ANY_CHANGE, FIRST_MESSAGE, type StopService } from "./stops";
+import type { RuleService } from "./rules";
+import { actKeyOf, type StopInput, type StopService } from "./stops";
 
 /** What a harness can run, read once before the pick opens its transaction. */
 export interface HarnessModels {
@@ -79,7 +80,9 @@ export interface SolutionServiceDeps {
   kpis: Pick<KpiService, "defineWithin">;
   /** P4.1: the SKILLS lines. `entryFor` reads the general catalog and then the solution's own skills. */
   skills: Pick<SkillService, "installForAgentsWithin" | "entryFor">;
-  /** P5.1: the STOPS AT lines. One row per line, so the act paths can read what waits for a person. */
+  /** The rules a team starts with: the six standard guardrails, then the entry's own rules. */
+  rules: Pick<RuleService, "createWithin">;
+  /** The stop the publish hold reads, derived from the rules. Task 1.4 removes this. */
   stops: Pick<StopService, "createWithin">;
   /** The harness a hire gets. The solution's model and effort ride on its config. */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
@@ -259,31 +262,30 @@ export function kpiOf(measure: { id: string; key: string; name: string }, positi
 }
 
 /**
- * The stops a pick writes: every STOPS AT line, and a starting default for a solution that declares none.
+ * The stops a pick writes, derived from the rules. Task 1.4 removes this.
  *
- * Spec section 9 gives two starting defaults. A function with no deliverable stops before it changes
- * anything: an SRE team reads everything and diagnoses freely, and asks before it touches a system. A
- * function that talks to somebody outside the company stops before the first message: order to cash reviews
- * even a chase email at the start.
- *
- * A default applies only to a solution that declares no stop of its own. A solution that named its stops has
- * already said where it stops, and a default beside those would ask a person twice for one act. Both entries
- * in the catalog today declare three stops each, so neither default fires.
- *
- * A default loosens to a sample and no further. The SRE row of the spec's table reads "a sample, much later",
- * and an act nobody declared is not an act to let go entirely.
+ * The publish hold still reads a stop. So each deliverable type gets one stop, keyed by the act that finishes it,
+ * when a rule with the act `send_out_deliverable` holds it. A rule with `sampleOneIn` starts the stop at a sample.
+ * A function with no such rule gets no stop.
  */
-export function stopsOf(solution: Solution): SolutionStop[] {
-  if (solution.stopsAt.length > 0) return [...solution.stopsAt];
-  const defaults: SolutionStop[] = [];
-  if (!typesOf(solution).some((type) => type.isDeliverable)) {
-    defaults.push({ key: ANY_CHANGE, act: "Any change it makes", startsAt: "every_one", canLoosenTo: ["a_sample"] });
+export function stopsFromRules(solution: Solution): StopInput[] {
+  const hold = solution.rules.find((rule) => rule.act === "send_out_deliverable");
+  if (!hold) return [];
+  const sampleOneIn = hold.setting?.sampleOneIn;
+  const stops: StopInput[] = [];
+  for (const type of typesOf(solution)) {
+    if (!type.isDeliverable || !type.completedBy) continue;
+    const key = actKeyOf(type.completedBy);
+    if (stops.some((stop) => stop.key === key)) continue;
+    stops.push({
+      key,
+      act: type.completedBy.charAt(0).toUpperCase() + type.completedBy.slice(1),
+      startsAt: sampleOneIn ? "a_sample" : "every_one",
+      canLoosenTo: sampleOneIn ? ["never"] : ["a_sample", "never"],
+      ...(sampleOneIn ? { sampleOneIn } : {}),
+    });
   }
-  // The trait is the declared fact nearest the spec's words: the work waits on somebody outside the company.
-  if (traitsOfPreset(solution.behavesLike).waitsOutside) {
-    defaults.push({ key: FIRST_MESSAGE, act: "The first message to a person outside the company", startsAt: "every_one", canLoosenTo: ["a_sample"] });
-  }
-  return defaults;
+  return stops;
 }
 
 /** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
@@ -329,7 +331,7 @@ export function teamSlugFor(functionSlug: string): string {
  * 4. The pipeline, its stages owned by the agents just hired, and the transitions between them.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
- * 7. One stop per STOPS AT line: each act this function waits on a person for, at its starting setting.
+ * 7. The six standard guardrails and the entry's own rules. Then one stop per deliverable a rule holds.
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
  * 9. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
@@ -589,10 +591,20 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     });
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
 
-    // P5.1: the STOPS AT lines. One row per act that waits for a person, at the setting the solution declares.
-    // A solution that declares none gets a starting default; see `stopsOf`.
+    // The rules the team starts with. The six standard guardrails come first, then the entry's own rules.
+    const ruleIds: string[] = [];
+    for (const guardrail of STANDARD_GUARDRAILS) {
+      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: guardrail.text, reason: null, act: guardrail.act, setting: guardrail.setting ?? null, source: "guardrail", status: "active" }, actor);
+      ruleIds.push(rule.id);
+    }
+    for (const declared of solution.rules) {
+      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: declared.text, reason: null, act: declared.act ?? null, setting: declared.setting ?? null, source: "entry", status: "active" }, actor);
+      ruleIds.push(rule.id);
+    }
+
+    // Task 1.4 removes this. The publish hold reads a stop, so the rules that hold a deliverable write one.
     const stopIds: string[] = [];
-    for (const declared of stopsOf(solution)) {
+    for (const declared of stopsFromRules(solution)) {
       const stop = await deps.stops.createWithin(tx, companyId, businessFunctionId, declared);
       stopIds.push(stop.id);
     }
@@ -714,8 +726,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
     }
 
-    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, stops: stopIds.length });
-    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, stopIds };
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length, stops: stopIds.length });
+    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, ruleIds, stopIds };
   }
 
   return {

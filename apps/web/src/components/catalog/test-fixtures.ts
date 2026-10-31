@@ -43,7 +43,7 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
       { name: "Video views", does: "", source: "browser", from: "the studio", origin: "https://example.test/studio", readAt: "07:00", unit: "count" },
       { name: "Engaged views", does: "", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
     ],
-    stopsAt: [{ key: "publish", act: "Publish the video", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] }],
+    rules: [{ text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" }],
     roles: [
       { key: "producer", name: "Producer", title: "Producer", role: "pm", count: 1, models: ["opus"], effort: "high", lead: true, job: "Owns the channel.", charter: "Own it.", toolsDenied: [] },
       { key: "editor", name: "Editor", title: "Editor", role: "general", count: 2, models: ["opus", "sonnet"], effort: "medium", lead: false, job: "Builds the video.", charter: "Build it.", toolsDenied: [] },

@@ -91,16 +91,14 @@ const definition: SolutionInput = {
     { name: "Tests decided", does: "Agents will run each test to a decision and start the next one.", source: "count", from: "test rows", unit: "count" },
   ],
   /**
-   * Three stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `any-change` is the storage spec's first starting default: a function with no deliverable stops before it
-   * changes anything. It is the act key a work item with no deliverable type falls under, so this stop fires.
-   * The other two name acts no code performs, so they are declared and inert.
+   * The function sends out no deliverable, so each rule is in the prompt only.
    */
-  stopsAt: [
-    { key: "any-change", act: "Any change to a live page", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "start-a-test", act: "Start a test on live traffic", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "keep-the-winner", act: "Keep the winning arm and remove the other", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Ask me before you change a live page." },
+    { text: "Ask me before you start a test on live traffic." },
+    { text: "Ask me before you keep the winning arm and remove the other." },
   ],
   roles: [
     {

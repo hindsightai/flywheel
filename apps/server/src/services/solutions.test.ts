@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agentWakeupRequests, agents, businessFunctions, caseTaskLinks, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
-import { CaseAnswer, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, Solution, slugify, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
+import { CaseAnswer, ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, slugify, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -527,25 +527,64 @@ describe("a case solution beside the video one", () => {
 });
 
 /**
+ * Task 1.3: a pick writes the rules the team starts with.
+ *
+ * Every team gets the six standard guardrails, with the source `guardrail`. Then it gets its entry's own rules,
+ * with the source `entry`. Each rule is active and is for the new business function.
+ */
+describe("the rules a pick writes", () => {
+  it("writes the six guardrails, then the entry's rules, each active and for the new function", async () => {
+    const made = await pick();
+    const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
+    expect(made.ruleIds).toHaveLength(7);
+    expect(rules.map((rule) => rule.id).sort()).toEqual([...made.ruleIds].sort());
+    for (const rule of rules) expect(rule).toMatchObject({ businessFunctionId: made.businessFunctionId, status: "active", reason: null });
+    const guardrails = rules.filter((rule) => rule.source === "guardrail");
+    expect(guardrails.map((rule) => [rule.text, rule.act, rule.setting]).sort()).toEqual(STANDARD_GUARDRAILS.map((guardrail) => [guardrail.text, guardrail.act, guardrail.setting ?? null]).sort());
+    expect(rules.filter((rule) => rule.source === "entry").map((rule) => [rule.text, rule.act, rule.setting])).toEqual([["Hold every short video for my approval before it goes out.", "send_out_deliverable", null]]);
+  });
+
+  it("writes prompt-only rules with no act, for an entry that sends out no deliverable", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "order-to-cash", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    const entry = (await ctx.services.rules.list(companyId, made.businessFunctionId)).filter((rule) => rule.source === "entry");
+    expect(entry.map((rule) => [rule.text, rule.act])).toEqual(ORDER_TO_CASH.rules.map((rule) => [rule.text, null]));
+  });
+
+  it("writes the guardrails only, for an entry that declares no rule", async () => {
+    // The same entry with no rule. It keeps its key, because the skills it ships are found by the key.
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, rules: [] });
+    try {
+      const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
+      const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
+      expect(rules.map((rule) => rule.source)).toEqual(STANDARD_GUARDRAILS.map(() => "guardrail"));
+      // No rule holds the card, so no stop holds it either.
+      expect(made.stopIds).toEqual([]);
+    } finally {
+      SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+    }
+  });
+});
+
+/**
  * P6.1 task 1.2: the twelve solutions, each picked.
  *
  * The catalog screen shows fourteen cards and every one has to instantiate. So every entry is picked here and
  * the rows it left are counted. A figure in this table is what the solution declares, so a change to a
  * solution shows here as the figure that moved.
  */
-const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; stops: number; stages: number; types: number }][] = [
-  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, stops: 2, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 10, measures: 3, stops: 3, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 4, skills: 10, measures: 3, stops: 2, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, stops: 3, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 8, measures: 4, stops: 2, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 4, stops: 3, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, stops: 2, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, stops: 4, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, stops: 3, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, stops: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, stops: 3, stages: 6, types: 2 }],
+const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; rules: number; stops: number; stages: number; types: number }][] = [
+  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 8, measures: 3, rules: 8, stops: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 10, measures: 3, rules: 9, stops: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 4, skills: 10, measures: 3, rules: 8, stops: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 4, skills: 10, measures: 3, rules: 9, stops: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 3, skills: 8, measures: 4, rules: 8, stops: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 3, skills: 9, measures: 4, rules: 9, stops: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 9, measures: 3, rules: 8, stops: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 4, skills: 9, measures: 4, rules: 10, stops: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 4, skills: 9, measures: 3, rules: 9, stops: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 3, skills: 9, measures: 3, rules: 9, stops: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 4, skills: 9, measures: 3, rules: 7, stops: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 4, skills: 9, measures: 3, rules: 9, stops: 1, stages: 6, types: 2 }],
 ];
 
 /**
@@ -568,6 +607,7 @@ describe("picking each of the twelve", () => {
       expect(made.skillIds).toHaveLength(left.skills);
       expect(made.measureIds).toHaveLength(left.measures);
       expect(made.kpiIds).toHaveLength(left.measures);
+      expect(made.ruleIds).toHaveLength(left.rules);
       expect(made.stopIds).toHaveLength(left.stops);
       expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, cases: left.cases });
 
@@ -661,25 +701,20 @@ describe("picking each of the twelve", () => {
   }, 180_000);
 
   /**
-   * The stops each pick wrote, and which of them an act path can fire.
+   * The stops each pick wrote. Task 1.4 removes this.
    *
-   * `actKeyOf` takes the slug of a deliverable type's `completedBy`, so a stop on that act is read when an
-   * agent finishes one. A work item with no deliverable type falls under `any-change`. Every other stop row is
-   * declared and inert, which P6.3 records.
+   * Until then, the publish hold reads a stop. So a pick writes one stop per deliverable a rule holds, keyed by
+   * the act that finishes it. A function that sends out no deliverable gets no stop.
    */
-  it("writes every stop at every one, and gives each solution at least one stop an act path reads", async () => {
+  it("writes one stop at every one for each deliverable a rule holds, and no other stop", async () => {
     for (const [key] of TWELVE) {
       const company = (await createCompany(ctx, { name: `Stops ${key}`, slug: `stops-${key}`.slice(0, 60) })).id;
       const made = await ctx.services.solutions.instantiate(company, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
       const stops = await ctx.services.stops.listForFunction(company, made.businessFunctionId);
-      for (const stop of stops) {
-        expect(stop.setting, `${key}/${stop.actKey}`).toBe("every_one");
-        expect(stop.cleanInARow, `${key}/${stop.actKey}`).toBe(0);
-      }
       const types = (await ctx.services.businessFunctions.get(company, made.businessFunctionId)).deliverableTypes;
       const acts = types.filter((type) => type.isDeliverable).map((type) => slugify(type.completedBy ?? ""));
-      const live = stops.filter((stop) => acts.includes(stop.actKey) || stop.actKey === "any-change");
-      expect(live.length, `${key} has no stop an act path reads`).toBeGreaterThan(0);
+      expect(stops.map((stop) => stop.actKey), key).toEqual(acts);
+      for (const stop of stops) expect(stop, `${key}/${stop.actKey}`).toMatchObject({ setting: "every_one", cleanInARow: 0 });
     }
   }, 180_000);
 });

@@ -116,10 +116,14 @@ const definition: SolutionInput = {
     },
     { name: "Video engagement", does: "Agents will optimize videos for likes and comments.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00", unit: "count" },
   ],
-  stopsAt: [
-    { key: "publish", act: "Publish to YouTube", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "change-the-strategy", act: "Change the strategy", startsAt: "every_one", canLoosenTo: [] },
-    { key: "reply-to-a-comment", act: "Reply to a comment", startsAt: "never", canLoosenTo: [] },
+  /**
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
+   *
+   * The rule holds each video at the server. The mission belongs to the agents, so no rule holds a change of
+   * strategy. An agent may reply to a comment.
+   */
+  rules: [
+    { text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   roles: [
     {

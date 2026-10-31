@@ -5377,8 +5377,8 @@ export const kpis = hos.table(
  * One act that waits for a person, and how often it waits.
  *
  * A stop is an act that waits for a person. The solution declares the act and where the setting starts;
- * this row holds the current setting, and a person moves it. Picking a solution writes one row per STOPS AT
- * line, so the acts a function stops at are data and not code.
+ * this row holds the current setting, and a person moves it. Picking a solution writes one row per deliverable
+ * a rule holds. Task 1.4 drops this table.
  *
  * `canLoosenTo` is the ordered list of settings a person may move this stop to. An empty list never loosens.
  * The server enforces it, so a request to set a stop to a value the solution never offered is refused.

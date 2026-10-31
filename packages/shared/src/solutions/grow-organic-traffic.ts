@@ -76,14 +76,13 @@ const definition: SolutionInput = {
     { name: "Articles published", does: "Agents will pick a term, write the page and publish it every week.", source: "count", from: "article rows", unit: "count" },
   ],
   /**
-   * Two stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `publish` is the act the deliverable type names in `completedBy`, so this stop is the one the publish path
-   * reads. `change-the-plan` names an act no code performs, so it is declared and inert.
+   * The first rule holds each article at the server. The second is in the prompt only.
    */
-  stopsAt: [
-    { key: "publish", act: "Publish a page on the site", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "change-the-plan", act: "Change the content plan", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Ask me before you change the content plan." },
   ],
   roles: [
     {

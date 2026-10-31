@@ -92,18 +92,15 @@ const definition: SolutionInput = {
     { name: "Amount approved this month", does: "Agents will approve what matches an order and flag what does not.", source: "count", from: "invoice rows", unit: "money_cents" },
   ],
   /**
-   * Four stops, every one at an act that spends money, reaches a vendor, or cannot be undone.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `any-change` is the storage spec's first starting default, and it is the act key a work item with no
-   * deliverable type falls under, so that stop fires. `first-message` is the second default: the Controller
-   * queries a difference with the vendor. The other three name acts no code performs, so they are declared and
-   * inert. The Controller's charter carries each one in words.
+   * The function sends out no deliverable, so each rule is in the prompt only.
    */
-  stopsAt: [
-    { key: "any-change", act: "Any change it makes in the accounting system", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to a vendor", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "approve-an-invoice", act: "Approve an invoice for payment", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "schedule-a-payment", act: "Schedule a payment", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Ask me before you make any change in the accounting system." },
+    { text: "Ask me before you send the first message to a vendor." },
+    { text: "Ask me before you approve an invoice for payment." },
+    { text: "Ask me before you schedule a payment." },
   ],
   roles: [
     {

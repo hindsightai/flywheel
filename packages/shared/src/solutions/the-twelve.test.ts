@@ -10,8 +10,8 @@ import { connectionWorkTitle } from "./connection-work";
  *
  * The thirteenth card of the catalog mock is `order-to-cash`, written in P4.3, and the fourteenth is
  * `run-a-youtube-channel`. Both have their own file of tests. These check the twelve against each other and
- * against the three rules an earlier phase turned into a hard failure: a declared skill has to exist, a
- * declared number has to be readable, and a declared stop has to come from the storage spec's section 9.
+ * against the two checks an earlier phase turned into a hard failure: a declared skill has to exist, and a
+ * declared number has to be readable.
  */
 
 /** The twelve, with the category and the preset each one declares. One row per card in the catalog mock. */
@@ -155,38 +155,36 @@ describe("the twelve solutions", () => {
   });
 
   /**
-   * Storage spec section 9, the two starting defaults.
+   * The rules an entry declares. Every team also starts with the six standard guardrails, which the install adds.
    *
-   * A function with no deliverable stops before it changes anything, which is the `any-change` act key. A
-   * function that talks to somebody outside the company stops before the first message. A solution that
-   * declares its own stops has to carry the default itself, because `stopsOf` applies a default only to a
-   * solution that declared nothing.
+   * A rule is one sentence a person would write. A rule with an act is one the server holds. A rule with no act
+   * is in the prompt only.
    */
-  it("stop before any change when they produce nothing, and name a stop on the first message when they write to people", () => {
-    for (const solution of twelve()) {
-      const keys = solution.stopsAt.map((stop) => stop.key);
-      expect(keys.length, solution.key).toBeGreaterThan(0);
-      if (solution.produces.length === 0) expect(keys, solution.key).toContain("any-change");
-      if (PRESETS[solution.behavesLike].waitsOutside) expect(keys, solution.key).toContain("first-message");
-      // Every stop starts at every one. Nothing in the twelve ships an act already let go.
-      for (const stop of solution.stopsAt) expect(stop.startsAt, `${solution.key}/${stop.key}`).toBe("every_one");
+  it("declare rules, and no stops", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      expect(solution, solution.key).not.toHaveProperty("stopsAt");
+      expect(solution.rules.length, solution.key).toBeGreaterThan(0);
+      for (const rule of solution.rules) {
+        expect(rule.text.split(/\s+/).length, `${solution.key}: ${rule.text}`).toBeLessThan(20);
+        expect(rule.text, solution.key).toMatch(/^[A-Z].*\.$/);
+      }
     }
   });
 
   /**
-   * A stop fires where the act key matches what code performs.
-   *
-   * `actKeyOf` in the stops service takes the slug of a deliverable type's `completedBy`. So a solution that
-   * produces something declares a stop on that act, and the publish path reads it. Every other stop in the
-   * twelve is declared and inert, which P6.3 records.
+   * The server holds a deliverable at the rule with the act `send_out_deliverable`. So an entry that produces
+   * something declares that rule, in the words of its deliverable.
    */
-  it("give every solution that produces something a stop on the act that finishes it", () => {
-    for (const solution of twelve()) {
-      for (const produced of solution.produces) {
-        expect(produced.completedBy, `${solution.key}/${produced.key}`).not.toBeNull();
-        const actKey = slugify(produced.completedBy!);
-        expect(solution.stopsAt.map((stop) => stop.key), `${solution.key}/${produced.key}`).toContain(actKey);
+  it("give every solution that produces something a rule that holds the deliverable", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      const holds = solution.rules.filter((rule) => rule.act === "send_out_deliverable");
+      if (solution.produces.length === 0) {
+        expect(holds, solution.key).toEqual([]);
+        continue;
       }
+      expect(holds.map((rule) => rule.text), solution.key).toEqual(
+        solution.produces.map((produced) => `Hold every ${produced.label.toLowerCase()} for my approval before it goes out.`),
+      );
     }
   });
 
@@ -337,8 +335,8 @@ describe("the watch-competitors entry agrees with itself", () => {
     expect(field("last-checked-on")).toBeUndefined();
   });
 
-  it("declares no stop on an act no code performs", () => {
-    expect(entry().stopsAt.map((stop) => stop.key)).toEqual(["publish"]);
+  it("declares one rule, the hold on each card", () => {
+    expect(entry().rules).toEqual([{ text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" }]);
   });
 
   it("tells the Writer to keep one card per competitor current", () => {

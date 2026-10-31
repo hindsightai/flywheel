@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
-import { slugify, type ApprovalEffect, type SolutionStop, type Stop, type StopDecision, type StopRecord, type StopSetting } from "@hindsight-os/shared";
+import { slugify, type ApprovalEffect, type Stop, type StopDecision, type StopRecord, type StopSetting } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -13,6 +13,15 @@ export interface StopServiceDeps {
   log: Logger;
   /** Where a stop that waits puts the act: an approval carrying the effect, for a person to decide. */
   approvals: Pick<ApprovalService, "createWithin" | "reopenWithin">;
+}
+
+/** One stop a pick writes. Task 1.4 removes stops. */
+export interface StopInput {
+  key: string;
+  act: string;
+  startsAt: StopSetting;
+  canLoosenTo: StopSetting[];
+  sampleOneIn?: number;
 }
 
 /**
@@ -134,8 +143,8 @@ export function createStopService(deps: StopServiceDeps) {
     return { ...record, offer: offerFor(record) };
   }
 
-  /** Write one stop, on the caller's transaction. `instantiate()` writes one per STOPS AT line. */
-  async function createWithin(tx: Executor, companyId: string, businessFunctionId: string, declared: SolutionStop): Promise<Stop> {
+  /** Write one stop, on the caller's transaction. `instantiate()` writes one per deliverable a rule holds. */
+  async function createWithin(tx: Executor, companyId: string, businessFunctionId: string, declared: StopInput): Promise<Stop> {
     const row = await repo.insertStop(tx, {
       id: newId(),
       companyId,
@@ -144,6 +153,7 @@ export function createStopService(deps: StopServiceDeps) {
       act: declared.act,
       setting: declared.startsAt,
       canLoosenTo: [...declared.canLoosenTo],
+      ...(declared.sampleOneIn ? { sampleOneIn: declared.sampleOneIn } : {}),
     });
     return toStop(row);
   }

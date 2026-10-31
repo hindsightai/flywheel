@@ -76,17 +76,14 @@ const definition: SolutionInput = {
     { name: "Steps approved with no change", does: "Agents will do each step so that you approve it with no change asked.", source: "count", from: "new hire rows", unit: "percent" },
   ],
   /**
-   * Three stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `any-change` is the storage spec's first starting default, and it is the act key a work item with no
-   * deliverable type falls under, so that stop fires. `first-message` is the second default and names an act no
-   * code performs. `create-an-account` is inert for the same reason, and the Coordinator's charter carries it
-   * in words.
+   * The function sends out no deliverable, so each rule is in the prompt only.
    */
-  stopsAt: [
-    { key: "any-change", act: "Any change it makes in a system the organization runs", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to the new person", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "create-an-account", act: "Create an account or grant access", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+  rules: [
+    { text: "Ask me before you make any change in a system the organization runs." },
+    { text: "Ask me before you send the first message to the new person." },
+    { text: "Ask me before you create an account or grant access." },
   ],
   roles: [
     {

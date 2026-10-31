@@ -3,6 +3,7 @@ import { AgentRole, HOW_YOU_WORK } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
 import { ClockTime, CommitmentUpsert, DeliverableFields, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { CaseAsk } from "./cases";
+import { ActKind, RuleSetting } from "../domain/guardrails";
 import { DetectedHarnessKind } from "./instance";
 
 /**
@@ -13,7 +14,7 @@ import { DetectedHarnessKind } from "./instance";
  *
  * A solution is TypeScript and not a row. A person writes solutions by hand, authoring is later work, and
  * instantiation reads the constant. The parts the database has no table for yet are declared here anyway:
- * `reports` and `stopsAt` are read by P3 and P5, and the shape is the spec's.
+ * `reports` and `rules` are read by later parts, and the shape is the spec's.
  */
 
 /** The four named sets of trait answers. A screen never reads the name; it reads the seven answers. */
@@ -249,24 +250,27 @@ export const SolutionReport = z
   .meta({ id: "SolutionReport" });
 export type SolutionReport = z.infer<typeof SolutionReport>;
 
-// ---- STOPS AT ----
+// ---- RULES ----
 
-/** How often an act waits for a person. The solution says where it starts; the person moves it. */
+/** How often an act waits for a person. The stops table reads it until rules hold every act. */
 export const STOP_SETTINGS = ["every_one", "a_sample", "never"] as const;
 export const StopSetting = z.enum(STOP_SETTINGS);
 export type StopSetting = z.infer<typeof StopSetting>;
 
-export const SolutionStop = z
+/**
+ * One rule an entry declares. The install writes it as an active rule, with the source `entry`.
+ *
+ * The text is the sentence the person would write. A rule with an act is one the server holds. A rule with no act
+ * is in the prompt only. Every team also gets the six standard guardrails, so an entry never declares them.
+ */
+export const SolutionRule = z
   .object({
-    key: Slug,
-    /** The act that waits, such as `publish to YouTube`. */
-    act: z.string().min(1).max(200),
-    startsAt: StopSetting,
-    /** Where the setting may move, in order. Empty means it never loosens. */
-    canLoosenTo: z.array(StopSetting).max(2).default([]),
+    text: z.string().trim().min(1).max(500),
+    act: ActKind.optional(),
+    setting: RuleSetting.optional(),
   })
-  .meta({ id: "SolutionStop" });
-export type SolutionStop = z.infer<typeof SolutionStop>;
+  .meta({ id: "SolutionRule" });
+export type SolutionRule = z.infer<typeof SolutionRule>;
 
 // ---- ROLES ----
 
@@ -488,7 +492,7 @@ export const Solution = z
     /** When the first thing lands, in the words a person reads: `within 24 hours`. Empty promises nothing. */
     firstOutputWithin: z.string().max(80).default(""),
     reports: z.array(SolutionReport).max(20).default([]),
-    stopsAt: z.array(SolutionStop).max(20).default([]),
+    rules: z.array(SolutionRule).max(20).default([]),
     roles: z.array(SolutionRole).min(1).max(20),
     skills: z.array(SolutionSkill).max(40).default([]),
     routines: z.array(SolutionRoutine).max(40).default([]),
@@ -585,7 +589,9 @@ export const SolutionInstantiated = z
     /** One per REPORTS line, and the KPI that reads each one. Neither has a fact yet. */
     measureIds: z.array(z.uuid()),
     kpiIds: z.array(z.uuid()),
-    /** One per STOPS AT line: the acts this function waits on a person for. */
+    /** The rules the install wrote: the six standard guardrails, then the entry's own rules. */
+    ruleIds: z.array(z.uuid()),
+    /** One per deliverable the function holds for approval. Task 1.4 removes this. */
     stopIds: z.array(z.uuid()),
   })
   .meta({ id: "SolutionInstantiated" });

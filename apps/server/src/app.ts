@@ -569,7 +569,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const stops = createStopService({ db: deps.db, log: deps.log, approvals });
   casesRef.checkWithin = stops.checkWithin;
-  /** Rules: one sentence from the person that every agent obeys. Install writes them in a later task. */
+  /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   const rules = createRuleService({ db: deps.db, log: deps.log });
   /**
    * P5.2: saying yes does the act. A person approving a stopped act closes the work item it named, through the
@@ -603,6 +603,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     facts,
     kpis,
     skills: skillsService,
+    rules,
     stops,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
     harnessModels: async (kind) => {

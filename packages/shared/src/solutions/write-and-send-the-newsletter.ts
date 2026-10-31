@@ -79,14 +79,13 @@ const definition: SolutionInput = {
     { name: "Open rate", does: "Agents will write subject lines readers open and test each one.", source: "count", from: "issue rows", unit: "percent" },
   ],
   /**
-   * Two stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `send-the-issue` is the act the deliverable type names in `completedBy`, so this stop is the one the
-   * finishing path reads. `change-the-list` names an act no code performs, so it is declared and inert.
+   * The first rule holds each issue at the server. The second is in the prompt only.
    */
-  stopsAt: [
-    { key: "send-the-issue", act: "Send the issue to the list", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "change-the-list", act: "Add or remove people from the list", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Hold every issue for my approval before it goes out.", act: "send_out_deliverable" },
+    { text: "Ask me before you add or remove people from the list." },
   ],
   roles: [
     {

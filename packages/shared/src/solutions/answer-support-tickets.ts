@@ -81,17 +81,15 @@ const definition: SolutionInput = {
     { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count" },
   ],
   /**
-   * Three stops.
+   * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * `any-change` is the storage spec's first starting default, and it is the act key a work item with no
-   * deliverable type falls under, so that stop fires. `first-message` is the second default and names an act no
-   * code performs, so it is declared and inert. `promise-money-back` is inert for the same reason, and the
-   * Responder's charter carries it in words.
+   * The function sends out no deliverable, so each rule is in the prompt only. The Responder's charter carries the
+   * refund rule in words.
    */
-  stopsAt: [
-    { key: "any-change", act: "Any change it makes in the customer's account", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to a customer", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
-    { key: "promise-money-back", act: "Promise a refund or a credit", startsAt: "every_one", canLoosenTo: [] },
+  rules: [
+    { text: "Ask me before you make any change in a customer's account." },
+    { text: "Ask me before you send the first message to a customer." },
+    { text: "Ask me before you promise a refund or a credit." },
   ],
   roles: [
     {
