@@ -1,7 +1,7 @@
 ---
 name: delegation-and-handoffs
 description: "When to hand work to somebody else, how to do it so it lands, and when not to."
-version: 2
+version: 3
 tags: [doctrine, delegation]
 requires: [operating-principles]
 ---
@@ -16,7 +16,7 @@ Delegate when the work needs a skill you do not have, a credential you cannot re
 
 Create the task with `create_task` as a subtask of yours. The title is the outcome, not the activity: "Landing page copy approved by marketing" rather than "Write copy". The description says what done looks like, what is already decided, and where the inputs are. Assign it; the assignee is woken.
 
-If the work has an order, say so with `set_dependencies`. A task that cannot start until another finishes should be blocked by it, not described as "after X".
+When one piece needs another first, give `blockedByTaskIds` when you create it. The order then holds without you. The assignee starts when the last task it waits for is done. To change the order of a task that exists, use `set_dependencies`. Do not write "after X" in a description in place of an order.
 
 ## A handoff carries no date
 

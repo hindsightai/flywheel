@@ -28,6 +28,12 @@ describe("the shipped skills", () => {
     expect(principles?.files[0]?.body).toContain("Post one comment per step. Do not restate a comment you just posted.");
   });
 
+  /** Recommendation 3: the Producer made 67 children and gave none an order. The delegation skill tells an agent how. */
+  it("tell an agent to give the order when it delegates", () => {
+    const delegation = shippedSkills().find((skill) => skill.slug === "delegation-and-handoffs");
+    expect(delegation?.files[0]?.body).toContain("blockedByTaskIds");
+  });
+
   /** Nothing in the shipped set names the product it was modelled on, and nothing names the memory system. */
   it("carry no borrowed names", () => {
     for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body.toLowerCase(), `${skill.slug}/${file.path}`).not.toMatch(/paperclip|hindsight/);

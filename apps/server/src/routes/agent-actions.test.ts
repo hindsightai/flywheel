@@ -45,6 +45,20 @@ describe("agent action routes", () => {
     const detail = await getTask(child.id);
     expect(detail.relations).toEqual([expect.objectContaining({ taskId: blocker.id, relatedTaskId: child.id, kind: "blocks" })]);
   });
+  /** Recommendation 3, the guard: the order an agent gives at create time holds without the agent. */
+  it("create_task with blockedByTaskIds starts no run on the child until the blocker is done, then wakes its assignee", async () => {
+    const blocker = await createTask(ctx, companyId, { title: "Research the market" });
+    const child = await (await me("/tasks", { title: "Write the brief", assigneeAgentId: editor.id, blockedByTaskIds: [blocker.id] })).json();
+    const runsOnChild = async () => (await ctx.runtime.runs.list(companyId, { taskId: child.id, limit: 50 })).items.length;
+    const clearedWakes = async () => (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.taskId === child.id && w.reason === "dependency_cleared");
+
+    await ctx.runtime.tick();
+    expect(await runsOnChild()).toBe(0);
+    expect(await clearedWakes()).toEqual([]);
+
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${blocker.id}`, { status: "done" });
+    expect(await clearedWakes()).toHaveLength(1);
+  });
   it("upsert_document creates on first write and revises on the second, authored by the agent in this run", async () => {
     const first = await me("/documents", { key: "draft", title: "Draft", body: "# v1" });
     expect(first.status).toBe(200);
