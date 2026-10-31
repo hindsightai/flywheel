@@ -5,7 +5,8 @@ import type { BusinessFunction } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useSolution } from "@/lib/api/solutions";
-import { platformOf } from "@/lib/team-work";
+import { usePlatform } from "@/lib/team-work";
+import { useCompany } from "@/components/company-context";
 import { rateLine } from "@/components/catalog/solution-lines";
 import { functionHref } from "@/components/nav-items";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
@@ -38,14 +39,19 @@ export const deliverableLabels = (fn: BusinessFunction): string[] => fn.delivera
 export function FunctionCard({ slug, fn, published, waitingCount, approver }: { slug: string; fn: BusinessFunction; published: number; waitingCount: number; approver: string }) {
   const t = useTranslations("businessFunction");
   const solution = useSolution(fn.solutionKey);
-  const platform = platformOf(solution.data);
+  const company = useCompany();
+  const platform = usePlatform(company.id, fn);
   const deliverables = deliverableLabels(fn);
 
   return (
     <article data-testid="function-card" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          {platform ? <Badge variant="outline">{platform}</Badge> : null}
+          {platform ? (
+            <Badge variant="outline" data-testid="platform-chip">
+              {platform}
+            </Badge>
+          ) : null}
           <h3 className="mt-2 truncate text-[15px] font-semibold text-foreground">
             <Link href={functionHref(slug, fn.slug)} className="hover:underline">
               {fn.name}

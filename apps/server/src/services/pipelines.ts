@@ -55,7 +55,7 @@ import type {
   TaskCommentCreate,
   TaskCreate,
 } from "@hindsight-os/shared";
-import { findSolution } from "@hindsight-os/shared";
+import { findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -161,7 +161,7 @@ export function answerOf(ask: CaseAsk, input: CaseAnswer): { answer: Record<stri
   }
   if (input.confirmed === true && input.declined === true) throw new ValidationError("Confirm it, or decline it, not both", { field: "declined" });
   if (input.declined === true) {
-    return { answer: { verb: "do", confirmed: false, declined: true, note }, resolution: note ? `Skipped. ${note}` : "Skipped." };
+    return { answer: { verb: "do", confirmed: false, declined: true, note }, resolution: skippedResolution(note) };
   }
   if (input.confirmed !== true) throw new ValidationError("Confirm that it is done, or decline it", { field: "confirmed" });
   // The person's words are the answer. The button label stands in only when they said nothing.

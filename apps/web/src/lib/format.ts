@@ -15,6 +15,13 @@ export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso));
 }
 
+/** The day of an instant alone, in the reader's clock. "Oct 28, 2026". */
+const dayOnly = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+
+export function formatDay(iso: string): string {
+  return dayOnly.format(new Date(iso));
+}
+
 /** The clock time alone, for a list of things that all happened today. "10:01 AM". */
 const timeOnly = new Intl.DateTimeFormat("en-US", { timeStyle: "short" });
 

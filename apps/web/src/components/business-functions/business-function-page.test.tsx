@@ -1,9 +1,10 @@
 import { screen, within } from "@testing-library/react";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
+import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
 import { pipeline, pipelineId, stage } from "@/components/cases/test-fixtures";
-import { businessFunction, commitmentSlot, commitmentSlotDay, deliverable, functionIds, sreFunction, stagedFunction, stop, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, commitmentSlot, commitmentSlotDay, deliverable, functionIds, solution, sreFunction, stagedFunction, stop, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -187,5 +188,24 @@ describe("BusinessFunctionPage", () => {
     render("generated-genius-ai", { teams: [team({ name: "Generated Genius AI" })] });
     const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
     expect(await within(crumbs).findAllByText("Generated Genius AI")).toHaveLength(1);
+  });
+
+  /** Task 6.4, B11: a connection the person skipped is no platform. The list says it was skipped, and when. */
+  it("shows no platform chip and says when for a connection the person skipped", async () => {
+    const slot = solution().startingWork.connections[0]!;
+    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), deliverableTypeId: null, status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
+    render("generated-genius-ai", { cases: [deliverable(), skipped] });
+    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    expect(await screen.findByText("YouTube · Skipped on Oct 28, 2026")).toBeInTheDocument();
+    expect(screen.queryByTestId("platform-chip")).toBeNull();
+    expect(within(screen.getAllByTestId("deliverable-card")[0]!).queryByText("YouTube")).toBeNull();
+  });
+
+  it("keeps the platform chip for a connection the person did not skip", async () => {
+    render("generated-genius-ai");
+    const chips = await screen.findAllByTestId("platform-chip");
+    // One on the header, one on the published card.
+    expect(chips).toHaveLength(2);
+    for (const chip of chips) expect(chip).toHaveTextContent("YouTube");
   });
 });

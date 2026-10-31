@@ -8,6 +8,7 @@ import {
 import {
   LOCAL_BROWSER_IDENTITY,
   LOCAL_BROWSER_METHOD,
+  skippedResolution,
   type AccessRequest,
   type AccessRequestCreate,
   type AccessRequestDecide,
@@ -416,7 +417,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        * the two in the same order, so the two paths cannot deadlock.
        */
       if (row.caseId) {
-        const resolution = input.status === "connected" ? `Connected ${row.account}.` : `Skipped. ${row.account} is not connected.`;
+        const resolution = input.status === "connected" ? `Connected ${row.account}.` : skippedResolution(`${row.account} is not connected.`);
         try {
           await deps.pipelines.resolveCaseWithin(tx, companyId, row.caseId, resolution, by);
         } catch (err) {

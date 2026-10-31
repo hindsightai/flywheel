@@ -4,8 +4,8 @@ import { useTranslations } from "next-intl";
 import type { Artifact, BusinessFunction, Case } from "@hindsight-os/shared";
 import { Badge, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useSolution } from "@/lib/api/solutions";
-import { platformOf } from "@/lib/team-work";
+import { usePlatform } from "@/lib/team-work";
+import { useCompany } from "@/components/company-context";
 import { reviewHref } from "@/components/nav-items";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 
@@ -18,8 +18,8 @@ import { DeliverableMedia } from "@/components/teams/deliverable-media";
  */
 export function DeliverableCard({ slug, item, fn, artifact }: { slug: string; item: Case; fn: BusinessFunction | null; artifact: Artifact | null }) {
   const t = useTranslations("publishedWork");
-  const solution = useSolution(fn?.solutionKey ?? null);
-  const platform = platformOf(solution.data);
+  const company = useCompany();
+  const platform = usePlatform(company.id, fn);
 
   return (
     <article data-testid="deliverable-card" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
@@ -30,7 +30,11 @@ export function DeliverableCard({ slug, item, fn, artifact }: { slug: string; it
         </Link>
       </h3>
       <div className="flex items-center justify-between gap-2">
-        {platform ? <Badge variant="outline">{platform}</Badge> : <span className="text-[11px] text-muted-foreground">{fn?.name ?? t("noFunction")}</span>}
+        {platform ? (
+          <Badge variant="outline" data-testid="platform-chip">
+            {platform}
+          </Badge>
+        ) : <span className="text-[11px] text-muted-foreground">{fn?.name ?? t("noFunction")}</span>}
         {item.resolvedAt ? <RelativeTime at={item.resolvedAt} className="shrink-0 text-[11px] text-muted-foreground" /> : null}
       </div>
     </article>

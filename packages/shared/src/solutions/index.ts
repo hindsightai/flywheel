@@ -14,6 +14,8 @@ import { TURN_VISITORS_INTO_CUSTOMERS } from "./turn-visitors-into-customers";
 import { WATCH_COMPETITORS } from "./watch-competitors";
 import { WRITE_AND_SEND_THE_NEWSLETTER } from "./write-and-send-the-newsletter";
 
+export { connectionWorkTitle, isSkippedResolution, SKIPPED, skippedResolution } from "./connection-work";
+
 export {
   ANSWER_SUPPORT_TICKETS,
   BOOK_QUALIFIED_MEETINGS,

@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Approval, Artifact, BusinessFunction, Case, DeliverableType, Solution, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
-import { findSolution } from "@hindsight-os/shared";
+import type { Approval, Artifact, BusinessFunction, Case, DeliverableType, Solution, SolutionConnection, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import { connectionWorkTitle, findSolution, isSkippedResolution } from "@hindsight-os/shared";
 import { cardOf, foldVersions, identityFields, type BoardCard } from "@/components/teams/board-lanes";
 import { useApprovals } from "@/lib/api/approvals";
 import { useCases } from "@/lib/api/cases";
+import { useSolution } from "@/lib/api/solutions";
 import { useBusinessFunctions, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
 
@@ -237,16 +238,46 @@ export function useTeamWork(companyId: string) {
   };
 }
 
+/** One connection slot of a function, and when the person skipped it. Null while nobody skipped it. */
+export interface ConnectionState {
+  slot: SolutionConnection;
+  skippedAt: string | null;
+}
+
+/**
+ * Task 6.4: each connection slot of a function, read from the work item that slot filed.
+ *
+ * The work item carries no slot key. Its title is the one `connectionWorkTitle` wrote, so the screen finds it
+ * by that title. A declined connection closes its work item with a resolution that starts "Skipped.".
+ */
+export function connectionStates(solution: Solution | undefined, functionId: string, items: readonly Case[]): ConnectionState[] {
+  return (solution?.startingWork.connections ?? []).map((slot) => {
+    const title = connectionWorkTitle(slot);
+    const item = items.find((candidate) => candidate.businessFunctionId === functionId && candidate.title === title);
+    const skipped = item !== undefined && item.status === "resolved" && isSkippedResolution(item.resolution);
+    return { slot, skippedAt: skipped ? item.resolvedAt : null };
+  });
+}
+
 /**
  * The platform a function publishes through.
  *
  * No column holds it. The solution a function came from declares its connector slots, and the first required
  * one is the account the work goes out on, so the chip names that. A function whose solution declares no
- * required connection gets no chip rather than a guessed one.
+ * required connection gets no chip rather than a guessed one. A connection the person skipped is not real,
+ * so it gets no chip either: nothing went out on it.
  */
-export function platformOf(solution: Solution | undefined): string | null {
-  const connection = solution?.startingWork.connections.find((slot) => slot.required) ?? solution?.startingWork.connections[0];
-  return connection?.label ?? null;
+export function platformOf(solution: Solution | undefined, functionId: string, items: readonly Case[]): string | null {
+  const state = connectionStates(solution, functionId, items).find((candidate) => candidate.slot.required);
+  return state && state.skippedAt === null ? state.slot.label : null;
+}
+
+/** The platform chip of one function, from its solution and the work items it filed. Null for no function. */
+export function usePlatform(companyId: string, fn: BusinessFunction | null): string | null {
+  const solution = useSolution(fn?.solutionKey ?? null);
+  // The same query every team screen reads, so this adds no request.
+  const cases = useCases(companyId, { status: "all" });
+  return fn ? platformOf(solution.data, fn.id, cases.data?.items ?? []) : null;
 }
 
 /**

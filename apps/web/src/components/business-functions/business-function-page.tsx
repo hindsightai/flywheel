@@ -10,7 +10,8 @@ import { usePipeline } from "@/lib/api/cases";
 import { useMe } from "@/lib/api/me";
 import { useSolution } from "@/lib/api/solutions";
 import { useStops } from "@/lib/api/stops";
-import { isPublished, isPublishedSince, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
+import { connectionStates, isPublished, isPublishedSince, platformOf, useTeamWork, workProductCounts } from "@/lib/team-work";
+import { formatDay } from "@/lib/format";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { useAgentLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -86,7 +87,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   const publishedThisWeek = published.filter((item: Case) => isPublishedSince(item, types, Date.now())).length;
   const products = workProductCounts(items, types, t("otherWork"));
   const approver = me.data?.user?.displayName ?? t("you");
-  const platform = platformOf(solution.data);
+  const platform = platformOf(solution.data, fn.id, cases);
+  const connections = connectionStates(solution.data, fn.id, cases);
   const teamAgents = (agents.data ?? []).filter((agent: Agent) => team?.team.agentIds.includes(agent.id));
   // The board belongs to the team, so a function with no team to read has no board to open.
   const teamPath = team ? teamHref(company.slug, team.team.slug) : `/c/${company.slug}`;
@@ -102,7 +104,11 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       )}
 
       <header>
-        {platform ? <Badge variant="outline">{platform}</Badge> : null}
+        {platform ? (
+          <Badge variant="outline" data-testid="platform-chip">
+            {platform}
+          </Badge>
+        ) : null}
         <h2 className="mt-2 text-[20px] font-semibold text-foreground">{fn.name}</h2>
         <p className="mt-1 text-[13px] text-muted-foreground">{t("headerLine", { team: team?.team.name ?? "", approver })}</p>
       </header>
@@ -255,14 +261,14 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           <section className="flex flex-col gap-3">
             <SectionLabel>{t("connections")}</SectionLabel>
             <div className="rounded-lg border border-border bg-card p-4">
-              {(solution.data?.startingWork.connections ?? []).length === 0 ? (
+              {connections.length === 0 ? (
                 <p className="text-[13px] text-muted-foreground">{t("noConnections")}</p>
               ) : (
                 <ul className="flex flex-col gap-2">
-                  {(solution.data?.startingWork.connections ?? []).map((slot) => (
+                  {connections.map(({ slot, skippedAt }) => (
                     <li key={slot.key} className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] text-foreground">{slot.label}</div>
+                        <div className="truncate text-[13px] text-foreground">{skippedAt ? t("connectionSkipped", { label: slot.label, date: formatDay(skippedAt) }) : slot.label}</div>
                         <div className="truncate text-[12px] text-muted-foreground">{slot.purpose}</div>
                       </div>
                       <Link href={`/c/${company.slug}/connectors`} className="shrink-0 text-[12px] text-primary hover:underline">

@@ -7,6 +7,7 @@ import {
   findSolution,
   hiresOf,
   type Hire,
+  connectionWorkTitle,
   slugify,
   solutionSummaries,
   rolesWanted,
@@ -399,8 +400,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     for (const connection of connections) {
       // One tool and no choice to make, so the work item can name it. Several, and the person chooses first.
       const tool = chosenTool(connection, {});
-      // One product with a page: "Connect Slack". A choice of tools: "Pick your CRM". Neither reads as nonsense.
-      const title = tool?.signInUrl ? `Connect ${tool.label}` : `Pick ${connection.label.replace(/^(A|An|The|Your) /, (m) => m.toLowerCase())}`;
+      // One product with a page: "Connect Slack". A choice of tools: "Pick your CRM". A screen finds the work
+      // item again by this title, so both read it from one function.
+      const title = connectionWorkTitle(connection);
       const where = tool?.signInUrl ? ` Sign in at ${tool.signInUrl}.` : "";
       items.push({
         item: {

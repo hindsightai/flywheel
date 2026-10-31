@@ -3427,6 +3427,7 @@
     "connections": "Connections",
     "noConnections": "This function needs no connection.",
     "openConnectors": "Connectors",
+    "connectionSkipped": "{label} · Skipped on {date}",
     "you": "You",
     "publishedColumn": "Published",
     "slotsHeading": "Publish slots: {day}, {zone}",
