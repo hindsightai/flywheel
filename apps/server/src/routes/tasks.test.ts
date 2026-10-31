@@ -445,6 +445,14 @@ describe("the origin of a task", () => {
     expect((await detailOf(child.id)).origin).toEqual({ kind: "routine", routine: { id: routine.id, name: "Daily start" }, run: fired.id, via: [{ kind: "agent", id: producer.id }] });
   });
 
+  it("follows the parent for a child an agent creates in a check-in that works on no task", async () => {
+    const producer = (await hireAgent(ctx, companyId, { role: "general", name: "Producer" })) as { id: string; apiKey: { token: string } };
+    const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: producer.id } });
+    const checkIn = await startRun(ctx, companyId, producer.id, null);
+    const child = await (await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Draft Monday", parentTaskId: asked.id }, boundAgent(producer.apiKey.token, checkIn.id))).json();
+    expect((await detailOf(child.id)).origin).toEqual({ kind: "person", by: { kind: "user", id: ctx.operator.id }, via: [{ kind: "agent", id: producer.id }], run: checkIn.id });
+  });
+
   it("has no origin for a task an agent creates outside any task", async () => {
     const producer = (await hireAgent(ctx, companyId, { role: "general", name: "Producer" })) as { id: string; apiKey: { token: string } };
     const run = await startRun(ctx, companyId, producer.id, null);

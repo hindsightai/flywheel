@@ -8,7 +8,8 @@ const MAX_ORIGIN_STEPS = 5;
 
 /**
  * Who asked for the task. The walk follows `createdByRunId` to the task that run worked on, and repeats.
- * It stops at a person, a routine or a catalog entry. It answers null for an agent that worked on no task.
+ * A check-in run works on no task, so the walk then follows the parent. It stops at a person, a routine or a
+ * catalog entry. It answers null for an agent that worked on no task and gave no parent.
  */
 export async function originOf(tx: Executor, companyId: string, row: repo.TaskRow, fromSolution: { key: string; name: string } | null): Promise<TaskOrigin | null> {
   const via: Actor[] = [];
@@ -25,7 +26,7 @@ export async function originOf(tx: Executor, companyId: string, row: repo.TaskRo
     }
     if (current.createdByKind !== "agent" || !current.createdById || !current.createdByRunId) return null;
     via.unshift({ kind: "agent", id: current.createdById });
-    const taskId = await repo.findTaskOfRun(tx, companyId, current.createdByRunId);
+    const taskId: string | null = (await repo.findTaskOfRun(tx, companyId, current.createdByRunId)) ?? current.parentTaskId;
     current = taskId ? await repo.findTask(tx, companyId, taskId) : null;
   }
   return null;
