@@ -177,6 +177,15 @@ describe("closing a task finishes its work item and wakes the filer", () => {
     expect((await closedWakes()).map((w) => w.taskId)).toEqual([task.id]);
   });
 
+  it("does not wake the Writer for a card that already waits on the person's approval", async () => {
+    const task = await writerTask();
+    const card = await fileCard({}, "Letta");
+    expect((await ctx.request("PUT", `${base}/cases/${card.id}/tasks`, { taskId: task.id, role: "output" })).status).toBe(200);
+    await ctx.services.approvals.create(companyId, { title: `Publish: ${card.identifier}`, rationale: "", payload: {}, subject: { kind: "task_action", action: "Publish", taskIdentifier: card.identifier, taskTitle: card.title, taskId: null }, taskIds: [], effect: { kind: "publish_deliverable", caseId: card.id } }, { kind: "agent", id: writer.id });
+    await close(task.id, analystKey);
+    expect(await closedWakes()).toEqual([]);
+  });
+
   it("does not wake the Writer when no open card came from the task", async () => {
     const task = await writerTask();
     const other = await writerTask();
