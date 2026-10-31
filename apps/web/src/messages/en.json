@@ -1650,6 +1650,7 @@
       "profile": "Allowed by {profile}.",
       "trust_rule": "You allowed this one before.",
       "policy_approval": "{policy} asks you first.",
+      "rule_hold": "A rule of the team asks you first.",
       "tool_changed": "This tool changed since you allowed it, so it asks again.",
       "rate_limited": "Too many calls for now; the limit clears on its own.",
       "no_profile": "No rule allows this yet.",

@@ -130,3 +130,36 @@ export async function solutionOfTask(db: Executor, companyId: string, taskId: st
   const solution = row?.solutionKey ? findSolution(row.solutionKey) : null;
   return solution ? { key: solution.key, name: solution.identity.name } : null;
 }
+
+/**
+ * Which business function a tool call works for. Null when the call works for no one function.
+ *
+ * The task's work item names its function first, then the task's routine. Then the calling agent's team: a team
+ * that owns exactly one function. A team with two functions is a choice this cannot make, so it answers null.
+ */
+export async function functionIdOfCall(db: Executor, companyId: string, call: { agentId: string; taskId: string | null }): Promise<string | null> {
+  if (call.taskId) {
+    const [viaCase] = await db
+      .select({ functionId: cases.businessFunctionId })
+      .from(caseTaskLinks)
+      .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
+      .where(and(eq(caseTaskLinks.taskId, call.taskId), eq(cases.companyId, companyId)))
+      .limit(1);
+    if (viaCase?.functionId) return viaCase.functionId;
+    const [viaRoutine] = await db
+      .select({ functionId: routines.businessFunctionId })
+      .from(tasks)
+      .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+      .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+      .where(and(eq(tasks.id, call.taskId), eq(tasks.companyId, companyId)))
+      .limit(1);
+    if (viaRoutine?.functionId) return viaRoutine.functionId;
+  }
+  const viaTeam = await db
+    .select({ functionId: businessFunctions.id })
+    .from(agents)
+    .innerJoin(businessFunctions, and(eq(businessFunctions.teamId, agents.teamId), eq(businessFunctions.companyId, companyId)))
+    .where(and(eq(agents.id, call.agentId), eq(agents.companyId, companyId)))
+    .limit(2);
+  return viaTeam.length === 1 ? viaTeam[0]!.functionId : null;
+}

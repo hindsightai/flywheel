@@ -186,8 +186,18 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           {
             kind: "tool_action",
             title: input.name,
-            rationale: "",
-            payload: { toolActionRequestId: id, invocationId: input.invocationId, connectionId: input.connectionId, catalogEntryId: input.catalogEntryId, versionHash: input.versionHash, agentId: input.agentId },
+            // The person reads which rule held the call, in its own words.
+            rationale: input.rule ? `The rule says: ${input.rule.text}` : "",
+            payload: {
+              toolActionRequestId: id,
+              invocationId: input.invocationId,
+              connectionId: input.connectionId,
+              catalogEntryId: input.catalogEntryId,
+              versionHash: input.versionHash,
+              agentId: input.agentId,
+              // A guardrail 6 approval is the record that the team has done this act. `holdsToolCall` reads it.
+              ...(input.rule ? { ruleId: input.rule.ruleId, ruleAct: input.rule.act, businessFunctionId: input.rule.businessFunctionId } : {}),
+            },
             subject: { kind: "tool_call", toolName: input.name, connectionName: input.connectionName, argumentsPreview: preview, riskLevel: input.riskLevel },
             taskIds: input.taskId ? [input.taskId] : [],
           },
@@ -242,7 +252,10 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
 
       // "Don't ask me again" is a rule, not an exception: it is this agent, this connection and this tool name,
       // pinned to the shape the tool has now. Anything wider would widen what the agent may do without asking.
-      if (body.rememberForThisTool && v.agentId && v.connectionId && v.upstreamToolName) {
+      // A yes to a guardrail 6 hold always remembers. A yes to a guardrail 3 hold never does, even when ticked.
+      const heldBy = await ruleActOf(companyId, v);
+      const remember = heldBy === "delete_outside" ? false : heldBy === "new_kind_of_act" ? true : body.rememberForThisTool === true;
+      if (remember && v.agentId && v.connectionId && v.upstreamToolName) {
         const selector: ToolSelector = { agentId: v.agentId, connectionId: v.connectionId, toolName: v.upstreamToolName };
         const agent = await findAgent(db, companyId, v.agentId);
         const policy = await deps.toolPolicies.remember(companyId, {
@@ -311,6 +324,13 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       return due.length;
     },
   };
+
+  /** The act of the rule that held the call, recorded on the approval by `open` above. Null when no rule held it. */
+  async function ruleActOf(companyId: string, v: repo.ToolActionRequestView): Promise<string | null> {
+    const approval = v.row.approvalId ? await findApproval(db, companyId, v.row.approvalId) : null;
+    const act = approval?.payload.ruleAct;
+    return typeof act === "string" ? act : null;
+  }
 
   /** The tool's shape as it was when the operator was asked, recorded on the approval by `open` above. */
   async function pinnedVersionHash(companyId: string, v: repo.ToolActionRequestView): Promise<string> {

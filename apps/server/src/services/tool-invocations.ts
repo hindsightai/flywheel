@@ -7,8 +7,10 @@ import type { McpSession } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import { insertAuditEvent, listAuditEvents, type NewToolAuditEventRow, type ToolAuditEventRow } from "../repos/tool-audit-events";
 import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repos/tool-call-events";
+import { functionIdOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
+import { holdsToolCall, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
 import type { ToolProfilesService } from "./tool-profiles";
@@ -35,6 +37,8 @@ export interface OpenApprovalInput {
   upstreamToolName: string;
   riskLevel: ToolRiskLevel;
   arguments: Record<string, unknown>;
+  /** The rule that holds the call, when a rule holds it. The approval names it, and it decides whether a yes earns trust. */
+  rule?: ToolCallHold | undefined;
 }
 
 /**
@@ -348,9 +352,27 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       //    the agent nothing: between the read and the spend there is a place to stop.
       const { counters, targets } = await deps.toolPolicies.counters(input.companyId, target, now);
       const context = await deps.toolPolicies.decide(input.companyId, { agentId: input.agentId, catalogEntryId: found.row.id, counters, now });
-      const { decision, reason, policyIds, profileIds } = context.decision;
+      const policyDecision = context.decision;
+      // 2b. The team's rules. The order, first to last:
+      //   1. A policy that blocks or limits the call wins. A rule never opens a call a policy closed.
+      //   2. Guardrail 3 holds every call of a destructive tool, over every allow. A yes never earns trust.
+      //   3. An explicit allow policy or a trust rule is the person's yes. Guardrail 6 does not ask again.
+      //   4. Guardrail 6 holds the first write call of each tool for the team.
+      //   5. Else the policy decision stands.
+      // A policy that asks first still asks. The rule that also holds the call goes on the same approval.
+      const rule =
+        policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
+          ? await holdsToolCall(db, {
+              companyId: input.companyId,
+              businessFunctionId: riskLevel === "read" ? null : await functionIdOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }),
+              tool: { catalogEntryId: found.row.id, riskLevel },
+              personAllowed: policyDecision.reason === "policy_allow" || policyDecision.reason === "trust_rule",
+            })
+          : null;
+      const heldByRule = rule !== null && policyDecision.decision === "allow";
+      const { decision, reason, policyIds, profileIds } = heldByRule ? { ...policyDecision, decision: "require_approval" as const, reason: "rule_hold" as const, policyIds: [] } : policyDecision;
       await updateInvocation(db, input.companyId, invocation.id, { decision, reason, policyIds, profileIds });
-      await step(invocation.id, "decided", { decision, reason, policyIds, profileIds });
+      await step(invocation.id, "decided", { decision, reason, policyIds, profileIds, ...(rule ? { ruleId: rule.ruleId } : {}) });
       await audit({
         companyId: input.companyId,
         type: "policy_decision",
@@ -361,7 +383,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         toolName: input.name,
         invocationId: invocation.id,
         reasonCode: reason,
-        details: { decision, policyIds, profileIds },
+        details: { decision, policyIds, profileIds, ...(rule ? { ruleId: rule.ruleId } : {}) },
       });
 
       const finish = async (patch: Partial<NewToolInvocationRow>): Promise<void> => {
@@ -405,6 +427,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           upstreamToolName: found.row.toolName,
           riskLevel,
           arguments: input.arguments,
+          rule: rule ?? undefined,
         });
         if (!opened.ok) {
           // An instance with no key cannot sign an approval, and an unsigned approval is not one: the honest
@@ -415,7 +438,10 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           return { status: "failed", message: opened.message, result: null, invocationId: invocation.id, retryAt: null };
         }
         await audit({ companyId: input.companyId, type: "approval_requested", outcome: "pending", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: reason, details: { policyIds } });
-        return { status: "awaiting_approval", message: `${input.name} needs the operator's approval. It is with them now; you will be woken when they decide.`, result: null, invocationId: invocation.id, retryAt: null };
+        const message = rule
+          ? `${input.name} waits for a person. The rule says: ${rule.text} The person has the call now. You are woken when they decide.`
+          : `${input.name} needs the operator's approval. It is with them now; you will be woken when they decide.`;
+        return { status: "awaiting_approval", message, result: null, invocationId: invocation.id, retryAt: null };
       }
 
       // 3. Spend the window, now that the call is going to happen. One statement per counter (see `consumeCounter`),

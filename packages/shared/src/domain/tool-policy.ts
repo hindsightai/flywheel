@@ -13,6 +13,8 @@ export type ToolPolicyDecision = (typeof TOOL_POLICY_DECISIONS)[number];
 export const TOOL_DECISION_REASONS = [
   "profile", "policy_allow", "trust_rule", "policy_block", "policy_approval", "tool_changed",
   "rate_limited", "no_profile", "tool_quarantined", "tool_class_not_allowed",
+  // A rule of the team holds the call. Only the invocation path gives it, never `decideToolAccess`.
+  "rule_hold",
 ] as const;
 export type ToolDecisionReason = (typeof TOOL_DECISION_REASONS)[number];
 

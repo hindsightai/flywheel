@@ -83,8 +83,9 @@ export async function retireRule(db: Executor, companyId: string, id: string, at
 
 /**
  * The current, active rules that hold one act for one function: the function's own rules and the rules for every team.
+ * With no function, only the rules for every team.
  */
-export async function listHoldingRules(db: Executor, companyId: string, businessFunctionId: string, act: NonNullable<RuleRow["act"]>): Promise<RuleRow[]> {
+export async function listHoldingRules(db: Executor, companyId: string, businessFunctionId: string | null, act: NonNullable<RuleRow["act"]>): Promise<RuleRow[]> {
   return db
     .select()
     .from(rules)
@@ -94,7 +95,7 @@ export async function listHoldingRules(db: Executor, companyId: string, business
         isNull(rules.retiredAt),
         eq(rules.status, "active"),
         eq(rules.act, act),
-        or(isNull(rules.businessFunctionId), eq(rules.businessFunctionId, businessFunctionId)),
+        businessFunctionId === null ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), eq(rules.businessFunctionId, businessFunctionId)),
       ),
     )
     .orderBy(asc(rules.createdAt), asc(rules.id));

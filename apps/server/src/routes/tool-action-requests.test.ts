@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
-import { toolActionRequests, toolInvocations } from "@hindsight-os/db";
-import { isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
+import { agents, toolActionRequests, toolInvocations } from "@hindsight-os/db";
+import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
-import { aGrantedCatalog, aPolicy, onlyActionRequest, onlyInvocation, wakesFor } from "../test/fixtures";
+import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -190,5 +190,116 @@ describe("a stall sentence is a promise", () => {
     // What the run path does on every advance: release everything a run's own progress resolves.
     await ctx.services.governance.release(ctx.db, { companyId: company.id, taskId: task!.id, codes: RUN_RESOLVED_CODES, resolvedBy: "run_advanced" });
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task!.id}`)).json()).blockedReason).toMatchObject({ code: "tool_approval_pending" });
+  });
+});
+
+/**
+ * Task 1.5: a rule holds an outside act.
+ *
+ * Guardrail 6 holds the first write call of each tool for a team. Guardrail 3 holds every call of a destructive tool.
+ * The agent sits on a team, and the team owns one business function. The function has the six guardrails.
+ */
+describe("a rule holds an outside act", () => {
+  const NEW_KIND = STANDARD_GUARDRAILS.find((g) => g.act === "new_kind_of_act")!;
+  const DELETE_OUTSIDE = STANDARD_GUARDRAILS.find((g) => g.act === "delete_outside")!;
+
+  /** A catalog with a write tool, a read tool and a destructive tool. The profile lets the agent call all three. */
+  async function aTeamWithGuardrails() {
+    const built = await aGrantedCatalog(ctx, ["create_page", "search_pages", "delete_page"], { defaultAction: "allow", withRun: true });
+    const team = await createTeam(ctx, built.company.id);
+    const fn = await createBusinessFunction(ctx, built.company.id, { teamId: team.id, name: "Docs", slug: "docs", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
+    const guardrails = await ctx.db.transaction(async (tx) => {
+      const written = [];
+      for (const g of STANDARD_GUARDRAILS) {
+        written.push(await ctx.services.rules.createWithin(tx, built.company.id, { businessFunctionId: fn.id, text: g.text, reason: null, act: g.act, setting: g.setting ?? null, source: "guardrail", status: "active" }, { kind: "user", id: ctx.operator.id }));
+      }
+      return written;
+    });
+    const ruleOf = (act: string) => guardrails.find((r) => r.act === act)!;
+    return { ...built, teamId: team.id, functionId: fn.id, ruleOf };
+  }
+
+  const tool = (key: Record<string, string>, name: string, args: Record<string, unknown> = {}) =>
+    ctx.request("POST", `/api/v1/agents/me/tools/notion__${name}/call`, { arguments: args }, key);
+
+  const approveOnly = async (companyId: string, body: Record<string, unknown> = {}) => {
+    const request = await onlyActionRequest(ctx, companyId);
+    return ctx.request("POST", `/api/v1/companies/${companyId}/tool-action-requests/${request.id}/approve`, body);
+  };
+
+  it("the first write call of a tool waits, the approval names the rule, and the next call runs at once", async () => {
+    const { company, key } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("create_page", { id: "page-1" });
+    const first = await tool(key, "create_page", { title: "one" });
+    expect(await first.json()).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining(NEW_KIND.text) });
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    const request = await onlyActionRequest(ctx, company.id);
+    const approval = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals/${request.approvalId}`)).json()) as { rationale: string };
+    expect(approval.rationale).toBe(`The rule says: ${NEW_KIND.text}`);
+
+    expect((await approveOnly(company.id)).status).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    expect(ctx.fakeMcp.calls[0]).toMatchObject({ name: "create_page", args: { title: "one" } });
+    const rules = await trustRules(company.id);
+    expect(rules.items).toHaveLength(1);
+    expect(rules.items[0]).toMatchObject({ policyType: "trust_rule", selector: { toolName: "create_page" } });
+
+    ctx.fakeMcp.answer("create_page", { id: "page-2" });
+    expect(await (await tool(key, "create_page", { title: "two" })).json()).toMatchObject({ status: "ok" });
+    expect(ctx.fakeMcp.calls).toHaveLength(2);
+  });
+
+  it("after one approval, another agent of the same team calls the tool with no approval", async () => {
+    const { company, key, otherAgent, project, teamId } = await aTeamWithGuardrails();
+    await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, otherAgent.id));
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    await tool(key, "create_page");
+    expect((await approveOnly(company.id)).status).toBe(200);
+
+    const trust = await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${otherAgent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
+    expect(trust.status).toBe(200);
+    await aProfile(ctx, company.id, { key: "writer", name: "Writer", defaultAction: "allow" }, { bindTo: otherAgent.id });
+    const task = (await createTask(ctx, company.id, { title: "Write the page", projectId: project!.id, assignee: { kind: "agent", id: otherAgent.id } })) as { id: string };
+    const run = await startRun(ctx, company.id, otherAgent.id, task.id);
+    expect(await (await tool(boundAgent(otherAgent.apiKey.token, run.id), "create_page")).json()).toMatchObject({ status: "ok" });
+  });
+
+  it("a read tool never waits", async () => {
+    const { key } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("search_pages", { items: [] });
+    expect(await (await tool(key, "search_pages")).json()).toMatchObject({ status: "ok" });
+    expect(await (await tool(key, "search_pages")).json()).toMatchObject({ status: "ok" });
+  });
+
+  it("a destructive tool waits on every call while guardrail 3 is active, and an approval earns no trust", async () => {
+    const { company, key } = await aTeamWithGuardrails();
+    ctx.fakeMcp.answer("delete_page", { ok: true });
+    expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining(DELETE_OUTSIDE.text) });
+    const request = await onlyActionRequest(ctx, company.id);
+    const approval = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals/${request.approvalId}`)).json()) as { rationale: string };
+    expect(approval.rationale).toBe(`The rule says: ${DELETE_OUTSIDE.text}`);
+    // Even a person who ticks "Allow without asking next time" earns no trust for this tool.
+    expect((await approveOnly(company.id, { rememberForThisTool: true })).status).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    expect((await trustRules(company.id)).items).toHaveLength(0);
+    expect(await (await tool(key, "delete_page", { id: "b" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+  });
+
+  it("with guardrail 6 dropped, the first write call runs at once", async () => {
+    const { company, key, ruleOf } = await aTeamWithGuardrails();
+    await ctx.services.rules.drop(company.id, ruleOf("new_kind_of_act").id, { kind: "user", id: ctx.operator.id });
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(key, "create_page")).json()).toMatchObject({ status: "ok" });
+  });
+
+  it("an explicit block still blocks, and an explicit allow on the tool skips guardrail 6", async () => {
+    const { company, key } = await aTeamWithGuardrails();
+    await aPolicy(ctx, company.id, { name: "Never search", policyType: "block", selector: { toolName: "search_pages" } });
+    expect(await (await tool(key, "search_pages")).json()).toMatchObject({ status: "denied" });
+    await aPolicy(ctx, company.id, { name: "Pages are fine", policyType: "allow", selector: { toolName: "create_page" } });
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(key, "create_page")).json()).toMatchObject({ status: "ok" });
   });
 });

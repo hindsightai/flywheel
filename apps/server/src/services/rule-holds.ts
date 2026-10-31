@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type Approval, type ApprovalEffect, type HoldDecision, type Rule, type RuleSetting } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, type Approval, type ApprovalEffect, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -57,6 +57,58 @@ export function offerFor(rule: repo.RuleRecord, now: Date = new Date()): RuleSet
   if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER_20) return null;
   if (rule.lastOfferedAt !== null && now.getTime() - Date.parse(rule.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return null;
   return { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 };
+}
+
+/** The rule that holds one tool call, as the approval and the agent read it. */
+export interface ToolCallHold {
+  ruleId: string;
+  act: "delete_outside" | "new_kind_of_act";
+  text: string;
+  businessFunctionId: string | null;
+}
+
+/**
+ * Which rule holds this tool call, or null when no rule holds it.
+ *
+ * A read tool is never held. Guardrail 3 (`delete_outside`) holds every call of a destructive tool. It never earns
+ * trust, so an earlier approval does not let the next call through.
+ *
+ * Guardrail 6 (`new_kind_of_act`) holds the first write call of each tool for a team. A destructive tool is a write
+ * too. The team has done the act once when a person approved a guardrail 6 hold of this tool for this team. The
+ * approval is the record, so the first call has no other place to live. A person who wrote an explicit allow or
+ * earned trust for the tool has already said yes, so guardrail 6 does not ask again.
+ *
+ * With no business function, only the rules for every team apply.
+ */
+export async function holdsToolCall(
+  db: Executor,
+  input: { companyId: string; businessFunctionId: string | null; tool: { catalogEntryId: string; riskLevel: ToolRiskLevel }; personAllowed: boolean },
+): Promise<ToolCallHold | null> {
+  const { companyId, businessFunctionId, tool } = input;
+  if (tool.riskLevel === "read") return null;
+  const holdOf = (row: repo.RuleRow, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId });
+  if (tool.riskLevel === "destructive") {
+    const [deleting] = await repo.listHoldingRules(db, companyId, businessFunctionId, "delete_outside");
+    if (deleting) return holdOf(deleting, "delete_outside");
+  }
+  if (input.personAllowed) return null;
+  const [newKind] = await repo.listHoldingRules(db, companyId, businessFunctionId, "new_kind_of_act");
+  if (!newKind) return null;
+  const [done] = await db
+    .select({ id: approvals.id })
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.companyId, companyId),
+        eq(approvals.kind, "tool_action"),
+        eq(approvals.status, "approved"),
+        sql`${approvals.payload}->>'ruleAct' = 'new_kind_of_act'`,
+        sql`${approvals.payload}->>'catalogEntryId' = ${tool.catalogEntryId}`,
+        businessFunctionId === null ? sql`${approvals.payload}->>'businessFunctionId' is null` : sql`${approvals.payload}->>'businessFunctionId' = ${businessFunctionId}`,
+      ),
+    )
+    .limit(1);
+  return done ? null : holdOf(newKind, "new_kind_of_act");
 }
 
 /** The row as the API shape, with the offer worked out. Every rule the server answers goes through here. */
