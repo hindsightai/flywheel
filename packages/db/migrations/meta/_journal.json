@@ -92,6 +92,13 @@
       "when": 1793412065870,
       "tag": "0012_system_actor_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793419045880,
+      "tag": "0013_repair_stuck_triggers",
+      "breakpoints": true
     }
   ]
 }
