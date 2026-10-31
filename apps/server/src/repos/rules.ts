@@ -128,3 +128,22 @@ export async function markOffered(db: Executor, id: string, at: Date): Promise<R
   const [row] = await db.update(rules).set({ lastOfferedAt: at, updatedAt: at }).where(and(eq(rules.id, id), isNull(rules.retiredAt))).returning();
   return row ?? null;
 }
+
+/**
+ * The current, active rules that bind an agent: the rules of each function in the list and the rules for every team.
+ * With an empty list, only the rules for every team. The run prompt shows these.
+ */
+export async function listActiveRules(db: Executor, companyId: string, businessFunctionIds: readonly string[]): Promise<RuleRow[]> {
+  return db
+    .select()
+    .from(rules)
+    .where(
+      and(
+        eq(rules.companyId, companyId),
+        isNull(rules.retiredAt),
+        eq(rules.status, "active"),
+        businessFunctionIds.length === 0 ? isNull(rules.businessFunctionId) : or(isNull(rules.businessFunctionId), inArray(rules.businessFunctionId, [...businessFunctionIds])),
+      ),
+    )
+    .orderBy(asc(rules.createdAt), asc(rules.id));
+}

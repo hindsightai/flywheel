@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, caseTaskLinks, cases, tasks } from "@hindsight-os/db";
 import { CaseAnswer, isNeedsYou } from "@hindsight-os/shared";
-import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -401,5 +401,65 @@ describe("the company's own provider credentials", () => {
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call.env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(call.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+  });
+});
+
+describe("rules in the run prompt", () => {
+  const person = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const rulesOf = (prompt: string) => {
+    const at = prompt.indexOf("## Rules\n");
+    if (at < 0) return null;
+    return prompt.slice(at).split("\n\n")[0]!.split("\n").slice(2);
+  };
+
+  /** The agent sits on a team that owns one function. A second team owns a second function. */
+  async function theTeam() {
+    const team = await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards", agentIds: [agentId] });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Battlecards", slug: "battlecards" });
+    const otherTeam = await createTeam(ctx, companyId, { name: "Channel", slug: "channel" });
+    const other = await createBusinessFunction(ctx, companyId, { teamId: otherTeam.id, name: "Channel", slug: "channel" });
+    const rules = ctx.services.rules;
+    await rules.create(companyId, { businessFunctionId: fn.id, text: "Hold every battlecard for my approval." }, person());
+    await rules.create(companyId, { businessFunctionId: fn.id, text: "Never name a customer." }, person());
+    await rules.create(companyId, { businessFunctionId: null, text: "Write in plain English." }, person());
+    await rules.create(companyId, { businessFunctionId: other.id, text: "Post one video a day." }, person());
+    await rules.propose(companyId, { businessFunctionId: fn.id, text: "Cite every source.", reason: "Two cards had no source." }, person());
+    const dropped = await rules.create(companyId, { businessFunctionId: fn.id, text: "Ask before every search." }, person());
+    await rules.drop(companyId, dropped.id, person());
+    const changed = await rules.create(companyId, { businessFunctionId: fn.id, text: "Send one card a week." }, person());
+    await rules.change(companyId, changed.id, { text: "Send two cards a week." }, person());
+    const elsewhere = await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" });
+    const theirTeam = await createTeam(ctx, elsewhere.id, { name: "Theirs", slug: "theirs" });
+    const theirs = await createBusinessFunction(ctx, elsewhere.id, { teamId: theirTeam.id, name: "Theirs", slug: "theirs" });
+    await rules.create(elsewhere.id, { businessFunctionId: theirs.id, text: "Their own rule." }, person());
+    await rules.create(elsewhere.id, { businessFunctionId: null, text: "Their rule for every team." }, person());
+  }
+  const expected = ["- Hold every battlecard for my approval.", "- Never name a customer.", "- Write in plain English.", "- Send two cards a week."];
+
+  it("a task run lists the active rules of the agent's function and the rules for every team, and nothing else", async () => {
+    await theTeam();
+    await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
+    await run();
+    const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
+    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over the mission and over anything below.\n");
+    expect(rulesOf(prompt)!.sort()).toEqual([...expected].sort());
+    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Task\n"));
+    for (const absent of ["Post one video a day.", "Cite every source.", "Ask before every search.", "Send one card a week.", "Their own rule.", "Their rule for every team."]) expect(prompt).not.toContain(absent);
+  });
+
+  it("a check-in with no task still lists the agent's rules", async () => {
+    await theTeam();
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, {});
+    expect(res.status).toBeLessThan(300);
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.env.HOS_TASK_ID ?? "").toBe("");
+    expect(rulesOf(call.prompt)!.sort()).toEqual([...expected].sort());
+  });
+
+  it("an agent with no rule that applies gets no Rules section", async () => {
+    await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)!.prompt).not.toContain("## Rules");
   });
 });

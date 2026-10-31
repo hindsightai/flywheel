@@ -10,8 +10,9 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask } from "../repos/function-of-task";
+import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
+import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
@@ -316,6 +317,10 @@ export function createExecutor(deps: ExecutorDeps) {
           return [];
         })
       : [];
+    // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
+    // A check-in has no task, so its scope comes from the agent's team.
+    const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
+    const rules = (await listActiveRules(db, run.companyId, scope.functionIds)).map((rule) => rule.text);
     const built = buildRunPrompt({
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
@@ -339,6 +344,7 @@ export function createExecutor(deps: ExecutorDeps) {
       documents,
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, caseId: fn.caseId, caseIdentifier: fn.caseIdentifier, deliverables: fn.deliverables, counts: fn.counts } : null,
       skills,
+      rules,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
