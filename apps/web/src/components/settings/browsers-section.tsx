@@ -100,7 +100,7 @@ export function BrowsersSection({ company }: { company: Company }) {
                 id="settings-browsers-egress"
                 type="password"
                 autoComplete="off"
-                placeholder="http://user:pass@host:port"
+                placeholder={t("egressNotSet")}
                 value={proxyDraft}
                 onChange={(e) => setProxyDraft(e.target.value)}
                 className="max-w-[420px]"

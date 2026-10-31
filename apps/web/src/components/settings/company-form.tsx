@@ -10,19 +10,17 @@ import { usePatchCompany } from "@/lib/api/companies";
 import { Disclosure } from "@/components/disclosure";
 import { Field, fieldControlProps } from "@/components/field";
 
-/** The page keys this on name, description, and mission, so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only; the mission is optional and the server keeps memory in sync with it. */
+/** The page keys this on name and description, so a save resets the drafts. Slug and task key are immutable (spec §5) and shown read-only. */
 export function CompanyForm({ company }: { company: Company }) {
   const t = useTranslations("settings.company");
   const patch = usePatchCompany(company.id);
   const [name, setName] = useState(company.name);
   const [description, setDescription] = useState(company.description);
-  const [mission, setMission] = useState(company.mission);
   const errors = fieldErrors(patch.error);
 
   const changes: CompanyPatch = {};
   if (name.trim() !== company.name) changes.name = name.trim();
   if (description !== company.description) changes.description = description;
-  if (mission !== company.mission) changes.mission = mission;
   const dirty = Object.keys(changes).length > 0 && name.trim().length > 0;
 
   const submit = (event: FormEvent) => {
@@ -43,9 +41,6 @@ export function CompanyForm({ company }: { company: Company }) {
           </Field>
           <Field id="settings-description" label={t("description")} error={errors.description}>
             <Textarea id="settings-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={2000} {...fieldControlProps("settings-description", { error: errors.description })} />
-          </Field>
-          <Field id="settings-mission" label={t("mission")} hint={t("missionHint")} error={errors.mission}>
-            <Textarea id="settings-mission" value={mission} onChange={(e) => setMission(e.target.value)} rows={5} {...fieldControlProps("settings-mission", { error: errors.mission, hint: t("missionHint") })} />
           </Field>
           <Disclosure label={t("advanced")}>
             <div className="grid gap-4 sm:grid-cols-2">

@@ -11,7 +11,7 @@ import { SettingsPage } from "./settings-page";
 const companyPath = api(`/companies/${ids.company}`);
 
 describe("SettingsPage", () => {
-  it("saves name, description, and mission as one patch", async () => {
+  it("saves name and description as one patch", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([{ method: "PATCH", path: companyPath, body: (body: unknown) => company(body as Partial<ReturnType<typeof company>>) }]);
     renderWithProviders(<SettingsPage />, { company: company() });
@@ -25,13 +25,6 @@ describe("SettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "Advanced" }));
     expect(screen.getByLabelText("Slug")).toHaveAttribute("readonly");
     expect(screen.getByLabelText("Task key")).toHaveAttribute("readonly");
-  });
-
-  it("offers the mission as an optional field with a plain hint", () => {
-    mockFetch([]);
-    renderWithProviders(<SettingsPage />, { company: company() });
-    expect(screen.getByLabelText("Mission")).toHaveValue("One great video a week.");
-    expect(screen.getByLabelText("Mission")).toHaveAccessibleDescription("Optional. What the organization is working toward.");
   });
 
   it("shows no memory internals: no bank, stats, disposition, or connection status", () => {

@@ -45,6 +45,9 @@ describe("BrowsersPage", () => {
     const field = screen.getByLabelText("Egress proxy");
     expect(field).toHaveAttribute("type", "password");
     expect(field).toHaveValue("");
+    // P30: an example in the box looks like a value. The box says "Not set" and the help line holds the example.
+    expect(field).toHaveAttribute("placeholder", "Not set");
+    expect(field).toHaveAccessibleDescription(expect.stringContaining("For example, http://user:pass@host:port."));
     expect(screen.getByTestId("settings-browsers-egress-state")).toHaveTextContent("Not set");
     expect(screen.queryByRole("button", { name: "Clear proxy" })).toBeNull();
     expect(screen.getByRole("button", { name: "Save proxy" })).toBeDisabled();
