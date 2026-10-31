@@ -233,8 +233,8 @@ const definition: SolutionInput = {
       {
         key: "who-approves-what",
         title: "Who approves an invoice, and up to what amount?",
-        detail: "The limits and the days this company pays on. Nothing may be approved until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say who approves an invoice, up to what amount, and which days this company pays on.", confirmLabel: "Save the answer" },
+        detail: "The limits and the days the organization pays on. Nothing may be approved until this answer is here, so it blocks everything.",
+        ask: { verb: "do", instruction: "Say who approves an invoice, up to what amount, and which days the organization pays on.", confirmLabel: "Save the answer" },
         blocks: true,
       },
       {

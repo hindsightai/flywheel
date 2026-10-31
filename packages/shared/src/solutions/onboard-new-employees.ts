@@ -84,7 +84,7 @@ const definition: SolutionInput = {
    * in words.
    */
   stopsAt: [
-    { key: "any-change", act: "Any change it makes in a company system", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+    { key: "any-change", act: "Any change it makes in a system the organization runs", startsAt: "every_one", canLoosenTo: ["a_sample"] },
     { key: "first-message", act: "The first message to the new person", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
     { key: "create-an-account", act: "Create an account or grant access", startsAt: "every_one", canLoosenTo: ["a_sample"] },
   ],

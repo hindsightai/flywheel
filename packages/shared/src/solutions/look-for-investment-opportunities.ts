@@ -32,7 +32,7 @@ const definition: SolutionInput = {
   key: "look-for-investment-opportunities",
   identity: {
     name: "Look for investment opportunities",
-    oneLine: "Finds companies worth looking at, screens each one against the written rules, and writes the memo.",
+    oneLine: "Finds businesses worth looking at, screens each one against the written rules, and writes the memo.",
     forWho: "Somebody who hears about the good ones late, because nobody is reading all week.",
     category: "research",
     icon: "bar-chart",
@@ -48,7 +48,7 @@ const definition: SolutionInput = {
     key: "opportunity",
     label: "Opportunity",
     fields: [
-      { name: "company", kind: "text", required: true },
+      { name: "organization", kind: "text", required: true },
       { name: "sector", kind: "text", required: true },
       { name: "stage", kind: "text", required: false },
       { name: "source", kind: "text", required: true },
@@ -71,7 +71,7 @@ const definition: SolutionInput = {
       completedBy: "send the memo",
       filedBy: "analyst",
       fields: [
-        { name: "company", kind: "text", required: true },
+        { name: "organization", kind: "text", required: true },
         { name: "what-they-do", kind: "text", required: true },
         { name: "against-the-rules", kind: "text", required: true },
         { name: "what-would-have-to-be-true", kind: "text", required: true },
@@ -115,7 +115,7 @@ const definition: SolutionInput = {
    */
   stopsAt: [
     { key: "send-the-memo", act: "Send the memo", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to a company", startsAt: "every_one", canLoosenTo: ["a_sample"] },
+    { key: "first-message", act: "The first message to a business", startsAt: "every_one", canLoosenTo: ["a_sample"] },
     { key: "commit-money", act: "Commit money", startsAt: "every_one", canLoosenTo: [] },
   ],
   roles: [
@@ -216,7 +216,7 @@ const definition: SolutionInput = {
       cron: "0 6 * * 1-5",
       timezone: "America/Chicago",
       ownerRole: "scout",
-      instruction: "Read the sources for companies in our sectors. File one opportunity per company, with the sector, the stage and where you heard about it. Say which sources produced nothing.",
+      instruction: "Read the sources for businesses in our sectors. File one opportunity per business, with the sector, the stage and where you heard about it. Say which sources produced nothing.",
     },
     {
       key: "screening-run",
@@ -284,7 +284,7 @@ const definition: SolutionInput = {
         key: "read-the-sources",
         title: "List the sources worth reading every day",
         ownerRole: "scout",
-        instruction: "List the public sources that announce companies in our sectors, and say what each one publishes and how often. The scouting run reads this list, so write it before the first run.",
+        instruction: "List the public sources that announce businesses in our sectors, and say what each one publishes and how often. The scouting run reads this list, so write it before the first run.",
       },
     ],
   },

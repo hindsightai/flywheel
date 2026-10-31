@@ -40,7 +40,7 @@ const definition: SolutionInput = {
     key: "lead",
     label: "Lead",
     fields: [
-      { name: "company", kind: "text", required: true },
+      { name: "organization", kind: "text", required: true },
       { name: "contact", kind: "text", required: true },
       { name: "email", kind: "text", required: false },
       { name: "why-them", kind: "text", required: true },
@@ -89,7 +89,7 @@ const definition: SolutionInput = {
    */
   stopsAt: [
     { key: "any-change", act: "Any change it makes outside this product", startsAt: "every_one", canLoosenTo: ["a_sample"] },
-    { key: "first-message", act: "The first message to a person outside the company", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
+    { key: "first-message", act: "The first message to a person outside the organization", startsAt: "every_one", canLoosenTo: ["a_sample", "never"] },
   ],
   roles: [
     {
@@ -157,7 +157,7 @@ const definition: SolutionInput = {
       cron: "0 6 * * 1-5",
       timezone: "America/Chicago",
       ownerRole: "researcher",
-      instruction: "Find companies that match who we sell to and file one lead each, with the contact and the reason it matches. Say how many you filed and how many you had already filed.",
+      instruction: "Find organizations that match who we sell to and file one lead each, with the contact and the reason it matches. Say how many you filed and how many you had already filed.",
     },
     {
       key: "first-message-run",
@@ -165,7 +165,7 @@ const definition: SolutionInput = {
       cron: "30 9 * * 1-5",
       timezone: "America/Chicago",
       ownerRole: "representative",
-      instruction: "Write to every lead nobody has written to yet. Send each message for approval. Name the reason you used for each company.",
+      instruction: "Write to every lead nobody has written to yet. Send each message for approval. Name the reason you used for each organization.",
     },
     {
       key: "reply-and-chase",
@@ -191,7 +191,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "representative",
-      instruction: "Read the three numbers and write the week into the outreach record: how many we wrote to, how many replied, how many booked. Name the kinds of company that replied and the kinds that did not.",
+      instruction: "Read the three numbers and write the week into the outreach record: how many we wrote to, how many replied, how many booked. Name the kinds of organization that replied and the kinds that did not.",
     },
   ],
   documents: [
@@ -220,22 +220,22 @@ const definition: SolutionInput = {
       {
         key: "who-we-sell-to",
         title: "Who should this team write to?",
-        detail: "The kind of company, the person inside it, and what we sell them. Every lead the Researcher files comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say who we sell to: the kind of company, the person inside it, and what we sell them.", confirmLabel: "Save the answer" },
+        detail: "The kind of organization, the person inside it, and what we sell them. Every lead the Researcher files comes from this answer, so nothing starts until it is here.",
+        ask: { verb: "do", instruction: "Say who we sell to: the kind of organization, the person inside it, and what we sell them.", confirmLabel: "Save the answer" },
         blocks: true,
       },
     ],
     connections: [
       { key: "email", label: "Gmail", purpose: "Send the first message and the chases.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", options: [{ provider: "calendly", label: "Calendly", signInUrl: "https://calendly.com/app" }] },
-      { key: "crm", label: "Your CRM", purpose: "Record the lead where the rest of the company reads it. Pick one.", required: false, options: [{ provider: "crm", label: "Your CRM", signInUrl: "" }] },
+      { key: "crm", label: "Your CRM", purpose: "Record the lead where the rest of the organization reads it. Pick one.", required: false, options: [{ provider: "crm", label: "Your CRM", signInUrl: "" }] },
     ],
     begins: [
       {
         key: "read-the-calendar",
         title: "Read the meetings already on the calendar",
         ownerRole: "representative",
-        instruction: "List the meetings already booked and which company each is with. Say which of them this function should leave alone, so nobody writes to a company that is already talking to us.",
+        instruction: "List the meetings already booked and which organization each is with. Say which of them this function should leave alone, so nobody writes to an organization that is already talking to us.",
       },
     ],
   },

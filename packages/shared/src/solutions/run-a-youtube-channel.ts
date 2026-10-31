@@ -387,10 +387,10 @@ const definition: SolutionInput = {
     begins: [
       {
         key: "read-what-is-connected",
-        title: "Read what this company already has connected",
+        title: "Read what the organization already has connected",
         ownerRole: "producer",
         instruction:
-          "Read the connectors this company already has. Write what the channel can use from them, so the tool questions offer what the company already pays for before they offer anything new. Do not connect anything and do not ask the person for anything.",
+          "Read the connectors the organization already has. Write what the channel can use from them, so the tool questions offer what the organization already pays for before they offer anything new. Do not connect anything and do not ask the person for anything.",
       },
       {
         key: "read-what-wins-on-youtube",

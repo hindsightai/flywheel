@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findBannedWords } from "./check-words.mjs";
+import { findBannedInSource, findBannedWords } from "./check-words.mjs";
 
 test("flags company in a string a person reads", () => {
   const hits = findBannedWords({ shell: { createCompany: "Create company" } });
@@ -34,4 +34,22 @@ test("ignores a placeholder inside a plural branch", () => {
 test("flags case and catalogue as whole words, and passes lowercase", () => {
   const hits = findBannedWords({ a: "All cases", b: "File a case", c: "Browse the catalogue", d: "Lowercase, dashes", e: "Showcase" });
   assert.deepEqual(hits.map((h) => h.word), ["case", "case", "catalogue"]);
+});
+
+test("flags a banned word in a catalog string a person reads, with its line", () => {
+  const source = [
+    "export const X = {",
+    '  key: "company-facts",',
+    '  title: "What this company says",',
+    "  detail: 'Ask the person',",
+    "  instruction: `Write what the company never says`,",
+    '  purpose: "Hold the cards.",',
+    "};",
+  ].join("\n");
+  const hits = findBannedInSource(source);
+  assert.deepEqual(hits.map((h) => [h.line, h.field, h.word]), [[3, "title", "company"], [5, "instruction", "company"]]);
+});
+
+test("reads only the fields a person reads in a catalog entry", () => {
+  assert.deepEqual(findBannedInSource('key: "company", label: "A company"'), []);
 });

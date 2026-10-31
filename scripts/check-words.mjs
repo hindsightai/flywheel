@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One word for one thing. The organization is an organization, in every string a person reads.
 // Also the words the product removed: nothing new may bring them back.
-import { readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const BANNED = [
@@ -60,15 +60,40 @@ export function findBannedWords(messages, path = "") {
   return hits;
 }
 
+/** The fields of a catalog entry whose text a person reads. */
+const CATALOG_FIELDS = ["name", "title", "detail", "instruction", "act", "purpose", "oneLine"];
+const CATALOG_STRING = new RegExp(`\\b(${CATALOG_FIELDS.join("|")})\\s*:\\s*("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\.)*\`)`, "g");
+
+/** Finds a banned word in the string literals of a catalog entry's readable fields. Each hit names its line. */
+export function findBannedInSource(source) {
+  const hits = [];
+  for (const match of source.matchAll(CATALOG_STRING)) {
+    const [, field, literal] = match;
+    const text = literal.slice(1, -1);
+    const line = source.slice(0, match.index).split("\n").length;
+    for (const { word, re } of BANNED) {
+      if (re.test(text)) hits.push({ line, field, word, text });
+    }
+  }
+  return hits;
+}
+
+const CATALOG_DIR = "packages/shared/src/solutions";
+
 const entry = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : "";
 if (import.meta.url === entry) {
   const file = "apps/web/src/messages/en.json";
-  const hits = findBannedWords(JSON.parse(readFileSync(file, "utf8")));
-  if (hits.length === 0) {
-    console.log(`words lint: ok (${file})`);
+  const lines = findBannedWords(JSON.parse(readFileSync(file, "utf8"))).map((h) => `${file} ${h.path} [${h.word}] ${JSON.stringify(h.text)}`);
+  const entries = readdirSync(CATALOG_DIR).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
+  for (const name of entries) {
+    const path = `${CATALOG_DIR}/${name}`;
+    for (const h of findBannedInSource(readFileSync(path, "utf8"))) lines.push(`${path}:${h.line} ${h.field} [${h.word}] ${JSON.stringify(h.text)}`);
+  }
+  if (lines.length === 0) {
+    console.log(`words lint: ok (${file}, ${entries.length} files in ${CATALOG_DIR})`);
     process.exit(0);
   }
-  for (const h of hits) console.error(`${file} ${h.path} [${h.word}] ${JSON.stringify(h.text)}`);
-  console.error(`\nwords lint: ${hits.length} string(s). One word for one thing: organization, work item, agent. See CLAUDE.md.`);
+  for (const line of lines) console.error(line);
+  console.error(`\nwords lint: ${lines.length} string(s). One word for one thing: organization, work item, agent. See CLAUDE.md.`);
   process.exit(1);
 }

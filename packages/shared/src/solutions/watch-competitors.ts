@@ -239,8 +239,8 @@ const definition: SolutionInput = {
       {
         key: "what-we-may-say",
         title: "What may a seller say about a competitor?",
-        detail: "A card is read out loud to a customer. Only a person can say what this company is willing to claim about somebody else.",
-        ask: { verb: "do", instruction: "Say what a seller may claim about a competitor, and what this company never says.", confirmLabel: "Save the answer" },
+        detail: "A card is read out loud to a customer. Only a person can say what the organization is willing to claim about somebody else.",
+        ask: { verb: "do", instruction: "Say what a seller may claim about a competitor, and what we never say.", confirmLabel: "Save the answer" },
       },
     ],
     connections: [
