@@ -12,6 +12,9 @@ const BANNED = [
   { word: "workstream", re: /\bworkstreams?\b/i },
   { word: "org proposal", re: /\borg proposals?\b/i },
   { word: "assumption", re: /\bassumptions?\b/i },
+  // A work item has one name. "Lowercase" and "showcase" pass: the match is on whole words.
+  { word: "case", re: /\bcases?\b/i },
+  { word: "catalogue", re: /\bcatalogues?\b/i },
 ];
 
 /** Drops the ICU syntax and keeps the words a person reads.

@@ -16,7 +16,7 @@ const routes = (items = [caseRow()], extra: MockRoute[] = []): MockRoute[] => [
 ];
 
 describe("CasesPage", () => {
-  it("shows each case with its identifier, stage and who has it", async () => {
+  it("shows each work item with its identifier, stage and who has it", async () => {
     mockFetch(routes());
     renderWithProviders(<CasesPage />, { company: company() });
     const row = await screen.findByTestId(`case-${caseId}`);
@@ -43,13 +43,13 @@ describe("CasesPage", () => {
   it("says there are none rather than showing an empty list", async () => {
     mockFetch(routes([]));
     renderWithProviders(<CasesPage />, { company: company() });
-    expect(await screen.findByText("No cases yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No work items yet.")).toBeInTheDocument();
   });
 
   it("files one with no pipeline", async () => {
     const calls = mockFetch(routes([]));
     renderWithProviders(<CasesPage />, { company: company() });
-    await userEvent.click(await screen.findByRole("button", { name: "File a case" }));
+    await userEvent.click(await screen.findByRole("button", { name: "File a work item" }));
     await userEvent.type(screen.getByLabelText("What it is"), "The printer is on fire");
     await userEvent.click(screen.getByRole("button", { name: "File it" }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));

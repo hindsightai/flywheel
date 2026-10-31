@@ -4,6 +4,7 @@ import { agent, api, cmo, company, ids, liveRunItem, me, overview, overviewSerie
 import { team, teamIds } from "@/components/teams/test-fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import messages from "@/messages/en.json";
 import { OverviewPage } from "./overview-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -17,6 +18,15 @@ const routes = (data = overview()): MockRoute[] => [
 ];
 
 describe("OverviewPage", () => {
+  /** P11: the rail, the header and the tab name this page with one word. */
+  it("is called Home in the header, the tab title and the rail", async () => {
+    mockFetch(routes());
+    renderWithProviders(<OverviewPage />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
+    expect(messages.nav.overview).toBe("Home");
+    expect(messages.nav.home).toBe("Home");
+  });
+
   it("shows tile skeletons while loading", () => {
     pendingFetch();
     renderWithProviders(<OverviewPage />, { company: company() });

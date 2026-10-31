@@ -30,3 +30,8 @@ test("ignores a placeholder inside a plural branch", () => {
   const hits = findBannedWords({ a: "{n, plural, one {{company} has 1 agent} other {{company} has # agents}}" });
   assert.deepEqual(hits, []);
 });
+
+test("flags case and catalogue as whole words, and passes lowercase", () => {
+  const hits = findBannedWords({ a: "All cases", b: "File a case", c: "Browse the catalogue", d: "Lowercase, dashes", e: "Showcase" });
+  assert.deepEqual(hits.map((h) => h.word), ["case", "case", "catalogue"]);
+});

@@ -38,7 +38,7 @@ describe("PipelinesPage", () => {
     const calls = mockFetch(listRoutes());
     renderWithProviders(<PipelinesPage />, { company: company() });
     const row = await screen.findByTestId(`pipeline-${pipelineId}`);
-    await userEvent.click(within(row).getByLabelText("Not taking cases"));
+    await userEvent.click(within(row).getByLabelText("Not taking work items"));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
     expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ enabled: false });
   });
