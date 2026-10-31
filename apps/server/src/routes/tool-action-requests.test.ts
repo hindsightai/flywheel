@@ -204,18 +204,25 @@ describe("a rule holds an outside act", () => {
   const DELETE_OUTSIDE = STANDARD_GUARDRAILS.find((g) => g.act === "delete_outside")!;
 
   /** A catalog with a write tool, a read tool and a destructive tool. The profile lets the agent call all three. */
-  async function aTeamWithGuardrails() {
-    const built = await aGrantedCatalog(ctx, ["create_page", "search_pages", "delete_page"], { defaultAction: "allow", withRun: true });
-    const team = await createTeam(ctx, built.company.id);
-    const fn = await createBusinessFunction(ctx, built.company.id, { teamId: team.id, name: "Docs", slug: "docs", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
-    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
-    const guardrails = await ctx.db.transaction(async (tx) => {
+  const aFunction = (companyId: string, teamId: string, slug = "docs") =>
+    createBusinessFunction(ctx, companyId, { teamId, name: slug, slug, traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [] });
+
+  /** The six guardrails, written for one function as an install writes them. */
+  const writeGuardrails = (companyId: string, functionId: string) =>
+    ctx.db.transaction(async (tx) => {
       const written = [];
       for (const g of STANDARD_GUARDRAILS) {
-        written.push(await ctx.services.rules.createWithin(tx, built.company.id, { businessFunctionId: fn.id, text: g.text, reason: null, act: g.act, setting: g.setting ?? null, source: "guardrail", status: "active" }, { kind: "user", id: ctx.operator.id }));
+        written.push(await ctx.services.rules.createWithin(tx, companyId, { businessFunctionId: functionId, text: g.text, reason: null, act: g.act, setting: g.setting ?? null, source: "guardrail", status: "active" }, { kind: "user", id: ctx.operator.id }));
       }
       return written;
     });
+
+  async function aTeamWithGuardrails() {
+    const built = await aGrantedCatalog(ctx, ["create_page", "search_pages", "delete_page"], { defaultAction: "allow", withRun: true });
+    const team = await createTeam(ctx, built.company.id);
+    const fn = await aFunction(built.company.id, team.id);
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
+    const guardrails = await writeGuardrails(built.company.id, fn.id);
     const ruleOf = (act: string) => guardrails.find((r) => r.act === act)!;
     return { ...built, teamId: team.id, functionId: fn.id, ruleOf };
   }
@@ -263,6 +270,46 @@ describe("a rule holds an outside act", () => {
     const task = (await createTask(ctx, company.id, { title: "Write the page", projectId: project!.id, assignee: { kind: "agent", id: otherAgent.id } })) as { id: string };
     const run = await startRun(ctx, company.id, otherAgent.id, task.id);
     expect(await (await tool(boundAgent(otherAgent.apiKey.token, run.id), "create_page")).json()).toMatchObject({ status: "ok" });
+  });
+
+  it("a policy that asks first keeps asking after a yes to guardrail 6 with no tick", async () => {
+    const { company, key } = await aTeamWithGuardrails();
+    await aPolicy(ctx, company.id, { name: "Always ask", policyType: "require_approval", selector: { toolName: "create_page" } });
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(key, "create_page", { title: "one" })).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await approveOnly(company.id)).status).toBe(200);
+    expect((await trustRules(company.id)).items).toHaveLength(0);
+    expect(await (await tool(key, "create_page", { title: "two" })).json()).toMatchObject({ status: "awaiting_approval" });
+  });
+
+  it("an ad hoc task on a team with two functions waits on the first write call", async () => {
+    const built = await aGrantedCatalog(ctx, ["create_page"], { defaultAction: "allow", withRun: true });
+    const team = await createTeam(ctx, built.company.id);
+    await aFunction(built.company.id, team.id, "docs");
+    const guarded = await aFunction(built.company.id, team.id, "notes");
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, built.agent.id));
+    // Only the second function has the guardrails. The server cannot choose a function, so the stricter set holds.
+    await writeGuardrails(built.company.id, guarded.id);
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(built.key, "create_page")).json()).toMatchObject({ status: "awaiting_approval" });
+    expect((await approveOnly(built.company.id)).status).toBe(200);
+    // The record is filed under the team, so the same call finds it again.
+    expect(await (await tool(built.key, "create_page")).json()).toMatchObject({ status: "ok" });
+  });
+
+  it("an agent on no team gets the guardrails of every function in the organization", async () => {
+    const built = await aGrantedCatalog(ctx, ["create_page"], { defaultAction: "allow", withRun: true });
+    const team = await createTeam(ctx, built.company.id);
+    const fn = await aFunction(built.company.id, team.id);
+    await writeGuardrails(built.company.id, fn.id);
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(built.key, "create_page")).json()).toMatchObject({ status: "awaiting_approval" });
+  });
+
+  it("an agent on no team, in an organization with no function, is not held", async () => {
+    const built = await aGrantedCatalog(ctx, ["create_page"], { defaultAction: "allow", withRun: true });
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect(await (await tool(built.key, "create_page")).json()).toMatchObject({ status: "ok" });
   });
 
   it("a read tool never waits", async () => {

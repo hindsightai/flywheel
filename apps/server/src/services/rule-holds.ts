@@ -5,6 +5,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
+import type { CallScope } from "../repos/function-of-task";
 import { findTaskOfRun } from "../repos/tasks";
 import type { ApprovalService } from "./approvals";
 
@@ -64,7 +65,10 @@ export interface ToolCallHold {
   ruleId: string;
   act: "delete_outside" | "new_kind_of_act";
   text: string;
+  /** The one function, when the server knows it. */
   businessFunctionId: string | null;
+  /** The key the "done once" record is filed under. See `CallScope`. */
+  scopeKey: string;
 }
 
 /**
@@ -74,25 +78,30 @@ export interface ToolCallHold {
  * trust, so an earlier approval does not let the next call through.
  *
  * Guardrail 6 (`new_kind_of_act`) holds the first write call of each tool for a team. A destructive tool is a write
- * too. The team has done the act once when a person approved a guardrail 6 hold of this tool for this team. The
- * approval is the record, so the first call has no other place to live. A person who wrote an explicit allow or
- * earned trust for the tool has already said yes, so guardrail 6 does not ask again.
+ * too. The team has done the act once when a person approved a guardrail 6 hold of this tool under the same scope
+ * key. The approval is the record. An approved call that fails upstream later still counts as done once: the person
+ * said yes to the kind of act. A person who wrote an explicit allow or earned trust for the tool has already said
+ * yes, so guardrail 6 does not ask again.
  *
- * With no business function, only the rules for every team apply.
+ * A scope with more than one function holds the call when any of its functions holds it.
+ *
+ * The record query has no expression index on `payload->>'catalogEntryId'`. The index on organization, status and
+ * kind already narrows the rows to one organization's approved tool approvals. Add the expression index when that
+ * count grows large.
  */
 export async function holdsToolCall(
   db: Executor,
-  input: { companyId: string; businessFunctionId: string | null; tool: { catalogEntryId: string; riskLevel: ToolRiskLevel }; personAllowed: boolean },
+  input: { companyId: string; scope: CallScope; tool: { catalogEntryId: string; riskLevel: ToolRiskLevel }; personAllowed: boolean },
 ): Promise<ToolCallHold | null> {
-  const { companyId, businessFunctionId, tool } = input;
+  const { companyId, scope, tool } = input;
   if (tool.riskLevel === "read") return null;
-  const holdOf = (row: repo.RuleRow, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId });
+  const holdOf = (row: repo.RuleRow, act: ToolCallHold["act"]): ToolCallHold => ({ ruleId: row.id, act, text: row.text, businessFunctionId: scope.businessFunctionId, scopeKey: scope.key });
   if (tool.riskLevel === "destructive") {
-    const [deleting] = await repo.listHoldingRules(db, companyId, businessFunctionId, "delete_outside");
+    const [deleting] = await repo.listHoldingRules(db, companyId, scope.functionIds, "delete_outside");
     if (deleting) return holdOf(deleting, "delete_outside");
   }
   if (input.personAllowed) return null;
-  const [newKind] = await repo.listHoldingRules(db, companyId, businessFunctionId, "new_kind_of_act");
+  const [newKind] = await repo.listHoldingRules(db, companyId, scope.functionIds, "new_kind_of_act");
   if (!newKind) return null;
   const [done] = await db
     .select({ id: approvals.id })
@@ -100,11 +109,11 @@ export async function holdsToolCall(
     .where(
       and(
         eq(approvals.companyId, companyId),
-        eq(approvals.kind, "tool_action"),
         eq(approvals.status, "approved"),
+        eq(approvals.kind, "tool_action"),
         sql`${approvals.payload}->>'ruleAct' = 'new_kind_of_act'`,
         sql`${approvals.payload}->>'catalogEntryId' = ${tool.catalogEntryId}`,
-        businessFunctionId === null ? sql`${approvals.payload}->>'businessFunctionId' is null` : sql`${approvals.payload}->>'businessFunctionId' = ${businessFunctionId}`,
+        sql`${approvals.payload}->>'scopeKey' = ${scope.key}`,
       ),
     )
     .limit(1);

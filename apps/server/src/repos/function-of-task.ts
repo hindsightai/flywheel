@@ -132,34 +132,63 @@ export async function solutionOfTask(db: Executor, companyId: string, taskId: st
 }
 
 /**
- * Which business function a tool call works for. Null when the call works for no one function.
+ * The functions whose rules hold a tool call, and the key the "done once" record is filed under.
  *
- * The task's work item names its function first, then the task's routine. Then the calling agent's team: a team
- * that owns exactly one function. A team with two functions is a choice this cannot make, so it answers null.
+ * `functionIds` holds one function when the server knows the function. It holds more when the server does not
+ * know, and then every one of them holds the call. `key` names the same set the next time, so a record filed
+ * under it is found again in the same way.
  */
-export async function functionIdOfCall(db: Executor, companyId: string, call: { agentId: string; taskId: string | null }): Promise<string | null> {
+export interface CallScope {
+  functionIds: string[];
+  key: string;
+  /** The one function, when the server knows it. Null when the scope is a team or the organization. */
+  businessFunctionId: string | null;
+}
+
+const oneFunction = (id: string): CallScope => ({ functionIds: [id], key: `function:${id}`, businessFunctionId: id });
+
+/**
+ * Which business functions a tool call works for. An unknown function never lets a call through with fewer rules.
+ *
+ * In order:
+ *   1. The work items the task does, when they all belong to one function.
+ *   2. The routine of the task.
+ *   3. The calling agent's team. A team with one function gives that function. A team with two or more gives all
+ *      of them, under the team's key.
+ *   4. An agent on no team, or on a team with no function, gets every function of the organization.
+ * An organization with no function gives an empty list. Then only the rules for every team apply.
+ */
+export async function scopeOfCall(db: Executor, companyId: string, call: { agentId: string; taskId: string | null }): Promise<CallScope> {
   if (call.taskId) {
-    const [viaCase] = await db
-      .select({ functionId: cases.businessFunctionId })
+    const viaCase = await db
+      .selectDistinct({ functionId: cases.businessFunctionId })
       .from(caseTaskLinks)
       .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
       .where(and(eq(caseTaskLinks.taskId, call.taskId), eq(cases.companyId, companyId)))
-      .limit(1);
-    if (viaCase?.functionId) return viaCase.functionId;
-    const [viaRoutine] = await db
-      .select({ functionId: routines.businessFunctionId })
-      .from(tasks)
-      .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
-      .innerJoin(routines, eq(routines.id, routineRuns.routineId))
-      .where(and(eq(tasks.id, call.taskId), eq(tasks.companyId, companyId)))
-      .limit(1);
-    if (viaRoutine?.functionId) return viaRoutine.functionId;
+      .limit(2);
+    // Work items of two functions: the server cannot choose one, so the team decides below.
+    if (viaCase.length === 1 && viaCase[0]!.functionId) return oneFunction(viaCase[0]!.functionId);
+    if (viaCase.length === 0) {
+      const [viaRoutine] = await db
+        .select({ functionId: routines.businessFunctionId })
+        .from(tasks)
+        .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+        .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+        .where(and(eq(tasks.id, call.taskId), eq(tasks.companyId, companyId)))
+        .limit(1);
+      if (viaRoutine?.functionId) return oneFunction(viaRoutine.functionId);
+    }
   }
-  const viaTeam = await db
-    .select({ functionId: businessFunctions.id })
-    .from(agents)
-    .innerJoin(businessFunctions, and(eq(businessFunctions.teamId, agents.teamId), eq(businessFunctions.companyId, companyId)))
-    .where(and(eq(agents.id, call.agentId), eq(agents.companyId, companyId)))
-    .limit(2);
-  return viaTeam.length === 1 ? viaTeam[0]!.functionId : null;
+  const [agent] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.id, call.agentId), eq(agents.companyId, companyId))).limit(1);
+  if (agent?.teamId) {
+    const ofTeam = await db
+      .select({ id: businessFunctions.id })
+      .from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agent.teamId)))
+      .orderBy(asc(businessFunctions.id));
+    if (ofTeam.length === 1) return oneFunction(ofTeam[0]!.id);
+    if (ofTeam.length > 1) return { functionIds: ofTeam.map((row) => row.id), key: `team:${agent.teamId}`, businessFunctionId: null };
+  }
+  const all = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId)).orderBy(asc(businessFunctions.id));
+  return { functionIds: all.map((row) => row.id), key: "organization", businessFunctionId: null };
 }

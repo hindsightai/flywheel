@@ -7,7 +7,7 @@ import type { McpSession } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
 import { insertAuditEvent, listAuditEvents, type NewToolAuditEventRow, type ToolAuditEventRow } from "../repos/tool-audit-events";
 import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repos/tool-call-events";
-import { functionIdOfCall } from "../repos/function-of-task";
+import { scopeOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { holdsToolCall, type ToolCallHold } from "./rule-holds";
@@ -37,8 +37,12 @@ export interface OpenApprovalInput {
   upstreamToolName: string;
   riskLevel: ToolRiskLevel;
   arguments: Record<string, unknown>;
-  /** The rule that holds the call, when a rule holds it. The approval names it, and it decides whether a yes earns trust. */
-  rule?: ToolCallHold | undefined;
+  /**
+   * The rule that holds the call, when a rule holds it. The approval names it.
+   * `changedDecision` is true when the policies allowed the call and only the rule asks. Then a yes to guardrail 6
+   * earns trust. When a policy already asks, the person's choice to remember decides, so a rule never weakens it.
+   */
+  rule?: (ToolCallHold & { changedDecision: boolean }) | undefined;
 }
 
 /**
@@ -364,13 +368,14 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
           ? await holdsToolCall(db, {
               companyId: input.companyId,
-              businessFunctionId: riskLevel === "read" ? null : await functionIdOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }),
+              scope: riskLevel === "read" ? { functionIds: [], key: "organization", businessFunctionId: null } : await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId }),
               tool: { catalogEntryId: found.row.id, riskLevel },
               personAllowed: policyDecision.reason === "policy_allow" || policyDecision.reason === "trust_rule",
             })
           : null;
       const heldByRule = rule !== null && policyDecision.decision === "allow";
-      const { decision, reason, policyIds, profileIds } = heldByRule ? { ...policyDecision, decision: "require_approval" as const, reason: "rule_hold" as const, policyIds: [] } : policyDecision;
+      // The policy ids stay on the record, so the audit shows the allow that the rule held.
+      const { decision, reason, policyIds, profileIds } = heldByRule ? { ...policyDecision, decision: "require_approval" as const, reason: "rule_hold" as const } : policyDecision;
       await updateInvocation(db, input.companyId, invocation.id, { decision, reason, policyIds, profileIds });
       await step(invocation.id, "decided", { decision, reason, policyIds, profileIds, ...(rule ? { ruleId: rule.ruleId } : {}) });
       await audit({
@@ -427,7 +432,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           upstreamToolName: found.row.toolName,
           riskLevel,
           arguments: input.arguments,
-          rule: rule ?? undefined,
+          rule: rule ? { ...rule, changedDecision: heldByRule } : undefined,
         });
         if (!opened.ok) {
           // An instance with no key cannot sign an approval, and an unsigned approval is not one: the honest
