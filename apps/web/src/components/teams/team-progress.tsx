@@ -38,6 +38,25 @@ export function niceTop(max: number): number {
   return step * 3;
 }
 
+/**
+ * The y axis: its lowest value, its highest value, and a tick at each round step between them.
+ *
+ * The axis starts at zero, or below zero when a value is negative.
+ */
+export function axisOf(values: readonly number[]): { low: number; high: number; ticks: number[] } {
+  const max = Math.max(0, ...values);
+  const min = Math.min(0, ...values);
+  if (min >= 0) {
+    const high = niceTop(max);
+    return { low: 0, high, ticks: [0, 1, 2, 3].map((step) => (high * step) / 3) };
+  }
+  const step = niceTop(max - min) / 3;
+  const low = Math.floor(min / step) * step;
+  const count = Math.max(1, Math.ceil((max - low) / step));
+  const ticks = Array.from({ length: count + 1 }, (_, index) => low + index * step);
+  return { low, high: ticks.at(-1)!, ticks };
+}
+
 /** True when no measure of the function has a reading in the window. */
 const hasNoReadings = (progress: FunctionProgress) => progress.measures.every((measure) => measure.points.every((point) => point.readings === 0));
 
@@ -103,7 +122,14 @@ function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
   }
   const data = progress.data;
   if (data.measures.length === 0) return <p className="text-[13px] text-muted-foreground">{t("noMeasures")}</p>;
-  if (hasNoReadings(data)) return <p className="text-[13px] text-muted-foreground">{t("empty")}</p>;
+  if (hasNoReadings(data)) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-[13px] text-muted-foreground">{t("empty")}</p>
+        {data.changes.length > 0 ? <ChangesWithDetail changes={data.changes} /> : null}
+      </div>
+    );
+  }
   const measure = data.measures.find((candidate) => candidate.key === pickedKey) ?? data.measures[0]!;
 
   return (
@@ -142,27 +168,32 @@ function useChangeText() {
   const t = useTranslations("progress");
   const tm = useTranslations("mission");
   const actorLabel = useActorLabel(company.id);
+  const titleOf = (change: ProgressChange): string => {
+    if (change.kind === "mission") return t("missionTitle", { n: change.revisionNumber ?? 0 });
+    if (change.kind === "charter") return t("charterTitle", { agent: change.agent?.name ?? t("anAgent"), n: change.revisionNumber ?? 0 });
+    return change.title ?? "";
+  };
   return (change: ProgressChange) => {
     const author = actorLabel(change.author) ?? tm("someone");
-    return { author, text: t(`kind.${change.kind}`, { author, title: change.title }) };
+    return { author, text: t(`kind.${change.kind}`, { author, title: titleOf(change) }) };
   };
 }
 
 function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure; changes: ProgressChange[]; from: string; to: string }) {
   const t = useTranslations("progress");
-  const changeText = useChangeText();
   const [open, setOpen] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
 
   const points = measure.points;
   const n = points.length;
   const xOf = (index: number) => (n <= 1 ? (LEFT + RIGHT) / 2 : LEFT + (index * (RIGHT - LEFT)) / (n - 1));
-  const top = niceTop(Math.max(0, ...points.map((point) => point.value ?? 0)));
-  const yOf = (value: number) => BOTTOM - (value / top) * (BOTTOM - TOP);
   const valued = points.map((point, index) => ({ point, index })).filter((entry) => entry.point.value !== null);
+  const { low, high, ticks } = axisOf(valued.map(({ point }) => point.value!));
+  const yOf = (value: number) => BOTTOM - ((value - low) / (high - low)) * (BOTTOM - TOP);
   const line = valued.map(({ point, index }) => `${xOf(index).toFixed(1)},${yOf(point.value!).toFixed(1)}`).join(" ");
-  const area = valued.length > 1 ? `M${xOf(valued[0]!.index).toFixed(1)},${BOTTOM} L${line.split(" ").join(" L")} L${xOf(valued.at(-1)!.index).toFixed(1)},${BOTTOM} Z` : null;
-  const ticks = [0, 1, 2, 3].map((step) => (top * step) / 3);
+  // The area fills down to zero, which is the bottom of the plot unless a value is negative.
+  const base = yOf(0).toFixed(1);
+  const area = valued.length > 1 ? `M${xOf(valued[0]!.index).toFixed(1)},${base} L${line.split(" ").join(" L")} L${xOf(valued.at(-1)!.index).toFixed(1)},${base} Z` : null;
   const labelEvery = Math.max(1, Math.ceil((n - 1) / (AXIS_LABELS - 1)));
   // Every few days, and the last day. A last label too close to the one before it takes that one's place.
   const regular = points.map((_, index) => index).filter((index) => index % labelEvery === 0);
@@ -219,34 +250,18 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
           ))}
           {hovered && hover !== null ? <line x1={xOf(hover)} x2={xOf(hover)} y1={TOP - 6} y2={BOTTOM} className="stroke-muted-foreground" strokeWidth={1} /> : null}
           <rect x={LEFT} y={TOP - 6} width={RIGHT - LEFT} height={BOTTOM - TOP + 6} fill="transparent" onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
-          {markers.map((marker) => {
-            const { text } = changeText(marker.change);
-            return (
-              <g
-                key={marker.n}
-                role="button"
-                tabIndex={0}
-                aria-label={t("marker", { n: marker.n, text })}
-                aria-expanded={open === marker.n}
-                data-testid="progress-marker"
-                className="cursor-pointer outline-none [&:focus-visible_circle]:stroke-foreground"
-                onClick={() => setOpen(open === marker.n ? null : marker.n)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  event.preventDefault();
-                  setOpen(open === marker.n ? null : marker.n);
-                }}
-              >
-                <line x1={marker.x} x2={marker.x} y1={MARKER_Y + MARKER_R} y2={BOTTOM} className="stroke-foreground/40" strokeWidth={1} />
-                {/* The hit target is wider than the mark. */}
-                <circle cx={marker.circle} cy={MARKER_Y} r={MARKER_R + 4} fill="transparent" />
-                <circle cx={marker.circle} cy={MARKER_Y} r={MARKER_R} className={cn("stroke-card", open === marker.n ? "fill-primary" : "fill-foreground")} strokeWidth={2} />
-                <text x={marker.circle} y={MARKER_Y + 3.6} textAnchor="middle" className="pointer-events-none fill-background text-[10px] font-semibold">
-                  {marker.n}
-                </text>
-              </g>
-            );
-          })}
+          {/* The markers are for the pointer. The list below the chart gives the same changes to the keyboard and to a screen reader. */}
+          {markers.map((marker) => (
+            <g key={marker.n} aria-hidden="true" tabIndex={-1} data-testid="progress-marker" className="cursor-pointer outline-none" onClick={() => setOpen(open === marker.n ? null : marker.n)}>
+              <line x1={marker.x} x2={marker.x} y1={MARKER_Y + MARKER_R} y2={BOTTOM} className="stroke-foreground/40" strokeWidth={1} />
+              {/* The hit target is wider than the mark. */}
+              <circle cx={marker.circle} cy={MARKER_Y} r={MARKER_R + 4} fill="transparent" />
+              <circle cx={marker.circle} cy={MARKER_Y} r={MARKER_R} className={cn("stroke-card", open === marker.n ? "fill-primary" : "fill-foreground")} strokeWidth={2} />
+              <text x={marker.circle} y={MARKER_Y + 3.6} textAnchor="middle" className="pointer-events-none fill-background text-[10px] font-semibold">
+                {marker.n}
+              </text>
+            </g>
+          ))}
         </svg>
         {hovered && hover !== null ? (
           <div
@@ -263,21 +278,7 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
 
       {opened ? <ChangeDetail change={opened.change} n={opened.n} onClose={() => setOpen(null)} /> : null}
 
-      {markers.length === 0 ? (
-        <p className="text-[12px] text-muted-foreground">{t("noChanges")}</p>
-      ) : (
-        <ol className="flex flex-col">
-          {markers.map((marker) => (
-            <li key={marker.n} className="flex items-start gap-2 border-t border-border py-1.5 first:border-t-0">
-              <button type="button" onClick={() => setOpen(open === marker.n ? null : marker.n)} className="flex min-w-0 flex-1 items-start gap-2 text-left">
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-semibold text-background">{marker.n}</span>
-                <span className="min-w-0 text-[12.5px] text-foreground">{changeText(marker.change).text}</span>
-              </button>
-              <span className="shrink-0 text-[11.5px] text-muted-foreground">{formatDate(marker.change.at.slice(0, 10))}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {markers.length === 0 ? <p className="text-[12px] text-muted-foreground">{t("noChanges")}</p> : <ChangeList changes={changes} open={open} onPick={(n) => setOpen(open === n ? null : n)} />}
 
       <details className="text-[12px]">
         <summary className="cursor-pointer text-primary">{t("showNumbers")}</summary>
@@ -304,6 +305,41 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
           </table>
         </div>
       </details>
+    </div>
+  );
+}
+
+/** The changes, numbered as the markers are. Each one opens its detail. */
+function ChangeList({ changes, open, onPick }: { changes: readonly ProgressChange[]; open: number | null; onPick: (n: number) => void }) {
+  const t = useTranslations("progress");
+  const changeText = useChangeText();
+  return (
+    <ol className="flex flex-col">
+      {changes.map((change, index) => {
+        const n = index + 1;
+        const { text } = changeText(change);
+        return (
+          <li key={n} className="flex items-start gap-2 border-t border-border py-1.5 first:border-t-0">
+            <button type="button" aria-label={t("marker", { n, text })} aria-expanded={open === n} onClick={() => onPick(n)} className="flex min-w-0 flex-1 items-start gap-2 text-left">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-semibold text-background">{n}</span>
+              <span className="min-w-0 text-[12.5px] text-foreground">{text}</span>
+            </button>
+            <span className="shrink-0 text-[11.5px] text-muted-foreground">{formatDate(change.at.slice(0, 10))}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** The changes with no chart above them, on a function with no readings yet. */
+function ChangesWithDetail({ changes }: { changes: readonly ProgressChange[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const opened = open === null ? null : changes[open - 1];
+  return (
+    <div className="flex flex-col gap-2">
+      {opened && open !== null ? <ChangeDetail change={opened} n={open} onClose={() => setOpen(null)} /> : null}
+      <ChangeList changes={changes} open={open} onPick={(n) => setOpen(open === n ? null : n)} />
     </div>
   );
 }

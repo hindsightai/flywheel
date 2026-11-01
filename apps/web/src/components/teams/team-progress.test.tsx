@@ -27,8 +27,8 @@ const progress = (overrides: Partial<FunctionProgress> = {}): FunctionProgress =
     series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [12, null, 30, 41]),
   ],
   changes: [
-    { at: "2026-10-18T09:00:00.000Z", kind: "mission", title: "Revision 2", reason: "The Ford video got the most views.", author: { kind: "agent", id: ids.cmo } },
-    { at: "2026-10-19T15:00:00.000Z", kind: "rule_added", title: "Ask me before a video goes out.", reason: null, author: { kind: "user", id: ids.operator } },
+    { at: "2026-10-18T09:00:00.000Z", kind: "mission", title: null, revisionNumber: 2, agent: null, reason: "The Ford video got the most views.", author: { kind: "agent", id: ids.cmo } },
+    { at: "2026-10-19T15:00:00.000Z", kind: "rule_added", title: "Ask me before a video goes out.", revisionNumber: null, agent: null, reason: null, author: { kind: "user", id: ids.operator } },
   ],
   ...overrides,
 });
@@ -57,13 +57,25 @@ describe("TeamProgress", () => {
     expect(screen.getByTestId("progress-chart")).toHaveAccessibleName(/^Video engagement per day/);
   });
 
-  it("draws a marker on the time axis for each change", async () => {
+  it("draws a marker on the time axis for each change, and lists the changes as buttons", async () => {
     renderProgress();
-    await screen.findByTestId("progress-chart");
+    const chart = await screen.findByTestId("progress-chart");
     const markers = screen.getAllByTestId("progress-marker");
     expect(markers).toHaveLength(2);
-    expect(markers[0]).toHaveAccessibleName(/^Change 1: .* changed the mission: Revision 2\.$/);
-    expect(markers[1]).toHaveAccessibleName(/^Change 2: .* added a rule: Ask me before a video goes out\.$/);
+    // A marker is for the pointer. The keyboard and a screen reader use the list, so the chart is one image.
+    for (const marker of markers) {
+      expect(marker).toHaveAttribute("aria-hidden", "true");
+      expect(marker).toHaveAttribute("tabindex", "-1");
+    }
+    expect(within(chart).queryAllByRole("button")).toHaveLength(0);
+    expect(chart).toHaveAccessibleName(/with 2 changes$/);
+    expect(screen.getByRole("button", { name: /^Change 1: .* changed the mission: Revision 2\.$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Change 2: .* added a rule: Ask me before a video goes out\.$/ })).toBeInTheDocument();
+  });
+
+  it("names a charter change by the agent and the revision", async () => {
+    renderProgress(progress({ changes: [{ at: "2026-10-18T09:00:00.000Z", kind: "charter", title: null, revisionNumber: 3, agent: { id: ids.cmo, name: "Editor" }, reason: null, author: { kind: "user", id: ids.operator } }] }));
+    expect(await screen.findByRole("button", { name: /^Change 1: .* changed a charter: Editor, revision 3\.$/ })).toBeInTheDocument();
   });
 
   it("opens a marker to show the change's title, reason and author", async () => {
@@ -89,6 +101,16 @@ describe("TeamProgress", () => {
     );
     expect(await screen.findByText("No readings yet. The team records them as it works.")).toBeInTheDocument();
     expect(screen.queryByTestId("progress-chart")).not.toBeInTheDocument();
+    // The changes the team made are still listed, and each one opens.
+    fireEvent.click(screen.getByRole("button", { name: /^Change 1: .* changed the mission: Revision 2\.$/ }));
+    expect(within(screen.getByTestId("progress-change")).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
+  });
+
+  it("starts the y axis below zero when a value is negative", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "net-subscribers", name: "Net subscribers" }, [30, -20, 10, 40])] }));
+    const chart = await screen.findByTestId("progress-chart");
+    expect(within(chart).getByText("-20")).toBeInTheDocument();
+    expect(within(chart).getByText("0")).toBeInTheDocument();
   });
 
   it("gives each function its own chart, picked with a pill", async () => {

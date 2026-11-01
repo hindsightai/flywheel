@@ -26,7 +26,8 @@ describe("DeliverableType", () => {
       expect(DeliverableField.safeParse({ name: "duration-seconds", kind }).success, kind).toBe(true);
     }
     expect(DeliverableField.safeParse({ name: "duration-seconds", kind: "choice" }).success).toBe(false);
-    expect(DeliverableField.parse({ name: "sha256" })).toEqual({ name: "sha256", kind: "text", required: false, identity: false });
+    // Part 4: a choice is a flag on a field, not a seventh kind. A field is no choice by default.
+    expect(DeliverableField.parse({ name: "sha256" })).toEqual({ name: "sha256", kind: "text", required: false, identity: false, choice: false });
   });
 
   /** Run three filed a second Mem0 card. The identity field says which open card a new one replaces. */

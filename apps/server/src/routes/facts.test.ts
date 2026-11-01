@@ -32,7 +32,13 @@ const post = async (body: Record<string, unknown>, headers = agentKey) => {
   return { res, body: (await res.json()) as Record<string, unknown> };
 };
 
-const reading = (over: Record<string, unknown> = {}) => ({ measureId, value: 22_140, readAt: "2026-10-28T12:04:00.000Z", ...over });
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A read time `days` days before now, on the whole minute. The server refuses a time in the future. */
+const daysAgo = (days: number): string => new Date(Math.floor((Date.now() - days * DAY_MS) / 60_000) * 60_000).toISOString();
+const ONE_DAY_AGO = daysAgo(1);
+const TWO_DAYS_AGO = daysAgo(2);
+
+const reading = (over: Record<string, unknown> = {}) => ({ measureId, value: 22_140, readAt: ONE_DAY_AGO, ...over });
 
 describe("POST .../facts", () => {
   it("writes the reading, and says when the number was true and who wrote it", async () => {
@@ -42,7 +48,7 @@ describe("POST .../facts", () => {
       measureId,
       businessFunctionId: functionId,
       value: 22_140,
-      readAt: "2026-10-28T12:04:00.000Z",
+      readAt: ONE_DAY_AGO,
       source: "agent",
       recordedBy: { kind: "agent" },
       taskId: null,
@@ -63,8 +69,8 @@ describe("POST .../facts", () => {
   });
 
   it("keeps two readings of one measure, and neither edits the other", async () => {
-    const first = await post(reading({ value: 21_000, readAt: "2026-10-27T12:00:00.000Z" }));
-    const second = await post(reading({ value: 22_140, readAt: "2026-10-28T12:00:00.000Z" }));
+    const first = await post(reading({ value: 21_000, readAt: TWO_DAYS_AGO }));
+    const second = await post(reading({ value: 22_140, readAt: ONE_DAY_AGO }));
     expect(first.body.id).not.toBe(second.body.id);
     const stored = await ctx.services.facts.listFacts(companyId, measureId);
     expect(stored.map((fact) => fact.value)).toEqual([22_140, 21_000]);
@@ -81,6 +87,12 @@ describe("POST .../facts", () => {
     const { res, body } = await post(reading({ measureId: UNKNOWN_ID }));
     expect(res.status).toBe(404);
     expect(body).toMatchObject({ error: { details: { field: "measureId" } } });
+  });
+
+  it("refuses a reading more than five minutes in the future", async () => {
+    const { res, body } = await post(reading({ readAt: new Date(Date.now() + 10 * 60_000).toISOString() }));
+    expect(res.status).toBe(400);
+    expect(body).toMatchObject({ error: { message: "A reading cannot be in the future." } });
   });
 
   it("refuses a reading with no time beside it", async () => {
@@ -138,43 +150,64 @@ describe("POST /api/v1/agents/me/facts", () => {
   };
 
   it("records 1,200 views for a video, with the video's choices as dimensions", async () => {
-    const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: videoId, readAt: "2026-11-01T12:00:00.000Z" });
+    const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: videoId, readAt: TWO_DAYS_AGO });
     expect(res.status).toBe(201);
-    expect(body).toMatchObject({ taskId: videoId, value: 1200, source: "agent", readAt: "2026-11-01T12:00:00.000Z", recordedBy: { kind: "agent" } });
+    expect(body).toMatchObject({ taskId: videoId, value: 1200, source: "agent", readAt: TWO_DAYS_AGO, recordedBy: { kind: "agent" } });
     // The empty thumbnail style is left out. The title is not a choice.
     expect(body.dimensions).toEqual({ hook: "A question", topic: "Light" });
   });
 
   it("refuses a second reading of the same video and number at the same time", async () => {
-    const reading = { measureKey: "video-views", value: 1200, taskId: videoId, readAt: "2026-11-01T12:00:00.000Z" };
+    const reading = { measureKey: "video-views", value: 1200, taskId: videoId, readAt: TWO_DAYS_AGO };
     expect((await record(reading)).res.status).toBe(201);
     const again = await record({ ...reading, value: 1300 });
     expect(again.res.status).toBe(409);
     expect(again.body).toMatchObject({ error: { message: "That reading is already recorded." } });
     // A later read time is a new reading.
-    expect((await record({ ...reading, readAt: "2026-11-02T12:00:00.000Z" })).res.status).toBe(201);
+    expect((await record({ ...reading, readAt: ONE_DAY_AGO })).res.status).toBe(201);
   });
 
   it("refuses a task of another business function", async () => {
-    const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: otherTaskId, readAt: "2026-11-01T12:00:00.000Z" });
+    const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: otherTaskId, readAt: TWO_DAYS_AGO });
     expect(res.status).toBe(400);
     expect(body).toMatchObject({ error: { message: "That task belongs to another business function.", details: { field: "taskId" } } });
   });
 
   it("records a number for the whole function with no task and no dimensions", async () => {
-    const { res, body } = await record({ measureKey: "video-views", value: 50_000, readAt: "2026-11-01T12:00:00.000Z" });
+    const { res, body } = await record({ measureKey: "video-views", value: 50_000, readAt: TWO_DAYS_AGO });
     expect(res.status).toBe(201);
     expect(body).toMatchObject({ taskId: null, dimensions: {} });
   });
 
   it("refuses a measure key the function does not report", async () => {
-    const { res, body } = await record({ measureKey: "subscribers", value: 1, taskId: videoId, readAt: "2026-11-01T12:00:00.000Z" });
+    const { res, body } = await record({ measureKey: "subscribers", value: 1, taskId: videoId, readAt: TWO_DAYS_AGO });
     expect(res.status).toBe(404);
     expect(body).toMatchObject({ error: { details: { field: "measureKey" } } });
   });
 
+  it("refuses a reading more than five minutes in the future", async () => {
+    const { res, body } = await record({ measureKey: "video-views", value: 1, readAt: new Date(Date.now() + 10 * 60_000).toISOString() });
+    expect(res.status).toBe(400);
+    expect(body).toMatchObject({ error: { message: "A reading cannot be in the future.", details: { field: "readAt" } } });
+    // A clock one minute fast is not refused.
+    expect((await record({ measureKey: "video-views", value: 1, readAt: new Date(Date.now() + 60_000).toISOString() })).res.status).toBe(201);
+  });
+
+  it("refuses a reading more than 400 days old", async () => {
+    const { res, body } = await record({ measureKey: "video-views", value: 1, readAt: daysAgo(401) });
+    expect(res.status).toBe(400);
+    expect(body).toMatchObject({ error: { details: { field: "readAt" } } });
+  });
+
+  it("refuses a reading on a task from an agent on no team", async () => {
+    // The Publisher is on no team.
+    const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: otherTaskId, readAt: ONE_DAY_AGO }, agentKey);
+    expect(res.status).toBe(403);
+    expect(body).toMatchObject({ error: { message: "Join a team before you record a reading on its work." } });
+  });
+
   it("refuses the operator", async () => {
-    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "video-views", value: 1, readAt: "2026-11-01T12:00:00.000Z" });
+    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "video-views", value: 1, readAt: TWO_DAYS_AGO });
     expect(res.status).toBe(401);
   });
 });

@@ -7,7 +7,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findDeliverableType } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
-import { scopeOfCall } from "../repos/function-of-task";
+import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -119,7 +119,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   async function functionOfNewTask(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string | null> {
     if (input.businessFunctionId) return input.businessFunctionId;
     if (input.deliverableTypeId) return (await findDeliverableType(db, p.companyId, input.deliverableTypeId))?.businessFunctionId ?? null;
-    if (parentTaskId) return (await findTask(db, p.companyId, parentTaskId))?.businessFunctionId ?? null;
+    // A routine's child names no function of its own. `functionOfTask` also follows the routine and the team.
+    if (parentTaskId) return (await functionOfTask(db, p.companyId, parentTaskId))?.functionId ?? null;
     const scope = await scopeOfCall(db, p.companyId, { agentId: p.agentId, taskId: null });
     return scope.businessFunctionId ?? (scope.functionIds.length === 1 ? (scope.functionIds[0] ?? null) : null);
   }
@@ -127,11 +128,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
   /**
    * Part 4: the measure a new task moves, or null.
    *
-   * A root task an agent starts on its own names the number it moves. A deliverable and a child need none. A
-   * function that reports no number cannot be named, so a task of it needs none either.
+   * A root task an agent starts on its own names the number it moves. The agent starts one in two cases: it
+   * sends `parentTaskId: null`, or its run works a task and the new task has no parent. A run with no task,
+   * such as a timer or a check-in, files the work it was woken for, so its tasks need no number. A deliverable
+   * and a child need none. A function that reports no number cannot be named, so a task of it needs none.
    */
   async function movesOf(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
-    const initiative = parentTaskId === null && !input.deliverableTypeId;
+    const startedOnItsOwn = input.parentTaskId === null || (p.taskId !== null && parentTaskId === null);
+    const initiative = startedOnItsOwn && !input.deliverableTypeId;
     if (!input.moves && !initiative) return null;
     const functionId = await functionOfNewTask(p, input, parentTaskId);
     const measures = functionId ? await listMeasures(db, p.companyId, functionId) : [];

@@ -121,6 +121,11 @@ export const FactRecord = z
 export type FactRecord = z.infer<typeof FactRecord>;
 export type FactRecordInput = z.input<typeof FactRecord>;
 
+/** How far ahead of the server's clock a reading's `readAt` may be. A clock a little fast is not refused. */
+export const READING_MAX_AHEAD_MS = 5 * 60 * 1000;
+/** How old a reading's `readAt` may be, in days. */
+export const READING_MAX_AGE_DAYS = 400;
+
 /**
  * Part 4: one reading an agent records for a deliverable, or for the whole function.
  *

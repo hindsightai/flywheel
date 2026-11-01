@@ -65,12 +65,24 @@ describe("GET .../business-functions/{id}/progress", () => {
     expect(series).toMatchObject({ key: views.key, name: views.name, unit: "count", lastReadAt: "2026-10-03T12:00:00.000Z", choices: null });
     // A count is the sum of the day's readings. A deliverable read twice in one day counts once, with its newest reading.
     expect(series.points).toEqual([
-      { day: "2026-10-01", value: 1_500, readings: 3 },
+      { day: "2026-10-01", value: 1_500, readings: 2 },
       { day: "2026-10-02", value: null, readings: 0 },
       { day: "2026-10-03", value: 1_500, readings: 1 },
     ]);
     // Every measure of the function has a series, with a reading or without one.
     expect(body.measures.map((measure) => measure.measureId).sort()).toEqual((await ctx.services.facts.listMeasures(companyId, functionId)).map((measure) => measure.id).sort());
+  });
+
+  it("counts a number about the whole function once a day, with its newest reading", async () => {
+    const views = await measureOf("count");
+    await read(views.id, 40_000, "2026-10-01T08:00:00.000Z");
+    await read(views.id, 41_000, "2026-10-01T20:00:00.000Z");
+    await read(views.id, 42_000, "2026-10-02T08:00:00.000Z");
+    const { body } = await progress("?from=2026-10-01&to=2026-10-02");
+    expect(body.measures.find((measure) => measure.measureId === views.id)!.points).toEqual([
+      { day: "2026-10-01", value: 41_000, readings: 1 },
+      { day: "2026-10-02", value: 42_000, readings: 1 },
+    ]);
   });
 
   it("gives a percent as the mean of the day's readings", async () => {
@@ -104,13 +116,19 @@ describe("GET .../business-functions/{id}/progress", () => {
     const { res, body } = await progress();
     expect(res.status).toBe(200);
     expect(body.changes).toEqual([
-      expect.objectContaining({ kind: "mission", title: "Revision 2", reason: "The Ford video got the most views.", author: person() }),
-      expect.objectContaining({ kind: "rule_added", title: "Ask me before a video goes out.", reason: "I want to see each one.", author: person() }),
+      expect.objectContaining({ kind: "mission", title: null, revisionNumber: 2, agent: null, reason: "The Ford video got the most views.", author: person() }),
+      expect.objectContaining({ kind: "rule_added", title: "Ask me before a video goes out.", revisionNumber: null, reason: "I want to see each one.", author: person() }),
       expect.objectContaining({ kind: "rule_dropped", title: "Ask me before a video goes out.", reason: "The videos are good now.", author: person() }),
-      expect.objectContaining({ kind: "charter", reason: "Viewers left before the claim.", author: person() }),
+      expect.objectContaining({ kind: "charter", title: null, revisionNumber: 2, agent: { id: agentIds[0], name: expect.any(String) }, reason: "Viewers left before the claim.", author: person() }),
     ]);
-    expect(body.changes.find((change) => change.kind === "charter")!.title).toMatch(/, revision 2$/);
     for (const change of body.changes) expect(Number.isNaN(Date.parse(change.at))).toBe(false);
+  });
+
+  it("leaves out a proposal the person declined, because the team did not change", async () => {
+    const proposal = await ctx.services.rules.propose(companyId, { businessFunctionId: functionId, text: "Post at noon.", reason: "Noon videos got more views." }, { kind: "agent", id: agentIds[0]! });
+    await ctx.services.rules.drop(companyId, proposal.id, person(), "Keep the morning.");
+    const { body } = await progress();
+    expect(body.changes).toEqual([]);
   });
 
   /** What the install wrote is where the team starts. It is not a change the team made. */
@@ -139,6 +157,16 @@ describe("GET .../business-functions/{id}/progress", () => {
       { value: "question", median: 200, sampleSize: 3 },
       { value: "claim", median: 1_500, sampleSize: 2 },
     ]);
+  });
+
+  it("reads a choice from the reading's own keys, so constructor finds nothing", async () => {
+    const views = await measureOf("count");
+    await read(views.id, 100, "2026-10-02T12:00:00.000Z", { taskId: await deliverable("Video one"), dimensions: { hook: "question" } });
+    for (const choice of ["constructor", "toString", "__proto__"]) {
+      const { res, body } = await progress(`?from=2026-10-01&to=2026-10-03&choice=${choice}`);
+      expect(res.status).toBe(200);
+      expect(body.measures.find((measure) => measure.measureId === views.id)!.choices).toEqual([]);
+    }
   });
 
   /** Task 4.6: a strategy test. Two values of one choice, one week each, come back as two medians. */

@@ -23,6 +23,7 @@ export function shapeOf(path: string): string {
 export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/tasks": "createTask",
   "PATCH /companies/{id}/tasks/{id}": "updateTask",
+  "POST /companies/{id}/tasks/{id}/move": "moveTask",
   "POST /agents/me/tasks/{id}/checkout": "checkoutTask",
   "POST /agents/me/tasks/{id}/release": "releaseTask",
   "POST /companies/{id}/tasks/{id}/comments": "addComment",

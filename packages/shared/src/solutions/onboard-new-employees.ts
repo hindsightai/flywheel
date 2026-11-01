@@ -197,7 +197,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "lead",
-      instruction: "Read the three numbers and write the week into the onboarding record: who started, who was ready, and what was late. Name the items that were late twice.",
+      instruction: "Take the three counts from your prompt. Do not count by hand, and write no count into a document. Name the items that were late twice, and say what the team changes next.",
     },
   ],
   documents: [

@@ -76,14 +76,18 @@ export type ProgressChangeKind = z.infer<typeof ProgressChangeKind>;
 /**
  * One change to the team, with its reason.
  *
- * `title` names what changed: the rule's sentence, or the revision of the mission or of a charter. `reason` is
- * the reason the author gave, or null when the author gave none.
+ * `title` is the rule's sentence, and null for a revision. `revisionNumber` is the revision of the mission or
+ * of a charter, and null for a rule. `agent` is the agent whose charter changed. The web builds the sentence
+ * from these. `reason` is the reason the author gave, or null when the author gave none.
  */
 export const ProgressChange = z
   .object({
     at: z.iso.datetime(),
     kind: ProgressChangeKind,
-    title: z.string(),
+    title: z.string().nullable(),
+    revisionNumber: z.number().int().positive().nullable(),
+    /** The agent whose charter changed. `name` is null when the agent is no longer on the team. */
+    agent: z.object({ id: Id, name: z.string().nullable() }).nullable(),
     reason: z.string().nullable(),
     author: Actor.nullable(),
   })

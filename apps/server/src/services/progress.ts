@@ -49,25 +49,27 @@ export interface ProgressReading {
   dimensions: Record<string, string>;
 }
 
-/** The newest reading of each deliverable. Each reading with no deliverable stays on its own. */
-function newestPerDeliverable(readings: readonly ProgressReading[]): ProgressReading[] {
+/**
+ * The newest reading of each deliverable.
+ *
+ * A reading with no deliverable is about the whole function, so the newest one of each day counts. A count
+ * read twice in one day is one count, read twice.
+ */
+export function newestPerDeliverable(readings: readonly ProgressReading[]): ProgressReading[] {
   const newest = new Map<string, ProgressReading>();
-  const loose: ProgressReading[] = [];
   for (const reading of readings) {
-    if (reading.taskId === null) {
-      loose.push(reading);
-      continue;
-    }
-    const held = newest.get(reading.taskId);
-    if (!held || held.readAt < reading.readAt) newest.set(reading.taskId, reading);
+    const key = reading.taskId === null ? `day:${dayOf(reading.readAt)}` : `task:${reading.taskId}`;
+    const held = newest.get(key);
+    if (!held || held.readAt < reading.readAt) newest.set(key, reading);
   }
-  return [...newest.values(), ...loose];
+  return [...newest.values()];
 }
 
 /**
  * The value of one day of one measure.
  *
- * A deliverable read twice in one day counts once, with its newest reading. A count or an amount of money is
+ * A deliverable read twice in one day counts once, with its newest reading. So does a number about the whole
+ * function. A count or an amount of money is
  * the sum of those readings, because each one is a part of the day's total. A percent or a time in seconds is
  * their mean, because a sum of two percents is not a percent.
  */
@@ -82,14 +84,18 @@ export function dayValue(unit: MeasureUnit, readings: readonly ProgressReading[]
  * The median of each value of one choice, over the window.
  *
  * Each deliverable counts once, with its newest reading in the window. A reading that does not hold the choice
- * is left out. The largest sample comes first.
+ * is left out. The largest sample comes first. The choice is read from the reading's own keys only, so a name
+ * such as `constructor` finds nothing.
  */
 export function choiceMedians(choice: string, readings: readonly ProgressReading[]): ProgressChoiceMedian[] {
   const byValue = new Map<string, number[]>();
   for (const reading of newestPerDeliverable(readings)) {
-    const value = reading.dimensions[choice];
-    if (value === undefined || value === "") continue;
-    byValue.set(value, [...(byValue.get(value) ?? []), reading.value]);
+    if (!Object.hasOwn(reading.dimensions, choice)) continue;
+    const value: unknown = reading.dimensions[choice];
+    if (typeof value !== "string" || value === "") continue;
+    const values = byValue.get(value);
+    if (values) values.push(reading.value);
+    else byValue.set(value, [reading.value]);
   }
   return [...byValue.entries()]
     .map(([value, values]) => ({ value, median: median(values), sampleSize: values.length }))
@@ -152,12 +158,13 @@ export function createProgressService(deps: ProgressServiceDeps) {
     const changes: ProgressChange[] = [];
     for (const row of rows) {
       let kind: ProgressChange["kind"] | null;
-      if (row.status === "dropped") kind = "rule_dropped";
+      // A declined proposal drops a rule that never held. The team did not change.
+      if (row.status === "dropped") kind = row.replacesRuleId !== null && statusOf.get(row.replacesRuleId) === "proposed" ? null : "rule_dropped";
       else if (row.status === "proposed") kind = null;
       else if (row.replacesRuleId === null) kind = row.source === "person" ? "rule_added" : null;
       else kind = statusOf.get(row.replacesRuleId) === "proposed" ? "rule_accepted" : "rule_changed";
       if (!kind) continue;
-      changes.push({ at: row.createdAt.toISOString(), kind, title: row.text, reason: row.reason, author: { kind: row.createdByKind, id: row.createdById } });
+      changes.push({ at: row.createdAt.toISOString(), kind, title: row.text, revisionNumber: null, agent: null, reason: row.reason, author: { kind: row.createdByKind, id: row.createdById } });
     }
     return changes;
   }
@@ -182,10 +189,15 @@ export function createProgressService(deps: ProgressServiceDeps) {
           .filter((row) => row.measureId === measure.id)
           .map((row) => ({ taskId: row.taskId, value: Number(row.value), readAt: row.readAt, dimensions: row.dimensions }));
         const byDay = new Map<string, ProgressReading[]>();
-        for (const reading of readings) byDay.set(dayOf(reading.readAt), [...(byDay.get(dayOf(reading.readAt)) ?? []), reading]);
+        for (const reading of readings) {
+          const ofDay = byDay.get(dayOf(reading.readAt));
+          if (ofDay) ofDay.push(reading);
+          else byDay.set(dayOf(reading.readAt), [reading]);
+        }
         const points: ProgressPoint[] = days.map((day) => {
           const ofDay = byDay.get(day) ?? [];
-          return { day, value: dayValue(measure.unit, ofDay), readings: ofDay.length };
+          // The readings the value is over: a deliverable read twice in the day is one.
+          return { day, value: dayValue(measure.unit, ofDay), readings: newestPerDeliverable(ofDay).length };
         });
         const last = readings.reduce<Date | null>((newest, reading) => (newest && newest >= reading.readAt ? newest : reading.readAt), null);
         return {
@@ -205,8 +217,16 @@ export function createProgressService(deps: ProgressServiceDeps) {
       const missions = fn.pipelineId ? await documentChanges(companyId, "pipeline", [fn.pipelineId], MISSION_DOCUMENT.key, start, end) : [];
       const charters = await documentChanges(companyId, "agent", teamAgents.map((agent) => agent.id), CHARTER_DOCUMENT.key, start, end);
       const changes: ProgressChange[] = [
-        ...missions.map((row) => ({ at: row.createdAt.toISOString(), kind: "mission" as const, title: `Revision ${row.revisionNumber}`, reason: row.summary, author: actorOf(row.authorKind, row.authorId) })),
-        ...charters.map((row) => ({ at: row.createdAt.toISOString(), kind: "charter" as const, title: `${nameOf.get(row.ownerId) ?? "Agent"}, revision ${row.revisionNumber}`, reason: row.summary, author: actorOf(row.authorKind, row.authorId) })),
+        ...missions.map((row) => ({ at: row.createdAt.toISOString(), kind: "mission" as const, title: null, revisionNumber: row.revisionNumber, agent: null, reason: row.summary, author: actorOf(row.authorKind, row.authorId) })),
+        ...charters.map((row) => ({
+          at: row.createdAt.toISOString(),
+          kind: "charter" as const,
+          title: null,
+          revisionNumber: row.revisionNumber,
+          agent: { id: row.ownerId, name: nameOf.get(row.ownerId) ?? null },
+          reason: row.summary,
+          author: actorOf(row.authorKind, row.authorId),
+        })),
         ...(await ruleChanges(companyId, functionId, start, end)),
       ].sort((a, b) => a.at.localeCompare(b.at));
 

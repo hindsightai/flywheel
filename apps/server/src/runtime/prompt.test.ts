@@ -522,6 +522,15 @@ describe("the mission in the prompt", () => {
     expect(buildRunPrompt({ ...base }).prompt).not.toContain("name the number it moves");
   });
 
+  it("tells a run with a function and no mission to name the number new work moves", () => {
+    const { prompt } = buildRunPrompt({ ...base, businessFunction: { name: "Channel", functionId: "01a1-fn", pipelineId: null } });
+    const section = prompt.slice(prompt.indexOf("## Your business function\n"));
+    expect(section).toContain("- When you start work nobody asked for, name the number it moves with moves on create_task.");
+    // With a mission, the line is in the Mission section once.
+    const both = buildRunPrompt({ ...base, mission, businessFunction: { name: "Channel", functionId: "01a1-fn", pipelineId: null } }).prompt;
+    expect(both.split("name the number it moves")).toHaveLength(2);
+  });
+
   it("cuts a mission over 20,000 characters, and says so", () => {
     const long = ["# Mission", "", "## Our strategy now", "", ...Array.from({ length: 500 }, (_, i) => `Line ${i} of a strategy that has grown far too long.`)].join("\n");
     const out = missionBody(long);

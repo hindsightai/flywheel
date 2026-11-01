@@ -365,8 +365,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   }
   // Right after the rules, and unquoted: the team's agents wrote it, and they follow it unless a rule says otherwise.
   const mission = input.mission && hasText(input.mission.body) ? missionBody(input.mission.body) : "";
+  const initiative = input.tools === "mcp" ? MISSION_INITIATIVE : MISSION_INITIATIVE_HTTP;
+  const missionShown = Boolean(input.mission && mission.length > 0);
   if (input.mission && mission.length > 0) {
-    lines.push("", "## Mission", input.mission.byLead ? MISSION_LEAD : MISSION_LEAD_OTHERS, "", mission, "", input.tools === "mcp" ? MISSION_INITIATIVE : MISSION_INITIATIVE_HTTP);
+    lines.push("", "## Mission", input.mission.byLead ? MISSION_LEAD : MISSION_LEAD_OTHERS, "", mission, "", initiative);
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
     if (input.mission.byLead) {
       const how = input.tools === "mcp" ? "call upsert_document" : "POST /api/v1/agents/me/documents";
@@ -429,6 +431,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       lines.push("", "## Your business function", `- Name: ${JSON.stringify(fn.name)}`);
       lines.push('- What the person told the team, and the team\'s own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.');
       if (fn.pipelineId) lines.push(`- More documents: list_documents with ownerKind "pipeline" and ownerId ${fn.pipelineId}.`);
+      // Part 4: the Mission section carries this line. A function with no mission still needs it.
+      if (!missionShown) lines.push(`- ${initiative}`);
       // Task 6.6: the server's own counts. An agent that counted lines in its own document reported 0 after 3.
       const counts = fn.counts ?? [];
       if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);

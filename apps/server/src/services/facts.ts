@@ -1,9 +1,10 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Fact, FactDimensions, FactRecord, Measure, MeasureDefine, ReadingRecord, ReportSource } from "@hindsight-os/shared";
+import { FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { RequestActor } from "../auth/current-actor";
+import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
 import { findDeliverableType } from "../repos/business-functions";
@@ -14,6 +15,8 @@ import { choiceFieldsOf } from "./deliverable-fields";
 export interface FactServiceDeps {
   db: Database;
   log: Logger;
+  /** The clock a reading's time is checked against. */
+  now?: () => Date;
   /**
    * P3.3: what proves a reading happened in the browser.
    *
@@ -42,6 +45,21 @@ const COUNTS = repo.COUNTS;
  */
 export function createFactService(deps: FactServiceDeps) {
   const { db, log } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  /**
+   * Part 4: a reading is true at a time that has come, and not long ago.
+   *
+   * A time in the future is a typing mistake or a wrong clock. A time more than 400 days back is outside every
+   * window the progress screen reads.
+   */
+  function requireReadAtInRange(readAt: string): void {
+    const at = new Date(readAt).getTime();
+    if (at > now().getTime() + READING_MAX_AHEAD_MS) throw new ValidationError("A reading cannot be in the future.", { field: "readAt" });
+    if (at < now().getTime() - READING_MAX_AGE_DAYS * 24 * 60 * 60 * 1000) {
+      throw new ValidationError(`A reading cannot be more than ${READING_MAX_AGE_DAYS} days old.`, { field: "readAt" });
+    }
+  }
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
@@ -113,23 +131,28 @@ export function createFactService(deps: FactServiceDeps) {
     if (!task.deliverableTypeId) return {};
     const type = await findDeliverableType(db, companyId, task.deliverableTypeId);
     if (!type) return {};
-    const dimensions: FactDimensions = {};
+    const dimensions: Record<string, string> = {};
     for (const name of await choiceFieldsOf(db, companyId, type)) {
       const value = task.fields[name];
       if (value === undefined || value === null || value === "") continue;
       dimensions[name] = String(value).slice(0, 120);
     }
-    return dimensions;
+    // The same shape the table holds. A field name longer than a dimension key holds fails here, not in the row.
+    return FactDimensions.parse(dimensions);
   }
 
   /**
    * Part 4: the function a reading belongs to, and the task it names.
    *
-   * A reading of a deliverable belongs to the task's function, and the agent must work for that function. A
-   * reading of the whole function belongs to the agent's one function.
+   * A reading of a deliverable belongs to the task's function, and the agent must be on that function's team.
+   * An agent on no team works for no team, so it records only numbers about a whole function. A reading of the
+   * whole function belongs to the agent's one function.
    */
   async function functionOfReading(companyId: string, agentId: string, taskId: string | null): Promise<string> {
     const scope = await scopeOfCall(db, companyId, { agentId, taskId: null });
+    if (taskId && !(await findAgent(db, companyId, agentId))?.teamId) {
+      throw new ForbiddenError("Join a team before you record a reading on its work.", { field: "taskId" });
+    }
     if (!taskId) {
       const only = scope.businessFunctionId ?? (scope.functionIds.length === 1 ? scope.functionIds[0] : null);
       if (!only) throw new ValidationError("Name the task, because you work for more than one business function.", { field: "taskId" });
@@ -188,6 +211,7 @@ export function createFactService(deps: FactServiceDeps) {
      */
     async recordByAgent(companyId: string, input: FactRecord, actor: RequestActor): Promise<Fact> {
       await requireCompany(companyId);
+      requireReadAtInRange(input.readAt);
       const measure = await repo.findMeasure(db, companyId, input.measureId);
       if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
       const source = await sourceForAgent(companyId, actor, measure);
@@ -203,6 +227,7 @@ export function createFactService(deps: FactServiceDeps) {
     async recordReading(companyId: string, input: ReadingRecord, actor: RequestActor): Promise<Fact> {
       await requireCompany(companyId);
       if (actor.kind !== "agent") throw new ValidationError("Only an agent records a reading.", { field: "actor" });
+      requireReadAtInRange(input.readAt);
       const task = input.taskId ? await findTask(db, companyId, input.taskId) : null;
       if (input.taskId && !task) throw new NotFoundError("Task not found", { field: "taskId", taskId: input.taskId });
       const functionId = await functionOfReading(companyId, actor.id, input.taskId);

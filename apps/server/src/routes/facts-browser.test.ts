@@ -127,7 +127,7 @@ const openAt = async (url: string) => {
 
 /** The agent posts the reading. The body names no source, because the server decides it. */
 const post = async () => {
-  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/facts`, { measureId, value: 22_140, readAt: "2026-10-29T13:04:00.000Z" }, key);
+  const res = await ctx.request("POST", `/api/v1/companies/${companyId}/facts`, { measureId, value: 22_140, readAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() }, key);
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 };
 

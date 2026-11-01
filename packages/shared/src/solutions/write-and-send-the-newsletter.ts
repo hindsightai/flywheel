@@ -209,7 +209,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "editor",
-      instruction: "Read the numbers this function reports and write the issue into the send record. Name the subject lines that were opened and the ones that were not.",
+      instruction: "Read the numbers in your prompt, and write none of them into a document. In the send record, name the subject lines that were opened and the ones that were not.",
     },
   ],
   documents: [

@@ -2400,6 +2400,10 @@
         "done": "{agent} updated {task}",
         "tried": "{agent} tried to update {task}"
       },
+      "moveTask": {
+        "done": "{agent} moved {task} to another stage",
+        "tried": "{agent} tried to move {task} to another stage"
+      },
       "checkoutTask": {
         "done": "{agent} checked out {task}",
         "tried": "{agent} tried to check out {task}"
@@ -3612,6 +3616,9 @@
     "readings": "{count, plural, one {# reading} other {# readings}}",
     "noValue": "No reading",
     "marker": "Change {n}: {text}",
+    "missionTitle": "Revision {n}",
+    "charterTitle": "{agent}, revision {n}",
+    "anAgent": "An agent",
     "kind": {
       "mission": "{author} changed the mission: {title}.",
       "rule_added": "{author} added a rule: {title}",

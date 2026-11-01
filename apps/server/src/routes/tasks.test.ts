@@ -878,13 +878,14 @@ describe("a filer files its team's deliverable without the delegation claim", ()
 /**
  * Part 4, Task 4.5: work nobody asked for names its number.
  *
- * An agent that starts a root task on its own names the measure it moves. A child of somebody's task and a
- * deliverable filing need none.
+ * An agent that starts a root task on its own names the measure it moves. A child of somebody's task, a
+ * deliverable filing and a task from a run with no task need none.
  */
 describe("a root task an agent starts on its own", () => {
   let lead: { id: string; apiKey: { token: string } };
   let typeId: string;
   let measureId: string;
+  let fnId: string;
   let key: Record<string, string>;
 
   beforeEach(async () => {
@@ -897,6 +898,7 @@ describe("a root task an agent starts on its own", () => {
       deliverableTypes: [{ key: "short-video", label: "Short video", fields: [{ name: "title", kind: "text", required: true }] }],
     });
     typeId = fn.deliverableTypes[0]!.id;
+    fnId = fn.id;
     measureId = (await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "agent", from: "YouTube Studio" }))).id;
     key = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, null)).id);
   });
@@ -904,9 +906,34 @@ describe("a root task an agent starts on its own", () => {
   const create = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/tasks", body, key);
 
   it("is refused without moves", async () => {
-    const res = await create({ title: "Try a new format" });
+    const res = await create({ title: "Try a new format", parentTaskId: null });
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatchObject({ message: "Name the number this moves.", details: { field: "moves" } });
+  });
+
+  it("is refused without moves when a run on a task starts a new root task", async () => {
+    const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: lead.id } });
+    const onTask = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, asked.id)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Try a new format", parentTaskId: null }, onTask);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details).toMatchObject({ field: "moves" });
+  });
+
+  it("needs no moves in a run with no task, such as a timer or a check-in", async () => {
+    const res = await create({ title: "Post the weekly summary" });
+    expect(res.status).toBe(201);
+    expect((await res.json()).movesMeasureId).toBeNull();
+  });
+
+  it("takes moves on a child of a routine's task, from the routine's function", async () => {
+    const routine = (await (await ctx.request("POST", `/api/v1/companies/${companyId}/routines`, { name: "Daily video", taskTitle: "Video for {date}", instructions: "Make one video.", agentId: lead.id, businessFunctionId: fnId })).json()) as { id: string };
+    const fired = (await (await ctx.request("POST", `/api/v1/companies/${companyId}/routines/${routine.id}/run`)).json()) as { run: { taskId: string } };
+    // A routine's task from before tasks named their function. The routine still names it.
+    await ctx.db.update(tasksTable).set({ businessFunctionId: null }).where(eq(tasksTable.id, fired.run.taskId));
+    const onTask = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, fired.run.taskId)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Cut a shorter version", moves: "video-views" }, onTask);
+    expect(res.status).toBe(201);
+    expect((await res.json()).movesMeasureId).toBe(measureId);
   });
 
   it("is created with moves, stores the measure, and the task page names it", async () => {
