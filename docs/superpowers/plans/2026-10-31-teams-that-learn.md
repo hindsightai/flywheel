@@ -457,33 +457,33 @@ The six ways a person must act, and where each lives:
 
 **Files:** `packages/db/src/schema.ts` (`tasks`, `taskActivityKind`), `packages/db/migrations/0022_tasks_hold_work.sql`, `packages/shared/src/api/tasks.ts`, `apps/server/src/repos/tasks.ts`, `apps/server/src/services/tasks.ts`, test `apps/server/src/routes/tasks.test.ts`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - A task created with a function, a deliverable type and fields reads them back.
   - A field the type does not declare, or a missing required field, gets 400 with the field's name. Move the checks
     from `validateFields` and `validateDeliverableValues` in `services/pipelines.ts`.
   - A second open deliverable task with the same identity value returns the first, with 200 and no new row.
-- [ ] **Step 2:** Add the columns. Add `transitioned` and `reopened` to `taskActivityKind`. Move the validation.
-- [ ] **Step 3:** Run the test file. Expect PASS. Run `pnpm typecheck`. Commit `feat(tasks): a task holds its type, fields and stage`.
+- [x] **Step 2:** Add the columns. Add `transitioned` and `reopened` to `taskActivityKind`. Move the validation.
+- [x] **Step 3:** Run the test file. Expect PASS. Run `pnpm typecheck`. Commit `feat(tasks): a task holds its type, fields and stage`.
 
 ### Task 3.2: Stages on tasks
 
 **Files:** `apps/server/src/services/tasks.ts`, the transition code from `apps/server/src/services/pipelines.ts`, tests moved from `apps/server/src/routes/pipelines.test.ts` (the transition and stage cases only)
 
-- [ ] **Step 1:** Move the transition tests. Rename case to task. Run them. Expect FAIL.
-- [ ] **Step 2:** A move along an edge that is not drawn is refused with the stage names, as today. A move sets
+- [x] **Step 1:** Move the transition tests. Rename case to task. Run them. Expect FAIL.
+- [x] **Step 2:** A move along an edge that is not drawn is refused with the stage names, as today. A move sets
   `enteredStageAt` and assigns the task to the stage's owner. Implement.
-- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat(tasks): a task moves through its function's stages`.
+- [x] **Step 3:** Run the tests. Expect PASS. Commit `feat(tasks): a task moves through its function's stages`.
 
 ### Task 3.3: Done on a deliverable sends it out
 
 **Files:** `apps/server/src/services/tasks.ts`, `apps/server/src/services/rules.ts`, `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/approvals.ts:165` (reads `effect.caseId`), `packages/shared/src/api/approvals.ts`, tests `apps/server/src/services/rule-holds.test.ts`, `apps/server/src/routes/tasks.test.ts`
 
-- [ ] **Step 1: Failing tests.** An agent marks a deliverable task done. With a hold rule, the task stays open and a
+- [x] **Step 1: Failing tests.** An agent marks a deliverable task done. With a hold rule, the task stays open and a
   request to approve appears on it. The person approves. The task is done, its resolution is set, and Published work
   lists it. With no hold rule, it is done at once.
-- [ ] **Step 2:** The effect becomes `{ kind: "send_out", taskId }`. Implement. Remove `CaseCloseSeam` and
+- [x] **Step 2:** The effect becomes `{ kind: "send_out", taskId }`. Implement. Remove `CaseCloseSeam` and
   `repos/cases-of-task.ts`.
-- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat: done on a deliverable sends it out`.
+- [x] **Step 3:** Run the tests. Expect PASS. Commit `feat: done on a deliverable sends it out`.
 
 ### Task 3.4: Numbers point at tasks
 
