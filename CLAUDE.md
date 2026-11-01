@@ -89,6 +89,8 @@ same fault before reporting that you fixed it.
 
 ## Before reporting work as done
 
+- In a walk or a run, you act as the Boss until the end. Answer, approve or send back every request the product
+  makes. The run is done only when nothing waits on the Boss. Never hand the Boss a pending request.
 - Read what you wrote as the Boss will read it.
 - Run the tests you touched.
 - Say what you did not do.
