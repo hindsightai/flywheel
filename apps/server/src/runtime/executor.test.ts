@@ -386,7 +386,7 @@ describe("result contract", () => {
     expect(rows.some((row) => row.owner !== null)).toBe(true);
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun!.id);
     expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => (row.owner ? `${row.name} (${row.owner})` : row.name)).join(" → ")}\n`);
-    expect(call!.prompt).toContain("- To hand the task on, move it with move_task to the next stage. The stage owner gets it.");
+    expect(call!.prompt).toContain("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.\n- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.\n- A new deliverable starts in the first stage, with that stage's owner.\n- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.\n");
   });
   /**
    * Task 2.3: the mission leads every run of the function.

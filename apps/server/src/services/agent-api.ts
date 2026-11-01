@@ -1,11 +1,12 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, pipelineStages, type Database, type Executor } from "@hindsight-os/db";
+import { asc, eq } from "drizzle-orm";
 import type { Actor, AgentInbox, AgentMe, Artifact, DocumentDetail, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findDeliverableType } from "../repos/business-functions";
+import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask } from "../repos/interactions";
@@ -92,6 +93,8 @@ export interface CreateTaskInput {
   fields?: Record<string, unknown> | undefined;
   /** Part 4: the key of the measure this work moves, in the task's function. */
   moves?: string | undefined;
+  /** Part 8: the key of the stage whose work this child does. The child goes to that stage's owner. */
+  forStage?: string | undefined;
 }
 
 /** Part 4: the refusal a root task nobody asked for gets without `moves`. */
@@ -123,6 +126,42 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (parentTaskId) return (await functionOfTask(db, p.companyId, parentTaskId))?.functionId ?? null;
     const scope = await scopeOfCall(db, p.companyId, { agentId: p.agentId, taskId: null });
     return scope.businessFunctionId ?? (scope.functionIds.length === 1 ? (scope.functionIds[0] ?? null) : null);
+  }
+
+  /**
+   * Part 8, Task 8.3: where a deliverable filed in a run hangs, when the agent names no parent.
+   *
+   * Codex sends every optional field, so a parent the agent never chose arrives as null. A unit hangs under the
+   * task the run works. A run on another deliverable files the new one beside it, under that one's parent. Null
+   * lets the create hang it under the function's standing task.
+   */
+  async function parentOfUnit(p: BoundAgent): Promise<string | null> {
+    if (!p.taskId) return null;
+    const runTask = await findTask(db, p.companyId, p.taskId);
+    if (!runTask) return null;
+    return runTask.deliverableTypeId ? runTask.parentTaskId : runTask.id;
+  }
+
+  /**
+   * Part 8, Task 8.3: the owner of the stage a child task works for.
+   *
+   * A correction of the copy is the drafting stage's work, so it goes to that stage's owner. Run five sent one to
+   * the Watcher. An assignee that is not the owner is refused, and the refusal names the owner.
+   */
+  async function ownerOfStageFor(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string> {
+    const functionId = await functionOfNewTask(p, input, parentTaskId);
+    const fn = functionId ? await findFunction(db, p.companyId, functionId) : null;
+    if (!fn?.pipelineId) throw new ValidationError("This task is under no function with stages, so it names no stage.", { field: "forStage" });
+    const stages = await db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, fn.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+    const named = (input.forStage ?? "").trim().toLowerCase();
+    const stage = stages.find((candidate) => candidate.key === named || candidate.name.trim().toLowerCase() === named);
+    if (!stage) throw new ValidationError(`This function has no stage ${input.forStage}. Its stages are ${stages.map((candidate) => candidate.name).join(", ")}.`, { field: "forStage" });
+    if (!stage.ownerAgentId) throw new ValidationError(`${stage.name} has no owner. Name the assignee instead.`, { field: "forStage" });
+    if (input.assigneeAgentId && input.assigneeAgentId !== stage.ownerAgentId) {
+      const owner = (await findAgent(db, p.companyId, stage.ownerAgentId))?.name ?? "its owner";
+      throw new ValidationError(`${stage.name} belongs to ${owner}. Leave the assignee out, or name ${owner}.`, { field: "assigneeAgentId" });
+    }
+    return stage.ownerAgentId;
   }
 
   /**
@@ -307,14 +346,15 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task & { reused?: true }> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const parentTaskId = input.parentTaskId === undefined ? p.taskId : input.parentTaskId;
+      const parentTaskId = input.deliverableTypeId && !input.parentTaskId ? await parentOfUnit(p) : input.parentTaskId === undefined ? p.taskId : input.parentTaskId;
       const moves = await movesOf(p, input, parentTaskId);
+      const assigneeAgentId = input.forStage ? await ownerOfStageFor(p, input, parentTaskId) : input.assigneeAgentId;
       const created = await deps.tasks.create(p.companyId, {
         title: input.title,
         description: input.description,
         status: "todo",
         priority: input.priority,
-        assignee: input.assigneeAgentId ? { kind: "agent", id: input.assigneeAgentId } : null,
+        assignee: assigneeAgentId ? { kind: "agent", id: assigneeAgentId } : null,
         projectId: input.projectId ?? null,
         parentTaskId,
         dueDate: null,

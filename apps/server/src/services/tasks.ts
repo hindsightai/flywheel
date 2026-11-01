@@ -1,4 +1,4 @@
-import { newId, pipelineStages, pipelineTransitions, type Database, type Executor } from "@hindsight-os/db";
+import { newId, pipelineStages, pipelineTransitions, teams, type Database, type Executor } from "@hindsight-os/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type {
   Actor,
@@ -674,6 +674,29 @@ export function createTaskService(deps: TaskServiceDeps) {
     return repo.findTaskOfIdentity(tx, companyId, type.id, identity, value);
   }
 
+  /** A pipeline's stages, first stage first. */
+  async function stagesOf(tx: Executor, pipelineId: string) {
+    return tx.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+  }
+
+  /**
+   * Part 8, Task 8.3: a stage holds until its owner moves the task on.
+   *
+   * The owner, the team lead and a person may move the task out of a stage that has an owner. The agent that
+   * filed the task may not move it out in the run that filed it, unless it owns the stage: the stage waits for
+   * its owner's run. A stage with no owner keeps the team rule, so a reviewer can still send a task back from it.
+   */
+  async function assertStageHolds(tx: Executor, companyId: string, task: repo.TaskRow, from: { name: string; ownerAgentId: string | null }, teamId: string, actor: RequestActor): Promise<void> {
+    const ownerId = from.ownerAgentId;
+    if (!ownerId || ownerId === actor.id) return;
+    const owner = (await findAgent(tx, companyId, ownerId))?.name ?? "its owner";
+    const filedHere = task.createdByKind === "agent" && task.createdById === actor.id && actor.runId !== undefined && task.createdByRunId === actor.runId;
+    if (filedHere) throw new ForbiddenError(`You filed this task in this run. ${from.name} belongs to ${owner}, so the task waits for ${owner}'s run.`, { taskId: task.id, stage: from.name, ownerAgentId: ownerId });
+    const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
+    if (team?.leadAgentId === actor.id) return;
+    throw new ForbiddenError(`${from.name} belongs to ${owner}. Only ${owner}, the team lead or a person moves the task out of it. Leave the task in ${from.name}, and ${owner} works it next.`, { taskId: task.id, stage: from.name, ownerAgentId: ownerId });
+  }
+
   /**
    * Everything a task create does inside its transaction: the assignee and parent checks, the identifier (last,
    * so a rejected request never consumes a number), the insert, the `created` activity, and the wake that an
@@ -703,15 +726,29 @@ export function createTaskService(deps: TaskServiceDeps) {
     // A child names no function of its own, so it works for its parent's function. A type names its own function.
     const parentFunctionId = !input.businessFunctionId && !input.deliverableTypeId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
     const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? parentFunctionId, deliverableTypeId: input.deliverableTypeId ?? null, fields: input.fields ?? {} });
+    /*
+     * Part 8, Task 8.3: a unit hangs under its goal. A deliverable that names no parent hangs under the function's
+     * standing task. A function installed before the rule has none, and the unit stays a root.
+     */
+    const parentTaskId = input.parentTaskId ?? (work.type && work.businessFunctionId ? ((await repo.findStandingTask(tx, companyId, work.businessFunctionId))?.id ?? null) : null);
     // A deliverable has one lasting home. A refresh is a child task under it, so a child of the home is not the home.
     const home = await homeOf(tx, companyId, work.type, work.fields);
-    if (home && home.id !== input.parentTaskId) {
+    if (home && home.id !== parentTaskId) {
       log.info("task reused for the same deliverable", { companyId, taskId: home.id, identifier: home.identifier });
       return { ...repo.toTask(home), reused: true };
     }
+    /*
+     * Part 8, Task 8.3: a new deliverable starts in the first stage of its function, held by that stage's owner.
+     *
+     * Battlecards run five: the Writer filed a card and moved it through the Watcher's stage in the same run. The
+     * card now waits in the first stage for its owner's run. A stage with no owner keeps the assignee given.
+     */
+    const fn = work.type && work.businessFunctionId ? await findFunction(tx, companyId, work.businessFunctionId) : null;
+    const first = fn?.pipelineId ? (await stagesOf(tx, fn.pipelineId))[0] : undefined;
+    const assigneeActor: Actor | null = first?.ownerAgentId ? { kind: "agent", id: first.ownerAgentId } : input.assignee;
     const identifier = await allocateIdentifier(tx, companyId, input.projectId);
     const id = newId();
-    const assignee = actorPair(input.assignee);
+    const assignee = actorPair(assigneeActor);
     const inserted = await repo.insertTask(tx, {
       id,
       companyId,
@@ -723,7 +760,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       priority: input.priority,
       assigneeKind: assignee.kind,
       assigneeId: assignee.id,
-      parentTaskId: input.parentTaskId,
+      parentTaskId,
       dueDate: input.dueDate,
       createdByKind: extra.createdBy?.kind ?? actor?.kind ?? null,
       createdById: extra.createdBy?.id ?? actor?.id ?? null,
@@ -734,13 +771,15 @@ export function createTaskService(deps: TaskServiceDeps) {
       deliverableTypeId: work.deliverableTypeId,
       fields: work.fields,
       movesMeasureId: extra.movesMeasureId ?? null,
+      ...(first ? { stageId: first.id, enteredStageAt: new Date() } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
-      data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId, ...(work.deliverableTypeId ? { deliverableTypeId: work.deliverableTypeId } : {}) },
+      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId, ...(work.deliverableTypeId ? { deliverableTypeId: work.deliverableTypeId } : {}) },
     });
-    if (input.assignee?.kind === "agent" && !isClosed(input.status) && !extra.silentAssign) {
-      await deps.wakes.enqueue(tx, { companyId, agentId: input.assignee.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
+    if (first) await record(tx, companyId, id, actor, { kind: "transitioned", data: { fromStageId: null, toStageId: first.id, fromStage: null, toStage: first.name, note: "" } });
+    if (assigneeActor?.kind === "agent" && !isClosed(input.status) && !extra.silentAssign) {
+      await deps.wakes.enqueue(tx, { companyId, agentId: assigneeActor.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create", ...(first ? { stage: first.name } : {}) } });
     }
     log.info("task created", { companyId, taskId: inserted.id, identifier: inserted.identifier });
     return repo.toTask(inserted);
@@ -966,10 +1005,11 @@ export function createTaskService(deps: TaskServiceDeps) {
         const fn = current.businessFunctionId ? await findFunction(tx, companyId, current.businessFunctionId) : null;
         if (!fn) throw new ConflictError("This task is under no business function, so it has no stages", { taskId });
         if (!fn.pipelineId) throw new ConflictError(`${fn.name} has no stages`, { taskId, businessFunctionId: fn.id });
-        const stages = await tx.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, fn.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+        const stages = await stagesOf(tx, fn.pipelineId);
         const to = stages.find((stage) => (input.stageId !== undefined ? stage.id === input.stageId : stage.key === input.stageKey));
         if (!to) throw new NotFoundError(`That stage is not one of the stages of ${fn.name}`, { field });
         const from = current.stageId ? stages.find((stage) => stage.id === current.stageId) : undefined;
+        if (from && actor.kind === "agent") await assertStageHolds(tx, companyId, current, from, fn.teamId, actor);
         if (from && from.id === to.id) throw new ValidationError(`The task is already in ${to.name}`, { field, toStage: to.name });
         if (!from) {
           const first = stages[0]!;

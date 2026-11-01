@@ -180,7 +180,8 @@ describe("a reviewer moves a card back to an earlier stage", () => {
 
   it("assigns the unassigned card to the Writer that filed it and wakes it with the reviewer's note", async () => {
     const card = await aCard();
-    await move(card.id, { stageKey: "draft" }, writer);
+    // Part 8: a new card starts in the first stage.
+    expect((await taskOf(card.id)).stageId).not.toBeNull();
     await move(card.id, { stageKey: "review", note: "Drafted." }, writer);
     await move(card.id, { stageKey: "draft", note: "The pricing is two years old." }, analyst);
 

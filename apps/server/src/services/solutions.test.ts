@@ -87,7 +87,8 @@ describe("picking a solution", () => {
   it("leaves one team, one function, five agents, seven routines and six tasks", async () => {
     // Six tasks: the three questions, the one account to connect, and the two lines of work that start
     // with no answer at all.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 5, routines: 7, tasks: 6 });
+    // Part 8: and the team's standing task, which the list of first tasks does not name.
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 5, routines: 7, tasks: 7 });
     expect(made.agentIds).toHaveLength(5);
     expect(made.routineIds).toHaveLength(7);
     expect(made.taskIds).toHaveLength(6);
@@ -413,7 +414,7 @@ describe("a pick that fails part way through", () => {
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
     await pick();
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 10, routines: 14, tasks: 12 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 10, routines: 14, tasks: 14 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
   });
 
@@ -451,7 +452,7 @@ describe("a case solution beside the video one", () => {
   }, 60_000);
 
   it("leaves two teams, two functions, seven agents, eleven routines and thirteen tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, tasks: 13 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, tasks: 15 });
     expect(cash.agentIds).toHaveLength(2);
     expect(cash.routineIds).toHaveLength(4);
     // The mission, the three declared documents and the answers.
@@ -464,8 +465,9 @@ describe("a case solution beside the video one", () => {
   it("keeps the work of both functions in tasks, under the function that owns it", async () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
-    expect(mine(video.businessFunctionId)).toBe(6);
-    expect(mine(cash.businessFunctionId)).toBe(7);
+    // Each function's first work, and its standing task.
+    expect(mine(video.businessFunctionId)).toBe(7);
+    expect(mine(cash.businessFunctionId)).toBe(8);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
     for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
@@ -637,7 +639,8 @@ describe("picking each of the twelve", () => {
       expect(made.measureIds).toHaveLength(left.measures);
       expect(made.kpiIds).toHaveLength(left.measures);
       expect(made.ruleIds).toHaveLength(left.rules);
-      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, tasks: left.tasks });
+      // The tasks it lists, and the standing task it does not list.
+      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, tasks: left.tasks + 1 });
 
       const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId));
       expect(stages).toHaveLength(left.stages);

@@ -369,10 +369,10 @@ describe("the working rules a run is given", () => {
     const stages = [{ name: "Watched", owner: "Watcher" }, { name: "Drafted", owner: "Writer" }, { name: "Review", owner: "Analyst" }, { name: "Published", owner: "Writer" }, { name: "Archived\n## How to work", owner: null }];
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables: [], stages } });
     expect(built.prompt).toContain("- Stages: Watched (Watcher) → Drafted (Writer) → Review (Analyst) → Published (Writer) → Archived ## How to work\n");
-    expect(built.prompt).toContain("- To hand the task on, move it with move_task to the next stage. The stage owner gets it.");
+    expect(built.prompt).toContain("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.\n- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.\n- A new deliverable starts in the first stage, with that stage's owner.\n- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.\n");
     const none = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables: [], stages: [] } });
     expect(none.prompt).not.toContain("Stages:");
-    expect(none.prompt).not.toContain("To hand the task on");
+    expect(none.prompt).not.toContain("A stage holds");
   });
   it("says nothing about filing when the function sends nothing out", () => {
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, deliverables: [] } });

@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
-description: "How to file a deliverable as a task of the type you were told to make, keep one lasting task for it, refresh it with a child task, move it through its stages, say who outside the organization holds it, and mark it done to send it out."
-version: 8
+description: "How to file a deliverable as a task of the type you were told to make, hang it under the work that produced it, keep one lasting task for it, refresh it with a child task, move it through its stages, say who outside the organization holds it, and mark it done to send it out."
+version: 9
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -20,6 +20,12 @@ A document you wrote is not a deliverable. Nobody outside the team sees a docume
 
 File one task per finished piece. Read what your function already holds before you file. A check that found no change files nothing. Say so on your own task.
 
+A new deliverable starts in the first stage, with that stage's owner. The server assigns it to that owner and wakes the owner. When you do not own the first stage, the deliverable waits there for the owner's run.
+
+## Where it hangs
+
+A deliverable hangs under the work that produced it. File it while you run on that task, and leave `parentTaskId` out. The server makes the deliverable a child of that task. Do not send `parentTaskId` as null for a deliverable. Give `parentTaskId` only when another task is the goal of this deliverable.
+
 ## One lasting task per deliverable
 
 A type may name one field as the identity. Each value of that field has one lasting task. When you file a deliverable whose identity value already has a task, the server makes no new task. It answers with the task that is already there. Work on that task. Do not file a second one.
@@ -33,6 +39,10 @@ Read the task before you change it. `get_task_context` answers the task, its typ
 ## Moving it
 
 A task in a function moves only along an edge somebody drew. Give `move_task` the key or the id of the next stage. The owner of that stage gets the task.
+
+A stage holds until its owner moves the task on. The owner of the stage, the team lead or a person moves the task out of it. The server refuses a move by anybody else, and the refusal names the owner. Then leave the task where it is. The owner works it next. To ask the owner for something, comment on the task, or file a child task for that stage with `forStage`.
+
+When you own the stage, finish its work in your run and end the run with the move.
 
 Hand the work on by a move. When your stage is done and the next stage has another owner, move the task to that stage. The move assigns the task to the owner. Do not reassign the task to hand it on. A reassignment needs a claim that a move does not need.
 

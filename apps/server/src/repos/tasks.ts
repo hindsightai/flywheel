@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, routineRuns, routines, runs, taskRelations, tasks, type Executor } from "@hindsight-os/db";
+import { agents, documents, routineRuns, routines, runs, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
@@ -78,6 +78,26 @@ export interface TaskChanges {
  *
  * A cancelled task is no home. The value is compared trimmed and in any case. Null when there is none.
  */
+/**
+ * Part 8, Task 8.3: the key of the document that marks a function's standing task.
+ *
+ * The install files one task per function in the backlog, with this document on it. The document holds what the
+ * person asks of every unit. A unit the team files with no other parent hangs under that task.
+ */
+export const STANDING_INSTRUCTIONS_KEY = "standing-instructions";
+
+/** The function's standing task, or null for a function installed before the rule. */
+export async function findStandingTask(db: Executor, companyId: string, businessFunctionId: string): Promise<TaskRow | null> {
+  const [row] = await db
+    .select({ task: tasks })
+    .from(tasks)
+    .innerJoin(documents, and(eq(documents.ownerKind, "task"), eq(documents.ownerId, tasks.id), eq(documents.key, STANDING_INSTRUCTIONS_KEY)))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), isNull(tasks.parentTaskId)))
+    .orderBy(asc(tasks.createdAt))
+    .limit(1);
+  return row?.task ?? null;
+}
+
 export async function findTaskOfIdentity(db: Executor, companyId: string, deliverableTypeId: string, field: string, value: string): Promise<TaskRow | null> {
   const [row] = await db
     .select()

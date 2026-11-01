@@ -62,6 +62,8 @@ const CreateTaskBody = z.object({
   fields: z.record(z.string(), z.unknown()).default({}),
   /** Part 4: the key of the measure this work moves. A root task nobody asked for needs one. */
   moves: Slug.optional(),
+  /** Part 8: the key of the stage whose work this child does. The child goes to that stage's owner. */
+  forStage: z.string().trim().min(1).max(64).optional(),
 });
 const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */

@@ -37,10 +37,31 @@ describe("the shipped skills", () => {
   /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands work on. */
   it("tell an agent to hand a deliverable on by moving it, and never by reassigning it", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("8");
+    expect(String(deliverable.frontmatter.version)).toBe("9");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("Hand the work on by a move.");
     expect(body).toContain("Do not reassign the task to hand it on.");
+  });
+
+  /** Part 8: run five's Writer moved a card through the Watcher's stage. A stage holds until its owner moves it. */
+  it("teach that a stage holds until its owner moves the task on, and that a deliverable hangs under its goal", () => {
+    const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
+    expect(body).toContain("A stage holds until its owner moves the task on.");
+    expect(body).toContain("A new deliverable starts in the first stage, with that stage's owner.");
+    expect(body).toContain("Do not send `parentTaskId` as null for a deliverable.");
+  });
+
+  /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
+  it("teach a child task per step, with its inputs named, to the stage's owner", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!;
+    expect(String(skill.frontmatter.version)).toBe("4");
+    const body = skill.files[0]!.body;
+    expect(body).toContain("forStage");
+    expect(body).toContain("Name each input document by its key and the task that holds it by its identifier.");
+    expect(body).toContain("A review round stays on the task as a stage.");
+    expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
+    // The sample title an agent could copy is gone.
+    expect(body).not.toContain("Landing page");
   });
 
   /** Task 2.5: the lead writes the mission from the answers. Every entry gives its lead the skill that teaches how. */

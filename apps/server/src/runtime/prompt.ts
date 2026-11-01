@@ -530,7 +530,11 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
         // One line: a name with a line break in it cannot open a section.
         const flat = (text: string) => text.replace(/\s+/g, " ").trim();
         lines.push(`- Stages: ${stages.map((stage) => (stage.owner ? `${flat(stage.name)} (${flat(stage.owner)})` : flat(stage.name))).join(" → ")}`);
-        lines.push("- To hand the task on, move it with move_task to the next stage. The stage owner gets it.");
+        // Part 8: run five's Writer moved a card through the Watcher's stage. The server now refuses that move.
+        lines.push("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.");
+        lines.push("- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.");
+        lines.push("- A new deliverable starts in the first stage, with that stage's owner.");
+        lines.push("- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.");
       }
       // A document is work product. Only a task of a declared type reaches Published work, and only done on one
       // is the act a rule holds. So the prompt hands over the two ids that filing one takes.

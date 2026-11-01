@@ -196,6 +196,42 @@ describe("the team's model What works", () => {
   });
 });
 
+/**
+ * Part 8, Task 8.3: each team keeps one standing task, the way a channel task holds its direction.
+ *
+ * The install files it in the backlog with nobody on it. Its document holds what the person asks of every unit.
+ * A unit the team files with no other parent hangs under it, so no card is a root.
+ */
+describe("the team's standing task", () => {
+  const standingOf = async (functionId: string) => {
+    const rows = await ctx.db
+      .select({ task: tasks })
+      .from(tasks)
+      .innerJoin(documents, and(eq(documents.ownerKind, "task"), eq(documents.ownerId, tasks.id)))
+      .where(and(eq(tasks.businessFunctionId, functionId), eq(documents.key, "standing-instructions")));
+    return rows.map((row) => row.task);
+  };
+
+  it("exists after the install, in the backlog, with nobody on it and its document on it", async () => {
+    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const standing = await standingOf(made.businessFunctionId);
+    expect(standing).toHaveLength(1);
+    expect(standing[0]).toMatchObject({ title: "Battlecards", status: "backlog", assigneeKind: null, parentTaskId: null });
+    // The setup work is the person's and the agents' first work, so the list of first tasks does not name it.
+    expect(made.taskIds).not.toContain(standing[0]!.id);
+  });
+
+  it("holds a deliverable filed with no parent", async () => {
+    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const [type] = await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true)));
+    const identity = (type!.fields as Array<{ name: string; identity?: boolean }>).find((field) => field.identity)?.name ?? "competitor";
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Battlecard: Mem0", deliverableTypeId: type!.id, fields: { [identity]: "Mem0" } });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const [standing] = await standingOf(made.businessFunctionId);
+    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBe(standing!.id);
+  });
+});
+
 describe("an answered setup", () => {
   const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 
@@ -255,6 +291,9 @@ describe("an answered setup", () => {
     expect(await statusesAndWakes()).toEqual(begun.map(() => ({ status: "todo", wakes: 1 })));
     // A task that was held gets no setup comment as well: it would say the same thing twice.
     expect(await countDone()).toBe(0);
+    // The standing task is not held work. It stays in the backlog, and nobody is woken for it.
+    const standing = (await ctx.db.select({ task: tasks }).from(tasks).innerJoin(documents, and(eq(documents.ownerKind, "task"), eq(documents.ownerId, tasks.id), eq(documents.key, "standing-instructions"))).where(eq(tasks.businessFunctionId, made.businessFunctionId)))[0]!.task;
+    expect(standing.status).toBe("backlog");
   };
 
   /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */

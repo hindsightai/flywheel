@@ -429,7 +429,7 @@ describe("events of a deliverable", () => {
     it("the reviewer sends the card back to an earlier stage with a note: review r1 fails; a second send-back is r2", async () => {
       const card = await aCard();
       const writer = await asWriter(card.id);
-      expect((await move(card.id, { stageKey: "draft" }, writer)).status).toBe(200);
+      // Part 8: a new card starts in the first stage.
       expect((await move(card.id, { stageKey: "review", note: "Drafted." }, writer)).status).toBe(200);
       const editor = await asReviewer(card.id);
       expect((await move(card.id, { stageKey: "draft", note: "The pricing is two years old." }, editor)).status).toBe(200);
@@ -448,7 +448,6 @@ describe("events of a deliverable", () => {
     it("a move back with no note is not a review", async () => {
       const card = await aCard();
       const writer = await asWriter(card.id);
-      await move(card.id, { stageKey: "draft" }, writer);
       await move(card.id, { stageKey: "review" }, writer);
       expect((await move(card.id, { stageKey: "draft" }, await asReviewer(card.id))).status).toBe(200);
       await settle();
@@ -514,7 +513,7 @@ describe("events of a deliverable", () => {
       const card = await aCard();
       const move = async (body: Record<string, unknown>, headers: Record<string, string>) => expect((await ctx.request("POST", `${base()}/tasks/${card.id}/move`, body, headers)).status).toBe(200);
       const writer = await asWriter(card.id);
-      await move({ stageKey: "draft" }, writer);
+      // Part 8: a new card starts in the first stage.
       await move({ stageKey: "review", note: "Drafted." }, writer);
       const editor = await asReviewer(card.id);
       await move({ stageKey: "draft", note: "The pricing is two years old." }, editor);

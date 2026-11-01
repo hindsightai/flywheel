@@ -57,6 +57,7 @@ import { setupRequestOf, type SetupService } from "./setup";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
+import { STANDING_INSTRUCTIONS_KEY } from "../repos/tasks";
 import { modelForHire } from "./harness-model";
 import type { RuleService } from "./rules";
 
@@ -327,6 +328,10 @@ export function teamSlugFor(functionSlug: string): string {
  * 10. The mission, then the documents, owned by the pipeline, each with the template the solution ships.
  * 11. One task per line of STARTING WORK. A question and a connection carry a request, so a person owes them.
  */
+/** Part 8: what the standing task says, and what its document starts with. */
+const STANDING_TASK_DESCRIPTION = "The team's standing work. Every unit the team makes hangs under this task. Its document \"Standing instructions\" holds what the person asks of every unit.";
+const STANDING_INSTRUCTIONS_BODY = "# Standing instructions\n\nWhat the person asks of every unit this team makes. Newest last.";
+
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
 
@@ -656,6 +661,26 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       actor,
     );
     documentIds.push(answers.id);
+
+    /*
+     * Part 8, Task 8.3: the team's standing task, the parent of every unit the team files with no other parent.
+     *
+     * It waits in the backlog with nobody on it, so nothing wakes for it. Its document holds what the person asks
+     * of every unit. The list of first tasks does not name it: nobody works it.
+     */
+    const standing = await deps.tasks.createWithin(
+      tx,
+      companyId,
+      { title: name, description: STANDING_TASK_DESCRIPTION, status: "backlog", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
+      actor,
+      { silentAssign: true, createdBy: SYSTEM_ACTOR },
+    );
+    await deps.documents.createWithin(
+      tx,
+      companyId,
+      { ownerKind: "task", ownerId: standing.id, key: STANDING_INSTRUCTIONS_KEY, title: "Standing instructions", body: STANDING_INSTRUCTIONS_BODY, summary: `Started by ${solution.identity.name}` },
+      actor,
+    );
 
     const taskIds: string[] = [];
     const work = startingWork(solution, values);

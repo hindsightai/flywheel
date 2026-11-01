@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CATALOG, CLAIMS, liveTools } from "./catalog";
+import { describeToolCall } from "@hindsight-os/shared";
 import { ApiCallError } from "./client";
 
 describe("tool catalog", () => {
@@ -355,6 +356,17 @@ describe("deliverables as tasks", () => {
     expect(create.description).toContain("Such a task without moves is refused.");
   });
 
+  /** Part 8: a child for work that a stage owns names the stage, and its owner gets it. */
+  it("create_task sends forStage, and says the child names its inputs", async () => {
+    const { calls, api } = record();
+    const create = tool("create_task");
+    await create.call(z.object(create.input).parse({ title: "Correct the copy", forStage: "Drafted" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Correct the copy", forStage: "Drafted", parentTaskId: "t1" }) }]);
+    expect(create.description).toContain("Give forStage when the work belongs to a stage another agent owns. The owner of that stage gets it.");
+    expect(create.description).toContain("Name in the description each input document by its key and each input task by its identifier.");
+    expect(create.description).toContain("A deliverable starts in the first stage, with that stage's owner.");
+  });
+
   it("says that done on a deliverable sends it out, and that a rule may hold it", () => {
     const description = tool("update_task").description;
     expect(description).toContain("Marking a deliverable task done sends it out.");
@@ -471,6 +483,8 @@ describe("move_task", () => {
   it("says the stage owner gets the task, so a move hands the work on", () => {
     expect(move.description).toContain("The owner of the stage you move it to gets the task.");
     expect(move.description).toContain("To hand the task on, move it to the next stage.");
+    // Part 8: a stage holds until its owner moves the task on.
+    expect(move.description).toContain("Only the owner of the stage the task is in, the team lead or a person moves it out.");
   });
 
   it("a refused move throws the server's sentence, which names both stages", async () => {
@@ -660,5 +674,13 @@ describe("the tools a team's lead shapes its work with", () => {
     const [browser] = await callOf("declare_measure", { businessFunctionId: "f1", key: "visits", name: "Visits", unit: "count", source: "browser", origin: "https://stats.example.test", reason: "The person reads it there." });
     expect(browser?.body).toMatchObject({ source: "browser", origin: "https://stats.example.test", from: "stats.example.test" });
     expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", source: "connector", reason: "r" }).success).toBe(false);
+  });
+});
+
+/** Part 8: the transcript showed "Used move task" for a call it should name. Every tool reads as a sentence. */
+describe("tool labels", () => {
+  it("gives every tool of the catalog a sentence in the transcript", () => {
+    const unnamed = CATALOG.map((t) => t.name).filter((name) => !describeToolCall(`mcp__hindsight_os__hos_${name}`).known);
+    expect(unnamed).toEqual([]);
   });
 });
