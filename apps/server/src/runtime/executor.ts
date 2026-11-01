@@ -307,9 +307,10 @@ export function createExecutor(deps: ExecutorDeps) {
     if (task) {
       // Every interaction a person has resolved on this task, oldest first. A `pending` row holds the task blocked
       // (there is nothing to read yet) and a `withdrawn` one is the agent's own retraction, so neither is rendered.
+      // A `change_requested` request reaches the agent through the sent-back section of its wake, so it is not rendered here.
       for (const row of await listInteractionsForTask(db, run.companyId, task.id)) {
         const i = toTaskInteraction(row);
-        if (i.status === "pending" || i.status === "withdrawn") continue;
+        if (i.status === "pending" || i.status === "withdrawn" || i.status === "change_requested") continue;
         answers.push({
           kind: i.kind,
           status: i.status,

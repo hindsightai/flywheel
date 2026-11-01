@@ -8,6 +8,8 @@ import * as repo from "../repos/rules";
 import type { CallScope } from "../repos/function-of-task";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import type { ApprovalService } from "./approvals";
+import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
+import type { InteractionService } from "./interactions";
 
 export interface RuleHoldServiceDeps {
   db: Database;
@@ -17,6 +19,11 @@ export interface RuleHoldServiceDeps {
    * The sweep also approves and comments through it when nobody answered in time.
    */
   approvals: Pick<ApprovalService, "createWithin" | "reopenWithin" | "approveIfStillPending" | "comment">;
+  /**
+   * Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too.
+   * The case hold above keeps the approval until Task 3.19 drops cases.
+   */
+  requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending">;
 }
 
 /**
@@ -60,11 +67,11 @@ export function offerFor(rule: repo.RuleRecord, now: Date = new Date()): RuleSet
   return { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 };
 }
 
-/** A deliverable task held at done: the sentence the agent reads, the rule, and the approval the person decides. */
+/** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
 export interface TaskHold {
   refusal: string;
   ruleId: string;
-  approvalId: string;
+  requestId: string;
 }
 
 /** The rule that holds one tool call, as the approval and the agent read it. */
@@ -317,9 +324,9 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * A deliverable task marked done goes out. An active `send_out_deliverable` rule of its function holds that. A
    * person's act is never held, because the person is already here. Null when nothing holds the task.
    *
-   * On a hold it opens the approval that carries the act, linked to the task, or it uses the one already open. A
-   * try after a change was asked sends the same approval back to the person. The caller keeps the task open and
-   * answers the refusal after its transaction commits.
+   * Task 3.14: on a hold it opens an `approve` request on the task, carrying the act, or it uses the one already
+   * open. A try after a change was asked sends the same request back to the person. The caller keeps the task open
+   * and answers the refusal after its transaction commits.
    */
   async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null): Promise<TaskHold | null> {
     if (actor?.kind !== "agent" || !task.businessFunctionId || !task.deliverableTypeId) return null;
@@ -331,36 +338,31 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
 
     const act = actWords(type.label);
     const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
-    // What the agent reads. It names no approval id: an agent copied the id into its task, and a person cannot use one.
-    const refusal = `${sentence} The task stays in review and shows the person this approval. You are woken when they approve. Do not block the task for it. Go on with your other work.`;
-    // A second try waits for the approval the first opened. Two approvals for one act ask the person twice.
-    const [open] = await tx
-      .select({ id: approvals.id, status: approvals.status })
-      .from(approvals)
-      .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"]), sql`${approvals.effect}->>'kind' = 'send_out'`, sql`${approvals.effect}->>'taskId' = ${task.id}`))
-      .limit(1);
+    // What the agent reads. It names no request id: an agent copied the id into its task, and a person cannot use one.
+    const refusal = `${sentence} The task stays in review and shows the person this request. You are woken when they approve. Do not block the task for it. Go on with your other work.`;
+    // A second try waits for the request the first opened. Two requests for one act ask the person twice.
+    const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (open) {
-      // A try after a change asked is the change made. The same approval goes back to the person.
-      if (open.status === "revision_requested") await deps.approvals.reopenWithin(tx, companyId, open.id);
-      return { refusal, ruleId: rule.id, approvalId: open.id };
+      // A try after a change asked is the change made. The same request goes back to the person.
+      if (open.status === "change_requested") await deps.requests.reopenWithin(tx, companyId, open.id);
+      return { refusal, ruleId: rule.id, requestId: open.id };
     }
-    const effect: ApprovalEffect = { kind: "send_out", taskId: task.id };
-    const runTaskId = actor.runId ? await findTaskOfRun(tx, companyId, actor.runId) : null;
-    const opened = await deps.approvals.createWithin(
+    const opened = await deps.requests.requestApprovalWithin(
       tx,
       companyId,
+      task.id,
       {
         title: `${act}: ${task.identifier}`,
-        rationale: sentence,
-        payload: { ruleId: rule.id, taskId: task.id },
+        detail: sentence,
+        effect: { kind: "send_out", taskId: task.id },
+        ruleId: rule.id,
         subject: { kind: "task_action", action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
-        taskIds: runTaskId && runTaskId !== task.id ? [task.id, runTaskId] : [task.id],
-        effect,
       },
       { kind: "agent", id: actor.id },
+      actor.runId ?? null,
     );
-    log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId: rule.id, approvalId: opened.id });
-    return { refusal, ruleId: rule.id, approvalId: opened.id };
+    log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId: rule.id, requestId: opened.id });
+    return { refusal, ruleId: rule.id, requestId: opened.id };
   }
 
   /**
@@ -388,36 +390,60 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * The rule's `publishAfterHours` sets the wait. The rule as it is now decides, so a person who changes the hours
    * changes when the approval goes. Only a pending approval goes: a person who asked for a change has answered.
    *
-   * The system approves it, so the decision does not count as a clean approval. The approval gets a comment that says
-   * why it went. Returns how many went out.
+   * The system approves it, so the decision does not count as a clean approval. A request keeps the sentence that
+   * says why it went as its note. A case approval gets the sentence as a comment. Returns how many went out.
    */
   async function sendOutOverdue(now: Date): Promise<number> {
     // The shortest wait a rule can set is one hour, so a younger approval cannot be due.
+    const before = new Date(now.getTime() - AN_HOUR_IN_MS);
+    /** The hours the rule allows now, or null when the rule sends nothing out on its own. */
+    const hoursOf = async (companyId: string, ruleId: unknown): Promise<{ hours: number; ruleId: string } | null> => {
+      if (typeof ruleId !== "string") return null;
+      const rule = await currentOf(db, companyId, ruleId);
+      const hours = rule?.status === "active" && rule.act === "send_out_deliverable" ? rule.setting?.publishAfterHours : undefined;
+      return hours === undefined || !rule ? null : { hours, ruleId: rule.id };
+    };
+    const sentenceOf = (hours: number) => `Nobody answered in ${hours} hours, so it went out as the rule says.`;
+    let sent = 0;
+
+    // Task 3.14: a held deliverable task waits on an `approve` request.
+    for (const request of await listOverdueRuleRequests(db, before, SWEEP_BATCH_200)) {
+      const due = await hoursOf(request.companyId, request.payload.ruleId);
+      // The wait counts from when the request last became pending, so a card sent back and made again waits again.
+      if (!due || now.getTime() - request.pendingSince.getTime() < due.hours * AN_HOUR_IN_MS) continue;
+      const sentence = sentenceOf(due.hours);
+      try {
+        // The request is decided only while it is still pending under its lock. A person who answered first wins.
+        const decided = await deps.requests.approveIfStillPending(request.companyId, request.id, sentence, SYSTEM_ACTOR);
+        if (decided === null) continue;
+      } catch (err) {
+        log.warn("an overdue deliverable did not go out", { companyId: request.companyId, requestId: request.id, error: err instanceof Error ? err.message : String(err) });
+        continue;
+      }
+      sent += 1;
+      log.info("a deliverable went out because nobody answered", { companyId: request.companyId, requestId: request.id, ruleId: due.ruleId, hours: due.hours });
+    }
+
+    // The case hold still opens approvals until Task 3.19 drops cases.
     const waiting = await db
       .select({ id: approvals.id, companyId: approvals.companyId, payload: approvals.payload, pendingSince: approvals.pendingSince })
       .from(approvals)
       .where(
         and(
           eq(approvals.status, "pending"),
-          lte(approvals.pendingSince, new Date(now.getTime() - AN_HOUR_IN_MS)),
+          lte(approvals.pendingSince, before),
           sql`${approvals.effect}->>'kind' in ('publish_deliverable', 'send_out')`,
           sql`${approvals.payload}->>'ruleId' is not null`,
         ),
       )
       .orderBy(asc(approvals.pendingSince))
       .limit(SWEEP_BATCH_200);
-    let sent = 0;
     for (const approval of waiting) {
-      const ruleId = approval.payload.ruleId;
-      if (typeof ruleId !== "string") continue;
-      const rule = await currentOf(db, approval.companyId, ruleId);
-      const hours = rule?.status === "active" && rule.act === "send_out_deliverable" ? rule.setting?.publishAfterHours : undefined;
-      // The wait counts from when the approval last became pending, so a card sent back and made again waits again.
-      if (hours === undefined || now.getTime() - approval.pendingSince.getTime() < hours * AN_HOUR_IN_MS) continue;
-      const sentence = `Nobody answered in ${hours} hours, so it went out as the rule says.`;
+      const due = await hoursOf(approval.companyId, approval.payload.ruleId);
+      if (!due || now.getTime() - approval.pendingSince.getTime() < due.hours * AN_HOUR_IN_MS) continue;
+      const sentence = sentenceOf(due.hours);
       let decided: Approval | null = null;
       try {
-        // The approval decides only a row that is still pending under its lock. A person who answered first wins.
         decided = await deps.approvals.approveIfStillPending(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
       } catch (err) {
         log.warn("an overdue deliverable did not go out", { companyId: approval.companyId, approvalId: approval.id, error: err instanceof Error ? err.message : String(err) });
@@ -425,7 +451,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       }
       if (decided === null) continue;
       sent += 1;
-      log.info("a deliverable went out because nobody answered", { companyId: approval.companyId, approvalId: approval.id, ruleId: rule!.id, hours });
+      log.info("a deliverable went out because nobody answered", { companyId: approval.companyId, approvalId: approval.id, ruleId: due.ruleId, hours: due.hours });
       try {
         await deps.approvals.comment(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
       } catch (err) {

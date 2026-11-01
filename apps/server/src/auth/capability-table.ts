@@ -164,6 +164,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "environments/{id}/probe", "company:configure"],
   ["POST", "interactions/{id}/accept", "decisions:answer"],
   ["POST", "interactions/{id}/reject", "decisions:answer"],
+  ["POST", "interactions/{id}/request-change", "decisions:answer"],
   ["POST", "interactions/{id}/respond", "decisions:answer"],
   ["POST", "interactions/{id}/verdicts", "decisions:answer"],
   ["POST", "invites", "members:invite"],

@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { InteractionAccept, InteractionReject, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
+import { InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { InteractionService } from "../services/interactions";
@@ -52,6 +52,15 @@ const rejectRoute = createRoute({
   responses: answered,
 });
 
+const requestChangeRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/interactions/{id}/request-change",
+  tags,
+  summary: "Send a request to approve back, with a note that says what to change; the agent is woken with the note",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: InteractionRequestChange } } } },
+  responses: answered,
+});
+
 const verdictsRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/interactions/{id}/verdicts",
@@ -87,6 +96,10 @@ export function interactionRoutes(deps: InteractionRouteDeps) {
   app.openapi(rejectRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.interactions.reject(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+  });
+  app.openapi(requestChangeRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.interactions.requestChange(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(verdictsRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

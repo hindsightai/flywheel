@@ -2,12 +2,21 @@ import { z } from "zod";
 import { TaskPriority } from "../domain/priority";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
+import { ApprovalSubject } from "./approval-subject";
 
-export const InteractionKind = z.enum(["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks"]);
+/**
+ * `approve` is the request to approve one thing. The server makes it: a rule hold, an agent's request, a held tool
+ * call or a held hire. An agent never posts one through `InteractionCreate`.
+ */
+export const InteractionKind = z.enum(["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "approve"]);
 export type InteractionKind = z.infer<typeof InteractionKind>;
 
-/** `withdrawn` is the asking agent taking it back. Paperclip also has `cancel` and `skip`; both are dropped under standing rule 2 (Decisions), and nothing replaces them. */
-export const InteractionStatus = z.enum(["pending", "answered", "accepted", "rejected", "withdrawn"]);
+/**
+ * `withdrawn` is the asking agent taking it back. Paperclip also has `cancel` and `skip`; both are dropped under standing rule 2 (Decisions), and nothing replaces them.
+ *
+ * `change_requested` is an `approve` request the person sent back with a note. The next try makes it pending again.
+ */
+export const InteractionStatus = z.enum(["pending", "answered", "accepted", "rejected", "withdrawn", "change_requested"]);
 export type InteractionStatus = z.infer<typeof InteractionStatus>;
 
 /** How the answer reached the agent. `not_applicable` for pending and withdrawn rows. */
@@ -67,6 +76,56 @@ export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create t
 /** The one payload the server reads back field by field: an accepted suggestion becomes a real task. */
 export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 
+/**
+ * What a yes to an `approve` request does.
+ *
+ * `send_out` marks a deliverable task done, which sends it out. `complete_task` marks a task done after a review.
+ * `run_tool_call` makes the held tool call once, as it was sealed. `hire_agent` starts the held hire.
+ */
+export const RequestEffect = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("send_out"), taskId: Id }),
+    z.object({ kind: z.literal("complete_task"), taskId: Id }),
+    z.object({ kind: z.literal("run_tool_call"), toolActionRequestId: Id }),
+    z.object({ kind: z.literal("hire_agent"), agentId: Id }),
+  ])
+  .meta({ id: "RequestEffect" });
+export type RequestEffect = z.infer<typeof RequestEffect>;
+
+/** Where the effect got to after the person decided. It lives in the request's `result`. */
+export const RequestEffectState = z.enum(["pending", "done", "failed"]);
+export type RequestEffectState = z.infer<typeof RequestEffectState>;
+
+/**
+ * What a held tool call records on its request. A guardrail 6 request that a person approved is the record that the
+ * team has done this kind of act once.
+ */
+export const HeldCall = z.object({
+  catalogEntryId: Id,
+  versionHash: z.string(),
+  connectionId: Id,
+  invocationId: Id,
+  agentId: Id,
+  ruleAct: z.enum(["delete_outside", "new_kind_of_act"]).nullable(),
+  scopeKey: z.string().nullable(),
+  /** True when only the rule asked. Then a yes to guardrail 6 remembers the tool. */
+  ruleChangedDecision: z.boolean(),
+});
+export type HeldCall = z.infer<typeof HeldCall>;
+
+/** The payload of an `approve` request. The server writes it. The person reads `title`, `detail` and `subject`. */
+export const ApprovePayload = z.object({
+  title: Label,
+  detail: z.string().max(20000).optional(),
+  effect: RequestEffect.optional(),
+  /** The rule that held the act. A decision on the request counts on this rule. */
+  ruleId: Id.optional(),
+  subject: ApprovalSubject.optional(),
+  /** Only on a held tool call. */
+  call: HeldCall.optional(),
+});
+export type ApprovePayload = z.infer<typeof ApprovePayload>;
+
 /** One create body for every kind; the payload is validated against the kind. */
 export const InteractionCreate = z
   .discriminatedUnion("kind", [
@@ -84,14 +143,22 @@ export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).defaul
 export const InteractionRespond = z.object({ answers: z.array(Answer).min(1).max(10) }).meta({ id: "InteractionRespond" });
 export type InteractionRespond = z.infer<typeof InteractionRespond>;
 
-/** `note` is the person's own words beside a yes. A setup confirmation keeps them as its answer. */
+/**
+ * `note` is the person's own words beside a yes. A setup confirmation keeps them as its answer.
+ *
+ * `rememberForThisTool` is read only on a held tool call: the person stops being asked about this one tool.
+ */
 export const InteractionAccept = z
-  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional() })
+  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional() })
   .meta({ id: "InteractionAccept" });
 export type InteractionAccept = z.infer<typeof InteractionAccept>;
 
 export const InteractionReject = z.object({ reason: z.string().trim().max(4000).default("") }).meta({ id: "InteractionReject" });
 export type InteractionReject = z.infer<typeof InteractionReject>;
+
+/** The person sends an `approve` request back. The note says what to change. */
+export const InteractionRequestChange = z.object({ note: z.string().trim().min(1).max(4000) }).meta({ id: "InteractionRequestChange" });
+export type InteractionRequestChange = z.infer<typeof InteractionRequestChange>;
 
 export const Verdict = z.object({ id: Key, verdict: z.enum(["approve", "reject", "defer"]), reason: z.string().trim().max(4000).default("") });
 export const InteractionVerdicts = z.object({ verdicts: z.array(Verdict).min(1).max(100) }).meta({ id: "InteractionVerdicts" });
@@ -113,6 +180,10 @@ export const TaskInteraction = z
     resolvedAt: z.iso.datetime().nullable(),
     delivery: DeliveryStatus,
     deliveredAt: z.iso.datetime().nullable(),
+    /** When the request last became pending. */
+    pendingSince: z.iso.datetime(),
+    /** How many times a person asked for a change. */
+    changesRequested: z.number().int().min(0),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

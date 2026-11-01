@@ -124,7 +124,7 @@ import { createFactService } from "./services/facts";
 import { createKpiService } from "./services/kpis";
 import { createRuleHoldService } from "./services/rule-holds";
 import { createRuleService } from "./services/rules";
-import { createApprovalEffects, type ApprovalEffectsSeam } from "./services/approval-effects";
+import { createApprovalEffects, type ApprovalEffectsSeam, type RequestEffectsSeam } from "./services/approval-effects";
 import { createRoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
@@ -382,7 +382,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam });
+  // Task 3.14: a decision on an `approve` request runs its act through services built further down.
+  const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, onOrganizationMission: (companyId) => companies.syncBankMission(companyId) });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
@@ -586,14 +588,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * The hold a rule puts on a deliverable. Built on the approval service, because a held act opens the approval
    * that carries it. The resolve route reads it before it acts.
    */
-  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, approvals });
+  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, approvals, requests: interactions });
   holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;
   /**
    * P5.2: saying yes does the act. A person approving a held act closes the work item it named, through the
    * same close the act path performs, and the decision counts on the rule. The approval service holds the
    * reference this fills in, because the decision and the act are one transaction.
    */
-  approvalEffectsRef.settleWithin = createApprovalEffects({ log: deps.log, pipelines, ruleHolds, tasks }).settleWithin;
+  const approvalEffects = createApprovalEffects({ log: deps.log, pipelines, ruleHolds, tasks });
+  approvalEffectsRef.settleWithin = approvalEffects.settleWithin;
+  requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   /**
    * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
    * instance directory and hands a source's credential to git through an askpass helper, never an argument.

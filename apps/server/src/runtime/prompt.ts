@@ -211,6 +211,13 @@ function renderAnswer(a: AnsweredInteraction): string[] {
       out.push("", a.status === "rejected" || taken.length === 0 ? "They created none of the tasks you suggested." : `They created these as subtasks of this task: ${taken.join(", ")}`);
       break;
     }
+    case "approve": {
+      out.push("", `You asked for approval: ${JSON.stringify(str(a.payload.title))}`, a.status === "rejected" ? "They refused it. The act did not happen." : "They approved it.");
+      if (a.result.effectState === "failed" && a.status !== "rejected") out.push(`The act failed: ${str(a.result.effectError)}`);
+      const note = str(a.result.note).trim();
+      if (note) out.push("They wrote:", fence(note));
+      break;
+    }
   }
   // Every verb but `verdicts` can carry one reason, and a decline usually does; `item_verdicts` carries one per item instead.
   const reason = str(a.result.reason).trim();
@@ -376,7 +383,10 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
   if (sentBack) {
     // A deliverable task goes out when it is marked done.
-    lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then mark the task done with update_task. The person sees it again.`);
+    // Task 3.15: a request the agent made itself names the tool that asks again. A deliverable names none.
+    const again = typeof sentBack.again === "string" && sentBack.again ? sentBack.again : null;
+    if (again) lines.push("", "## A person asked for a change", `A person asked for a change to ${String(sentBack.identifier ?? "your task")}. Make the change, then call ${again} again. The person sees it again.`);
+    else lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then mark the task done with update_task. The person sees it again.`);
     if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
   }
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));

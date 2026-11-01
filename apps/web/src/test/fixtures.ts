@@ -684,6 +684,8 @@ export function interaction(overrides: Partial<TaskInteraction> = {}): TaskInter
     resolvedAt: null,
     delivery: "not_applicable",
     deliveredAt: null,
+    pendingSince: at,
+    changesRequested: 0,
     createdAt: at,
     updatedAt: at,
     ...overrides,

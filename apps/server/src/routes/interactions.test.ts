@@ -113,3 +113,60 @@ describe("interactions", () => {
     expect(free.sourceRunId).toBeNull();
   });
 });
+
+/** Part 3, Task 3.14: the request to approve, with its three answers. */
+describe("the approve request", () => {
+  /** A request the server opens on the task, as a rule hold or an agent's own request does. */
+  const openRequest = (companyId: string, taskId: string, agentId: string) =>
+    ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, taskId, { title: "Post the launch note", detail: "It is ready." }, { kind: "agent", id: agentId }));
+  const taskOf = async (companyId: string, taskId: string) => (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json();
+
+  it("shows on the task as an approval, and the approve wakes the agent and clears the sentence", async () => {
+    const { companyId, agent, task } = await scene();
+    const request = await openRequest(companyId, task.id, agent.id);
+    expect(request).toMatchObject({ kind: "approve", status: "pending", changesRequested: 0 });
+    expect((await taskOf(companyId, task.id)).blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Post the launch note", agent: "Writer" } });
+
+    const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: "Go." });
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ status: "accepted", delivery: "pending", result: { note: "Go.", effectState: "pending", effectError: null } });
+    expect((await taskOf(companyId, task.id)).blockedReason).toBeNull();
+    expect((await wakesFor(ctx, companyId, agent.id)).filter((w) => w.reason === "question_answered")).toHaveLength(1);
+  });
+
+  it("records a refusal with its reason and refuses a second answer", async () => {
+    const { companyId, agent, task } = await scene();
+    const request = await openRequest(companyId, task.id, agent.id);
+    const refused = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/reject`, { reason: "Not this week." });
+    expect(await refused.json()).toMatchObject({ status: "rejected", result: { note: "Not this week.", effectState: "failed" } });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, {})).status).toBe(409);
+  });
+
+  it("asks for a change: records the note, counts it, and wakes the agent with the note and the tool to call again", async () => {
+    const { companyId, agent, task } = await scene();
+    const request = await openRequest(companyId, task.id, agent.id);
+    const sent = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/request-change`, { note: "Say the date." });
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toMatchObject({ status: "change_requested", changesRequested: 1, result: { note: "Say the date." } });
+    const wake = (await wakesFor(ctx, companyId, agent.id)).find((w) => w.reason === "commented");
+    expect(wake?.payload).toMatchObject({ sentBack: { interactionId: request.id, taskId: task.id, note: "Say the date.", again: "request_approval" } });
+    // The agent owes the next move, so the task no longer says it waits on the person.
+    expect((await taskOf(companyId, task.id)).blockedReason).toBeNull();
+
+    const reopened = await ctx.db.transaction((tx) => ctx.services.interactions.reopenWithin(tx, companyId, request.id));
+    expect(reopened).toMatchObject({ status: "pending", result: null, changesRequested: 1 });
+    expect(Date.parse(reopened.pendingSince)).toBeGreaterThanOrEqual(Date.parse(request.pendingSince));
+  });
+
+  it("refuses a change asked on a request that is not an approve request", async () => {
+    const { companyId, agent, task } = await scene();
+    const asked = (await (await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "confirmation", title: "Delete the old files?", payload: { prompt: "Delete the old files?" } }, asAgent(agent.apiKey.token))).json()) as { id: string };
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked.id}/request-change`, { note: "Later." })).status).toBe(409);
+  });
+
+  it("an agent cannot post an approve request through the question door", async () => {
+    const { agent, task } = await scene();
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "approve", title: "Approve me", payload: { title: "Approve me", effect: { kind: "complete_task", taskId: task.id } } }, asAgent(agent.apiKey.token));
+    expect(res.status).toBe(400);
+  });
+});

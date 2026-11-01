@@ -113,8 +113,8 @@ export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted"
 /** `tool_action` is an approval-gated tool call, first written by application code. */
 export const approvalKind = hos.enum("approval_kind", ["hire_agent", "generic", "tool_action"]);
 export const approvalStatus = hos.enum("approval_status", ["pending", "revision_requested", "approved", "rejected", "cancelled"]);
-export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks"]);
-export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn"]);
+export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "approve"]);
+export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn", "change_requested"]);
 export const deliveryStatus = hos.enum("delivery_status", ["not_applicable", "pending", "delivered", "failed"]);
 export const budgetScopeKind = hos.enum("budget_scope_kind", ["company", "project", "agent"]);
 export const budgetWindowKind = hos.enum("budget_window_kind", ["day", "week", "month"]);
@@ -1025,11 +1025,16 @@ export const taskInteractions = hos.table(
     delivery: deliveryStatus("delivery").notNull().default("not_applicable"),
     deliveryAttempts: integer("delivery_attempts").notNull().default(0),
     deliveredAt: tz("delivered_at"),
+    /** When the request last became pending. A request sent back and made again waits again from here. */
+    pendingSince: tz("pending_since").notNull().defaultNow(),
+    /** How many times a person asked for a change. A resubmit clears the decision, so the count lives here. */
+    changesRequested: integer("changes_requested").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("task_interactions_task_idx").on(t.taskId, t.createdAt),
+    index("task_interactions_pending_since_idx").on(t.kind, t.status, t.pendingSince),
     index("task_interactions_company_status_idx").on(t.companyId, t.status),
     uniqueIndex("task_interactions_idempotency_unique").on(t.companyId, t.taskId, t.idempotencyKey).where(sql`${t.idempotencyKey} IS NOT NULL`),
     actorPair("task_interactions_resolved_by_pair", t.resolvedByKind, t.resolvedById),

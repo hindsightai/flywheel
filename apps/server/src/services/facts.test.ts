@@ -175,7 +175,7 @@ describe("recording a fact", () => {
   });
 
   /**
-   * The share of the type's send-out approvals a person approved with no change asked.
+   * The share of the type's send-out requests a person approved with no change asked.
    *
    * Three cards go to the person. One is approved at once. One is sent back for a change and then approved.
    * One still waits, so it is not in the share. One of the two approvals had no change asked: the share is half.
@@ -198,19 +198,15 @@ describe("recording a fact", () => {
     const writer = { kind: "agent", id: hired.id } as const;
     const sendToThePerson = async (title: string) => {
       const card = await ctx.services.tasks.create(companyId, taskIn(title, { deliverableTypeId: battlecard }), writer);
-      return ctx.services.approvals.create(
-        companyId,
-        { title: `Send out: ${card.identifier}`, rationale: "", payload: {}, subject: { kind: "unrenderable" }, taskIds: [card.id], effect: { kind: "send_out", taskId: card.id } },
-        writer,
-      );
+      return ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, card.id, { title: `Send out: ${card.identifier}`, effect: { kind: "send_out", taskId: card.id } }, writer));
     };
     const clean = await sendToThePerson("Paperclip");
     const changed = await sendToThePerson("Acme");
     await sendToThePerson("Globex");
-    await ctx.services.approvals.approve(companyId, clean.id, "", operator);
-    await ctx.services.approvals.requestRevision(companyId, changed.id, "Name the price.", operator);
-    await ctx.services.approvals.resubmit(companyId, changed.id, {}, writer);
-    await ctx.services.approvals.approve(companyId, changed.id, "", operator);
+    await ctx.services.interactions.accept(companyId, clean.id, {}, operator);
+    await ctx.services.interactions.requestChange(companyId, changed.id, { note: "Name the price." }, operator);
+    await ctx.db.transaction((tx) => ctx.services.interactions.reopenWithin(tx, companyId, changed.id));
+    await ctx.services.interactions.accept(companyId, changed.id, {}, operator);
     expect(await ctx.services.facts.recount(companyId, renamed.id)).toMatchObject({ value: 50, source: "count", recordedBy: null });
     expect(await ctx.services.facts.recount(companyId, old.id)).toMatchObject({ value: 50, source: "count" });
   });

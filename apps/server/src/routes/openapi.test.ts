@@ -234,6 +234,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/inbox/archived",
       "/api/v1/companies/{companyId}/interactions/{id}/accept",
       "/api/v1/companies/{companyId}/interactions/{id}/reject",
+      "/api/v1/companies/{companyId}/interactions/{id}/request-change",
       "/api/v1/companies/{companyId}/interactions/{id}/respond",
       "/api/v1/companies/{companyId}/interactions/{id}/verdicts",
       "/api/v1/companies/{companyId}/invites",

@@ -724,7 +724,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       });
       if (held) {
         const hold: TaskHold = held;
-        throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, approvalId: hold.approvalId, taskId: id });
+        throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });
       }
       if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
       if (verdict) {

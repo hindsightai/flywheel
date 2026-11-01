@@ -1,9 +1,11 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
+  ApprovePayload,
   InteractionAccept,
   InteractionCreate,
   InteractionReject,
+  InteractionRequestChange,
   InteractionRespond,
   InteractionVerdicts,
   SuggestedTasksPayload,
@@ -17,6 +19,7 @@ import * as repo from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { findTask } from "../repos/tasks";
 import type { AccessRequestRow } from "../repos/access-requests";
+import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
@@ -34,7 +37,25 @@ export interface InteractionServiceDeps {
    * after this one, so the seam is filled in later. It does nothing until then.
    */
   setup?: SetupAnswerSeam;
+  /**
+   * Part 3, Task 3.14: what a decision on an `approve` request does. The effects act through services built after
+   * this one, so `app.ts` fills the seam in late.
+   */
+  effects: RequestEffectsSeam;
+  /**
+   * Task 3.16: a held tool call is decided by the tool layer, which checks the signature and makes the call. The
+   * layer is built after this service, so the seam is filled in late.
+   */
+  toolCalls?: HeldCallSeam;
 }
+
+/** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
+export interface HeldCallSeam {
+  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean }): Promise<void>;
+}
+
+/** What the server writes to open an `approve` request. */
+export type ApproveRequestInput = ApprovePayload;
 
 /** What the setup service does when the person answers one of its requests. */
 export interface SetupAnswerSeam {
@@ -45,7 +66,20 @@ export interface SetupAnswerSeam {
 }
 
 /** The two codes an open interaction can put on a task: a question asks for a choice, a confirmation for a yes or no. */
-const CODE_FOR_KIND = { questions: "question_pending", item_verdicts: "question_pending", suggested_tasks: "question_pending", confirmation: "confirmation_pending", checkbox_confirmation: "confirmation_pending" } as const;
+const CODE_FOR_KIND = {
+  questions: "question_pending",
+  item_verdicts: "question_pending",
+  suggested_tasks: "question_pending",
+  confirmation: "confirmation_pending",
+  checkbox_confirmation: "confirmation_pending",
+  approve: "approval_pending",
+} as const;
+
+/** Every code an open request can put on a task. Answering one releases these. */
+const REQUEST_CODES = ["question_pending", "confirmation_pending", "approval_pending"] as const;
+
+/** The act in words, from the subject the request carries. The resolution of a sent-out task starts with it. */
+const actionOf = (payload: ApprovePayload): string | null => (payload.subject?.kind === "task_action" ? payload.subject.action : null);
 
 /** The delivery retry: an answer whose wake was refused is tried again every minute, at most five times. */
 export const DELIVERY_MAX_ATTEMPTS = 5;
@@ -67,6 +101,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (row.status !== "pending") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
     return row;
+  }
+
+  /** An `approve` request takes approve, refuse and ask for a change. An answer to questions does not fit it. */
+  function refuseApprove(row: repo.InteractionRow): void {
+    if (row.kind === "approve") throw new ConflictError("This request asks for an approval. Approve it, refuse it, or ask for a change.", { code: "approve_request" });
   }
 
   /** The answer is delivered by waking the asking agent; `delivery` remembers whether that worked. */
@@ -124,6 +163,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return db.transaction(async (tx) => {
       const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
+      refuseApprove(row);
       if (deps.setup) await deps.setup.answeredWithin(tx, row, status, result, by, request);
       if (onAccept) await onAccept(tx, row, by);
       // A request the install made has no agent to wake. Nothing is owed a delivery.
@@ -139,12 +179,145 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
-      await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: ["question_pending", "confirmation_pending"], resolvedBy: "operator" });
+      await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       return repo.toTaskInteraction(updated);
     });
   }
 
+  /**
+   * Part 3, Task 3.14: open an `approve` request on a task, on the caller's transaction.
+   *
+   * The server makes every one: a rule hold, an agent's own request, a held tool call, a held hire. The payload
+   * carries what a yes does. The request is pending from now, and the overdue sweep counts from `pendingSince`.
+   */
+  async function requestApprovalWithin(tx: Executor, companyId: string, taskId: string, input: ApproveRequestInput, requestedBy: Actor | null, runId: string | null = null): Promise<TaskInteraction> {
+    if (!(await findTask(tx, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
+    const row = await repo.insertInteraction(tx, {
+      id: newId(),
+      companyId,
+      taskId,
+      kind: "approve",
+      status: "pending",
+      title: input.title,
+      payload: input as unknown as Record<string, unknown>,
+      requestedByAgentId: requestedBy?.kind === "agent" ? requestedBy.id : null,
+      sourceRunId: runId,
+      idempotencyKey: null,
+      delivery: "not_applicable",
+      pendingSince: new Date(),
+    });
+    await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: requestedBy?.kind ?? null, actorId: requestedBy?.id ?? null, kind: "approval_requested", data: { interactionId: row.id, title: input.title } });
+    await deps.governance.recompute(tx, companyId, taskId);
+    return repo.toTaskInteraction(row);
+  }
+
+  /**
+   * A request sent back for a change goes back to the person, on the caller's transaction.
+   *
+   * The next try is the change made. The request is pending again, and the wait counts again from now. A
+   * request that is not sent back is left as it is.
+   */
+  async function reopenWithin(tx: Executor, companyId: string, id: string, changes: { title?: string; payload?: ApprovePayload } = {}): Promise<TaskInteraction> {
+    const row = await repo.lockInteraction(tx, companyId, id);
+    if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
+    if (row.status !== "change_requested") return repo.toTaskInteraction(row);
+    const updated = (await repo.updateInteraction(tx, id, {
+      status: "pending",
+      pendingSince: new Date(),
+      result: null,
+      resolvedByKind: null,
+      resolvedById: null,
+      resolvedAt: null,
+      ...(changes.title !== undefined ? { title: changes.title } : {}),
+      ...(changes.payload !== undefined ? { payload: changes.payload as unknown as Record<string, unknown> } : {}),
+    }))!;
+    await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: null, actorId: null, kind: "approval_requested", data: { interactionId: id, title: updated.title, again: true } });
+    await deps.governance.recompute(tx, companyId, row.taskId);
+    return repo.toTaskInteraction(updated);
+  }
+
+  /**
+   * A person decides an `approve` request: approve, refuse, or ask for a change.
+   *
+   * The row is locked first. `onlyIfPending` decides only a row that is still pending under the lock, so the
+   * overdue sweep never overrides a change a person asked a moment ago. The decision counts on the rule, and a yes
+   * runs the act, on this one transaction.
+   *
+   * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
+   */
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean } = {}): Promise<TaskInteraction | null> {
+    const found = await repo.findInteraction(db, companyId, id);
+    if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
+    if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
+    const held = (found.payload as unknown as ApprovePayload).effect;
+    if (held?.kind === "run_tool_call" || held?.kind === "hire_agent") {
+      if (next === "revision_requested") throw new ConflictError("This request can only be approved or refused. Write a comment on the task to ask for something else.", { code: "no_change_here" });
+    }
+    if (held?.kind === "run_tool_call") {
+      if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });
+      if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
+      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true });
+      const after = await repo.findInteraction(db, companyId, id);
+      if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
+      return repo.toTaskInteraction(after);
+    }
+    const decided = await db.transaction(async (tx) => {
+      const row = await repo.lockInteraction(tx, companyId, id);
+      if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
+      if (options.onlyIfPending && row.status !== "pending") return null;
+      if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+      const payload = row.payload as unknown as ApprovePayload;
+      const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null }, next, by);
+      const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
+      const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
+      // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
+      const delivery = next !== "revision_requested" && row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
+      const updated = (await repo.updateInteraction(tx, id, {
+        status,
+        result,
+        resolvedByKind: by.kind,
+        resolvedById: by.id,
+        resolvedAt: new Date(),
+        changesRequested: row.changesRequested + (next === "revision_requested" ? 1 : 0),
+        delivery,
+        deliveryAttempts: delivery === "not_applicable" ? 0 : 1,
+        ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
+      }))!;
+      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status } });
+      await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+      /*
+       * A request sent back wakes the agent that asked, with the person's note.
+       *
+       * Nobody else reads the note. Without this wake the request waits for a change that no agent knows about.
+       * The wake goes on the task, which stays open while the person decides.
+       */
+      if (next === "revision_requested" && row.requestedByAgentId) {
+        const task = await findTask(tx, companyId, row.taskId);
+        const open = task && task.status !== "done" && task.status !== "cancelled";
+        const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : "request_approval";
+        await deps.wakes.enqueue(tx, {
+          companyId,
+          agentId: row.requestedByAgentId,
+          taskId: open ? row.taskId : null,
+          reason: "commented",
+          detail: `revision:${id}:${newId()}`,
+          requestedBy: by,
+          payload: { interactionId: id, sentBack: { interactionId: id, taskId: row.taskId, identifier: task?.identifier ?? null, note, ...(again ? { again } : {}) } },
+        });
+      }
+      return repo.toTaskInteraction(updated);
+    });
+    if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
+    return decided;
+  }
+
   return {
+    requestApprovalWithin,
+    reopenWithin,
+    /** Approve only when the row is still pending under its lock. Null when it is not, and nothing changes. */
+    approveIfStillPending: (companyId: string, id: string, note: string, by: Actor) => decideApprove(companyId, id, "approved", note, by, { onlyIfPending: true }),
+    /** The person sends an `approve` request back with a note. The agent that asked is woken with the note. */
+    requestChange: async (companyId: string, id: string, input: InteractionRequestChange, by: Actor) => (await decideApprove(companyId, id, "revision_requested", input.note, by))!,
     provider,
 
     /** The agent door: a key, and the run only when the header named one. */
@@ -202,7 +375,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!row || row.status !== "pending") return;
       await repo.updateInteraction(tx, id, { status, result, resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), delivery: "not_applicable" });
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
-      await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: ["question_pending", "confirmation_pending"], resolvedBy: "operator" });
+      await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
     },
 
     async list(companyId: string, taskId: string): Promise<TaskInteractionList> {
@@ -212,9 +385,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
     respond: (companyId: string, id: string, input: InteractionRespond, by: Actor) => resolve(companyId, id, "answered", { answers: input.answers }, by),
     verdicts: (companyId: string, id: string, input: InteractionVerdicts, by: Actor) => resolve(companyId, id, "answered", { verdicts: input.verdicts }, by),
-    reject: (companyId: string, id: string, input: InteractionReject, by: Actor) => resolve(companyId, id, "rejected", { reason: input.reason }, by),
-    accept: (companyId: string, id: string, input: InteractionAccept, by: Actor) =>
-      resolve(
+    async reject(companyId: string, id: string, input: InteractionReject, by: Actor): Promise<TaskInteraction> {
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "rejected", input.reason, by))!;
+      return resolve(companyId, id, "rejected", { reason: input.reason }, by);
+    },
+    async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true }))!;
+      return resolve(
         companyId,
         id,
         "accepted",
@@ -225,7 +402,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         },
         by,
         createSuggested(input.selectedClientKeys),
-      ),
+      );
+    },
 
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
     async withdraw(companyId: string, id: string, agentId: string): Promise<TaskInteraction> {
@@ -236,7 +414,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           throw new ForbiddenError(sentences.notTheAsker(asker?.name ?? "the agent that asked"), { code: "not_the_asker" });
         }
         const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
-        await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: ["question_pending", "confirmation_pending"], resolvedBy: "run_advanced" });
+        await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
         return repo.toTaskInteraction(updated);
       });
     },

@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { approvals, deliverableTypes, facts, kpis, measures, tasks, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, facts, kpis, measures, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { PUBLISHED_COUNT_KEYS, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
@@ -154,20 +154,21 @@ export async function countDoneDeliverables(db: Executor, companyId: string, fun
 /**
  * The share of one function's sent-out deliverables a person approved with no change asked.
  *
- * Read from the approvals that send out a deliverable task of the function. Only an approval a person has
- * approved is in the share. One sent back for a change and approved later is approved, but not with no
- * change. A function whose deliverables nobody has approved yet reads zero.
+ * Read from the `approve` requests that send out a deliverable task of the function (Task 3.14). Only a request a
+ * person or the overdue sweep approved is in the share. One sent back for a change and approved later is
+ * approved, but not with no change. A function whose deliverables nobody has approved yet reads zero.
  */
 export async function percentApprovedWithNoChange(db: Executor, companyId: string, functionId: string): Promise<number> {
   const rows = await db.execute<{ approved: string | number; clean: string | number }>(sql`
     select
       count(*) as approved,
-      count(*) filter (where ${approvals.revisionsRequested} = 0) as clean
-    from ${approvals}
-    join ${tasks} on ${tasks.id}::text = ${approvals.effect}->>'taskId'
-    where ${approvals.companyId} = ${companyId}
-      and ${approvals.status} = 'approved'
-      and ${approvals.effect}->>'kind' = 'send_out'
+      count(*) filter (where ${taskInteractions.changesRequested} = 0) as clean
+    from ${taskInteractions}
+    join ${tasks} on ${tasks.id}::text = ${taskInteractions.payload}->'effect'->>'taskId'
+    where ${taskInteractions.companyId} = ${companyId}
+      and ${taskInteractions.kind} = 'approve'
+      and ${taskInteractions.status} = 'accepted'
+      and ${taskInteractions.payload}->'effect'->>'kind' = 'send_out'
       and ${tasks.companyId} = ${companyId}
       and ${tasks.businessFunctionId} = ${functionId}
       and ${deliverablesOf(functionId)}`);
