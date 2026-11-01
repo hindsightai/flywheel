@@ -1,7 +1,7 @@
-import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
-import type { HindsightBanks, RetainItem } from "@hindsight-os/hindsight-client";
+import { businessFunctions, newId, taskActivity, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { HindsightError, type HindsightBanks, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
 import { CHARTER_DOCUMENT, MISSION_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agents";
@@ -11,6 +11,7 @@ import type { DocumentRow, RevisionRow } from "../repos/documents";
 import { agentRanOnTask } from "../repos/runs";
 import { countActivityMarked } from "../repos/task-activity";
 import { findTask, type TaskRow } from "../repos/tasks";
+import { findUserById } from "../repos/users";
 import { bankIdFor } from "./companies";
 import { identityFieldOf } from "./deliverable-fields";
 
@@ -23,7 +24,7 @@ export interface MemoryServiceDeps {
 /**
  * Part 5: what kind of event a memory records. The bank and the mental models filter on `kind:<kind>`.
  *
- * `correction` has no caller yet. Task 5.6 writes it.
+ * A person writes a `correction` on the team page (Task 5.6).
  */
 export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback";
 
@@ -55,8 +56,60 @@ export interface TaskEventInput {
   context: string;
   /** Whose scope the event goes into. The default is the agent assigned to the task. */
   agentId?: string | null | undefined;
+  /** Part 5, Task 5.5: the person whose words the event holds. It adds `person:<user id>`, which the person's model reads. */
+  personId?: string | null | undefined;
   timestamp?: string | undefined;
 }
+
+/** Part 5, Task 5.5: one model's block in the prompt. */
+export interface LearnedBlock {
+  name: string;
+  content: string;
+  lastRefreshedAt: string | null;
+}
+
+/** Part 5, Task 5.6: one model on the team page. */
+export interface LearnedModel extends LearnedBlock {
+  id: string;
+}
+
+/** The token limit of each mental model. */
+const MODEL_TOKENS = 1500;
+
+/** A Hindsight model id has lowercase letters, digits and hyphens only. */
+const idPart = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x";
+
+/** Part 5, Task 5.5: the stable ids of the three models. */
+export const whatWorksModelId = (functionId: string) => `what-works-${idPart(functionId)}`;
+export const entityModelId = (functionId: string, value: string) => `entity-${idPart(functionId)}-${idPart(value)}`;
+export const personModelId = (userId: string) => `person-${idPart(userId)}`;
+
+/**
+ * The source queries. Hindsight runs each one as a reflect on every refresh.
+ *
+ * Each asks for evidence counts and dates, so a reader can see how strong each point is.
+ */
+const WHAT_WORKS_QUERY = [
+  "What do the results, verdicts, reviews and look-backs of this team show?",
+  "List what works. Then list what does not work.",
+  "For each point, give the number of events that show it and the date of the last one.",
+  "Give the reasons people gave when they sent work back or refused it.",
+  "Do not guess. Leave out a point that no event shows.",
+].join(" ");
+const entityQuery = (value: string) =>
+  [
+    `What does the team know about ${value}?`,
+    `List the facts, results, verdicts and reviews about ${value}.`,
+    "For each point, give the number of events that show it and the date of the last one.",
+    "Do not guess. Leave out a point that no event shows.",
+  ].join(" ");
+const personQuery = (name: string) =>
+  [
+    `What does ${name} send back, and why?`,
+    `List what ${name} approves, refuses and asks to change. Use ${name}'s own words where you can.`,
+    "For each point, give the number of verdicts and comments that show it and the date of the last one.",
+    "Do not guess. Leave out a point that no event shows.",
+  ].join(" ");
 
 /** A body longer than this is cut in a memory. The reason and the start of the text are what an agent learns from. */
 const BODY_IN_MEMORY = 2000;
@@ -106,23 +159,77 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     return fn ? [`fn:${fn.slug}`] : [];
   }
 
-  /** `<identity field>:<value lowercased>` for a deliverable task whose identity field holds a value. */
-  async function entityOf(companyId: string, task: TaskRow): Promise<string[]> {
-    if (!task.deliverableTypeId) return [];
+  /** The identity field of a deliverable task and the value it holds, or null. `tag` is `<field>:<value lowercased>`. */
+  async function identityOf(companyId: string, task: TaskRow): Promise<{ field: string; value: string; tag: string } | null> {
+    if (!task.deliverableTypeId) return null;
     const type = await findDeliverableType(db, companyId, task.deliverableTypeId);
-    if (!type) return [];
+    if (!type) return null;
     const field = await identityFieldOf(db, companyId, type);
     const value = field ? task.fields[field] : undefined;
-    if (!field || (typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") return [];
-    return [`${field}:${String(value).trim().toLowerCase()}`];
+    if (!field || (typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") return null;
+    const text = String(value).trim();
+    return { field, value: text, tag: `${field}:${text.toLowerCase()}` };
   }
 
-  /** The tags, scopes and entities of an event about one task. */
-  async function taskTags(company: CompanyRow, task: TaskRow, agentId: string | null) {
+  /** `<identity field>:<value lowercased>` for a deliverable task whose identity field holds a value. */
+  async function entityOf(companyId: string, task: TaskRow): Promise<string[]> {
+    const identity = await identityOf(companyId, task);
+    return identity ? [identity.tag] : [];
+  }
+
+  const isNotFound = (err: unknown) => err instanceof HindsightError && err.status === 404;
+
+  /** Creates the model when the bank has none with this id. True when this call created it. Throws on a Hindsight failure. */
+  async function ensureModel(company: CompanyRow, input: MentalModelInput & { id: string }): Promise<boolean> {
+    try {
+      await hindsight.getMentalModel(bank(company), input.id);
+      return false;
+    } catch (err) {
+      if (!isNotFound(err)) throw err;
+    }
+    await hindsight.createMentalModel(bank(company), input);
+    return true;
+  }
+
+  /** The model, or null when the bank has none with this id. Throws on any other Hindsight failure. */
+  async function modelOrNull(company: CompanyRow, id: string): Promise<MentalModel | null> {
+    try {
+      return await hindsight.getMentalModel(bank(company), id);
+    } catch (err) {
+      if (isNotFound(err)) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * The person whose model a run of this function reads: the last person who decided an `approve` request on a
+   * task of the function. Null when no person decided one yet, so no person's model exists for it.
+   */
+  async function deciderOf(companyId: string, functionId: string): Promise<string | null> {
+    const [row] = await db
+      .select({ userId: taskActivity.actorId })
+      .from(taskActivity)
+      .innerJoin(tasks, eq(tasks.id, taskActivity.taskId))
+      .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.kind, "approval_decided"), eq(taskActivity.actorKind, "user"), eq(tasks.businessFunctionId, functionId)))
+      .orderBy(desc(taskActivity.createdAt))
+      .limit(1);
+    return row?.userId ?? null;
+  }
+
+  /**
+   * The tags, scopes and entities of an event about one task.
+   *
+   * The entity is a tag too. A mental model reads only the memories that carry all its tags, so the model
+   * "What we know about <value>" needs the tag. A person's words carry `person:<user id>` for the person's model.
+   * Neither is a scope: consolidation runs per team and per agent, never per entity or per person.
+   */
+  async function taskTags(company: CompanyRow, task: TaskRow, agentId: string | null, personId: string | null = null) {
     const agentTags = agentId ? (await scopeFor(company.id, agentId)).readTags : ["company"];
     const team = await teamTagOf(db, company.id, task.businessFunctionId);
     const scopeTags = [...new Set([...agentTags, ...team])];
-    return { tags: [...scopeTags, `task:${task.identifier}`], scopes: scopeTags.map((t) => [t]), entities: await entityOf(company.id, task) };
+    const entities = await entityOf(company.id, task);
+    const person = personId ? [`person:${personId}`] : [];
+    return { tags: [...scopeTags, `task:${task.identifier}`, ...entities, ...person], scopes: scopeTags.map((t) => [t]), entities };
   }
 
   async function retainTaskEvent(input: TaskEventInput): Promise<void> {
@@ -132,7 +239,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const assignee = task.assigneeKind === "agent" ? task.assigneeId : null;
       const agentId = input.agentId === undefined ? assignee : input.agentId;
       const agent = agentId ? await findAgent(db, company.id, agentId) : null;
-      const { tags, scopes, entities } = await taskTags(company, task, agent?.id ?? null);
+      const { tags, scopes, entities } = await taskTags(company, task, agent?.id ?? null, input.personId ?? null);
       await retainEvent({ company, documentId: input.documentId, kind: input.kind, content: input.content, context: input.context, tags, scopes, entities, timestamp: input.timestamp });
     } catch (err) {
       log.warn("retain event skipped", { companyId: input.companyId, taskId: input.taskId, documentId: input.documentId, error: errorOf(err) });
@@ -142,6 +249,140 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   return {
     retainEvent,
     retainTaskEvent,
+
+    /**
+     * Part 5, Task 5.5: the install's model "What works", `what-works-<function id>`, tagged `fn:<function slug>`.
+     *
+     * Hindsight refreshes it after each consolidation. A Hindsight failure is logged and never fails the install.
+     */
+    async createWhatWorks(companyId: string, functionId: string): Promise<void> {
+      try {
+        const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, functionId)]);
+        if (!company || !fn) return;
+        await ensureModel(company, { id: whatWorksModelId(fn.id), name: "What works", sourceQuery: WHAT_WORKS_QUERY, tags: [`fn:${fn.slug}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
+      } catch (err) {
+        log.warn("the model What works was not created", { companyId, functionId, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Part 5, Task 5.5: the first deliverable for an identity value creates "What we know about <value>".
+     *
+     * The id is `entity-<function id>-<value>`. The tags are `fn:<function slug>` and `<field>:<value>`, and each
+     * event of a deliverable carries both. A later deliverable for the same value finds the model and creates
+     * nothing. A Hindsight failure is logged and never fails the task.
+     */
+    async createEntityModel(companyId: string, taskId: string): Promise<void> {
+      try {
+        const [company, task] = await Promise.all([findCompanyById(db, companyId), findTask(db, companyId, taskId)]);
+        if (!company || !task?.businessFunctionId) return;
+        const [identity, fn] = await Promise.all([identityOf(companyId, task), findFunction(db, companyId, task.businessFunctionId)]);
+        if (!identity || !fn) return;
+        await ensureModel(company, {
+          id: entityModelId(fn.id, identity.value),
+          name: `What we know about ${identity.value}`,
+          sourceQuery: entityQuery(identity.value),
+          tags: [`fn:${fn.slug}`, identity.tag],
+          maxTokens: MODEL_TOKENS,
+          trigger: { refreshAfterConsolidation: true },
+        });
+      } catch (err) {
+        log.warn("the entity model was not created", { companyId, taskId, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Part 5, Task 5.5: the first verdict of a person creates "What <person> sends back, and why", `person-<user id>`.
+     *
+     * The tag is `person:<user id>`. The person's verdicts, comments and answers carry it. A Hindsight failure is
+     * logged and never fails the verdict.
+     */
+    async createPersonModel(companyId: string, userId: string): Promise<void> {
+      try {
+        const [company, user] = await Promise.all([findCompanyById(db, companyId), findUserById(db, userId)]);
+        if (!company || !user) return;
+        const name = user.displayName.trim() || "The person";
+        await ensureModel(company, { id: personModelId(user.id), name: `What ${name} sends back, and why`, sourceQuery: personQuery(name), tags: [`person:${user.id}`], maxTokens: MODEL_TOKENS, trigger: { refreshAfterConsolidation: true } });
+      } catch (err) {
+        log.warn("the person's model was not created", { companyId, userId, error: errorOf(err) });
+      }
+    },
+
+    /**
+     * Part 5, Task 5.5: what a run of the function reads under "What the team learned".
+     *
+     * In order: "What works", the model of the task's identity value, and the model of the last person who decided
+     * a request on the function. A model that is missing or has no content yet is left out. A Hindsight failure
+     * leaves that model out and is logged. This never throws.
+     */
+    async learnedForRun(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<LearnedBlock[]> {
+      const ids: string[] = [whatWorksModelId(input.functionId)];
+      try {
+        const identity = input.task ? await identityOf(input.company.id, input.task) : null;
+        if (identity) ids.push(entityModelId(input.functionId, identity.value));
+        const decider = await deciderOf(input.company.id, input.functionId);
+        if (decider) ids.push(personModelId(decider));
+      } catch (err) {
+        log.warn("the models of the run were not all found", { companyId: input.company.id, functionId: input.functionId, error: errorOf(err) });
+      }
+      const blocks: LearnedBlock[] = [];
+      for (const id of ids) {
+        try {
+          const model = await modelOrNull(input.company, id);
+          if (!model) {
+            log.info("a model is left out of the prompt: the bank has none", { companyId: input.company.id, modelId: id });
+            continue;
+          }
+          if (!model.content?.trim()) {
+            log.info("a model is left out of the prompt: it has no content yet", { companyId: input.company.id, modelId: id });
+            continue;
+          }
+          blocks.push({ name: model.name, content: model.content, lastRefreshedAt: model.lastRefreshedAt });
+        } catch (err) {
+          log.warn("a model is left out of the prompt: Hindsight failed", { companyId: input.company.id, modelId: id, error: errorOf(err) });
+        }
+      }
+      return blocks;
+    },
+
+    /**
+     * Part 5, Task 5.6: the models the team page shows. "What works", the entity models of the function, and the
+     * caller's own model. A Hindsight failure throws, so the page says it could not read them.
+     */
+    async listLearned(companyId: string, functionId: string, userId: string): Promise<LearnedModel[]> {
+      const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, functionId)]);
+      if (!company) throw new NotFoundError("Company not found", { companyId });
+      if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: functionId });
+      const whatWorks = whatWorksModelId(fn.id);
+      const entityPrefix = `entity-${idPart(fn.id)}-`;
+      const ofTeam = await hindsight.listMentalModels(bank(company), { tags: [`fn:${fn.slug}`] });
+      const entities = ofTeam.filter((m) => m.id.startsWith(entityPrefix)).sort((a, b) => a.name.localeCompare(b.name));
+      const person = await modelOrNull(company, personModelId(userId));
+      const ordered = [...ofTeam.filter((m) => m.id === whatWorks), ...entities, ...(person ? [person] : [])];
+      return ordered.map((m) => ({ id: m.id, name: m.name, content: m.content ?? "", lastRefreshedAt: m.lastRefreshedAt }));
+    },
+
+    /**
+     * Part 5, Task 5.6: a person corrects a model. The words are retained as `correction:<id>`, with `fn:<slug>` and
+     * the model's own tags, so the model reads them. Then the model is refreshed.
+     *
+     * The model must be one the team page shows to this person. A Hindsight failure throws: the person must know
+     * that the correction did not land.
+     */
+    async correct(companyId: string, userId: string, input: { businessFunctionId: string; modelId: string; text: string }): Promise<{ documentId: string; modelId: string }> {
+      const [company, fn] = await Promise.all([findCompanyById(db, companyId), findFunction(db, companyId, input.businessFunctionId)]);
+      if (!company) throw new NotFoundError("Company not found", { companyId });
+      if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
+      const allowed = input.modelId === whatWorksModelId(fn.id) || input.modelId.startsWith(`entity-${idPart(fn.id)}-`) || input.modelId === personModelId(userId);
+      const model = allowed ? await modelOrNull(company, input.modelId) : null;
+      if (!model) throw new NotFoundError("Model not found", { modelId: input.modelId });
+      const documentId = `correction:${newId()}`;
+      const team = `fn:${fn.slug}`;
+      const tags = [...new Set([team, ...model.tags.filter((t) => !t.startsWith("kind:")), `person:${userId}`, "kind:correction"])];
+      await hindsight.retain(bank(company), [{ content: input.text.trim(), tags, scopes: [[team]], context: `a person's correction of ${JSON.stringify(model.name)}`, documentId }]);
+      await hindsight.refreshMentalModel(bank(company), model.id);
+      return { documentId, modelId: model.id };
+    },
 
     async recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]> {
       const scope = await scopeFor(input.company.id, input.agent.id);
@@ -259,7 +500,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         const subjectScope = input.subject ? await scopeFor(input.company.id, input.subject.id) : null;
         const team = input.task ? await teamTagOf(db, input.company.id, input.task.businessFunctionId) : [];
         const scopeTags = [...new Set([...supervisorScope.readTags, ...(subjectScope?.readTags ?? []), ...team])];
-        const tags = [...scopeTags, ...(input.task ? [`task:${input.task.identifier}`] : [])];
+        const entities = input.task ? await entityOf(input.company.id, input.task) : [];
+        const tags = [...scopeTags, ...(input.task ? [`task:${input.task.identifier}`] : []), ...entities];
         const trailer = [`task=${input.task?.identifier ?? "-"}`, `agent=${input.subject?.slug ?? "-"}`, `cause=${input.finding.cause ?? "-"}`, `severity=${input.finding.severity}`, `resolution=${input.finding.resolution ?? "-"}`, `at=${input.finding.createdAt.toISOString()}`].join(" | ");
         await retainEvent({
           company: input.company,
@@ -269,7 +511,7 @@ export function createMemoryService(deps: MemoryServiceDeps) {
           context: `supervisor finding${input.task ? ` on ${input.task.identifier}` : ""}`,
           tags,
           scopes: scopeTags.map((t) => [t]),
-          entities: input.task ? await entityOf(input.company.id, input.task) : [],
+          entities,
         });
       } catch (err) {
         log.warn("retain finding failed", { companyId: input.company.id, taskId: input.task?.id ?? null, error: errorOf(err) });

@@ -621,6 +621,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       return { ids: models.map((m) => m.id), defaultModel: adapter.defaultModel ?? models[0]?.id ?? null };
     },
     hindsight: deps.hindsight,
+    memory,
   });
   /**
    * P7: a supervisor hire is given the supervising skill. `install` both installs the catalogue entry (idempotent)

@@ -1,5 +1,6 @@
 import type { Database, Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
+import type { MemoryService } from "./memory";
 import {
   Slug,
   composeRoleCharter,
@@ -102,6 +103,8 @@ export interface SolutionServiceDeps {
    * Absent, an install sets none.
    */
   hindsight?: Pick<HindsightBanks, "setObservationStrategy"> | undefined;
+  /** Part 5, Task 5.5: the team's model "What works". Absent, an install creates none. */
+  memory?: Pick<MemoryService, "createWhatWorks"> | undefined;
 }
 
 /**
@@ -744,6 +747,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         throw err;
       }
       await setTeamObservations(companyId, solution, installed.businessFunctionSlug);
+      // After the strategy, so the model reads the team's observations. A failure is logged inside and the install stands.
+      if (deps.memory) await deps.memory.createWhatWorks(companyId, installed.businessFunctionId);
       return installed;
     },
   };

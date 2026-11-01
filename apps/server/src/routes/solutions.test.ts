@@ -162,6 +162,39 @@ describe("the team's observation strategy", () => {
   });
 });
 
+/** Part 5, Task 5.5: an install creates the team's model "What works". */
+describe("the team's model What works", () => {
+  const bank = "hos-acme";
+
+  it("an install creates What works with the tag fn:<function slug>, refreshed after consolidation", async () => {
+    const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    expect(res.status).toBe(201);
+    const model = ctx.hindsight.banks.get(bank)?.models.get(`what-works-${body.businessFunctionId}`);
+    expect(model).toMatchObject({ name: "What works", tags: ["fn:battlecards"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
+    expect(model?.sourceQuery).toContain("look-backs");
+    expect(model?.sourceQuery).toContain("number of events");
+  });
+
+  it("a second team gets its own model, and the first team's stays", async () => {
+    const first = (await instantiate({ name: "Battlecards" }, companyId, "watch-competitors")).body;
+    const second = (await instantiate({ name: "Channel" }, companyId, "run-a-youtube-channel")).body;
+    const models = ctx.hindsight.banks.get(bank)!.models;
+    expect(models.get(`what-works-${first.businessFunctionId}`)?.tags).toEqual(["fn:battlecards"]);
+    expect(models.get(`what-works-${second.businessFunctionId}`)?.tags).toEqual(["fn:channel"]);
+  });
+
+  it("a Hindsight failure keeps the install, and no model is made", async () => {
+    ctx.hindsight.setUnreachable("timeout");
+    try {
+      const { res } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+      expect(res.status).toBe(201);
+    } finally {
+      ctx.hindsight.setUnreachable(null);
+    }
+    expect(ctx.hindsight.banks.get(bank)?.models.size ?? 0).toBe(0);
+  });
+});
+
 describe("an answered setup", () => {
   const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 

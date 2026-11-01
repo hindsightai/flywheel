@@ -55,7 +55,7 @@ export interface InteractionServiceDeps {
    */
   toolCalls?: HeldCallSeam;
   /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
-  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished"> | undefined;
+  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel"> | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -260,6 +260,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         companyId,
         taskId: asked.taskId,
         ...(asked.requestedByAgentId ? { agentId: asked.requestedByAgentId } : {}),
+        personId: by.id,
         documentId: `answer:${asked.id}`,
         kind: "answer",
         content: answerInWords(asked, status, result),
@@ -489,11 +490,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           companyId,
           taskId: row.taskId,
           ...(row.requestedByAgentId ? { agentId: row.requestedByAgentId } : {}),
+          personId: by.id,
           documentId: `verdict:${row.taskId}:r${round}`,
           kind: "verdict",
           content: [`A person ${VERDICT_WORDS[next]} "${row.title}".`, ...(note.trim() ? ["", note.trim()] : [])].join("\n"),
           context: `a person's verdict, round ${round}`,
         });
+        // Part 5, Task 5.5: the person's first verdict creates the model of what this person sends back.
+        void deps.memory.createPersonModel(companyId, by.id);
       }
       const effect = (row.payload as unknown as ApprovePayload).effect;
       if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, effect.taskId);

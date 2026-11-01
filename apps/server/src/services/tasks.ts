@@ -32,7 +32,7 @@ import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { findAgent, findAgentBySlug } from "../repos/agents";
+import { findAgent, findAgentBySlug, toApiStatus } from "../repos/agents";
 import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
@@ -285,15 +285,17 @@ export function createTaskService(deps: TaskServiceDeps) {
   /**
    * Part 5, Task 5.3: a deliverable closed after a send-back or a failed review. Its agent looks back.
    *
-   * The assignee looks back when an agent holds the task. The agent that filed it looks back otherwise. A task
-   * that closed clean wakes nobody. The detail counts the bad outcomes, so a later close after a new send-back
-   * wakes the agent again.
+   * The lesson belongs to the maker. The agent that filed the task looks back when it is still active. The agent
+   * that holds the task looks back otherwise. A task that closed clean wakes nobody. The detail counts the bad
+   * outcomes, so a later close after a new send-back wakes the agent again.
    */
   async function wakeForLookBack(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
     if (!(await isDeliverableTask(tx, companyId, closed))) return;
     const outcomes = await badOutcomesOf(tx, companyId, closed.id);
     if (outcomes.length === 0) return;
-    const agentId = closed.assigneeKind === "agent" && closed.assigneeId ? closed.assigneeId : closed.createdByKind === "agent" ? closed.createdById : null;
+    const filer = closed.createdByKind === "agent" && closed.createdById ? await findAgent(tx, companyId, closed.createdById) : null;
+    const filerActive = filer !== null && toApiStatus(filer.status) === "active";
+    const agentId = filerActive ? filer.id : closed.assigneeKind === "agent" && closed.assigneeId ? closed.assigneeId : null;
     if (!agentId) return;
     await deps.wakes.enqueue(tx, {
       companyId,
@@ -323,7 +325,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     try {
       const task = await repo.findTask(db, companyId, taskId);
       if (!task) return;
-      await deps.memory.retainTaskEvent({ companyId, taskId, documentId, kind: "feedback", content: text, context: context(task.identifier) });
+      await deps.memory.retainTaskEvent({ companyId, taskId, documentId, kind: "feedback", content: text, context: context(task.identifier), personId: actor.id });
     } catch (err) {
       log.warn("retain feedback skipped", { companyId, taskId, error: err instanceof Error ? err.message : String(err) });
     }
@@ -704,7 +706,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     /** A deliverable that already has a home answers that task, with `reused: true`. */
     async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
-      return db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
+      const created = await db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
+      // Part 5, Task 5.5: after the commit. The first deliverable for an identity value creates its model.
+      if (!created.reused && created.deliverableTypeId && deps.memory) void deps.memory.createEntityModel(companyId, created.id);
+      return created;
     },
 
     async get(companyId: string, id: string): Promise<TaskDetail> {

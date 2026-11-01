@@ -41,6 +41,8 @@ export interface RunMemory {
   recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]>;
   /** P7: a supervision run recalls what the supervisor found before, by an explicit query, since it has no task to build one from. */
   recallForSupervision?(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]>;
+  /** Part 5, Task 5.5: the mental models a run of the function reads. A missing model is left out. */
+  learnedForRun?(input: { company: CompanyRow; functionId: string; task: TaskRow | null }): Promise<Array<{ name: string; content: string; lastRefreshedAt: string | null }>>;
 }
 
 export interface ExecutorDeps {
@@ -349,6 +351,15 @@ export function createExecutor(deps: ExecutorDeps) {
     // Each install makes one team for one function. A team that runs two or more functions gets no mission on a
     // check-in, because the server cannot choose one.
     if (!task && scope.businessFunctionId) mission = await missionOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
+    // Part 5, Task 5.5: what the team learned, for the task's function or, on a check-in, the team's one function.
+    const learnedFunctionId = fn?.functionId ?? (!task ? scope.businessFunctionId : null) ?? null;
+    const learned =
+      deps.memory?.learnedForRun && learnedFunctionId
+        ? await deps.memory.learnedForRun({ company, functionId: learnedFunctionId, task }).catch((err) => {
+            log.warn("the team's models were not read; prompt built without them", { runId: run.id, error: err instanceof Error ? err.message : String(err) });
+            return [];
+          })
+        : [];
     const built = buildRunPrompt({
       agent: { id: agent.id, name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter, solutionRoleKey: agent.solutionRoleKey },
       company: { name: company.name },
@@ -376,6 +387,7 @@ export function createExecutor(deps: ExecutorDeps) {
       rules,
       mission,
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),
+      learned,
       memory,
       publicUrl: task ? `${deps.config.publicUrl.replace(/\/api$/, "")}/c/${company.slug}/tasks/${task.identifier}` : null,
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
