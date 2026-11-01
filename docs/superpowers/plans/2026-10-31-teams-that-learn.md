@@ -1004,6 +1004,16 @@ stage owner can be skipped, that a card has no tie to its goal, and that the tas
 **Part 8 passes when** battlecards run again through the screens: the Watcher researched every card, and the person
 can open each search and page from the card's task page.
 
+**Walked on 2026-11-01.** Battlecards run six, organization `battlecards-run-six`, Codex `gpt-6-astra`, 21:09 to 21:25
+UTC. Written up in `docs/superpowers/specs/2026-11-01-battlecards-run-six.md`. The pass line fails, so it stays open.
+The first half passes: the Watcher held every card in Watched until its own source check, and the Writer moved none
+out of it. The second half fails. A page the agent opened shows as a link on the card's page. A web search does not:
+12 of 14 searches record an empty query, no search records its pages, and "Searched the web" shows the next tool's
+result. Runs that changed a card from another task, such as the Analyst's timer runs, do not show on the card's page.
+The tree holds: the cards hang under BATTLE-7 on the All tasks view and on each card's "Under" line. Two stage
+refusals reached the Analyst, and it recovered from both. The person needed 0 recovery actions, against 4 in run five.
+Nothing waits on the person.
+
 ---
 
 # Part 9: The runs
