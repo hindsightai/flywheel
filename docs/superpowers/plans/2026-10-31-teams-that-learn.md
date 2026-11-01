@@ -19,7 +19,8 @@ climb, with the choices that caused the climb on one timeline.
 Part 3 comes before Parts 4 and 5 because both key their data on a deliverable task. Until Part 3, a deliverable is
 a case.
 - Part 6 adds "Start from nothing" to the catalog.
-- Part 7 runs battlecards and the YouTube channel, and checks the goal.
+- Part 7 keeps one person in open source, the Boss, and adds the slots the cloud plugs into.
+- Part 8 runs battlecards and the YouTube channel, and checks the goal.
 
 Each part ends with a run a person can watch. Do not start a part before the run of the part before it passes.
 
@@ -730,7 +731,7 @@ Three short-video tasks were filed with their choice fields. Six view readings w
 because facts are agents-only and an agent write needs a live run. The progress route returned the daily sums (1,300,
 2,450, 1,900) and the medians per thumbnail style (face 1,500 over 2 videos, text 700 over 1, newest reading per
 video). The team page drew the line, its summary sentence and a marker for a rule the person added. Open: the chart
-opens on the first measure even when it has no readings. A real signed-in Studio is left for Part 7.
+opens on the first measure even when it has no readings. A real signed-in Studio is left for Part 8.
 ---
 
 # Part 5: Memory that learns
@@ -877,9 +878,63 @@ reads the summary, where it goes and on which day. It proposed no rules, because
 skill allows rules only for stated limits.
 ---
 
-# Part 7: The runs
+# Part 7: One person, and slots for the cloud
 
-### Task 7.1: Battlecards again
+Spec: `docs/superpowers/specs/2026-11-01-people-in-oss-and-cloud.md`. Open source has one person, the Boss, and no
+sign-in. The cloud replaces the person, the organizations, the usage checks and the memory server through slots. The
+pattern copies open-source Hindsight (`hindsight-api-slim/hindsight_api/extensions/loader.py`).
+
+### Task 7.1: The slots
+
+**Files:** create `packages/shared/src/slots.ts`, `apps/server/src/slots/` (loader and the defaults); modify
+`apps/server/src/index.ts`, `apps/server/src/app.ts`, `apps/server/src/config.ts`, `apps/server/src/test/harness.ts`
+
+- [ ] **Step 1: Failing tests.**
+  - With no variable set, every slot is its default, and the product works as it does today.
+  - `HOS_IDENTITY_EXTENSION=<module>#<export>` loads that export. A test module returns a second person, and a
+    person's request runs as that person. Every other `HOS_IDENTITY_*` variable reaches the export as config.
+  - A module that does not exist, or an export that is not a slot, stops the server at boot with a sentence.
+- [ ] **Step 2:** Write the five interfaces and their defaults:
+  - `IDENTITY`: the caller's person, or 401. Default: the Boss. It wraps `localOperatorResolver`.
+  - `TENANCY`: the organizations a person may see, the person's role in one, and whether the person may create one.
+    Default: every organization, as owner; create is open.
+  - `USAGE`: before a run starts, yes or a refusal with a status and a sentence; after a run ends, its cost. Default:
+    always yes; costs stay in `cost_events` as today.
+  - `MEMORY`: for an organization, the Hindsight URL, key and bank. Default: `HOS_HINDSIGHT_URL`,
+    `HOS_HINDSIGHT_API_KEY` and `hos-<slug>`. Every place that derives a bank id or builds a Hindsight client asks
+    this slot.
+  - `HTTP`: extra routes. Default: none.
+- [ ] **Step 3:** Wire them. Run admission asks `USAGE` before a run, and the run's end reports its cost.
+  `GET /api/v1/instance` lists what the slots provide (sign-in, organization switch, members, billing). The open-source
+  defaults provide none.
+- [ ] **Step 4:** Run the tests. Commit `feat: slots for identity, organizations, usage, memory and routes`.
+
+### Task 7.2: Delete the people code from Paperclip
+
+**Files:** the tables `user_credentials`, `sessions`, `invites`, `join_requests`, `instance_user_roles`,
+`principal_permission_grants`, `board_api_keys`, `cli_auth_challenges`, `company_members` and
+`resource_memberships` in `packages/db/src/schema.ts`; `apps/server/src/auth/{current-user,capabilities,passwords,session-tokens}.ts`,
+`apps/server/src/repos/{auth-sessions,memberships,users,companies,public-mcp}.ts`,
+`apps/server/src/routes/{auth,access,access-requests}.ts`, `apps/server/src/services/{auth,actors,attention,portability}.ts`;
+web `app/[locale]/{cli-auth,invites,instance/settings}`, `app/[locale]/c/[slug]/settings/access`,
+`components/access/`, `lib/api/{auth,keys}.ts`, `packages/shared/src/api/attention.ts`
+
+- [ ] **Step 1:** Delete the tables, with a migration that drops them. Add `external_id` (unique, nullable) to
+  `users`. Keep the seeded Boss row. Keep agent keys.
+- [ ] **Step 2:** Delete their routes, services, repos, screens, messages and tests. Role checks call `TENANCY`.
+- [ ] **Step 3:** Records keep the person's row id. Screens and prompts read the display name when they render. No
+  code names "Boss" outside the seed.
+- [ ] **Step 4:** Run every suite and `pnpm typecheck`. Commit `refactor: one person in open source`.
+
+**Part 7 passes when** a fresh database with `pnpm db:migrate` and `pnpm dev` reaches a working product as the Boss;
+a test slot module, named by one environment variable, makes a person's request run as a second person; renaming the
+Boss renames them on every screen; and no file names a deleted table.
+
+---
+
+# Part 8: The runs
+
+### Task 8.1: Battlecards again
 
 - [ ] **Step 1:** With the person's yes, delete `memory-battlecards` and install it again.
 - [ ] **Step 2:** Act as the person: answer setup, approve one card, send one back with a note.
@@ -891,7 +946,7 @@ skill allows rules only for stated limits.
   - Each card is one task. "Waiting on you" shows approve rows only.
 - [ ] **Step 4:** Write the result as a new spec `docs/superpowers/specs/2026-11-xx-battlecards-run-five.md`.
 
-### Task 7.2: The YouTube channel, for four weeks
+### Task 8.2: The YouTube channel, for four weeks
 
 - [ ] **Step 1:** With the person's yes, install the YouTube entry on a channel the person names. Time the setup.
   Pass if it takes 15 minutes or less.
