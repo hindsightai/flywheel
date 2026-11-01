@@ -606,19 +606,19 @@ Task 3.19 drops the case routes, after every screen that called them is gone.
 
 **Files:** `apps/web/src/components/teams/waiting-page.tsx`, `waiting-card.tsx`, `waiting-question-card.tsx`, `approval-chain.tsx`, `components/tasks/interaction-card.tsx`, `task-conversation.tsx`, delete `components/approvals/*`, `components/decisions/*`, `tasks/task-decisions.tsx`, the `approvals/[approvalId]` and `decisions/queues/[key]` routes; tests beside each; `apps/web/src/messages/en.json`
 
-- [ ] **Step 1: Failing test.** "Waiting on you" lists rows with *Approve* or *Answer*. Each opens its task, with the
+- [x] **Step 1: Failing test.** "Waiting on you" lists rows with *Approve* or *Answer*. Each opens its task, with the
   request at the top of the task page. An approve request on a deliverable shows the deliverable.
-- [ ] **Step 2:** Build it. Delete the approval and decision screens. Run the web suite and `pnpm lint:words`. Commit
+- [x] **Step 2:** Build it. Delete the approval and decision screens. Run the web suite and `pnpm lint:words`. Commit
   `feat(web): waiting on you`.
 
 ### Task 3.18: Drop approvals and decisions
 
 **Files:** `packages/db/src/schema.ts`, migration `0027_drop_approvals_decisions.sql`, `apps/server/src/services/approvals.ts`, `repos/approvals.ts`, `routes/approvals.ts`, `services/decisions.ts`, `routes/decisions.ts`, `routes/agent-governance.ts`, `services/attention.ts`, `services/inbox.ts`, `services/tool-action-requests.ts`, `services/audit.ts`, `repos/facts.ts`, `services/agents.ts` (`ApprovalSeam`), `app.ts`, `packages/agent-mcp/src/catalog.ts`, `routes/openapi.test.ts`. Before you start, run `grep -rln "approvals\|decisions" apps/server/src packages | grep -v test` and add every file it finds
 
-- [ ] **Step 1:** Run this task after Task 3.17, so no screen calls a dropped route. Drop `approvals`,
+- [x] **Step 1:** Run this task after Task 3.17, so no screen calls a dropped route. Drop `approvals`,
   `task_approvals`, `approval_comments` and the seven `decision_*` tables. Remove `raise_decision`, `get_decisions`
   and `get_approval_context`, with their routes.
-- [ ] **Step 2:** Run the full server suite once, then the web suite. Expect PASS. Commit
+- [x] **Step 2:** Run the full server suite once, then the web suite. Expect PASS. Commit
   `refactor: one store for what a person must act on`.
 
 ### Task 3.19: Drop cases
