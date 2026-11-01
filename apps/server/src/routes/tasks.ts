@@ -21,7 +21,9 @@ import {
   TaskRelationCreate,
   TaskThread,
 } from "@hindsight-os/shared";
-import type { Database } from "@hindsight-os/db";
+import { agents, businessFunctions, tasks, type Database } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { ForbiddenError } from "../errors";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { RunEventBus } from "../runtime/event-bus";
@@ -119,7 +121,7 @@ const moveRoute = createRoute({
   responses: {
     200: taskJson("Moved"),
     400: errorResponse("A move along an edge nobody drew; the sentence names both stages"),
-    403: errorResponse("The task is outside the agent's boundary"),
+    403: errorResponse("The task is outside the agent's boundary, or outside its team"),
     404: errorResponse("Task or stage not found"),
     409: errorResponse("The task is finished, or its function has no stages"),
   },
@@ -262,6 +264,25 @@ const queueRoute = createRoute({
 const orderQueuedRoute = createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tasks/{id}/queued-comments/order", tags, summary: "Reorder the queued comments", request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: QueuedCommentOrder } } } }, responses: { 204: { description: "Reordered" }, 400: errorResponse("Must list every queued comment once"), 404: errorResponse("Not found") } });
 const discardQueuedRoute = createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/queued-comments/{id}", tags, summary: "Discard a queued comment before it is delivered", request: { params: CompanyScopedIdParam }, responses: { 204: { description: "Discarded" }, 404: errorResponse("Not found or already delivered") } });
 
+/**
+ * An agent moves a task it holds, or a task of a function its team runs. Any other move is refused with 403.
+ * A move hands the task to the stage's owner, so a move outside the team would take work from another team.
+ */
+async function assertTeamMoves(db: Database, companyId: string, taskId: string, agentId: string): Promise<void> {
+  const [task] = await db
+    .select({ assigneeKind: tasks.assigneeKind, assigneeId: tasks.assigneeId, teamId: businessFunctions.teamId })
+    .from(tasks)
+    .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)))
+    .limit(1);
+  // A task that is not here gets the service's own 404.
+  if (!task) return;
+  if (task.assigneeKind === "agent" && task.assigneeId === agentId) return;
+  const [agent] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+  if (agent?.teamId && task.teamId === agent.teamId) return;
+  throw new ForbiddenError("You can move only your team's tasks.", { taskId });
+}
+
 export function taskRoutes(deps: TaskRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json(await deps.tasks.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
@@ -294,7 +315,10 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     // The agent's `move_task`: a reviewed agent moves only the tasks inside its boundary.
     const p = await deps.principal(c);
-    if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
+    if (p.kind === "agent") {
+      await deps.trust.assertInsideBoundary(p, { taskId: id });
+      await assertTeamMoves(deps.db, companyId, id, p.agentId);
+    }
     return c.json(await deps.tasks.move(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(deleteRoute, async (c) => {

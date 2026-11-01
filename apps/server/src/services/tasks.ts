@@ -30,7 +30,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
@@ -39,7 +39,7 @@ import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
-import { listInteractionsForTask, toTaskInteraction, type InteractionRow } from "../repos/interactions";
+import { listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countRunsForTaskBySource } from "../repos/runs";
 import { insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
@@ -56,6 +56,9 @@ import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
+
+/** What an agent may change on a task: the fields `update_task` offers, and the assignee under the trust rules. */
+const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee"]);
 
 export interface TaskServiceDeps {
   db: Database;
@@ -213,9 +216,13 @@ export function createTaskService(deps: TaskServiceDeps) {
   /**
    * A task closed (done or cancelled): wake the parent's agent when this was its last open child, and the agent of every
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
-   * Task 3.3: a done task no longer resolves a case. A deliverable is a task, so its own done sends it out.
+   * Task 3.3: a deliverable is a task, so its own done sends it out.
    */
   async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+    // A closed task owes the person nothing. Its pending requests are withdrawn, and its sentence is restated.
+    if ((await withdrawPendingForTask(tx, companyId, closed.id)) > 0) {
+      await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
+    }
     // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
     if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
     if (closed.parentTaskId) {
@@ -628,6 +635,11 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor): Promise<Task> {
+      // An agent changes a task through `update_task`. It changes only what that tool offers, and the assignee.
+      if (actor.kind === "agent") {
+        const refused = Object.keys(patch).filter((key) => !AGENT_PATCH_FIELDS.has(key));
+        if (refused.length > 0) throw new ForbiddenError(`An agent cannot change ${refused.join(", ")} on a task. Use move_task to move it to a stage.`, { fields: refused });
+      }
       let cancelled = false;
       let verdict: "approved" | "changes requested" | null = null;
       let held: TaskHold | null = null;
@@ -646,6 +658,10 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
           if (held) patch = { ...patch, status: "in_review" };
+        }
+        // An agent cannot close a task while the person still owes an answer on it. The hold above keeps a held deliverable open.
+        if (actor.kind === "agent" && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
+          throw new ConflictError("This task waits on the person. You cannot close it.", { code: "waits_on_person", taskId: id });
         }
         const changes: repo.TaskChanges = {};
         const events: ActivityEvent[] = [];

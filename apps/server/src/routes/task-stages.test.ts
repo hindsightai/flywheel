@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
-import { taskActivity } from "@hindsight-os/db";
+import { agents, businessFunctions, taskActivity } from "@hindsight-os/db";
 import type { Pipeline, Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -148,5 +148,20 @@ describe("moving a task", () => {
     const refused = await move(task.id, { stageKey: "published" }, key);
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toBe("Draft does not lead to Published");
+  });
+
+  it("an agent moves only a task it holds or a task of its team's functions", async () => {
+    const outsider = (await hireAgent(ctx, companyId, { role: "engineer", name: "Outsider" })) as { id: string; apiKey: { token: string } };
+    const own = await card({ title: "Outsider's own work", assignee: { kind: "agent", id: outsider.id } });
+    const key = boundAgent(outsider.apiKey.token, (await startRun(ctx, companyId, outsider.id, own.id)).id);
+    const other = await card();
+    const refused = await move(other.id, { stageKey: "draft" }, key);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: { message: string } }).error.message).toBe("You can move only your team's tasks.");
+    expect((await move(own.id, { stageKey: "draft" }, key)).status).toBe(200);
+    // In the team that runs the function, the agent moves the function's tasks too.
+    const [fn] = await ctx.db.select({ teamId: businessFunctions.teamId }).from(businessFunctions).where(eq(businessFunctions.id, functionId));
+    await ctx.db.update(agents).set({ teamId: fn!.teamId }).where(eq(agents.id, outsider.id));
+    expect((await move(other.id, { stageKey: "draft" }, key)).status).toBe(200);
   });
 });

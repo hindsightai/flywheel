@@ -10,6 +10,8 @@ DROP TABLE "hindsight_os"."cases" CASCADE;--> statement-breakpoint
 DROP TABLE "hindsight_os"."pipeline_automation_executions" CASCADE;--> statement-breakpoint
 -- The two enums lose a value. Postgres cannot drop an enum value, so each type is rebuilt. Rows with the old value go first.
 DELETE FROM "hindsight_os"."documents" WHERE "owner_kind" = 'case';--> statement-breakpoint
+-- A folder under a cases folder moves to the top first. The parent key is ON DELETE restrict.
+UPDATE "hindsight_os"."folders" SET "parent_id" = NULL WHERE "parent_id" IN (SELECT "id" FROM "hindsight_os"."folders" WHERE "kind" = 'cases');--> statement-breakpoint
 DELETE FROM "hindsight_os"."folders" WHERE "kind" = 'cases';--> statement-breakpoint
 ALTER TABLE "hindsight_os"."documents" ALTER COLUMN "owner_kind" SET DATA TYPE text;--> statement-breakpoint
 DROP TYPE "hindsight_os"."document_owner_kind";--> statement-breakpoint

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, ne, or, sql } from "drizzle-orm";
 import { deliverableTypes, taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -176,15 +176,37 @@ export function withOffer(record: repo.RuleRecord): Rule {
 }
 
 /**
- * Where a work item sits in its function's sequence, read from its identifier.
+ * Where a deliverable task sits in its function's sequence of that type.
  *
- * `GGA-14` is the fourteenth work item of that pipeline, and the number is allocated under a row lock, so it is
- * the one count already in the row. Null for an identifier with no number on the end.
+ * The count is the deliverable tasks of the same type and function that went out or that a rule held, then this
+ * task. A task with no type or work only adds to the identifier, so it cannot move the count.
  */
-export function positionOf(identifier: string): number | null {
-  const last = identifier.split("-").at(-1) ?? "";
-  if (!/^\d+$/.test(last)) return null;
-  return Number(last);
+export async function positionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; deliverableTypeId: string | null }): Promise<number | null> {
+  if (!task.businessFunctionId || !task.deliverableTypeId) return null;
+  const held = tx
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`,
+        sql`${taskInteractions.payload}->'effect'->>'taskId' = ${tasks.id}::text`,
+      ),
+    );
+  const [row] = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.companyId, companyId),
+        eq(tasks.businessFunctionId, task.businessFunctionId),
+        eq(tasks.deliverableTypeId, task.deliverableTypeId),
+        ne(tasks.id, task.id),
+        or(eq(tasks.status, "done"), exists(held)),
+      ),
+    );
+  return (row?.count ?? 0) + 1;
 }
 
 /**
@@ -225,20 +247,20 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     return row;
   }
 
-  /** What one rule answers for one task. A sample places the task by its identifier. */
+  /** What one rule answers for one task. A sample places the task among the deliverables of its type. */
   async function decide(tx: Executor, companyId: string, rule: repo.RuleRow | null, taskId: string | null): Promise<HoldDecision> {
     if (!rule) return "allow";
     if (rule.setting?.sampleOneIn === undefined) return "wait";
-    const identifier = taskId === null ? null : ((await tx.select({ identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1))[0]?.identifier ?? null);
-    return decideFor(rule, identifier);
+    const [task] = taskId === null ? [] : await tx.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId, deliverableTypeId: tasks.deliverableTypeId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+    return decideFor(tx, companyId, rule, task ?? null);
   }
 
-  /** What one rule answers for the work with this identifier. */
-  function decideFor(rule: repo.RuleRow | null, identifier: string | null): HoldDecision {
+  /** What one rule answers for this task. */
+  async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; deliverableTypeId: string | null } | null): Promise<HoldDecision> {
     if (!rule) return "allow";
     const sampleOneIn = rule.setting?.sampleOneIn;
     if (sampleOneIn === undefined) return "wait";
-    const position = identifier === null ? null : positionOf(identifier);
+    const position = task === null ? null : await positionOf(tx, companyId, task);
     // A sample that cannot say which one in five this is has to ask. The alternative lets every act through.
     if (position === null) return "wait";
     return position % sampleOneIn === 0 ? "wait" : "sample_allow";
@@ -288,14 +310,16 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     // Only a deliverable goes out. Other work stays inside the organization, so no rule holds it here.
     if (type?.isDeliverable !== true) return null;
     const rule = await holdOf(tx, companyId, task.businessFunctionId);
-    if (decideFor(rule, task.identifier) !== "wait" || !rule) return null;
+    if (!rule) return null;
+    // A second try waits for the request the first opened. Two requests for one act ask the person twice.
+    // It is read before the sample, because later sends move the count and must not let a held task go.
+    const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
+    if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
 
     const act = actWords(type.label);
     const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
     // What the agent reads. It names no request id: an agent copied the id into its task, and a person cannot use one.
     const refusal = `${sentence} The task stays in review and shows the person this request. You are woken when they approve. Do not block the task for it. Go on with your other work.`;
-    // A second try waits for the request the first opened. Two requests for one act ask the person twice.
-    const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (open) {
       // A try after a change asked is the change made. The same request goes back to the person.
       if (open.status === "change_requested") await deps.requests.reopenWithin(tx, companyId, open.id);
@@ -348,8 +372,6 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * says why it went as its note. Returns how many went out.
    */
   async function sendOutOverdue(now: Date): Promise<number> {
-    // The shortest wait a rule can set is one hour, so a younger approval cannot be due.
-    const before = new Date(now.getTime() - AN_HOUR_IN_MS);
     /** The hours the rule allows now, or null when the rule sends nothing out on its own. */
     const hoursOf = async (companyId: string, ruleId: unknown): Promise<{ hours: number; ruleId: string } | null> => {
       if (typeof ruleId !== "string") return null;
@@ -361,7 +383,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     let sent = 0;
 
     // Task 3.14: a held deliverable task waits on an `approve` request.
-    for (const request of await listOverdueRuleRequests(db, before, SWEEP_BATCH_200)) {
+    // The read computes each due time from the rule. A batch holds only due rows, so an old row cannot hide a due one.
+    for (const request of await listOverdueRuleRequests(db, now, SWEEP_BATCH_200)) {
       const due = await hoursOf(request.companyId, request.payload.ruleId);
       // The wait counts from when the request last became pending, so a card sent back and made again waits again.
       if (!due || now.getTime() - request.pendingSince.getTime() < due.hours * AN_HOUR_IN_MS) continue;

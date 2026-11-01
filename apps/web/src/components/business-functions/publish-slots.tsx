@@ -10,7 +10,7 @@ import { formatSlotClock, formatSlotDay, formatSlotSince, formatZone } from "@/l
  * steady-state.html#bf: today's publish slots, one strip per slot time.
  *
  * The strips are the times the promise names, read in its own timezone. A time whose slot has passed shows
- * what it did, with the title of the work item that filled it or the reason it was skipped. A time still to
+ * what it did, with the title of the task that filled it or the reason it was skipped. A time still to
  * come is open. Under them, the record since the first slot passed, on this day or not.
  */
 export function PublishSlots({ companyId, functionId, commitment }: { companyId: string; functionId: string; commitment: Commitment }) {

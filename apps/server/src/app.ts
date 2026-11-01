@@ -550,8 +550,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const routineFireLimit = createFireLimiter({ limit: 60, windowMs: 60_000 });
   /** Comment threads on passages of a document — a property of documents, which routines are the first owner to need. */
   const annotations = createAnnotationService({ db: deps.db });
-  // P2: the team an agent works in, and the business functions that team owns. A work item is a case, so these
-  // sit beside the pipeline service rather than owning a table of work of their own.
+  // P2: the team an agent works in, and the business functions that team owns. The work is tasks, so these
+  // sit beside the pipeline service and own no table of work.
   const companyTeams = createTeamService({ db: deps.db, log: deps.log });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */

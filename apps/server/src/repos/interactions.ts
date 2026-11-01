@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
-import { taskInteractions, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, exists, inArray, lt, notInArray, or, sql } from "drizzle-orm";
+import { rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { DeliveryStatus, InteractionKind, InteractionStatus, TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
@@ -74,13 +74,44 @@ export async function listInteractionsForTask(db: Executor, companyId: string, t
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
 }
 
-/** Pending rows of the company, oldest first: the inbox's decision list and the blocker recompute. */
+/** Pending rows of the company on open tasks, oldest first: Waiting on you and the inbox read this. A closed task owes nothing. */
 export async function listPendingInteractions(db: Executor, companyId: string): Promise<InteractionRow[]> {
+  const openTask = db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.id, taskInteractions.taskId), notInArray(tasks.status, ["done", "cancelled"])));
   return db
     .select()
     .from(taskInteractions)
-    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES])))
+    .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES]), exists(openTask)))
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
+}
+
+/** A task closed. Every request still pending on it is withdrawn, by nobody. Returns how many. */
+export async function withdrawPendingForTask(db: Executor, companyId: string, taskId: string): Promise<number> {
+  const rows = await db
+    .update(taskInteractions)
+    .set({ status: "withdrawn", resolvedAt: new Date(), resolvedByKind: null, resolvedById: null, updatedAt: new Date() })
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES])))
+    .returning({ id: taskInteractions.id });
+  return rows.length;
+}
+
+/** True when the person still owes an answer on this task: a pending `approve` request or a pending setup request. */
+export async function personOwesOnTask(db: Executor, companyId: string, taskId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.taskId, taskId),
+        eq(taskInteractions.status, "pending"),
+        or(eq(taskInteractions.kind, "approve"), sql`${taskInteractions.payload}->>'setup' = 'true'`),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /** The tasks whose `approve` request the person sent back for a change, oldest first. */
@@ -161,22 +192,50 @@ export async function findOpenOwnApprove(db: Executor, companyId: string, taskId
   return row ?? null;
 }
 
-/** Pending `approve` requests a rule held, pending since before `before`, oldest first. The overdue sweep reads them. */
-export async function listOverdueRuleRequests(db: Executor, before: Date, limit: number): Promise<InteractionRow[]> {
+/**
+ * The `approve` requests a rule sends out by itself, that are due now, oldest first.
+ *
+ * The due time is computed here: when the request became pending, plus the hours the rule allows now. The rule is
+ * the current row of its chain, active, and holding a deliverable. A request whose rule sets no hours is not due.
+ */
+export async function listOverdueRuleRequests(db: Executor, now: Date, limit: number): Promise<InteractionRow[]> {
+  const due = await db.execute<{ id: string }>(sql`
+    with recursive held as (
+      select i.id, i.pending_since, (i.payload ->> 'ruleId')::uuid as rule_id
+      from ${taskInteractions} i
+      where i.kind = 'approve'
+        and i.status = 'pending'
+        and i.payload -> 'effect' ->> 'kind' = 'send_out'
+        and i.payload ->> 'ruleId' is not null
+    ),
+    chain as (
+      select h.id as request_id, r.id as rule_id, r.retired_at
+      from held h
+      join ${rules} r on r.id = h.rule_id
+      union all
+      select c.request_id, n.id, n.retired_at
+      from chain c
+      join ${rules} n on n.replaces_rule_id = c.rule_id
+      where c.retired_at is not null
+    )
+    select h.id
+    from held h
+    join chain c on c.request_id = h.id and c.retired_at is null
+    join ${rules} r on r.id = c.rule_id
+    where r.status = 'active'
+      and r.act = 'send_out_deliverable'
+      and r.setting ? 'publishAfterHours'
+      and h.pending_since + ((r.setting ->> 'publishAfterHours')::numeric * interval '1 hour') <= ${now.toISOString()}::timestamptz
+    order by h.pending_since, h.id
+    limit ${limit}
+  `);
+  const ids = [...due].map((row) => row.id);
+  if (ids.length === 0) return [];
   return db
     .select()
     .from(taskInteractions)
-    .where(
-      and(
-        eq(taskInteractions.kind, "approve"),
-        eq(taskInteractions.status, "pending"),
-        lte(taskInteractions.pendingSince, before),
-        sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`,
-        sql`${taskInteractions.payload}->>'ruleId' is not null`,
-      ),
-    )
-    .orderBy(asc(taskInteractions.pendingSince))
-    .limit(limit);
+    .where(inArray(taskInteractions.id, ids))
+    .orderBy(asc(taskInteractions.pendingSince), asc(taskInteractions.id));
 }
 
 /** The request a held tool call made. */

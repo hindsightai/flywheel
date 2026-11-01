@@ -163,7 +163,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
   /**
    * The document, revision 1 and the current pointer, on the caller's transaction.
    *
-   * P2: picking a solution makes the function's documents beside its agents and its work items. The owner is a
+   * P2: picking a solution makes the function's documents beside its agents and its tasks. The owner is a
    * row created a few lines earlier, so the owner check reads through the caller's transaction.
    */
   async function createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<repo.DocumentRow> {
@@ -291,9 +291,9 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     /**
      * Add text under the current body, as one revision, on the caller's transaction.
      *
-     * The person's answer to a work item lands here, in the same transaction that closes the work item, so a
-     * closed work item whose answer never reached the team cannot exist. The company row is locked before the
-     * case row, the same order `revise` keeps.
+     * The person's answer to a setup task lands here, in the same transaction that closes the task. So a closed
+     * task whose answer never reached the team cannot exist. The company row is locked before the task row, the
+     * same order `revise` keeps.
      */
     async appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> {
       await requireLockedCompany(tx, companyId);

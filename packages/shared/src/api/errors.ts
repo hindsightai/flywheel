@@ -76,6 +76,8 @@ export const ApiErrorCode = z.enum([
    * sentence and goes on with other work. A person decides the approval.
    */
   "held",
+  /** 409: an agent tried to close a task while the person still owes an answer on it. */
+  "waits_on_person",
   /**
    * 409: a person declined an offer to change a rule that the product is not making.
    *

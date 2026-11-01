@@ -929,6 +929,19 @@ describe("work that reads the answers", () => {
     expect((await missionTasks(made)).rows).toHaveLength(1);
   });
 
+  /** Two last answers at the same time start the function once. The lock on the function row orders them. */
+  it("starts the function once when the last two answers arrive together", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    expect(owed.length).toBeGreaterThanOrEqual(2);
+    for (const { request } of owed.slice(0, -2)) await answerSetupRequest(ctx, companyId, request);
+    // The answers document takes the company lock, which hides the race. Without it only the function lock holds.
+    await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId), eq(documents.key, "answers")));
+    await Promise.all(owed.slice(-2).map(({ request }) => answerSetupRequest(ctx, companyId, request)));
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
+    expect((await missionTasks(made)).rows).toHaveLength(1);
+  });
+
   /** M7: a team with no lead has nobody to write the mission. Setup still finishes, and a warning names the function. */
   it("gives no mission task to a team with no lead, and throws nothing", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());

@@ -18,9 +18,9 @@ function likePattern(q: string): string {
 }
 
 /**
- * Search over the four things a person looks for by name: tasks, work items, documents and agents.
+ * Search over the four things a person looks for by name: tasks, deliverables, documents and agents.
  *
- * A work item is a deliverable task: a task with a deliverable type. Every other task is a task. Each kind
+ * A deliverable is a task with a deliverable type. Its result kind is `work_item`. Every other task is a task. Each kind
  * matches on its title or name, and on its identifier when it has one. A document also matches on its
  * key and its current body. A document carries its owner, because the page that shows a document is the page of
  * its owner.

@@ -31,7 +31,7 @@ export interface ToolActionRequestDeps {
   instanceKey: string | null;
   wakes: Pick<WakeService, "enqueue">;
   /** `register` for the provider, `release` for the sentence once the question is answered. */
-  governance: Pick<GovernanceBlockers, "register" | "release">;
+  governance: Pick<GovernanceBlockers, "register" | "release" | "recompute">;
   /**
    * Task 3.16: a held call waits on an `approve` request, on a task of its own. The request records the decision
    * this service makes, so the person reads one store.
@@ -182,6 +182,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           sealedArguments: box.seal(JSON.stringify(input.arguments), aad(id)),
           expiresAt: new Date(Date.now() + TTL_MS),
         });
+        // The agent's own task says it waits on the call. The provider above writes that sentence.
+        if (input.taskId) await deps.governance.recompute(tx, input.companyId, input.taskId);
         /*
          * Task 3.16: the call waits on an `approve` request, on a task of its own: "Approve <tool> for <team>".
          *

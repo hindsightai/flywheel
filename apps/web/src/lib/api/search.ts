@@ -5,7 +5,7 @@ import { SearchResults } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
-/** Tasks, work items, documents and agents that match `q`, through GET .../search. */
+/** Tasks, deliverables, documents and agents that match `q`, through GET .../search. */
 export function useSearch(companyId: string, q: string, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.search(companyId, q),

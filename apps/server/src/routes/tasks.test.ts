@@ -732,6 +732,54 @@ describe("done on a deliverable task", () => {
     expect((await res.json()).status).toBe("done");
   });
 
+  /** An agent cannot clear the type to get its done past the hold. `update_task` has no type, so the patch has none. */
+  it("an agent cannot clear the type before done, so the hold still holds the card", async () => {
+    await holdEveryCard();
+    const card = await aCard();
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
+    for (const body of [{ deliverableTypeId: null }, { businessFunctionId: null }, { fields: { competitor: "Zep" } }, { waitingOn: "Mem0" }]) {
+      const refused = await ctx.request("PATCH", `${base()}/${card.id}`, body, key);
+      expect(refused.status, JSON.stringify(body)).toBe(403);
+    }
+    expect((await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done" }, key)).status).toBe(409);
+    expect((await (await ctx.request("GET", `${base()}/${card.id}`)).json()).deliverableTypeId).toBe(cardTypeId);
+  });
+
+  it("an agent cannot close a task while the person owes an answer on it", async () => {
+    const own = (await createTask(ctx, companyId, { title: "What is the channel about?", assignee: { kind: "agent", id: writer.id } })) as { id: string };
+    await ctx.db.transaction((tx) => ctx.services.interactions.raiseSetupWithin(tx, companyId, own.id, { kind: "questions", title: "What is the channel about?", payload: { questions: [{ id: "answer", prompt: "What is the channel about?", selectionMode: "single", required: true, allowOther: true, options: [] }] } }));
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, own.id)).id);
+    for (const status of ["cancelled", "done"]) {
+      const refused = await ctx.request("PATCH", `${base()}/${own.id}`, { status }, key);
+      expect(refused.status, status).toBe(409);
+      expect((await refused.json()).error.message).toBe("This task waits on the person. You cannot close it.");
+    }
+    expect((await (await ctx.request("GET", `${base()}/${own.id}`)).json()).status).not.toBe("cancelled");
+    // The person may still close it. The close withdraws the request, so Waiting on you no longer lists it.
+    expect((await patch(own.id, { status: "cancelled" })).res.status).toBe(200);
+    const requests = (await (await ctx.request("GET", `${base()}/${own.id}/interactions`)).json()) as { items: Array<{ status: string }> };
+    expect(requests.items.map((item) => item.status)).toEqual(["withdrawn"]);
+  });
+
+  it("closing a task withdraws its pending requests, and Waiting on you leaves them out", async () => {
+    const card = await aCard();
+    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, card.id, { title: "Post the card" }, { kind: "agent", id: writer.id }));
+    const listed = async () => {
+      const waiting = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).json()) as Record<string, unknown>;
+      return JSON.stringify(waiting).includes(request.id);
+    };
+    expect(await listed()).toBe(true);
+    // A pending row on a closed task, written past the service, still does not reach the person.
+    await ctx.db.update(tasksTable).set({ status: "done" }).where(eq(tasksTable.id, card.id));
+    expect(await listed()).toBe(false);
+    await ctx.db.update(tasksTable).set({ status: "in_progress" }).where(eq(tasksTable.id, card.id));
+    expect((await patch(card.id, { status: "done" })).res.status).toBe(200);
+    const after = (await (await ctx.request("GET", `${base()}/${card.id}`)).json()) as { blockedReason: unknown };
+    expect(after.blockedReason).toBeNull();
+    const requests = (await (await ctx.request("GET", `${base()}/${card.id}/interactions`)).json()) as { items: Array<{ id: string; status: string }> };
+    expect(requests.items).toEqual([expect.objectContaining({ id: request.id, status: "withdrawn" })]);
+  });
+
   it("the person marking it done is never held", async () => {
     await holdEveryCard();
     const card = await aCard();

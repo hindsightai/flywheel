@@ -49,7 +49,7 @@ export function buildTiles(readings: readonly KpiReading[], measures: readonly M
 /**
  * Task 6.3: a published count with no reading shows the count the screen holds.
  *
- * The card beside the tile says "3 published" from the same work items. A tile that said "Never counted"
+ * The card beside the tile says "3 published" from the same tasks. A tile that said "Never counted"
  * next to it contradicted the card. A reading, when there is one, still wins: it carries its own time.
  */
 function withPublished(tiles: Tile[], published: number | undefined): Tile[] {

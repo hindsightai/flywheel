@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api, company, me, session } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
@@ -77,7 +77,12 @@ describe("Sidebar", () => {
       { company: company() },
     );
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    const [organization, team] = within(nav).getAllByRole("link", { name: /Waiting on you/ });
+    // The team's row draws once the teams load, after the organization's row.
+    const [organization, team] = await waitFor(() => {
+      const rows = within(nav).getAllByRole("link", { name: /Waiting on you/ });
+      expect(rows).toHaveLength(2);
+      return rows;
+    });
     expect(organization).toHaveAttribute("href", "/c/acme/waiting");
     expect(await within(organization!).findByText("1")).toBeInTheDocument();
     expect(team).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
@@ -109,7 +114,12 @@ describe("Sidebar", () => {
       { company: company() },
     );
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    const [organization, team] = within(nav).getAllByRole("link", { name: /Waiting on you/ });
+    // The team's row draws once the teams load, after the organization's row.
+    const [organization, team] = await waitFor(() => {
+      const rows = within(nav).getAllByRole("link", { name: /Waiting on you/ });
+      expect(rows).toHaveLength(2);
+      return rows;
+    });
     expect(await within(organization!).findByText("2")).toBeInTheDocument();
     expect(team).toHaveTextContent("2");
   });

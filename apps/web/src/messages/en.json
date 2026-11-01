@@ -597,6 +597,8 @@
     "activity": {
       "created": "created this task",
       "status_changed": "changed the status",
+      "transitioned": "moved it to another stage",
+      "reopened": "reopened this task",
       "priority_changed": "changed the priority",
       "assigned": "changed the assignee",
       "parent_changed": "changed the parent task",

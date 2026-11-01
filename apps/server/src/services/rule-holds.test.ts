@@ -4,6 +4,7 @@ import type { Rule, RuleSetting, Task } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
+import { listOverdueRuleRequests } from "../repos/interactions";
 import { CLEAN_APPROVALS_BEFORE_AN_OFFER_20, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, offerFor, positionOf } from "./rule-holds";
 
 /**
@@ -91,10 +92,22 @@ const aVideoTask = async (typeId: string, title = "Why bridges stand up") => {
 const done = (taskId: string, key: Record<string, string>, body: Record<string, unknown> = {}) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done", ...body }, key);
 
 describe("where a deliverable sits", () => {
-  it("reads a task's position in the sequence from its identifier", () => {
-    expect(positionOf("GGA-14")).toBe(14);
-    expect(positionOf("SUP-1")).toBe(1);
-    expect(positionOf("GGA")).toBeNull();
+  /** The count is of deliverables, so tasks filed only to move the identifier do not move it. */
+  it("counts the deliverables of its type that went out or were held, and no other task", async () => {
+    const { functionId, typeId } = await theChannel();
+    const first = await aVideo(functionId, typeId, "Video 1");
+    expect(await positionOf(ctx.db, companyId, first)).toBe(1);
+    for (let i = 0; i < 4; i += 1) {
+      const filler = await ctx.request("POST", `${base()}/tasks`, { title: `Filler ${i}`, businessFunctionId: functionId });
+      await ctx.request("PATCH", `${base()}/tasks/${(await filler.json()).id}`, { status: "done" });
+    }
+    // An open video that has not gone out does not count either.
+    await aVideo(functionId, typeId, "Video draft");
+    expect(await positionOf(ctx.db, companyId, first)).toBe(1);
+    await ctx.request("PATCH", `${base()}/tasks/${first.id}`, { status: "done" });
+    const second = await aVideo(functionId, typeId, "Video 2");
+    expect(await positionOf(ctx.db, companyId, second)).toBe(2);
+    expect(await positionOf(ctx.db, companyId, { id: second.id, businessFunctionId: functionId, deliverableTypeId: null })).toBeNull();
   });
 });
 
@@ -124,8 +137,10 @@ describe("what the rule answers", () => {
     const answers: string[] = [];
     for (let i = 1; i <= 5; i += 1) {
       const video = await aVideo(functionId, typeId, `Video ${i}`);
-      expect(positionOf(video.identifier)).toBe(i);
+      expect(await positionOf(ctx.db, companyId, video)).toBe(i);
       answers.push(await ctx.services.ruleHolds.check(companyId, functionId, video.id));
+      // The person sends it out, so the next video is the next one in the count.
+      await ctx.request("PATCH", `${base()}/tasks/${video.id}`, { status: "done" });
     }
     expect(answers).toEqual(["sample_allow", "sample_allow", "sample_allow", "sample_allow", "wait"]);
   });
@@ -242,7 +257,7 @@ describe("answering the offer", () => {
 
     // The first video task is one of the four in five that go. The agent sends it out.
     const video = await aVideoTask(typeId, "The first one after the change");
-    expect(positionOf(video.identifier)! % 5).not.toBe(0);
+    expect(await positionOf(ctx.db, companyId, video)).toBe(1);
     const res = await done(video.id, await aPublisher());
     expect(res.status, await res.clone().text()).toBe(200);
     expect((await res.json()).status).toBe("done");
@@ -316,7 +331,7 @@ describe("an agent marking a deliverable task done", () => {
     expect(request?.pendingSince).toBeInstanceOf(Date);
   });
 
-  /** Task 3.18: moved from the case hold. A sample places the task by its identifier. */
+  /** Task 3.18: moved from the case hold. A sample places the task among the videos that went out. */
   it("sends out four of five on a sample of one in five, and waits on the fifth", async () => {
     const { functionId, typeId } = await theChannel();
     await writeHold(functionId, { sampleOneIn: 5 });
@@ -329,7 +344,8 @@ describe("an agent marking a deliverable task done", () => {
       codes.push((await done(video.id, key)).status);
     }
     // Five tasks in a row hold one position that five divides.
-    expect(codes).toEqual(videos.map((video) => (positionOf(video.identifier)! % 5 === 0 ? 409 : 200)));
+    expect(videos).toHaveLength(5);
+    expect(codes).toEqual([200, 200, 200, 200, 409]);
     expect(codes.filter((code) => code === 409)).toHaveLength(1);
     expect(await requestsOfCompany()).toHaveLength(1);
   });
@@ -490,18 +506,16 @@ describe("an agent marking a deliverable task done", () => {
     expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
   });
 
-  it("says why the act failed when the task was closed meanwhile, and still counts the approval", async () => {
+  /** A closed task owes the person nothing. The close withdraws the request, so a late approve finds nothing to decide. */
+  it("withdraws the request when the person cancels the task, and refuses a late approve", async () => {
     const { functionId, typeId } = await theChannel();
     await writeHold(functionId);
     const { video, requestId } = await refused(typeId, await aPublisher());
     // The person cancels the task by hand while the request waits.
     expect((await ctx.request("PATCH", `${base()}/tasks/${video.id}`, { status: "cancelled" })).status).toBe(200);
-    const decided = await decide(requestId, "accept");
-    expect(decided.status).toBe(200);
-    const body = await decided.json();
-    expect(body).toMatchObject({ status: "accepted", result: { effectState: "failed" } });
-    expect(String(body.result.effectError)).toContain("cancelled");
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
+    expect(await requestOf(requestId)).toMatchObject({ status: "withdrawn" });
+    expect((await decide(requestId, "accept")).status).toBe(409);
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 0 });
   });
 
   it("refuses an answer to questions on an approve request", async () => {
@@ -558,6 +572,24 @@ describe("an agent marking a deliverable task done", () => {
       expect(await taskOf(video.id)).toMatchObject({ status: "done", resolution: `${SEND_OUT}. ${sentence}` });
       expect(await requestOf(requestId)).toMatchObject({ status: "accepted", resolvedByKind: "system", result: { note: sentence, effectState: "done" } });
       expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 0 });
+    });
+
+    /** The read computes the due time from each rule, so old rows that are not due cannot fill a batch. */
+    it("reads a due request past an older one that is not due yet", async () => {
+      const { requestId: due } = await waiting({ publishAfterHours: HOURS_24 });
+      const slow = await createBusinessFunction(ctx, companyId, {
+        teamId,
+        name: "Long videos",
+        slug: "long-videos",
+        traits: { reviewableOutput: true },
+        deliverableTypes: [{ key: "long-video", label: "Long video", isDeliverable: true, fields: [] }],
+      });
+      await writeHold(slow.id, { publishAfterHours: 72 }, "Hold every long video for three days before it goes out.");
+      const { requestId: notYet } = await refused(slow.deliverableTypes[0]!.id, await aPublisher());
+      await age(notYet, 48);
+      await age(due, HOURS_24 + 1);
+      const rows = await listOverdueRuleRequests(ctx.db, new Date(), 1);
+      expect(rows.map((row) => row.id)).toEqual([due]);
     });
 
     it("leaves a request that has not waited long enough", async () => {

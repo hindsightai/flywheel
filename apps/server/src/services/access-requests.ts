@@ -172,9 +172,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     },
 
     /**
-     * P2.5: the same ask, on the caller's transaction, named by the connect task or case it answers.
+     * P2.5: the same ask, on the caller's transaction, named by the connect task it answers.
      *
-     * Picking a solution writes the work items and these asks on one transaction, so the slot's work item and
+     * Picking a solution writes the tasks and these asks on one transaction, so the slot's task and
      * the ask that answers it either both exist or neither does. An account somebody is already waiting on
      * keeps the ask it has: the partial unique index allows one pending ask per account, and a second row for
      * the same account is the same question twice.

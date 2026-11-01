@@ -63,7 +63,7 @@ export interface PluginServiceDeps {
 
 /** The host's API as a worker reaches it. Every method names the capability it needs. */
 export interface PluginHostApi {
-  /** Part 3: a case is a task now. A plugin reads deliverables through this, filtered by function or type. */
+  /** Part 3: a plugin reads deliverables through this, filtered by function or type. */
   tasksList(companyId: string, filter: { businessFunctionId?: string; deliverableTypeId?: string }): Promise<unknown>;
   tasksCreate(companyId: string, input: Record<string, unknown>, pluginKey: string, installedByUserId: string | null): Promise<unknown>;
   agentsList(companyId: string): Promise<unknown>;
@@ -257,7 +257,8 @@ export function createPluginService(deps: PluginServiceDeps) {
         if (!manifest.capabilities.includes(entry.capability as PluginManifest["capabilities"][number])) throw new Error(`${method} needs the ${entry.capability} capability, which ${manifest.id} did not declare`);
         if (!deps.hostApi) throw new Error("The host API is not available to plugins on this instance");
         const companyId = String(params.companyId ?? "");
-        if (!(await isEnabledFor(row, companyId))) throw new Error(`${manifest.id} is not enabled for that company`);
+        // The worker starts before the plugin reads enabled, so the row it started with is stale. Read it again.
+        if (!(await isEnabledFor(await requirePlugin(row.id), companyId))) throw new Error(`${manifest.id} is not enabled for that company`);
         return entry.run(deps.hostApi, params, row);
       },
     };

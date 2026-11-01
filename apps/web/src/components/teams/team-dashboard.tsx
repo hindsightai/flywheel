@@ -113,7 +113,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           <SetupProgress key={fn.id} fn={fn} items={team.items.filter((item) => item.businessFunctionId === fn.id)} context={{ waiting: team.waitingTaskIds, changing: team.changingTaskIds }} />
         ))}
 
-      {/* Three counts of work items. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
+      {/* Three counts of tasks. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
       <div className="grid gap-4 md:grid-cols-3">
         <StatTile label={t("publishedThisWeek")} value={team.publishedThisWeek.length} sub={t("publishedSub", { total: team.published.length })} icon={<Send />} />
         <StatTile label={t("waitingOnAPerson")} value={team.waitingCount} sub={t("waitingSub", { approver })} icon={<Clock />} iconBadgeClassName="bg-warning/10 text-warning" />

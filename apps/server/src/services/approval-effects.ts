@@ -71,7 +71,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
   /**
    * Count the decision on the rule the request came from.
    *
-   * The rule's id is in the payload the hold wrote, so the count needs no second read of the work item. A count
+   * The rule's id is in the payload the hold wrote, so the count needs no second read of the task. A count
    * runs whatever the act then does: the number records what the person decided about the work, and an act that
    * failed afterwards is not a change the person asked for.
    */
@@ -90,8 +90,10 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
   async function settleRequestWithin(tx: Tx, companyId: string, request: RequestToSettle, next: ApprovalDecision, by: Actor): Promise<EffectOutcome> {
     await count(tx, companyId, request.ruleId, next, by);
     const effect = request.effect;
-    if (effect === null || next === "revision_requested") return { effectState: "pending", effectError: null };
+    if (next === "revision_requested") return { effectState: "pending", effectError: null };
     const refused = { effectState: "failed" as const, effectError: "A person refused it, so the act did not happen." };
+    // A no is a refusal, also on a request that carries no act.
+    if (effect === null) return next === "rejected" ? refused : { effectState: "pending", effectError: null };
     if (next === "rejected") {
       // A refused hire is declined, so the waiting agent is retired and gives up its key. Nothing else runs on a no.
       if (effect.kind === "hire_agent") {

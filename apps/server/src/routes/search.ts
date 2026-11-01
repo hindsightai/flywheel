@@ -20,7 +20,7 @@ const r = {
     method: "get",
     path: "/api/v1/companies/{companyId}/search",
     tags,
-    summary: "Tasks, work items, documents and agents whose name, identifier or text holds the query",
+    summary: "Tasks, documents and agents whose name, identifier or text holds the query",
     request: { params: CompanyIdParam, query: z.object({ q: z.string().default("") }) },
     responses: { 200: { description: "Results", content: { "application/json": { schema: SearchResults } } }, 404: errorResponse("Company not found") },
   }),

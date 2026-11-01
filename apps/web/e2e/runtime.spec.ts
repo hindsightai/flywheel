@@ -3,7 +3,7 @@ import { slugify } from "@hindsight-os/shared";
 
 // Roadmap P2 (the runtime), as one test against the fake harness the e2e server recommends (HOS_FAKE_ADAPTER=1):
 // assign a task to an agent → the run shows up live in the thread and the agent's comment lands → then one induced
-// stall (the operator pauses the agent) → the task and the inbox say so in one sentence → resume → the sentence is
+// stall (the operator pauses the agent) → the task says so in one sentence → resume → the sentence is
 // gone and the agent comments again. Nothing here opens a run log, and no coding-agent CLI is ever spawned.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
@@ -94,7 +94,7 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
       await expect(page.getByRole("heading", { name: "Live runs" })).toBeVisible();
     });
 
-    await test.step("pause the engineer, assign the second task: one sentence on the task and in the inbox's Needs you", async () => {
+    await test.step("pause the engineer, assign the second task: one sentence on the task", async () => {
       // A paused agent's runs finish fast once it is resumed; the sleep was only there to be seen working above.
       await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/agents/${engineer.id}`, { data: { harness: { kind: "fake", config: {} } } }));
       await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${engineer.id}/pause`));
@@ -103,11 +103,7 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
       await assignEngineer();
       const sentence = `${engineer.name} is paused. Resume the agent to continue.`;
       await expect(page.locator('[data-blocked-code="agent_paused"]')).toContainText(sentence);
-
-      await page.goto(`/c/${company.slug}/inbox`);
-      const needsYou = page.getByRole("region", { name: "Needs you" });
-      const row = needsYou.getByRole("listitem").filter({ has: page.getByRole("link", { name: new RegExp(second.identifier) }) });
-      await expect(row).toContainText(sentence);
+      // A paused agent is not a request on a task, so Waiting on you does not list it. The task says it.
 
       await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${engineer.id}/resume`));
       // Resume re-wakes every open task the agent holds, so the second task runs without the operator touching it.

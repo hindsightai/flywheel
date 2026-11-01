@@ -146,7 +146,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
   /**
    * The function, its types and its promise, in one transaction.
    *
-   * Instantiating a solution makes all three. A function with no type is one no work item can name, so a create
+   * Instantiating a solution makes all three. A function with no type is one no deliverable task can name, so a create
    * that gets halfway leaves a function nothing can be filed against.
    */
   async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate): Promise<string> {

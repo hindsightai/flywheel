@@ -134,7 +134,7 @@ export async function insertDeliverableType(db: Executor, row: typeof deliverabl
   return inserted;
 }
 
-/** Always scoped by company: a type from another company cannot shape this company's work item. */
+/** Always scoped by company: a type from another company cannot shape this company's task. */
 export async function findDeliverableType(db: Executor, companyId: string, id: string): Promise<DeliverableTypeRow | null> {
   const [row] = await db.select().from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.id, id))).limit(1);
   return row ?? null;

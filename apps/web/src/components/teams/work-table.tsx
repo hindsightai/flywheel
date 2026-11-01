@@ -19,7 +19,7 @@ export interface WorkRow {
 }
 
 /**
- * Hundreds of work items, all alike, as one row each.
+ * Hundreds of tasks, all alike, as one row each.
  *
  * A function says `manyInstances` when there are hundreds of them. A person cannot read three hundred cards,
  * so the same list becomes a table. The item's own page is the same page either way.

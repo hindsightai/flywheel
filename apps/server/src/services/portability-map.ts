@@ -35,7 +35,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   budget_reservations: "runtime",
   /** How the company arranged itself: a function it set up, its traits and its stages. The same hand as a pipeline. */
   business_functions: "exported",
-  /** The case tables. Work is a task now, and Task 3.19 drops these. Nothing exports or counts them. */
   chat_conversations: "runtime",
   chat_deliveries: "runtime",
   chat_endpoints: "secret",

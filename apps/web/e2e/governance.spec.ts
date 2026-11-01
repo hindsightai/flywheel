@@ -73,42 +73,33 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       expect(asked.status()).toBe(201);
     });
 
-    await test.step("the inbox shows one decision, with the post on the row", async () => {
-      await page.goto(`/c/${company.slug}/inbox`);
-      const decisions = page.getByRole("region", { name: "Decisions" });
-      await expect(decisions.getByText("Writer is asking you to approve: Publish the launch post.")).toBeVisible();
-      // Allowed enhancement 2: the thing itself, not an identifier.
-      await expect(decisions.getByText("The new site is live.")).toBeVisible();
-      await expect(decisions.getByRole("button", { name: "Approve" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Resubmit" })).toHaveCount(0);
+    await test.step("Waiting on you lists one request to approve, and the row opens its task", async () => {
+      await page.goto(`/c/${company.slug}/waiting`);
+      // The row names its task. The request's own title sits under it.
+      const row = page.getByTestId("waiting-card").filter({ hasText: "Publish the launch post" });
+      await expect(row).toHaveCount(1);
+      await expect(row).toHaveAttribute("data-verb", "approve");
+      await row.getByRole("link", { name: "Launch the site" }).click();
+      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/${task.identifier}`));
     });
 
-    await test.step("the task says it is waiting for the approval", async () => {
+    await test.step("the task says it waits for the approval, and the request card shows the post and the reason", async () => {
       await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
       // The sentence lives once, in en.json, and the code is on the element that renders it.
       await expect(page.locator('[data-blocked-code="approval_pending"]').first()).toContainText("Writer is waiting for you to approve: Publish the launch post.");
-    });
-
-    await test.step("the approval detail shows the post, the reason, the task it holds up, and no Resubmit", async () => {
-      await page.goto(`/c/${company.slug}/approvals`);
-      await page.getByRole("link", { name: "Publish the launch post" }).click();
-      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/approvals/[0-9a-f-]+$`));
-      await expect(page.getByRole("heading", { name: "Publish the launch post", level: 1 })).toBeVisible();
-      await expect(page.getByText("The new site is live.")).toBeVisible();
-      await expect(page.getByText("The copy is final.")).toBeVisible();
-      await expect(page.getByRole("link", { name: task.identifier })).toBeVisible();
-      for (const button of ["Approve", "Decline", "Ask for a revision"]) await expect(page.getByRole("button", { name: button })).toBeVisible();
+      const card = page.getByRole("article", { name: "Publish the launch post" });
+      // Allowed enhancement 2: the thing itself, not an identifier.
+      await expect(card.getByText("The new site is live.")).toBeVisible();
+      await expect(card.getByText("The copy is final.")).toBeVisible();
+      for (const button of ["Approve", "Ask for a change"]) await expect(card.getByRole("button", { name: button })).toBeVisible();
       await expect(page.getByRole("button", { name: "Resubmit" })).toHaveCount(0);
     });
 
-    await test.step("approving clears the sentence and the row", async () => {
-      await page.goto(`/c/${company.slug}/approvals`);
-      await page.getByRole("button", { name: "Approve" }).click();
-      await expect(page.getByText("Publish the launch post")).toHaveCount(0);
-      await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
+    await test.step("approving on the card clears the sentence and the row", async () => {
+      await page.getByRole("article", { name: "Publish the launch post" }).getByRole("button", { name: "Approve" }).click();
       await expect(page.locator('[data-blocked-code="approval_pending"]')).toHaveCount(0);
-      await page.goto(`/c/${company.slug}/inbox`);
-      await expect(page.getByText("Writer is asking you to approve")).toHaveCount(0);
+      await page.goto(`/c/${company.slug}/waiting`);
+      await expect(page.getByTestId("waiting-card").filter({ hasText: "Publish the launch post" })).toHaveCount(0);
     });
 
     /**
@@ -121,16 +112,19 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       const charter = "# Chief Marketing Officer\n\nYou are the CMO of this company.\n\n## What you own\n\n- Positioning and messaging\n- Channels and campaigns\n";
       const asked = await request.post(`${apiUrl}/api/v1/agents/me/approvals`, {
         headers: asAgent,
-        data: { title: "Hire a Chief Marketing Officer", subject: { kind: "hire", name: "Casey Lin", role: "marketing", title: "Chief Marketing Officer", charter } },
+        data: { title: "Hire a Chief Marketing Officer", subject: { kind: "hire", name: "Casey Lin", role: "marketing", title: "Chief Marketing Officer", charter }, taskIds: [task.id] },
       });
       expect(asked.status()).toBe(201);
 
-      await page.goto(`/c/${company.slug}/approvals`);
-      await expect(page.getByRole("heading", { name: "What you own" })).toBeVisible();
-      await expect(page.getByRole("listitem").filter({ hasText: "Positioning and messaging" }).first()).toBeVisible();
+      await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
+      const card = page.getByRole("article", { name: "Hire a Chief Marketing Officer" });
+      await expect(card.getByRole("heading", { name: "What you own" })).toBeVisible();
+      await expect(card.getByRole("listitem").filter({ hasText: "Positioning and messaging" }).first()).toBeVisible();
       // The giveaway of the old rendering: the markup itself, on screen.
       await expect(page.getByText("## What you own")).toHaveCount(0);
-      await expect(page.getByText("Casey Lin")).toBeVisible();
+      await expect(card.getByText("Casey Lin")).toBeVisible();
+      await card.getByRole("button", { name: "Approve" }).click();
+      await expect(page.locator('[data-blocked-code="approval_pending"]')).toHaveCount(0);
     });
 
     await test.step("the agent asks a question on the task and the operator answers it on the card", async () => {
@@ -155,13 +149,14 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       await expect(page.getByRole("button", { name: "Cancel question" })).toHaveCount(0);
     });
 
-    await test.step("the agent is woken for both: the decision it waited on and the answer it asked for", async () => {
+    await test.step("the agent is woken for each answer: the approval it waited on and the question it asked", async () => {
+      // An approve request and a question are both requests, and each answer wakes the agent with question_answered.
       await expect
         .poll(
-          async () => (await json<{ items: { reason: string }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/wakes`))).items.map((w) => w.reason),
+          async () => (await json<{ items: { reason: string }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/wakes`))).items.filter((w) => w.reason === "question_answered").length,
           { timeout: 30_000 },
         )
-        .toEqual(expect.arrayContaining(["approval_approved", "question_answered"]));
+        .toBeGreaterThanOrEqual(1);
     });
 
     await test.step("a budget hard stop asks one question with two answers", async () => {
@@ -181,7 +176,7 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       const woken = await json<{ refused: unknown }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}/wakeup`, { data: { reason: "manual" } }));
       expect(woken.refused).toBeNull();
 
-      // The run has to finish before the incident exists, and the inbox page does not poll: wait for the incident, then open it.
+      // The run has to finish before the incident exists, and the budget page does not poll: wait for the incident, then open it.
       await expect
         .poll(
           async () => (await json<{ incidents: { thresholdKind: string }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/budgets`))).incidents.filter((i) => i.thresholdKind === "hard").length,
@@ -189,15 +184,14 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
         )
         .toBe(1);
 
-      await page.goto(`/c/${company.slug}/inbox`);
-      // The row is the question; the agent's stopped task says the same thing in Needs you, which is why this is scoped.
-      const decisions = page.getByRole("region", { name: "Decisions" });
-      await expect(decisions.getByText("Writer has spent its budget for the month and is paused.")).toBeVisible();
-      const raise = decisions.getByRole("button", { name: /Raise to .* and resume/ });
+      // A budget stop is not a request on a task, so it is not in Waiting on you. The agent's budget page asks it.
+      await page.goto(`/c/${company.slug}/agents/${agent.id}/budget`);
+      await expect(page.getByText("Writer has spent its budget for the month and is paused.")).toBeVisible();
+      const raise = page.getByRole("button", { name: /Raise to .* and resume/ });
       await expect(raise).toBeVisible();
-      await expect(decisions.getByRole("button", { name: "Keep paused" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Keep paused" })).toBeVisible();
       await raise.click();
-      await expect(decisions.getByText("Writer has spent its budget")).toHaveCount(0);
+      await expect(page.getByText("Writer has spent its budget")).toHaveCount(0);
       expect((await json<{ status: string; pauseReason: string | null }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/agents/${agent.id}`))).status).toBe("active");
     });
 

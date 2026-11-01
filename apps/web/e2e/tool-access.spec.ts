@@ -172,24 +172,36 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       await expect(page.getByText("Allowed")).toBeVisible();
     });
 
-    await test.step("the agent writes, and it stops; the inbox shows the call itself", async () => {
+    await test.step("the agent writes, and it stops; the request on its own task shows the call itself", async () => {
       const write = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__create_page", { title: "Q4 plan" });
       expect(write.status).toBe("awaiting_approval");
 
-      await page.goto(`/c/${company.slug}/inbox`);
-      const decisions = page.getByRole("region", { name: "Decisions" });
-      await expect(decisions.getByText("CTO wants to run notion__create_page on Notion.")).toBeVisible();
+      // Task 3.16: the held call waits on a task of its own, "Approve <tool> for <team>", with an approve request.
+      await page.goto(`/c/${company.slug}/waiting`);
+      const row = page.getByTestId("waiting-card").filter({ hasText: "notion__create_page" });
+      await expect(row).toHaveAttribute("data-verb", "approve");
+      await row.getByRole("link", { name: /^Approve notion__create_page for / }).click();
+      const card = page.getByRole("article", { name: /^Approve notion__create_page for / });
       // Allowed enhancement 2: the thing itself, on the card, with nothing to navigate to before deciding.
-      await expect(decisions.getByText("Q4 plan", { exact: true })).toBeVisible();
-      await decisions.getByRole("button", { name: "Approve", exact: true }).click();
-      await decisions.getByRole("checkbox", { name: "Allow this without asking next time" }).check();
-      await decisions.getByRole("button", { name: "Approve the call" }).click();
-      await expect(decisions.getByText("CTO wants to run notion__create_page")).toHaveCount(0);
+      await expect(card.getByText("Q4 plan", { exact: true })).toBeVisible();
+      // The call is sealed, so the person approves it or declines it. Nobody can change it.
+      await expect(card.getByRole("button", { name: "Decline" })).toBeVisible();
+      await card.getByRole("button", { name: "Approve", exact: true }).click();
+      await page.goto(`/c/${company.slug}/waiting`);
+      await expect(page.getByTestId("waiting-card").filter({ hasText: "notion__create_page" })).toHaveCount(0);
     });
 
-    await test.step("the same call again goes straight through, and the rule says why", async () => {
+    await test.step("the same call again waits, and a yes that says do not ask again lets the next one through", async () => {
       const again = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__create_page", { title: "Q1 plan" });
-      expect(again.status).toBe("ok");
+      expect(again.status).toBe("awaiting_approval");
+      // The request card has no "do not ask again" choice. The API takes it, so the rule is made through the API.
+      const waiting = await json<{ groups: { questions: { id: string; verb: string; taskTitle: string }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
+      const held = waiting.groups.flatMap((group) => group.questions).find((question) => question.verb === "approve" && question.taskTitle.startsWith("Approve notion__create_page"));
+      expect(held).toBeDefined();
+      await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/interactions/${held!.id}/accept`, { data: { rememberForThisTool: true } }));
+
+      const third = await runAgentTool(request, { token: cto.apiKey.token, runId }, "notion__create_page", { title: "Q2 plan" });
+      expect(third.status).toBe("ok");
       await page.goto(`/c/${company.slug}/tools`);
       await expect(page.getByText("You said yes to this one before.").first()).toBeVisible();
     });
@@ -211,13 +223,10 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
     });
     expect(raised.status()).toBe(201);
 
-    await page.goto(`/c/${company.slug}/inbox`);
-    const decisions = page.getByRole("region", { name: "Decisions" });
-    await expect(decisions.getByText("CTO needs a credential: FIGMA_TOKEN.")).toBeVisible();
-    await decisions.getByRole("button", { name: "Answer" }).click();
-    await decisions.getByLabel("Value").fill("fig-live");
-    await decisions.getByRole("button", { name: "Save the credential" }).click();
-    await expect(decisions.getByText("CTO needs a credential")).toHaveCount(0);
+    // A credential request is not a request on a task, so Waiting on you does not list it. No screen answers it
+    // since the inbox went. The operator's API answers it, and the vault shows the key without its value.
+    const proposal = (await raised.json()) as { id: string };
+    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/secret-proposals/${proposal.id}/approve`, { data: { value: "fig-live" } }));
 
     await page.goto(`/c/${company.slug}/secrets`);
     await expect(page.getByText("FIGMA_TOKEN")).toBeVisible();

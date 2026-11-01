@@ -42,7 +42,7 @@ const r = {
     method: "post",
     path: "/api/v1/companies/{companyId}/solutions/{key}/instantiate",
     tags,
-    summary: "Pick it: the team, the function, its agents, its routines, its documents and its first work items",
+    summary: "Pick it: the team, the function, its agents, its routines, its documents and its first tasks",
     request: { params: CompanySolutionParam, body: { required: true, content: { "application/json": { schema: SolutionInstantiate } } } },
     responses: {
       201: json("What it created", SolutionInstantiated),

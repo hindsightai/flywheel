@@ -7,8 +7,6 @@
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A case named by its identifier, `CASE-7`. Cases are gone. Old audit rows still store paths that name one. */
-const CASE_IDENTIFIER = /^[A-Z0-9]+(?:-[A-Z0-9]+)*-[1-9][0-9]*$/;
 
 /**
  * The route, not the instance: `/agents/me/tasks/019a…/block` becomes `/agents/me/tasks/{id}/block`.
@@ -18,7 +16,7 @@ export function shapeOf(path: string): string {
   return path
     .replace(/^\/api\/v1/, "")
     .split("/")
-    .map((segment, i, all) => (UUID.test(segment) || (all[i - 1] === "cases" && CASE_IDENTIFIER.test(segment)) ? "{id}" : segment))
+    .map((segment) => (UUID.test(segment) ? "{id}" : segment))
     .join("/");
 }
 

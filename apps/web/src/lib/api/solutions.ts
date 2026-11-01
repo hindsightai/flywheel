@@ -39,7 +39,7 @@ export function useSolutionsByKey(keys: readonly string[]) {
 }
 
 /**
- * Pick one solution. One call hires the team, installs the skills and raises the first work items.
+ * Pick one solution. One call hires the team, installs the skills and raises the first tasks.
  *
  * The server refuses a second pick of the same solution with 409 and a sentence naming the function that
  * already runs. Nothing here rewrites that sentence: `useErrorToast` shows the server's own words.
@@ -57,7 +57,7 @@ export function useStartSolution() {
   return useMutation({
     mutationFn: ({ organizationId, key, input }: { organizationId: string; key: string; input: SolutionInstantiateInput }) =>
       apiFetch(`/companies/${organizationId}/solutions/${encodeURIComponent(key)}/instantiate`, { method: "POST", body: input, schema: SolutionInstantiated }),
-    // One call writes an organization, a team, a function, agents, routines and work items, so everything is stale.
+    // One call writes an organization, a team, a function, agents, routines and tasks, so everything is stale.
     onSuccess: () => client.clear(),
     onError: (err) => toastError(err),
   });

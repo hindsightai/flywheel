@@ -84,7 +84,7 @@ interface QuestionPayload {
  */
 export function setupResolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
   if (row.kind === "questions") {
-    if (status !== "answered") throw new ValidationError("A setup question cannot be declined. Answer it, or pick an option", { field: "answers" });
+    if (status !== "answered") throw new ValidationError("Answer it with one of the options or your own words.", { field: "answers" });
     const payload = row.payload as unknown as QuestionPayload;
     const question = payload.questions[0];
     const answers = (result.answers ?? []) as { questionId: string; optionIds?: string[]; otherText?: string }[];
@@ -173,7 +173,12 @@ export function createSetupService(deps: SetupServiceDeps) {
    */
   async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
     if (!businessFunctionId) return false;
-    const row = await findFunction(tx, companyId, businessFunctionId);
+    // The lock serializes two last answers. The second reads the first's close, so the function starts once.
+    const [row] = await tx
+      .select({ status: businessFunctions.status })
+      .from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
+      .for("update");
     if (!row || row.status !== "setting_up") return false;
     const [owed] = await tx
       .select({ id: tasks.id })
@@ -316,8 +321,9 @@ export function createSetupService(deps: SetupServiceDeps) {
     const pending = await interactionRepo.findPendingForTask(tx, companyId, taskId);
     const setup = pending && isSetupRequest(pending) ? pending : null;
     if (setup && task.status !== "done" && task.status !== "cancelled") await recordAnswerWithin(tx, companyId, task, resolution, by);
-    await deps.tasks.doneWithin(tx, companyId, taskId, resolution, by);
+    // The request settles before the task closes. A close withdraws every request still pending on the task.
     if (setup) await deps.interactions.settleWithin(tx, companyId, setup.id, connected ? "accepted" : "rejected", { resolution }, by);
+    await deps.tasks.doneWithin(tx, companyId, taskId, resolution, by);
     await startFunctionIfNothingOwed(tx, companyId, task.businessFunctionId);
   }
 
