@@ -640,6 +640,16 @@ Task 3.19 drops the case routes, after every screen that called them is gone.
 **Part 3 passes when** a battlecards install has no CASE identifiers anywhere on screen, each card is one task, and
 "Waiting on you" holds every request the run made. Walk it in the browser.
 
+
+**Walked on 2026-11-01.** Organization `work-check`, Battlecards installed. Install made 6 tasks and no cases; each
+setup question was a task with a request. Answering them closed the tasks, started the function, released the held
+tasks and gave the lead its mission task. The Writer filed WORKCH-10, 11 and 12, one task per competitor, moved each to
+the Review stage (which handed it to the Analyst), and the Analyst marked each done; the rule held all three. "Waiting
+on you" listed 3 Approve rows and 4 proposed rules, with no CASE identifier and no "work item" on screen.
+
+The walk found three faults. Fixed: a filer could not create its own team's deliverable (3d0d6d5). Open, fixed after
+the walk: answering an agent's question leaves its task blocked and the agent wakes only to check-ins that cannot see
+the task; and the prompt and the skill do not say that a move to a stage hands the task to that stage's owner.
 ---
 
 # Part 4: Numbers tied to deliverables
