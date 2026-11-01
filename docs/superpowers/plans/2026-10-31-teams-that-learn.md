@@ -625,16 +625,16 @@ Task 3.19 drops the case routes, after every screen that called them is gone.
 
 **Files:** `packages/db/src/schema.ts`, `packages/db/migrations/0028_drop_cases.sql`, `packages/shared/src/api/cases.ts` (keep only stage and transition types, move them to `packages/shared/src/api/stages.ts`), `apps/server/src/services/pipelines.ts`, `apps/server/src/routes/pipelines.ts`, `apps/server/src/routes/params.ts`, `apps/server/src/services/documents.ts:50` (the `case` owner kind), `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
 
-- [ ] **Step 0:** Run this task last in Part 3. By then no screen and no service reads a case.
-- [ ] **Step 1:** Drop `cases`, `case_events`, `case_blockers`, `case_task_links`, `case_labels`, `case_attachments`,
+- [x] **Step 0:** Run this task last in Part 3. By then no screen and no service reads a case.
+- [x] **Step 1:** Drop `cases`, `case_events`, `case_blockers`, `case_task_links`, `case_labels`, `case_attachments`,
   `pipeline_automation_executions`, the `case` document owner kind, the `cases` folder kind and
   `companies.nextCaseNumber`.
-- [ ] **Step 2:** Delete the case functions from `pipelines.ts`. Keep stage and transition editing. Delete the case
+- [x] **Step 2:** Delete the case functions from `pipelines.ts`. Keep stage and transition editing. Delete the case
   routes and `CompanyScopedCaseParam`. Remove the case schemas from `openapi.test.ts`.
-- [ ] **Step 3:** Delete `routes/pipelines.test.ts` cases, `apps/server/src/routes/case-work-items.test.ts` and `apps/server/src/routes/case-answer.test.ts` once
+- [x] **Step 3:** Delete `routes/pipelines.test.ts` cases, `apps/server/src/routes/case-work-items.test.ts` and `apps/server/src/routes/case-answer.test.ts` once
   Tasks 3.1 to 3.7 hold every behaviour they tested. List any behaviour with no new test, and stop if the list is not
   empty.
-- [ ] **Step 4:** Run the full server suite once. Expect PASS, except the known flaky `wakes.test.ts` case. Run
+- [x] **Step 4:** Run the full server suite once. Expect PASS, except the known flaky `wakes.test.ts` case. Run
   `pnpm typecheck`. Commit `refactor: drop cases`.
 
 **Part 3 passes when** a battlecards install has no CASE identifiers anywhere on screen, each card is one task, and
