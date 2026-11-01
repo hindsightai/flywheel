@@ -609,6 +609,16 @@ describe("a task that holds its type and fields", () => {
     const back = await patch(body.id, { waitingOn: null });
     expect(back.body).toMatchObject({ waitingOn: null, waitingSince: null });
   });
+
+  it("the list with inFunction answers only the tasks of a function", async () => {
+    const card = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    const issue = await post({ title: "Plan the issue", businessFunctionId: otherFunctionId });
+    await post({ title: "Buy a stapler" });
+    const res = await ctx.request("GET", `${base()}?inFunction=true`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.items.map((item: { id: string }) => item.id).sort()).toEqual([card.body.id, issue.body.id].sort());
+  });
 });
 
 /** Part 3, Task 3.3: done on a deliverable sends it out, and a rule may hold it there. */

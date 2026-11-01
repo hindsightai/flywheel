@@ -2,7 +2,7 @@ import { businessFunction, caseFunction, invoice, withTrait } from "@/components
 import { byWaitingTime, listsAsRows, reviewsItsOutput, showsGallery, waitingOn, waitingSince, waitsOutside } from "./traits";
 
 describe("the trait readers", () => {
-  it("answers each trait from the function, and false for a work item under no function", () => {
+  it("answers each trait from the function, and false for a task under no function", () => {
     expect(reviewsItsOutput(businessFunction())).toBe(true);
     expect(reviewsItsOutput(caseFunction())).toBe(false);
     expect(listsAsRows(caseFunction())).toBe(true);
@@ -21,19 +21,14 @@ describe("the trait readers", () => {
     expect(showsGallery(caseFunction())).toBe(false);
   });
 
-  /** P4.3: the party and the date are the work item's own fields. A blocker is our word for something we did. */
-  it("names who the work waits on, and carries no blocker", () => {
+  /** The party and the date are the task's own fields. A block is our word for something we did. */
+  it("names who the work waits on", () => {
     expect(waitingOn(invoice())).toEqual({ who: "Trellis Foods accounts payable", since: "2026-10-20T09:00:00.000Z" });
-    expect(invoice().blockers).toEqual([]);
   });
 
-  it("names nobody when no party holds the work, whatever its blockers say", () => {
+  it("names nobody when no party holds the work, whatever its block says", () => {
     expect(waitingOn(invoice({ waitingOn: null, waitingSince: null }))).toBeNull();
-    const blocked = invoice({
-      waitingOn: null,
-      waitingSince: null,
-      blockers: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", cause: "Trellis Foods accounts payable", detail: "They have the invoice.", since: "2026-10-20T09:00:00.000Z", resolvedAt: null, createdBy: null }],
-    });
+    const blocked = invoice({ waitingOn: null, waitingSince: null, status: "blocked", blockedReason: { code: "agent_blocked", params: { detail: "Trellis Foods has the invoice." }, since: "2026-10-20T09:00:00.000Z" } });
     expect(waitingOn(blocked)).toBeNull();
   });
 

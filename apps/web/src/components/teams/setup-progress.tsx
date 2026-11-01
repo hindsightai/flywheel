@@ -1,8 +1,8 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, Case } from "@hindsight-os/shared";
-import { cardOf } from "./board-lanes";
+import type { BusinessFunction, Task } from "@hindsight-os/shared";
+import { cardOf, type CardContext } from "./board-lanes";
 
 interface SetupCounts {
   settled: number;
@@ -13,18 +13,19 @@ interface SetupCounts {
 }
 
 /**
- * The four states of a setup work item, counted.
+ * The four states of a setup task, counted.
  *
- * The state is the card's state, from `cardOf`, so the bar and the board agree. An open item with no ask and
- * no moving task is counted in the total and in no state. A cancelled item is not setup any more: it is in no
- * state and not in the total.
+ * The state is the card's state, from `cardOf`, so the bar and the board agree. A task waits on you when the
+ * queue holds it: a setup question or a sign-in the person has not answered. An open task that waits on
+ * nobody and that no agent moves is counted in the total and in no state. A cancelled task is not setup any
+ * more: it is in no state and not in the total.
  */
-export function setupCounts(items: readonly Case[]): SetupCounts {
+export function setupCounts(items: readonly Task[], context: CardContext = {}): SetupCounts {
   const counts: SetupCounts = { settled: 0, waitsOnYou: 0, agentOnIt: 0, blocked: 0, total: 0 };
   for (const item of items) {
     if (item.status === "cancelled") continue;
     counts.total += 1;
-    const state = cardOf(item).state;
+    const state = cardOf(item, context).state;
     if (state === "settled") counts.settled += 1;
     else if (state === "waiting") counts.waitsOnYou += 1;
     else if (state === "agent") counts.agentOnIt += 1;
@@ -37,9 +38,9 @@ export function setupCounts(items: readonly Case[]): SetupCounts {
  * Setup progress, as `day-zero.html#team` draws it: the heading, "2 of 8 settled", a bar, the four counts, and
  * the sentence that says when the team starts on its own.
  */
-export function SetupProgress({ fn, items }: { fn: BusinessFunction; items: readonly Case[] }) {
+export function SetupProgress({ fn, items, context = {} }: { fn: BusinessFunction; items: readonly Task[]; context?: CardContext }) {
   const t = useTranslations("teams");
-  const counts = setupCounts(items);
+  const counts = setupCounts(items, context);
   const share = (count: number) => (counts.total === 0 ? 0 : (count / counts.total) * 100);
   const states = [
     { key: "settled", count: counts.settled, dot: "bg-success", label: t("stateSettled", { count: counts.settled }) },

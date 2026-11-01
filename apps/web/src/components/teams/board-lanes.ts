@@ -1,9 +1,12 @@
-import type { BusinessFunctionStatus, Case, CaseTaskLink, DeliverableType, PipelineStage, Solution } from "@hindsight-os/shared";
+import type { BusinessFunctionStatus, DeliverableType, PipelineStage, PipelineTransition, Solution, Task } from "@hindsight-os/shared";
 import { isPublishedSince, type TypeIndex } from "@/lib/team-work";
 
+/** What the person owes on a task: an answer to a question, or a thing to do. */
+export type AskVerb = "decide" | "do";
+
 /**
- * Where a work item stands, read from its work task. `idle` is open with nobody on it. `changing` is a
- * deliverable the person sent back: its approval is open at `revision_requested`, and its agent changes it.
+ * Where a task stands. `idle` is open with no agent moving it. `changing` is a deliverable the person sent
+ * back: its approval is open at `revision_requested`, and its agent changes it.
  */
 type CardState = "waiting" | "changing" | "agent" | "blocked" | "settled" | "idle";
 
@@ -11,20 +14,20 @@ export interface BoardCard {
   id: string;
   title: string;
   state: CardState;
-  /** A linked task stopped, or the item has an open blocker. True on a card in any lane, so the Blocked chip counts it. */
+  /** The task stopped. True on a card in any lane, so the Blocked chip counts it. */
   blocked: boolean;
-  /** The ask's verb, when the person owes it. */
-  verb: "decide" | "do" | null;
+  /** What the person owes, when the queue says. */
+  verb: AskVerb | null;
   /** The agent on the task, when one has it. */
   agentId: string | null;
-  /** The first sentence the agent wrote when its task stopped, or the item's own blocker. */
+  /** The first sentence of why the task stopped. */
   stall: string | null;
-  taskIdentifier: string | null;
+  taskIdentifier: string;
   stageId: string | null;
   since: string;
-  /** How many work items this card stands for. Above 1 when versions of one identity fold into one card. */
+  /** How many tasks this card stands for. Above 1 when versions of one identity fold into one card. */
   versions: number;
-  item: Case;
+  item: Task;
 }
 
 export interface BoardLane {
@@ -37,36 +40,39 @@ export interface BoardLane {
   stageId: string | null;
 }
 
-/** The column that holds a running item with no stage. */
+/** The column that holds a running task with no stage. */
 const NO_STAGE = "no-stage";
 
 const MOVING = new Set(["todo", "in_progress", "in_review"]);
 
-/**
- * Where a work item stands. The board and the setup progress bar both read this, so they agree.
- *
- * What the person owes comes first. The board names it from the waiting queue: a work item the queue holds, or
- * one whose task asks a question. A deliverable held at a stop asks nothing itself, and a sent-back one is not
- * in the queue. Without a queue, the work item's own ask decides. Then the task: blocked when its status says so or a reason
- * code says so, because the dependency gate sets the status with no reason. A resolved item and a cancelled
- * item are both settled here: the board has a lane for them. `setupCounts` skips a cancelled item because its
- * bar counts progress, and a cancelled item is not progress.
- */
-function stateOf(item: Case, work: CaseTaskLink | null, waiting: ReadonlySet<string> | undefined, changing: ReadonlySet<string> | undefined): CardState {
-  if (item.status !== "open") return "settled";
-  if (waiting ? waiting.has(item.id) : item.asks) return "waiting";
-  if (changing?.has(item.id)) return "changing";
-  if (isBlocked(item)) return "blocked";
-  if (!work) return "idle";
-  if (MOVING.has(work.taskStatus)) return "agent";
-  return "idle";
+/** What the queue says about the tasks on a board. Each set holds task ids. */
+export interface CardContext {
+  /** The tasks the waiting queue holds. */
+  waiting?: ReadonlySet<string> | undefined;
+  /** The deliverable tasks whose approval the person sent back. */
+  changing?: ReadonlySet<string> | undefined;
+  /** What the person owes on each waiting task. */
+  verbs?: ReadonlyMap<string, AskVerb> | undefined;
 }
 
-/** A linked task that stopped: a reason code says so, or its status does, because the dependency gate sets the status with no reason. */
-const stoppedLink = (item: Case): CaseTaskLink | undefined => item.tasks.find((link) => link.blocked !== null || link.taskStatus === "blocked");
+/** A task stopped: its status says so, or a reason says so. The dependency gate sets the status with no reason. */
+const isBlocked = (item: Task): boolean => item.status === "blocked" || item.blockedReason !== null;
 
-/** A work item is blocked when one of its tasks stopped, or when it carries an open blocker of its own. */
-const isBlocked = (item: Case): boolean => stoppedLink(item) !== undefined || item.blockers.length > 0;
+/**
+ * Where a task stands. The board and the setup progress bar both read this, so they agree.
+ *
+ * What the person owes comes first, from the waiting queue. Then a sent-back deliverable. Then a stop. A done
+ * task and a cancelled task are both settled here: the board has a lane for them. `setupCounts` skips a
+ * cancelled task because its bar counts progress, and a cancelled task is not progress.
+ */
+function stateOf(item: Task, context: CardContext): CardState {
+  if (item.status === "done" || item.status === "cancelled") return "settled";
+  if (context.waiting?.has(item.id)) return "waiting";
+  if (context.changing?.has(item.id)) return "changing";
+  if (isBlocked(item)) return "blocked";
+  if (MOVING.has(item.status) && item.assignee?.kind === "agent") return "agent";
+  return "idle";
+}
 
 /** The first sentence of what the agent wrote. A narrow card holds one sentence. */
 function firstSentence(text: unknown): string | null {
@@ -76,33 +82,36 @@ function firstSentence(text: unknown): string | null {
   return end === -1 ? trimmed : trimmed.slice(0, end + 1);
 }
 
-/**
- * One card from one work item.
- *
- * `waiting` is the queue's work items, from `waitingOnPerson`. `changing` is the work items whose approval the
- * person sent back.
- */
-export function cardOf(item: Case, waiting?: ReadonlySet<string>, changing?: ReadonlySet<string>): BoardCard {
-  const work = item.tasks.find((link) => link.role === "work") ?? item.tasks[0] ?? null;
-  const state = stateOf(item, work, waiting, changing);
-  const stopped = stoppedLink(item);
-  const detail = stopped?.blocked ? (stopped.blocked.params as { detail?: unknown }).detail : null;
-  // The work task's agent first, then the agent on any other linked task, then the agent that claimed the item.
-  const holder = [work, ...item.tasks].find((link) => link?.assignee?.kind === "agent")?.assignee?.id ?? item.claimedByAgentId;
+/** One card from one task. */
+export function cardOf(item: Task, context: CardContext = {}): BoardCard {
+  const detail = item.blockedReason ? (item.blockedReason.params as { detail?: unknown }).detail : null;
   return {
     id: item.id,
     title: item.title,
-    state,
+    state: stateOf(item, context),
     blocked: isBlocked(item),
-    verb: item.asks?.verb ?? null,
-    agentId: holder,
-    stall: firstSentence(detail) ?? firstSentence(item.blockers[0]?.detail),
-    taskIdentifier: work?.taskIdentifier ?? null,
+    verb: context.verbs?.get(item.id) ?? null,
+    agentId: item.assignee?.kind === "agent" ? item.assignee.id : null,
+    stall: firstSentence(detail),
+    taskIdentifier: item.identifier,
     stageId: item.stageId,
     since: item.enteredStageAt ?? item.createdAt,
     versions: 1,
     item,
   };
+}
+
+/**
+ * The stages a card may move to: the edges drawn from its stage.
+ *
+ * A task in no stage enters the first stage, and only that one. The server refuses every other move.
+ */
+export function nextStages(card: Pick<BoardCard, "stageId">, stages: readonly PipelineStage[], transitions: readonly PipelineTransition[]): string[] {
+  if (card.stageId === null) {
+    const first = [...stages].sort((a, b) => a.position - b.position)[0];
+    return first ? [first.id] : [];
+  }
+  return transitions.filter((edge) => edge.fromStageId === card.stageId).map((edge) => edge.toStageId);
 }
 
 /**
@@ -121,8 +130,8 @@ export function identityFields(types: readonly DeliverableType[], solution: Solu
   return fields;
 }
 
-/** The value that names one thing, such as one competitor. Null when the item's type has no identity or the field is empty. */
-function identityOf(item: Case, fields: ReadonlyMap<string, string>): string | null {
+/** The value that names one thing, such as one competitor. Null when the task's type has no identity or the field is empty. */
+function identityOf(item: Task, fields: ReadonlyMap<string, string>): string | null {
   const name = item.deliverableTypeId ? fields.get(item.deliverableTypeId) : undefined;
   const value = name ? item.fields[name] : undefined;
   return typeof value === "string" && value.trim() !== "" ? `${item.deliverableTypeId}:${value.trim().toLowerCase()}` : null;
@@ -131,10 +140,10 @@ function identityOf(item: Case, fields: ReadonlyMap<string, string>): string | n
 /**
  * One card per identity in each state.
  *
- * Work items of one type with the same identity value are versions of one thing, such as one competitor's card.
- * Versions fold only when they stand in the same state, so a published version stays in Published while a newer
- * version of the same competitor is made. The newest version stands for its group: newest resolved for settled
- * work, newest made for open work. The card counts the versions. A work item with no identity keeps its own card.
+ * Tasks of one type with the same identity value are versions of one thing, such as one competitor's card.
+ * Versions fold only when they stand in the same state, so a published version stays in Published while a
+ * refresh of the same competitor is made. The newest version stands for its group: newest done for settled
+ * work, newest made for open work. The card counts the versions. A task with no identity keeps its own card.
  */
 export function foldVersions(cards: readonly BoardCard[], fields: ReadonlyMap<string, string>): BoardCard[] {
   const groups = new Map<string, BoardCard[]>();
@@ -156,7 +165,7 @@ export function foldVersions(cards: readonly BoardCard[], fields: ReadonlyMap<st
   return order.map((entry) => {
     if (typeof entry !== "string") return entry;
     const group = groups.get(entry)!;
-    const when = (card: BoardCard): number => Date.parse(card.state === "settled" ? (card.item.resolvedAt ?? card.item.createdAt) : card.item.createdAt);
+    const when = (card: BoardCard): number => Date.parse(card.state === "settled" ? (card.item.completedAt ?? card.item.createdAt) : card.item.createdAt);
     const lead = [...group].sort((a, b) => when(b) - when(a))[0]!;
     return { ...lead, versions: group.length };
   });
@@ -173,17 +182,17 @@ const SETUP_LANES: ReadonlyArray<{ key: CardState; tone: BoardLane["tone"] }> = 
 const PUBLISHED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * The four lanes of a running board whose work items carry no stage.
+ * The four lanes of a running board whose tasks carry no stage.
  *
  * Being made: open, and nobody owes anything on it. Waiting on you: the queue holds it. Being changed: the
- * person sent it back. Published: a deliverable resolved in the last seven days, newest first. A resolved work
- * product, a cancelled item and an older deliverable are off the board.
+ * person sent it back. Published: a deliverable done in the last seven days, newest first. A done work
+ * product, a cancelled task and an older deliverable are off the board.
  */
 function flowLanes(cards: readonly BoardCard[], types: TypeIndex, now: number): BoardLane[] {
   const open = cards.filter((card) => card.state !== "settled");
   const published = cards
     .filter((card) => card.state === "settled" && isPublishedSince(card.item, types, now, PUBLISHED_FOR_MS))
-    .sort((a, b) => Date.parse(b.item.resolvedAt!) - Date.parse(a.item.resolvedAt!));
+    .sort((a, b) => Date.parse(b.item.completedAt!) - Date.parse(a.item.completedAt!));
   const lane = (key: string, tone: BoardLane["tone"], mine: BoardCard[]): BoardLane => ({ key, name: null, tone, stageId: null, cards: mine });
   return [
     lane("making", "agent", open.filter((card) => card.state !== "waiting" && card.state !== "changing")),
@@ -196,10 +205,10 @@ function flowLanes(cards: readonly BoardCard[], types: TypeIndex, now: number): 
 /**
  * The columns.
  *
- * Setting up: the four lanes of `day-zero.html#board`, every work item in one of them. Running, with work items
- * that sit in stages: a column per stage of `steady-state.html#board`, with what the person owes in a first
- * column so a stage never buries it. Running, with no work item in a stage: the four lanes of `flowLanes`. The
- * agents file work items with no stage, so a stage column would never fill.
+ * Setting up: the four lanes of `day-zero.html#board`, every task in one of them. Running, with tasks that sit
+ * in stages: a column per stage of `steady-state.html#board`, with what the person owes in a first column so a
+ * stage never buries it, and a column for open tasks in no stage. Running, with no task in a stage: the four
+ * lanes of `flowLanes`. An agent files a task with no stage, so a stage column would never fill.
  * A stage lane carries the stage's name; every other lane has none, and the screen names it from its key.
  */
 export function boardLanes(input: { status: BusinessFunctionStatus; stages: readonly PipelineStage[]; cards: readonly BoardCard[]; types: TypeIndex; now: number }): BoardLane[] {
@@ -210,7 +219,7 @@ export function boardLanes(input: { status: BusinessFunctionStatus; stages: read
       name: null,
       tone,
       stageId: null,
-      // An idle item and a sent-back item have an agent's lane, because the next thing that happens to each is an agent's work.
+      // An idle task and a sent-back task have an agent's lane, because the next thing that happens to each is an agent's work.
       cards: cards.filter((card) => (key === "agent" ? card.state === "agent" || card.state === "idle" || card.state === "changing" : card.state === key)),
     }));
   }

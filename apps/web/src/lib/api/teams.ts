@@ -1,8 +1,9 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { BusinessFunctionList, TeamList, WaitingQueue } from "@hindsight-os/shared";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BusinessFunctionList, Task, TaskList, TeamList, WaitingQueue, type TaskMove } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
+import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
 /** The company's teams, with who leads each and who is in it. */
@@ -20,6 +21,49 @@ export function useBusinessFunctions(companyId: string) {
   return useQuery({
     queryKey: queryKeys.businessFunctions(companyId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions`, { schema: BusinessFunctionList, signal }),
+  });
+}
+
+/** The most pages one read follows. 20 pages of 200 is 4,000 tasks. */
+const MAX_PAGES = 20;
+
+/** Every task under a business function, in every status, newest first. The read follows the cursor to the end. */
+export async function fetchFunctionTasks(companyId: string, signal?: AbortSignal): Promise<Task[]> {
+  const items: Task[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const search = new URLSearchParams({ inFunction: "true", limit: "200" });
+    if (cursor) search.set("cursor", cursor);
+    const body: TaskList = await apiFetch(`/companies/${companyId}/tasks?${search.toString()}`, { schema: TaskList, ...(signal ? { signal } : {}) });
+    items.push(...body.items);
+    cursor = body.nextCursor;
+    if (!cursor) break;
+  }
+  return items;
+}
+
+/**
+ * The work of every function: the tasks the board, the gallery, setup and the function pages read.
+ *
+ * One read for the whole company, for the same reason as the functions: the rail counts every team at once.
+ */
+export function useFunctionTasks(companyId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.functionTasks(companyId),
+    queryFn: ({ signal }) => fetchFunctionTasks(companyId, signal),
+    enabled: (options.enabled ?? true) && companyId !== "",
+  });
+}
+
+/** A card dropped on a stage: the task moves along an edge of its function's stages. */
+export function useMoveTaskToStage(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ taskId, stageId, note }: { taskId: string; stageId: string; note?: string }) =>
+      apiFetch(`/companies/${companyId}/tasks/${taskId}/move`, { method: "POST", body: { stageId, note: note ?? "" } satisfies TaskMove, schema: Task }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onError: (err) => toastError(err),
   });
 }
 

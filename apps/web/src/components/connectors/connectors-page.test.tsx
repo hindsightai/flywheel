@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { connectionWorkTitle } from "@hindsight-os/shared";
-import { businessFunction, solution, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, functionTasksPath, solution, workProduct } from "@/components/teams/test-fixtures";
 import { api, company, ids, toolConnection } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -21,7 +21,7 @@ const open = () => renderWithProviders(<ConnectorsPage />, { company: co });
 const requested = (items: unknown[] = []): MockRoute[] => [
   { path: api(`/companies/${ids.company}/business-functions`), body: { items: [businessFunction()] } },
   { path: api("/solutions/run-a-youtube-channel"), body: solution() },
-  { path: api(`/companies/${ids.company}/cases?status=all`), body: { items } },
+  { path: functionTasksPath, body: { items, nextCursor: null } },
 ];
 const composio = { provider: "composio", status: "not_connected", authKind: "api_key", supportsOAuth: false, secretKey: "COMPOSIO_API_KEY", url: "https://connect.composio.dev/mcp", userId: null, toolCount: null, messageCode: "not_connected", messageParams: {}, checkedAt: null, updatedAt: null };
 
@@ -44,7 +44,7 @@ describe("the Connectors page", () => {
 
   it("says when the person skipped a requested connection, and offers no link for it", async () => {
     const slot = solution().startingWork.connections[0]!;
-    mockFetch([...connections([]), ...requested([workProduct({ title: connectionWorkTitle(slot), deliverableTypeId: null, status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." })])]);
+    mockFetch([...connections([]), ...requested([workProduct({ title: connectionWorkTitle(slot), deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." })])]);
     open();
     const row = await screen.findByTestId("requested-youtube");
     await waitFor(() => expect(row).toHaveTextContent("Skipped"));

@@ -1,14 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Case } from "@hindsight-os/shared";
 import { RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import type { WaitingOn } from "@/lib/traits";
 
-/** One row of the table: one work item, and the four things a person reads a list of hundreds by. */
+/** One row of the table: one task, and the four things a person reads a list of hundreds by. */
 export interface WorkRow {
-  item: Case;
+  item: { id: string; identifier: string; title: string };
   href: string;
   functionName: string | null;
   /** What the row asks for, or what it is. One or two words. */

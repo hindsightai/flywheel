@@ -3,17 +3,16 @@
 import { useMemo } from "react";
 import { FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Artifact, Case } from "@hindsight-os/shared";
+import type { Artifact, Case, Task } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { Markdown } from "@/components/markdown";
 
 /**
- * The thing a work item produced, found through the task that produced it.
+ * The file a deliverable task produced.
  *
- * A work item is a case and the file is an artifact, and the only link between them is the task: a case lists
- * its tasks, and an artifact names the task it came out of. So the gallery is read once for the company and
- * indexed by task, and every screen that wants to show a deliverable asks this.
+ * An artifact names the task it came out of. So the gallery is read once for the company and indexed by
+ * task, and every screen that wants to show a deliverable asks this.
  */
 export function useDeliverableMedia(companyId: string) {
   const gallery = useArtifacts(companyId, { kinds: [], search: "" });
@@ -25,13 +24,16 @@ export function useDeliverableMedia(companyId: string) {
   }, [gallery.data]);
   return {
     isPending: gallery.isPending,
-    /** What this work item produced, or null when nothing is attached to any of its tasks yet. */
-    of: (item: Case): Artifact | null => {
-      for (const link of item.tasks) {
-        const artifact = byTask.get(link.taskId);
-        if (artifact) return artifact;
+    /** What this task produced, or null when nothing is attached to it yet. A queued item looks through the tasks it lists. */
+    of: (item: Task | Case): Artifact | null => {
+      if ("tasks" in item) {
+        for (const link of item.tasks) {
+          const artifact = byTask.get(link.taskId);
+          if (artifact) return artifact;
+        }
+        return null;
       }
-      return null;
+      return byTask.get(item.id) ?? null;
     },
   };
 }
@@ -40,17 +42,17 @@ export function useDeliverableMedia(companyId: string) {
  * The deliverable itself, as the object on the screen.
  *
  * A video plays. An image renders. Anything else shows its own opening lines, because a card with a grey
- * glyph on it says nothing about which deliverable it is. A deliverable with no file shows `text`, the work
- * item's own words.
+ * glyph on it says nothing about which deliverable it is. A deliverable with no file shows `text`, the
+ * task's own words.
  */
 export function DeliverableMedia({ artifact, text = "", className, autoPlayable = true }: { artifact: Artifact | null; text?: string; className?: string; autoPlayable?: boolean }) {
   const t = useTranslations("deliverables");
   const box = cn("flex w-full items-center justify-center overflow-hidden rounded-lg border border-border bg-muted", className);
   if (!artifact && text.trim()) {
-    // A text deliverable, such as a card, is its own words. The work item carries them, and no file ever will.
+    // A text deliverable, such as a card, is its own words. The task carries them, and no file ever will.
     return (
       // P1: `min-w-0` lets the box shrink inside a grid cell, and `break-words` breaks a long word at the edge.
-      // The fade says the text goes on. The work item's page shows all of it.
+      // The fade says the text goes on. The review page shows all of it.
       <div data-testid="deliverable-text" className={cn(box, "relative min-w-0 items-start justify-start break-words bg-card p-3")}>
         <Markdown className="min-w-0 gap-1.5 text-[12px] leading-5 [&_pre]:whitespace-pre-wrap [&_table]:table-fixed">{text}</Markdown>
         <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-card to-transparent" />

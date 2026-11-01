@@ -17,10 +17,16 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
 describe("PublishedWorkPage", () => {
   /** Spec section 3: a work product never appears beside a deliverable in a gallery. */
   it("shows deliverables only", async () => {
-    render({ cases: [deliverable(), workProduct({ status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z" })] });
+    render({ tasks: [deliverable(), workProduct({ status: "done", completedAt: "2026-10-28T09:00:00.000Z" })] });
     const cards = await screen.findAllByTestId("deliverable-card");
     expect(cards).toHaveLength(1);
     expect(within(cards[0]!).getByText(/Ford/)).toBeInTheDocument();
+  });
+
+  it("opens a card on the review page of its task", async () => {
+    render();
+    const card = await screen.findByTestId("deliverable-card");
+    expect(within(card).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/review/${deliverable().identifier}`);
   });
 
   it("puts a platform chip on every card", async () => {
@@ -32,21 +38,21 @@ describe("PublishedWorkPage", () => {
   /** Task 6.4, B11: the person skipped the connection, so nothing went out on it, and no card names it. */
   it("puts no platform chip on a card whose connection the person skipped", async () => {
     const slot = solution().startingWork.connections[0]!;
-    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), deliverableTypeId: null, status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped. YouTube is not connected." });
-    render({ cases: [deliverable(), skipped] });
+    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped. YouTube is not connected." });
+    render({ tasks: [deliverable(), skipped] });
     const card = await screen.findByTestId("deliverable-card");
     expect(await within(card).findByText("Generated Genius AI")).toBeInTheDocument();
     expect(within(card).queryByText("YouTube")).toBeNull();
   });
 
-  it("plays the file the work item produced", async () => {
+  it("plays the file the deliverable task produced", async () => {
     render();
     expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
     expect(screen.getByTestId("deliverable-video")).toHaveAttribute("src", `/api/v1/assets/${assetId}/content`);
   });
 
   it("shows the opening of a text deliverable when nothing is attached", async () => {
-    render({ artifacts: [], cases: [deliverable({ tasks: [], description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." })] });
+    render({ artifacts: [], tasks: [deliverable({ description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." })] });
     const card = await screen.findByTestId("deliverable-card");
     expect(within(card).getByText(/drop-in memory/)).toBeInTheDocument();
     expect(within(card).queryByText("Nothing is attached yet.")).toBeNull();
@@ -54,7 +60,7 @@ describe("PublishedWorkPage", () => {
 
   /** P1: a long word or a wide table pushed the card text past the right edge of the tile. */
   it("keeps the text of a text deliverable inside its tile", async () => {
-    render({ artifacts: [], cases: [deliverable({ tasks: [], description: "# Zep battlecard\n\nZep calls itself a temporal knowledge graph." })] });
+    render({ artifacts: [], tasks: [deliverable({ description: "# Zep battlecard\n\nZep calls itself a temporal knowledge graph." })] });
     const card = await screen.findByTestId("deliverable-card");
     const wrapper = within(card).getByTestId("deliverable-text");
     expect(wrapper).toHaveClass("min-w-0", "break-words", "overflow-hidden");
@@ -63,7 +69,7 @@ describe("PublishedWorkPage", () => {
 
   /** Spec section 3: do not render an empty gallery for a team that was never going to fill one. */
   it("says the team has no gallery rather than drawing an empty grid", async () => {
-    render({ functions: [sreFunction()], cases: [] });
+    render({ functions: [sreFunction()], tasks: [] });
     expect(await screen.findByText("This team has no gallery")).toBeInTheDocument();
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
   });
@@ -81,20 +87,20 @@ describe("PublishedWorkPage", () => {
     expect(screen.queryByTestId("work-table")).toBeNull();
   });
 
-  /** Decision 4: hundreds, all alike, are one row each. The item's own page is the same page either way. */
-  it("renders a table of rows for a function with hundreds of alike work items", async () => {
+  /** Decision 4: hundreds, all alike, are one row each. The task's own page is the same page either way. */
+  it("renders a table of rows for a function with hundreds of alike tasks", async () => {
     render({ functions: [withTrait(businessFunction(), "manyInstances", true)] });
     const table = await screen.findByTestId("work-table");
     expect(within(table).getAllByTestId("work-row")).toHaveLength(1);
-    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/cases/${deliverable().id}`);
+    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
     expect(within(table).getByText("Short video")).toBeInTheDocument();
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
   });
 
   /** steady-state.html#deliv: the chips order the gallery. The server's order is not read. */
   it("puts the newest first, and the oldest first on request", async () => {
-    const older = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f37", identifier: "MEDA-380", title: "Tulip mania", resolvedAt: "2026-10-20T09:00:00.000Z" });
-    render({ cases: [older, deliverable()] });
+    const older = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f37", identifier: "MEDA-380", title: "Tulip mania", completedAt: "2026-10-20T09:00:00.000Z" });
+    render({ tasks: [older, deliverable()] });
     const user = userEvent.setup();
     let cards = await screen.findAllByTestId("deliverable-card");
     expect(within(cards[0]!).getByText(/Ford/)).toBeInTheDocument();
@@ -105,8 +111,8 @@ describe("PublishedWorkPage", () => {
     expect(within(cards[1]!).getByText(/Ford/)).toBeInTheDocument();
   });
 
-  it("counts only what is finished", async () => {
-    render({ cases: [deliverable(), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", status: "open", resolvedAt: null })] });
+  it("counts only the deliverable tasks that are done", async () => {
+    render({ tasks: [deliverable(), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", status: "in_review", completedAt: null })] });
     expect(await screen.findByRole("heading", { name: "1 deliverable is published" })).toBeInTheDocument();
   });
 });
@@ -114,7 +120,7 @@ describe("PublishedWorkPage", () => {
 describe("PublishedWorkPage hand-overs", () => {
   it("counts the documents handed over when nothing is published", async () => {
     const doc = (n: number) => videoArtifact({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f9${n}`, kind: "document", asset: null, title: `Brief ${n}`, producedByAgentId: ids.cmo, producedByAgentName: "Cleo", createdAt: `2026-10-2${n}T09:00:00.000Z` });
-    render({ cases: [], artifacts: [doc(1), doc(2), doc(3)] });
+    render({ tasks: [], artifacts: [doc(1), doc(2), doc(3)] });
     expect(await screen.findByText("3 documents are handed over and not yet published.")).toBeInTheDocument();
   });
 });

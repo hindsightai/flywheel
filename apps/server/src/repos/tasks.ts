@@ -109,6 +109,8 @@ export interface TaskFilter {
   /** Part 3: only the tasks of one function, or of one deliverable type. */
   businessFunctionId?: string;
   deliverableTypeId?: string;
+  /** Only the tasks that belong to a business function. */
+  inFunction?: boolean;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
@@ -205,6 +207,7 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
   if (filter.businessFunctionId) conditions.push(eq(tasks.businessFunctionId, filter.businessFunctionId));
   if (filter.deliverableTypeId) conditions.push(eq(tasks.deliverableTypeId, filter.deliverableTypeId));
+  if (filter.inFunction) conditions.push(isNotNull(tasks.businessFunctionId));
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
   if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));
   // The two are each other's inverse and are never both set by the route; if both arrive, the narrower wins.

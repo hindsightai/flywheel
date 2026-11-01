@@ -1,4 +1,4 @@
-import type { BusinessFunction, Case } from "@hindsight-os/shared";
+import type { BusinessFunction } from "@hindsight-os/shared";
 
 /**
  * What a function's traits tell a screen to draw.
@@ -7,7 +7,7 @@ import type { BusinessFunction, Case } from "@hindsight-os/shared";
  * screen asks what kind of work a function does, so a fifth kind of work needs no fifth screen: it is a set
  * of seven answers nobody has named.
  *
- * A function is null for a work item filed under none. Nothing then says a trait is yes, so every reader
+ * A function is null for a task filed under none. Nothing then says a trait is yes, so every reader
  * here answers false.
  */
 
@@ -30,29 +30,37 @@ export interface WaitingOn {
   since: string;
 }
 
+/** The four fields a wait is read from. A task carries them. */
+export interface Waits {
+  waitingOn: string | null;
+  waitingSince: string | null;
+  enteredStageAt: string | null;
+  updatedAt: string;
+}
+
 /**
- * Who this work item waits on, and since when.
+ * Who this task waits on, and since when.
  *
- * Read from the work item's own two fields. P4.3 stores the party outside the company, so nothing here
- * derives it from a blocker: a blocker is our word for something we did, and a customer holding an invoice
- * is not that. Null when nothing outside the company holds the work.
+ * Read from the task's own two fields. Nothing here derives it from a blocker: a blocker is our word for
+ * something we did, and a customer holding an invoice is not that. Null when nothing outside the organization
+ * holds the work.
  */
-export function waitingOn(item: Case): WaitingOn | null {
+export function waitingOn(item: Waits): WaitingOn | null {
   if (item.waitingOn === null || item.waitingOn.trim() === "" || item.waitingSince === null) return null;
   return { who: item.waitingOn, since: item.waitingSince };
 }
 
 /**
- * Since when this work item has waited.
+ * Since when this task has waited.
  *
- * The time the wait began, when a party holds it. Else the time the work entered its stage, which is how long
+ * The time the wait began, when a party holds it. Else the time the task entered its stage, which is how long
  * it has sat there. Else the last time anything happened to it.
  */
-export function waitingSince(item: Case): string {
+export function waitingSince(item: Waits): string {
   return item.waitingSince ?? item.enteredStageAt ?? item.updatedAt;
 }
 
 /** Longest wait first. The queue of a function that waits outside is read in this order. */
-export function byWaitingTime<Row>(rows: readonly Row[], caseOf: (row: Row) => Case): Row[] {
-  return [...rows].sort((a, b) => Date.parse(waitingSince(caseOf(a))) - Date.parse(waitingSince(caseOf(b))));
+export function byWaitingTime<Row>(rows: readonly Row[], itemOf: (row: Row) => Waits): Row[] {
+  return [...rows].sort((a, b) => Date.parse(waitingSince(itemOf(a))) - Date.parse(waitingSince(itemOf(b))));
 }

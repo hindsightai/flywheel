@@ -572,6 +572,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.routineRunsOnly) filter.routineRunsOnly = true;
       if (query.businessFunctionId) filter.businessFunctionId = query.businessFunctionId;
       if (query.deliverableTypeId) filter.deliverableTypeId = query.deliverableTypeId;
+      if (query.inFunction) filter.inFunction = true;
       // One extra row says whether a next page exists, without a count query.
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);

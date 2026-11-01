@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { Send } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Case } from "@hindsight-os/shared";
+import type { Task } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
-import { teamHandOvers, useTeamWork } from "@/lib/team-work";
+import { publishedAt, teamHandOvers, useTeamWork } from "@/lib/team-work";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -20,15 +20,15 @@ import { WorkTable } from "@/components/teams/work-table";
 /**
  * Published work: the gallery.
  *
- * Deliverables only. A work product never appears beside a deliverable, so the list is the team's finished
- * work items whose type the solution declared, and nothing else. Every card carries a platform chip, which
+ * Deliverables only. A work product never appears beside a deliverable, so the list is the team's deliverable
+ * tasks that are done, newest first, and nothing else. Every card carries a platform chip, which
  * is what lets a view count and an impression count sit in one grid without reading as one number.
  *
  * The page is reachable only when a function in the team reviews its output and declares a type that leaves
  * the company. The rail drops the row in the same case, so a function that was never going to fill a gallery
  * renders no empty one.
  *
- * A function with hundreds of alike work items renders the same list as a table with one row each.
+ * A function with hundreds of alike tasks renders the same list as a table with one row each.
  */
 export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
@@ -67,7 +67,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   }
 
   const producing = team.functions.filter(showsGallery);
-  const chosen = functionId === null ? team.published : team.published.filter((item: Case) => item.businessFunctionId === functionId);
+  const chosen = functionId === null ? team.published : team.published.filter((item: Task) => item.businessFunctionId === functionId);
   const shown = [...chosen].sort((a, b) => (sort === "newest" ? publishedAt(b) - publishedAt(a) : publishedAt(a) - publishedAt(b)));
   const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
   const handedOver = teamHandOvers(team, handed.data?.items ?? []);
@@ -90,7 +90,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
               active={functionId === fn.id}
               onClick={() => setFunctionId(fn.id)}
               label={fn.name}
-              count={team.published.filter((item: Case) => item.businessFunctionId === fn.id).length}
+              count={team.published.filter((item: Task) => item.businessFunctionId === fn.id).length}
             />
           ))}
         </div>
@@ -98,7 +98,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
 
       {/*
        * steady-state.html#deliv has four chips: By views, Newest, By percent watched, Below the bar. A view count
-       * and a percent watched per work item are not on the API yet, so the two that need no reading are here.
+       * and a percent watched per task are not on the API yet, so the two that need no reading are here.
        * The measures work adds the other two.
        */}
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("sortBy")}>
@@ -109,21 +109,21 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
       {shown.length === 0 ? (
         <EmptyState icon={Send} title={t("nothingPublished")} description={handedOver.length > 0 ? t("handedOverNotPublished", { count: handedOver.length }) : t("nothingPublishedDetail")} />
       ) : /* Hundreds, all alike, are one row each. A gallery of cards is for work a person looks at one at a time. */
-      shown.some((item: Case) => listsAsRows(functionOf(item.businessFunctionId))) ? (
+      shown.some((item: Task) => listsAsRows(functionOf(item.businessFunctionId))) ? (
         <WorkTable
           atLabel={t("publishedColumn")}
-          rows={shown.map((item: Case) => ({
+          rows={shown.map((item: Task) => ({
             item,
-            href: `/c/${company.slug}/cases/${item.id}`,
+            href: `/c/${company.slug}/tasks/${item.identifier}`,
             functionName: functionOf(item.businessFunctionId)?.name ?? null,
             state: (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped"),
             waitingOn: null,
-            at: item.resolvedAt ?? item.updatedAt,
+            at: item.completedAt ?? item.updatedAt,
           }))}
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
-          {shown.map((item: Case) => (
+          {shown.map((item: Task) => (
             <DeliverableCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.businessFunctionId)} artifact={media.of(item)} />
           ))}
         </div>
@@ -133,11 +133,6 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
 }
 
 type Sort = "newest" | "oldest";
-
-/** A resolved work item with no finish time sorts by its last change. */
-function publishedAt(item: Case): number {
-  return Date.parse(item.resolvedAt ?? item.updatedAt);
-}
 
 const chipClass = (on: boolean) => cn("rounded-full border px-3 py-1 text-[12px] transition-colors", on ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:text-foreground");
 

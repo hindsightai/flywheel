@@ -41,7 +41,7 @@ describe("BusinessFunctionPage", () => {
 
   /** Spec section 5.3: work products are a count behind one link, never beside a deliverable. */
   it("counts work products behind one link and keeps them out of the gallery", async () => {
-    render("generated-genius-ai", { cases: [deliverable(), workProduct(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389" })] });
+    render("generated-genius-ai", { tasks: [deliverable(), workProduct(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389" })] });
     const products = await screen.findByTestId("work-products");
     expect(within(products).getByText("Fact sheet")).toBeInTheDocument();
     expect(within(products).getByText("2")).toBeInTheDocument();
@@ -52,7 +52,7 @@ describe("BusinessFunctionPage", () => {
 
   /** Spec section 3: the deliverables block is absent, not empty. */
   it("leaves the deliverables block out for a function that produces nothing", async () => {
-    render("keep-the-site-up", { functions: [sreFunction()], cases: [] });
+    render("keep-the-site-up", { functions: [sreFunction()], tasks: [] });
     expect(await screen.findByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
     expect(screen.getByText("Work products")).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe("BusinessFunctionPage", () => {
   });
 
   it("shows no publish slots for a function that promises none", async () => {
-    render("keep-the-site-up", { functions: [sreFunction()], cases: [] });
+    render("keep-the-site-up", { functions: [sreFunction()], tasks: [] });
     expect(await screen.findByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
     expect(screen.queryByTestId("publish-slot")).toBeNull();
     expect(screen.queryByText(/Publish slots/)).toBeNull();
@@ -115,7 +115,7 @@ describe("BusinessFunctionPage", () => {
   it("lists the published work as rows for a function with hundreds of alike work items", async () => {
     render("generated-genius-ai", { functions: [withTrait(businessFunction(), "manyInstances", true)] });
     const table = await screen.findByTestId("work-table");
-    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/cases/${deliverable().id}`);
+    expect(within(table).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe("BusinessFunctionPage", () => {
     const lastWeek = new Date(Date.now() - 9 * 86_400_000).toISOString();
     render("generated-genius-ai", {
       functions: [stagedFunction()],
-      cases: [deliverable({ resolvedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", resolvedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35", identifier: "MEDA-391", resolvedAt: lastWeek })],
+      tasks: [deliverable({ completedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", completedAt: now }), deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35", identifier: "MEDA-391", completedAt: lastWeek })],
       pipelines: [pipeline({ stages: [stage("triage", { openCount: 1 }), stage("working"), stage("done")] })],
     });
     const stages = await screen.findAllByTestId("pipeline-stage");
@@ -173,8 +173,8 @@ describe("BusinessFunctionPage", () => {
   /** Task 6.4, B11: a connection the person skipped is no platform. The list says it was skipped, and when. */
   it("shows no platform chip and says when for a connection the person skipped", async () => {
     const slot = solution().startingWork.connections[0]!;
-    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), deliverableTypeId: null, status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
-    render("generated-genius-ai", { cases: [deliverable(), skipped] });
+    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
+    render("generated-genius-ai", { tasks: [deliverable(), skipped] });
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(await screen.findByText("YouTube · Skipped on Oct 28, 2026")).toBeInTheDocument();
     expect(screen.queryByTestId("platform-chip")).toBeNull();

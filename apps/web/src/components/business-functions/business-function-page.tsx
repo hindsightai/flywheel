@@ -2,7 +2,7 @@
 
 import { Bot, Plug, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Agent, BusinessFunction, Case } from "@hindsight-os/shared";
+import type { Agent, BusinessFunction, Task } from "@hindsight-os/shared";
 import { Badge, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -43,7 +43,7 @@ const DELIVERABLES_ON_THE_PAGE = 4;
 export function BusinessFunctionPage({ functionSlug }: { functionSlug: string }) {
   const company = useCompany();
   const t = useTranslations("businessFunction");
-  const { work, types, functions, cases, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, types, functions, tasks, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const media = useDeliverableMedia(company.id);
   const fn = functions.find((candidate: BusinessFunction) => candidate.slug === functionSlug) ?? null;
@@ -82,14 +82,14 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   }
 
   const team = work.find((candidate) => candidate.team.id === fn.teamId);
-  const items = cases.filter((item: Case) => item.businessFunctionId === fn.id);
-  const published = items.filter((item: Case) => isPublished(item, types));
+  const items = tasks.filter((item: Task) => item.businessFunctionId === fn.id);
+  const published = items.filter((item: Task) => isPublished(item, types));
   // The last stage holds nothing open: what reaches it is finished. So it counts what the week published.
-  const publishedThisWeek = published.filter((item: Case) => isPublishedSince(item, types, Date.now())).length;
+  const publishedThisWeek = published.filter((item: Task) => isPublishedSince(item, types, Date.now())).length;
   const products = workProductCounts(items, types, t("otherWork"));
   const approver = me.data?.user?.displayName ?? t("you");
-  const platform = platformOf(solution.data, fn.id, cases);
-  const connections = connectionStates(solution.data, fn.id, cases);
+  const platform = platformOf(solution.data, fn.id, tasks);
+  const connections = connectionStates(solution.data, fn.id, tasks);
   const teamAgents = (agents.data ?? []).filter((agent: Agent) => team?.team.agentIds.includes(agent.id));
   // The board belongs to the team, so a function with no team to read has no board to open.
   const teamPath = team ? teamHref(company.slug, team.team.slug) : `/c/${company.slug}`;
@@ -200,18 +200,18 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               listsAsRows(fn) ? (
                 <WorkTable
                   atLabel={t("publishedColumn")}
-                  rows={published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Case) => ({
+                  rows={published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Task) => ({
                     item,
-                    href: `/c/${company.slug}/cases/${item.id}`,
+                    href: `/c/${company.slug}/tasks/${item.identifier}`,
                     functionName: fn.name,
                     state: (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("otherWork"),
                     waitingOn: null,
-                    at: item.resolvedAt ?? item.updatedAt,
+                    at: item.completedAt ?? item.updatedAt,
                   }))}
                 />
               ) : (
                 <div className="grid gap-3 sm:grid-cols-4">
-                  {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Case) => (
+                  {published.slice(0, DELIVERABLES_ON_THE_PAGE).map((item: Task) => (
                     <DeliverableCard key={item.id} slug={company.slug} item={item} fn={fn} artifact={media.of(item)} />
                   ))}
                 </div>

@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { Columns3 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Actor, BusinessFunction, Case, PipelineStage, Routine, RoutineRun } from "@hindsight-os/shared";
+import type { Actor, BusinessFunction, PipelineStage, PipelineTransition, Routine, RoutineRun, Task } from "@hindsight-os/shared";
 import { cn, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { usePipelines, useTransitionCase } from "@/lib/api/cases";
+import { usePipelines } from "@/lib/api/cases";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
+import { useMoveTaskToStage } from "@/lib/api/teams";
 import { formatTime } from "@/lib/format";
 import { boardCards, isDeliverable, isReviewable, openCardCount, useTeamWork, type TypeIndex } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
@@ -20,23 +21,23 @@ import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { boardLanes, type BoardCard, type BoardLane } from "./board-lanes";
+import { boardLanes, nextStages, type AskVerb, type BoardCard, type BoardLane } from "./board-lanes";
 
 /** The five ways the board is read. `all` is the board as it stands. */
 const FILTERS = ["all", "waiting", "deliverables", "products", "blocked"] as const;
 type BoardFilter = (typeof FILTERS)[number];
 
-/** A dragged card carries its work item id under this type, so a drop from elsewhere is ignored. */
-const DRAG_TYPE = "application/x-hos-case";
+/** A dragged card carries its task id under this type, so a drop from elsewhere is ignored. */
+const DRAG_TYPE = "application/x-hos-task";
 
 /**
  * The Task Board.
  *
  * While a function sets up, four lanes: blocked, waiting on you, an agent is on it, settled. While it runs and
- * its work items sit in stages, one column per stage of its pipeline, with what the person owes in a first
- * column. While it runs and no work item sits in a stage, four lanes: being made, waiting on you, being changed,
- * published. A card is one work item, or the versions of one identity: what it is, the ask or the stall, the
- * agent's face, how long it has sat where it is. A card drags to a stage the pipeline allows.
+ * its tasks sit in stages, one column per stage of the function, with what the person owes in a first column.
+ * While it runs and no task sits in a stage, four lanes: being made, waiting on you, being changed, published.
+ * A card is one task, or the versions of one identity: what it is, the ask or the stall, the agent's face, how
+ * long it has sat where it is. A card drags to a stage along an edge the function draws.
  *
  * A team with more than one function shows one board at a time and a chip per function. One board per function
  * on one page was the other choice; the chips were already here and keep the columns at a readable width.
@@ -100,7 +101,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
               active={chosen?.id === fn.id}
               onClick={() => setFunctionId(fn.id)}
               label={fn.name}
-              count={team.items.filter((item) => item.businessFunctionId === fn.id && item.status === "open").length}
+              count={team.items.filter((item) => item.businessFunctionId === fn.id && item.status !== "done" && item.status !== "cancelled").length}
             />
           ))}
         </div>
@@ -115,9 +116,11 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
           company={{ id: company.id, slug: company.slug }}
           fn={chosen}
           stages={pipeline?.stages ?? []}
+          transitions={pipeline?.transitions ?? []}
           items={team.items}
-          waiting={team.waitingCaseIds}
-          changing={team.changingCaseIds}
+          waiting={team.waitingTaskIds}
+          changing={team.changingTaskIds}
+          verbs={team.waitingVerbs}
           types={types}
           agentIds={team.team.agentIds}
           filter={filter}
@@ -153,9 +156,11 @@ function Board({
   company,
   fn,
   stages,
+  transitions,
   items,
   waiting,
   changing,
+  verbs,
   types,
   agentIds,
   filter,
@@ -166,11 +171,15 @@ function Board({
   company: { id: string; slug: string };
   fn: BusinessFunction;
   stages: readonly PipelineStage[];
-  items: readonly Case[];
-  /** The work items the waiting queue holds. The chip and the lane count these, as the rail does. */
+  /** The edges between the stages. A card moves along one. */
+  transitions: readonly PipelineTransition[];
+  items: readonly Task[];
+  /** The tasks the waiting queue holds. The chip and the lane count these, as the rail does. */
   waiting: ReadonlySet<string>;
-  /** The work items whose approval the person sent back. */
+  /** The deliverable tasks whose approval the person sent back. */
   changing: ReadonlySet<string>;
+  /** What the person owes on each waiting task. */
+  verbs: ReadonlyMap<string, AskVerb>;
   types: TypeIndex;
   agentIds: readonly string[];
   filter: BoardFilter;
@@ -180,7 +189,7 @@ function Board({
 }) {
   const t = useTranslations("taskBoard");
   const label = useActorLabel(company.id);
-  const transition = useTransitionCase(company.id);
+  const move = useMoveTaskToStage(company.id);
   // A drop shows at once. The entry clears when the list comes back agreeing, or when the move fails.
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [dragging, setDragging] = useState<string | null>(null);
@@ -193,11 +202,11 @@ function Board({
     });
   }, [items]);
 
-  // Every work item of the function. The lanes decide which finished ones stay on the board.
+  // Every task of the function. The lanes decide which finished ones stay on the board.
   const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id), [items, fn.id]);
-  // A moved item loses its next stages: the ones it carries belong to the stage it left. A second drag waits for the refetch.
-  const placed = useMemo(() => mine.map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]!, nextStages: [] } : item)), [mine, moved]);
-  const folded = useMemo(() => boardCards(placed, fn, waiting, changing), [placed, fn, waiting, changing]);
+  // A moved task shows in its new stage at once. A second drag waits for the refetch.
+  const placed = useMemo(() => mine.map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]! } : item)), [mine, moved]);
+  const folded = useMemo(() => boardCards(placed, fn, waiting, changing, verbs), [placed, fn, waiting, changing, verbs]);
   // The lanes before the chip: the chips count what the board holds, and a lane keeps its place under every chip.
   const allLanes = useMemo(() => boardLanes({ status: fn.status, stages, cards: folded, types, now: Date.now() }), [fn.status, stages, folded, types]);
   const cards = useMemo(() => allLanes.flatMap((lane) => lane.cards), [allLanes]);
@@ -209,9 +218,12 @@ function Board({
   }, [grouped, shown, allLanes, agentIds, label, t]);
   const byId = useMemo(() => new Map(shown.map((card) => [card.id, card])), [shown]);
 
-  /** A lane takes a card only when it is a stage, and the pipeline draws a move from the card's stage to it. */
-  const accepts = (lane: BoardLane, cardId: string | null): boolean =>
-    lane.stageId !== null && cardId !== null && (byId.get(cardId)?.item.nextStages.some((next) => next.stageId === lane.stageId) ?? false);
+  /** A lane takes a card only when it is a stage, and the function draws an edge from the card's stage to it. */
+  const accepts = (lane: BoardLane, cardId: string | null): boolean => {
+    if (lane.stageId === null || cardId === null || moved[cardId] !== undefined) return false;
+    const card = byId.get(cardId);
+    return card !== undefined && nextStages(card, stages, transitions).includes(lane.stageId);
+  };
 
   const dragOver = (lane: BoardLane) => (event: DragEvent) => {
     if (!dragging && !event.dataTransfer.types.includes(DRAG_TYPE)) return;
@@ -228,7 +240,7 @@ function Board({
     const toStageId = lane.stageId;
     if (!cardId || !toStageId || !accepts(lane, cardId)) return;
     setMoved((current) => ({ ...current, [cardId]: toStageId }));
-    transition.mutate({ caseId: cardId, toStageId }, { onError: () => setMoved((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== cardId))) });
+    move.mutate({ taskId: cardId, stageId: toStageId }, { onError: () => setMoved((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== cardId))) });
   };
 
   return (
@@ -237,7 +249,7 @@ function Board({
         <div>
           {/* The heading counts the chosen function's open cards under the chip the person pressed. The rail counts the same. */}
           <h2 className="text-[20px] font-semibold text-foreground">{t(`heading.${filter}`, { count: openCardCount(shown) })}</h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">{reviewsItsOutput(fn) ? t("opensReview") : t("opensWorkItem")}</p>
+          <p className="mt-1 text-[13px] text-muted-foreground">{reviewsItsOutput(fn) ? t("opensReview") : t("opensTask")}</p>
         </div>
         <div className="flex rounded-md border border-border p-0.5" role="group" aria-label={t("grouping")}>
           {([false, true] as const).map((byAgent) => (
@@ -382,8 +394,8 @@ function WorkCard({
   const t = useTranslations("taskBoard");
   const label = useActorLabel(company.id);
   const { item } = card;
-  // A deliverable a person looks at opens in the review screen. Every other card opens its own work item. The subtitle says which.
-  const href = isReviewable(item, types, fn) ? reviewHref(company.slug, item.id) : `/c/${company.slug}/cases/${item.id}`;
+  // A deliverable a person looks at opens in the review screen. Every other card opens its own task. The subtitle says which.
+  const href = isReviewable(item, types, fn) ? reviewHref(company.slug, item.identifier) : `/c/${company.slug}/tasks/${item.identifier}`;
   const agentName = card.agentId ? label({ kind: "agent", id: card.agentId }) : null;
 
   return (
@@ -407,7 +419,7 @@ function WorkCard({
         {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
         {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger">{card.stall}</span> : null}
         <span className="flex items-center gap-2">
-          {/* Who holds it. A card with no task and no claim leaves the slot empty. */}
+          {/* Who holds it. A card with no agent on it leaves the slot empty. */}
           {card.agentId && agentName ? (
             <>
               <Identity id={card.agentId} name={agentName} size="xs" />
@@ -416,7 +428,7 @@ function WorkCard({
           ) : (
             <span className="min-w-0 flex-1" />
           )}
-          {/* The stage's own clock: how long the work item has sat where it is. */}
+          {/* The stage's own clock: how long the task has sat where it is. */}
           <RelativeTime at={card.since} className="shrink-0 text-[11px] text-muted-foreground" />
         </span>
       </Link>

@@ -23,6 +23,8 @@ export const queryKeys = {
   search: (companyId: string, q: string) => ["company", companyId, "search", q] as const,
   task: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId] as const,
   taskByIdentifier: (companyId: string, identifier: string) => ["company", companyId, "tasks", "by-identifier", identifier] as const,
+  /** Every task under a business function. The team screens read the board, the gallery and setup from it. */
+  functionTasks: (companyId: string) => ["company", companyId, "tasks", "of-functions"] as const,
   thread: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "thread"] as const,
   projects: (companyId: string) => ["company", companyId, "projects"] as const,
   project: (companyId: string, projectId: string) => ["company", companyId, "projects", projectId] as const,

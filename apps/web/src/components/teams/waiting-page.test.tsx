@@ -4,7 +4,7 @@ import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { caseRow } from "@/components/cases/test-fixtures";
-import { approvalDetail, approvalId, businessFunction, caseFunction, deliverable, functionIds, invoice, invoiceType, outputTaskId, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
+import { approvalDetail, approvalId, businessFunction, caseFunction, functionIds, invoice, invoiceType, outputTaskId, queuedCase, queuedInvoice, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
@@ -22,7 +22,7 @@ const decision = waitingItem({
 });
 
 /** A second invoice, which its customer has held since 26 October 2026. The older one is read first. */
-const young = invoice({
+const young = queuedInvoice({
   id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f38",
   identifier: "CASH-115",
   title: "Invoice 2042 to Harbourline Safety",
@@ -52,7 +52,7 @@ describe("WaitingPage", () => {
   });
 
   it("shows the opening of a text deliverable in the card, once", async () => {
-    const card = waitingItem({ case: deliverable({ status: "open", resolvedAt: null, tasks: [], description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." }) });
+    const card = waitingItem({ case: queuedCase({ tasks: [], description: "# Mem0 battlecard\n\nMem0 calls itself drop-in memory. Read on 2026-10-30." }) });
     mockFetch(routes({ artifacts: [], groups: [waitingGroup({ items: [card] })] }));
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const shown = await screen.findByTestId("waiting-card");
@@ -95,14 +95,14 @@ describe("WaitingPage", () => {
   const invoices = (fn = caseFunction()) =>
     routes({
       functions: [fn],
-      cases: [invoice(), young],
+      tasks: [invoice()],
       groups: [
         waitingGroup({
           businessFunctionId: functionIds.invoices,
           businessFunctionName: fn.name,
           businessFunctionSlug: fn.slug,
           teamId: teamIds.video,
-          items: [waitingItem({ case: young, chain: [] }), waitingItem({ case: invoice(), chain: [] })],
+          items: [waitingItem({ case: young, chain: [] }), waitingItem({ case: queuedInvoice(), chain: [] })],
         }),
       ],
     });
@@ -161,8 +161,8 @@ describe("WaitingPage", () => {
     mockFetch(
       routes({
         functions: [reviewed],
-        cases: [invoice()],
-        groups: [waitingGroup({ businessFunctionId: functionIds.invoices, businessFunctionName: reviewed.name, businessFunctionSlug: reviewed.slug, teamId: teamIds.video, items: [waitingItem({ case: invoice(), chain: [] })] })],
+        tasks: [invoice()],
+        groups: [waitingGroup({ businessFunctionId: functionIds.invoices, businessFunctionName: reviewed.name, businessFunctionSlug: reviewed.slug, teamId: teamIds.video, items: [waitingItem({ case: queuedInvoice(), chain: [] })] })],
       }),
     );
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
@@ -327,7 +327,7 @@ describe("WaitingPage", () => {
     const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43";
     const gates: Array<() => void> = [];
     const another = waitingItem({
-      case: deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-389", status: "open", resolvedAt: null }),
+      case: queuedCase({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-389" }),
       chain: [{ approvalId: second, title: "You approve", status: "pending", decidedBy: null, decidedAt: null, createdAt: "2026-10-28T09:00:00.000Z" }],
     });
     const calls = mockFetch([

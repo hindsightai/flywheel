@@ -2,7 +2,7 @@
 
 import { CircleAlert, Clock, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, Case } from "@hindsight-os/shared";
+import type { BusinessFunction, Task } from "@hindsight-os/shared";
 import { Button, RelativeTime, SectionLabel, StatTile } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
@@ -104,7 +104,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const late = lateRoutinesOf(teamRoutines, team.functions);
   const stopped = stoppedAgents(team, agents.data ?? []);
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], routines.data?.items);
-  const typeLabel = (item: Case) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
+  const typeLabel = (item: Task) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
 
   return (
     <PageContainer>
@@ -115,11 +115,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         <p className="mt-1 text-[13px] text-muted-foreground">{t("teamLine", { functions: team.functions.length, agents: team.team.agentIds.length })}</p>
       </header>
 
-      {/* Setup, one panel per function that has not started. The counts are that function's own work items. */}
+      {/* Setup, one panel per function that has not started. The counts are that function's own tasks. */}
       {team.functions
         .filter((fn) => fn.status === "setting_up")
         .map((fn) => (
-          <SetupProgress key={fn.id} fn={fn} items={team.items.filter((item) => item.businessFunctionId === fn.id)} />
+          <SetupProgress key={fn.id} fn={fn} items={team.items.filter((item) => item.businessFunctionId === fn.id)} context={{ waiting: team.waitingTaskIds, changing: team.changingTaskIds }} />
         ))}
 
       {/* Three counts of work items. Spec section 6.2 rule 3: no figure here is a platform's number, so nothing is added across platforms. */}
@@ -145,11 +145,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         >
           {t("waitingForYou")}
         </SectionLabel>
-        {team.approvedNotPublished.length > 0 ? (
-          <Link href={teamHref(company.slug, team.team.slug, "board")} className="text-[13px] text-primary hover:underline">
-            {t("approvedNotPublished", { count: team.approvedNotPublished.length })}
-          </Link>
-        ) : null}
         {waitingItems.length === 0 && questions.length === 0 ? (
           <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
         ) : null}
@@ -205,7 +200,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                 key={fn.id}
                 slug={company.slug}
                 fn={fn}
-                published={team.published.filter((item: Case) => item.businessFunctionId === fn.id).length}
+                published={team.published.filter((item: Task) => item.businessFunctionId === fn.id).length}
                 waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.items.length + group.questions.length + group.rules.length, 0)}
                 approver={approver}
               />
@@ -229,22 +224,22 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </SectionLabel>
           {team.published.length === 0 ? (
             <EmptyState icon={Send} title={t("nothingPublished")} description={t("nothingPublishedDetail")} />
-          ) : publishedShown.some((item: Case) => listsAsRows(functionOf(item.businessFunctionId))) ? (
+          ) : publishedShown.some((item: Task) => listsAsRows(functionOf(item.businessFunctionId))) ? (
             <WorkTable
               atLabel={t("publishedColumn")}
-              rows={publishedShown.map((item: Case) => ({
+              rows={publishedShown.map((item: Task) => ({
                 item,
-                href: `/c/${company.slug}/cases/${item.id}`,
+                href: `/c/${company.slug}/tasks/${item.identifier}`,
                 functionName: functionOf(item.businessFunctionId)?.name ?? null,
                 state: typeLabel(item),
                 waitingOn: null,
-                at: item.resolvedAt ?? item.updatedAt,
+                at: item.completedAt ?? item.updatedAt,
               }))}
             />
           ) : (
             <>
               <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
-                {publishedShown.map((item: Case) => (
+                {publishedShown.map((item: Task) => (
                   <DeliverableCard key={item.id} slug={company.slug} item={item} fn={functionOf(item.businessFunctionId)} artifact={media.of(item)} />
                 ))}
               </div>

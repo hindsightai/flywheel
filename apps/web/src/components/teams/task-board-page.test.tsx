@@ -1,34 +1,36 @@
-import type { Case } from "@hindsight-os/shared";
+import type { Task, WaitingQuestion } from "@hindsight-os/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { stageIds } from "@/components/cases/test-fixtures";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalDetail, businessFunction, deliverable, deliverableType, oneOfEach, outputTaskId, routineRun, stagedFunction, teamRoutes, typeIds, waitingGroup, waitingItem, workProduct } from "@/components/teams/test-fixtures";
+import { approvalDetail, businessFunction, deliverable, deliverableType, functionTasksPath, oneOfEach, routineRun, stagedFunction, teamRoutes, typeIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "./task-board-page";
 
-/**
- * The server puts every open work item with an ask in the queue. A test that names no queue gets that one,
- * so the board reads the queue as it does in the product.
- */
-const queueOf = (cases: readonly Case[] | undefined) => [waitingGroup({ items: (cases ?? []).filter((item) => item.status === "open" && item.asks).map((item) => waitingItem({ case: item })) })];
+/** The queue holds a request on each of these tasks. A test that names no queue gets an empty one. */
+const queueOf = (owed: readonly Task[], kind: WaitingQuestion["kind"] = "confirmation") => [
+  waitingGroup({
+    items: [],
+    questions: owed.map((item, index) => waitingQuestion({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c${String(index).padStart(2, "0")}`, kind, taskId: item.id, taskIdentifier: item.identifier, taskTitle: item.title })),
+  }),
+];
 
-const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ functions: [stagedFunction()], groups: queueOf(extra.cases), ...extra })];
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ functions: [stagedFunction()], groups: queueOf([]), ...extra })];
 
 const render = (extra: Parameters<typeof teamRoutes>[0] = {}, more: MockRoute[] = []) => {
   const calls = mockFetch([...more, ...routes(extra)]);
   return { calls, ...renderWithProviders(<TaskBoardPage teamSlug="video-production" />, { company: company() }) };
 };
 
-/** An open work item. `workProduct` is open already, so this names what the board is about. */
+/** An open task. `workProduct` is open already, so this names what the board is about. */
 const open = workProduct;
 
 /** The drag payload a browser would carry: the card's id under the board's own type. */
-const transfer = (id: string) => ({ setData: () => {}, getData: () => id, types: ["application/x-hos-case"], effectAllowed: "move", dropEffect: "move" });
+const transfer = (id: string) => ({ setData: () => {}, getData: () => id, types: ["application/x-hos-task"], effectAllowed: "move", dropEffect: "move" });
 
-/** An item in Triage that the pipeline lets move to Working. */
-const inTriage = () => open({ stageId: stageIds.triage, stageName: "Triage", nextStages: [{ stageId: stageIds.working, stageName: "Working" }] });
+/** A task in Triage. The function draws an edge from Triage to Working. */
+const inTriage = () => open({ stageId: stageIds.triage });
 
 const dropOn = async (region: string) => {
   const card = await screen.findByTestId("board-card");
@@ -39,17 +41,20 @@ const dropOn = async (region: string) => {
   fireEvent.drop(target, { dataTransfer });
 };
 
-const blockedLink = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "blocked", role: "work", assignee: { kind: "agent", id: ids.cmo }, blocked: { code: "agent_blocked", params: { detail: "No competitors named." } } } as const;
+/** A task an agent stopped on, with the sentence it wrote. */
+const stopped = (overrides: Partial<Task> = {}) => open({ status: "blocked", assignee: { kind: "agent", id: ids.cmo }, blockedReason: { code: "agent_blocked", params: { detail: "No competitors named." }, since: "2026-10-30T09:00:00.000Z" }, ...overrides });
+
+const movePath = (taskId: string) => api(`/companies/${ids.company}/tasks/${taskId}/move`);
 
 describe("TaskBoardPage", () => {
   it("draws one column per stage of the function's pipeline, in the drawn order", async () => {
-    render({ cases: [open({ stageId: stageIds.working, stageName: "Working" })] });
+    render({ tasks: [open({ stageId: stageIds.working })] });
     const columns = await screen.findAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Triage", "Working", "Done"]);
   });
 
   it("draws the four setup lanes while the function sets up", async () => {
-    render({ functions: [stagedFunction({ status: "setting_up" })], cases: [open({ asks: { verb: "do", instruction: "x", confirmLabel: "y" } })] });
+    render({ functions: [stagedFunction({ status: "setting_up" })], tasks: [open()], groups: queueOf([open()]) });
     const columns = await screen.findAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Blocked", "Waiting on you", "An agent is on it", "Settled"]);
     expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
@@ -57,37 +62,37 @@ describe("TaskBoardPage", () => {
 
   /** A function that sets up has no pipeline yet. The four lanes do not need one. */
   it("draws the setup lanes for a function with no pipeline", async () => {
-    render({ functions: [businessFunction({ status: "setting_up" })], cases: [open()] });
+    render({ functions: [businessFunction({ status: "setting_up" })], tasks: [open({ status: "in_progress", assignee: { kind: "agent", id: ids.cmo } })] });
     expect(await screen.findByRole("region", { name: "An agent is on it" })).toBeInTheDocument();
   });
 
-  it("puts an open work item in the column of the stage it sits in", async () => {
-    render({ cases: [open({ stageId: stageIds.working, stageName: "Working" })] });
+  it("puts an open task in the column of the stage it sits in", async () => {
+    render({ tasks: [open({ stageId: stageIds.working })] });
     const column = await screen.findByTestId("task-board").then(() => screen.getByRole("region", { name: "Working" }));
     expect(within(column).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Triage" })).getByText("Empty.")).toBeInTheDocument();
   });
 
   it("puts what the person owes in a first column, ahead of the stages", async () => {
-    render({ cases: [open({ asks: { verb: "do", instruction: "x", confirmLabel: "y" } }), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", stageId: stageIds.working })] });
+    render({ tasks: [open(), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", stageId: stageIds.working })], groups: queueOf([open()]) });
     const columns = await screen.findAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Waiting on you", "Triage", "Working", "Done"]);
   });
 
   /** A deliverable stays on the board for seven days after it is published. Older ones belong to the gallery. */
   it("leaves a deliverable published more than seven days ago off the board", async () => {
-    render({ cases: [deliverable({ stageId: null, resolvedAt: "2026-01-01T09:00:00.000Z" })] });
+    render({ tasks: [deliverable({ stageId: null, completedAt: "2026-01-01T09:00:00.000Z" })] });
     expect(await screen.findByRole("region", { name: "Published" })).toBeInTheDocument();
     expect(screen.queryByText("Ford's $5 day came with home inspectors")).toBeNull();
   });
 
-  it("draws the four lanes when no work item sits in a stage, and puts each item where it stands", async () => {
-    const made = open({ stageId: null, title: "Letta battlecard", deliverableTypeId: typeIds.shortVideo, status: "open" });
-    const held = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, status: "open", resolvedAt: null, title: "Zep battlecard", tasks: [] });
-    const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: null, status: "open", resolvedAt: null, title: "Mem0 battlecard", tasks: [] });
-    const published = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-391", stageId: null, title: "Cognee battlecard", resolvedAt: new Date().toISOString() });
-    const { tasks: _tasks, comments: _comments, ...asked } = approvalDetail({ status: "revision_requested", effect: { kind: "publish_deliverable", caseId: sentBack.id } });
-    render({ cases: [made, held, sentBack, published], groups: [waitingGroup({ items: [waitingItem({ case: held })] })], approvals: [asked] });
+  it("draws the four lanes when no task sits in a stage, and puts each task where it stands", async () => {
+    const made = open({ stageId: null, title: "Letta battlecard", deliverableTypeId: typeIds.shortVideo, status: "in_progress" });
+    const held = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, status: "in_review", completedAt: null, title: "Zep battlecard" });
+    const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: null, status: "in_progress", completedAt: null, title: "Mem0 battlecard" });
+    const published = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-391", stageId: null, title: "Cognee battlecard", completedAt: new Date().toISOString() });
+    const { tasks: _tasks, comments: _comments, ...asked } = approvalDetail({ status: "revision_requested", effect: { kind: "send_out", taskId: sentBack.id } });
+    render({ tasks: [made, held, sentBack, published], groups: queueOf([held], "approval"), approvals: [asked] });
     const columns = await screen.findAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Being made", "Waiting on you", "Being changed", "Published"]);
     expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Letta battlecard")).toBeInTheDocument();
@@ -98,32 +103,27 @@ describe("TaskBoardPage", () => {
 
   it("keeps a published card in Published while a newer version of it is made", async () => {
     const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
-    const published = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, resolvedAt: new Date().toISOString() });
-    const making = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [] });
-    render({ functions: [stagedFunction({ deliverableTypes: [card] })], cases: [published, making] });
+    const published = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, completedAt: new Date().toISOString() });
+    const making = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null });
+    render({ functions: [stagedFunction({ deliverableTypes: [card] })], tasks: [published, making] });
     expect(within(await screen.findByRole("region", { name: "Published" })).getByText("Zep battlecard, 2026-10-29")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Zep battlecard, 2026-10-30")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "1 work item is open" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "1 task is open" })).toBeInTheDocument();
   });
 
   it("makes one card of two versions of one competitor's card, and says so", async () => {
     const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
-    const first = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [] });
-    const second = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [], createdAt: new Date().toISOString() });
-    render({ functions: [stagedFunction({ deliverableTypes: [card] })], cases: [first, second] });
+    const first = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null });
+    const second = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null, createdAt: new Date().toISOString() });
+    render({ functions: [stagedFunction({ deliverableTypes: [card] })], tasks: [first, second] });
     const cards = await screen.findAllByTestId("board-card");
     expect(cards).toHaveLength(1);
     expect(within(cards[0]!).getByText("Zep battlecard, 2026-10-30")).toBeInTheDocument();
     expect(within(cards[0]!).getByText("2 versions")).toBeInTheDocument();
   });
 
-  it("filters to the work items that wait on a person", async () => {
-    render({
-      cases: [
-        open({ asks: { verb: "decide", options: [{ key: "yes", label: "Yes", detail: "" }] } }),
-        open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video" }),
-      ],
-    });
+  it("filters to the tasks that wait on a person", async () => {
+    render({ tasks: [open(), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video" })], groups: queueOf([open()], "questions") });
     expect(await screen.findByText("Script for the LEGO video")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Waiting on you/ }));
     expect(screen.getByText("Fact sheet for the Ford video")).toBeInTheDocument();
@@ -141,78 +141,86 @@ describe("TaskBoardPage", () => {
     expect(within(lane).queryByText("Letta battlecard")).toBeNull();
   });
 
-  it("says a work item waits on a person, and on which verb", async () => {
-    render({ cases: [open({ asks: { verb: "decide", options: [{ key: "yes", label: "Yes", detail: "" }] } })] });
+  it("says a task waits on a person, and on which verb", async () => {
+    render({ tasks: [open()], groups: queueOf([open()], "questions") });
     expect(await screen.findByText("Decide")).toBeInTheDocument();
   });
 
   it("puts the agent's face on a card, and the sentence it stopped on", async () => {
-    render({ cases: [open({ stageId: stageIds.working, stageName: "Working", tasks: [blockedLink] })] });
+    render({ tasks: [stopped({ stageId: stageIds.working })] });
     const card = await screen.findByTestId("board-card");
     expect(within(card).getByRole("img", { name: "Casey Morgan" })).toBeInTheDocument();
     expect(within(card).getByText("No competitors named.")).toBeInTheDocument();
   });
 
-  /** The work link can sit idle while the agent that holds the work has the output task. The card names that agent. */
-  it("names the agent that holds a linked task, rather than nobody", async () => {
-    const idle = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Plan", taskStatus: "done", role: "work", assignee: null, blocked: null } as const;
-    const writing = { taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f62", taskIdentifier: "ACME-2", taskTitle: "Write the card", taskStatus: "in_progress", role: "output", assignee: { kind: "agent", id: ids.cmo }, blocked: null } as const;
-    render({ cases: [open({ stageId: stageIds.working, tasks: [idle, writing] })], agents: [agent({ name: "Writer" })] });
+  it("names the agent the task is assigned to", async () => {
+    render({ tasks: [open({ stageId: stageIds.working, status: "in_progress", assignee: { kind: "agent", id: ids.cmo } })], agents: [agent({ name: "Writer" })] });
     const card = await screen.findByTestId("board-card");
     expect(await within(card).findByText("Writer")).toBeInTheDocument();
-    expect(within(card).queryByText("Nobody has it")).toBeNull();
   });
 
-  it("shows the first sentence of a blocked linked task on its card, and counts the card as blocked", async () => {
-    const working = { taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Write", taskStatus: "in_progress", role: "work", assignee: { kind: "agent", id: ids.cmo }, blocked: null } as const;
-    const stuck = { taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f62", taskIdentifier: "ACME-7", taskTitle: "Read the pages", taskStatus: "blocked", role: "output", assignee: { kind: "agent", id: ids.cmo }, blocked: { code: "agent_blocked", params: { detail: "The Zep pricing page needs a sign-in. I cannot read it." } } } as const;
-    render({ cases: [open({ stageId: stageIds.working, tasks: [working, stuck] })] });
+  it("shows the first sentence of a blocked task on its card, and counts the card as blocked", async () => {
+    render({ tasks: [stopped({ stageId: stageIds.working, blockedReason: { code: "agent_blocked", params: { detail: "The Zep pricing page needs a sign-in. I cannot read it." }, since: "2026-10-30T09:00:00.000Z" } })] });
     const card = await screen.findByTestId("board-card");
     expect(within(card).getByText("The Zep pricing page needs a sign-in.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Blocked/ })).toHaveTextContent("1");
   });
 
-  it("leaves the holder slot empty on a card with no task and no claim", async () => {
-    render({ cases: [open({ stageId: stageIds.working, tasks: [], claimedByAgentId: null })] });
+  it("leaves the holder slot empty on a card with nobody assigned", async () => {
+    render({ tasks: [open({ stageId: stageIds.working, assignee: null })] });
     const card = await screen.findByTestId("board-card");
     expect(within(card).queryByText("Nobody has it")).toBeNull();
     expect(within(card).queryByRole("img")).toBeNull();
   });
 
-  it("moves a card to the next stage on drop, through the transition the pipeline allows", async () => {
+  it("moves a card to the next stage on drop, along the edge the function draws", async () => {
     const item = inTriage();
-    const { calls } = render({ cases: [item] }, [{ method: "POST", path: api(`/companies/${ids.company}/cases/${item.id}/transition`), body: open({ stageId: stageIds.working, stageName: "Working" }) }]);
+    const { calls } = render({ tasks: [item] }, [{ method: "POST", path: movePath(item.id), status: 200, body: open({ stageId: stageIds.working }) }]);
     await dropOn("Working");
-    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/cases/${item.id}/transition`))).toBe(true));
-    expect(calls.find((call) => call.method === "POST")?.body).toEqual({ toStageId: stageIds.working, note: "" });
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/tasks/${item.id}/move`))).toBe(true));
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({ stageId: stageIds.working, note: "" });
+  });
+
+  /** A task in no stage enters the first stage. The server refuses every other move. */
+  it("lets a task in no stage enter the first stage, and no other", async () => {
+    const item = open({ stageId: null });
+    const { calls } = render({ tasks: [item, open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working })] }, [{ method: "POST", path: movePath(item.id), status: 200, body: open({ stageId: stageIds.triage }) }]);
+    const card = (await screen.findAllByTestId("board-card"))[0]!;
+    const dataTransfer = transfer(item.id);
+    fireEvent.dragStart(card, { dataTransfer });
+    fireEvent.drop(screen.getByRole("region", { name: "Working" }), { dataTransfer });
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    fireEvent.dragStart(card, { dataTransfer });
+    fireEvent.drop(screen.getByRole("region", { name: "Triage" }), { dataTransfer });
+    await waitFor(() => expect(calls.find((call) => call.method === "POST")?.body).toEqual({ stageId: stageIds.triage, note: "" }));
   });
 
   /** The list is refetched after a move, and the card must not jump back while the old list is still on screen. */
   it("keeps a dropped card in its new column until the list agrees", async () => {
     const item = inTriage();
-    const { calls } = render({ cases: [item] }, [{ method: "POST", path: api(`/companies/${ids.company}/cases/${item.id}/transition`), body: open({ stageId: stageIds.working, stageName: "Working" }) }]);
+    const { calls } = render({ tasks: [item] }, [{ method: "POST", path: movePath(item.id), status: 200, body: open({ stageId: stageIds.working }) }]);
     await dropOn("Working");
     // The refetch is the second read of the list. The mock still answers Triage, so the list has not caught up.
-    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.endsWith("/cases?status=all")).length).toBeGreaterThan(1));
+    await waitFor(() => expect(calls.filter((call) => call.method === "GET" && call.url.endsWith(functionTasksPath)).length).toBeGreaterThan(1));
     expect(within(screen.getByRole("region", { name: "Working" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
 
   it("puts a card back when the move fails", async () => {
     const item = inTriage();
-    render({ cases: [item] }, [{ method: "POST", path: api(`/companies/${ids.company}/cases/${item.id}/transition`), status: 500, body: apiError("internal", "The move failed.") }]);
+    render({ tasks: [item] }, [{ method: "POST", path: movePath(item.id), status: 500, body: apiError("internal", "The move failed.") }]);
     await dropOn("Working");
     await waitFor(() => expect(within(screen.getByRole("region", { name: "Triage" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument());
   });
 
-  /** The pipeline draws the moves. A drop on a stage the item may not go to does nothing. */
-  it("refuses a drop on a stage the pipeline does not allow", async () => {
-    const { calls } = render({ cases: [inTriage()] });
+  /** The function draws the moves. A drop on a stage the task may not go to does nothing. */
+  it("refuses a drop on a stage the function draws no edge to", async () => {
+    const { calls } = render({ tasks: [inTriage()] });
     await dropOn("Done");
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 
   it("groups the cards by agent on request, with a lane for nobody", async () => {
-    render({ cases: [open({ tasks: [blockedLink] }), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video" })] });
+    render({ tasks: [stopped(), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video" })] });
     expect(await screen.findByText("Script for the LEGO video")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "By agent" }));
     const columns = screen.getAllByRole("region");
@@ -221,9 +229,9 @@ describe("TaskBoardPage", () => {
     expect(within(screen.getByRole("region", { name: "Nobody" })).getByText("Script for the LEGO video")).toBeInTheDocument();
   });
 
-  /** A function that runs with no pipeline has no stages to draw. Its work items still have the four lanes. */
+  /** A function that runs with no pipeline has no stages to draw. Its tasks still have the four lanes. */
   it("draws the four lanes for a running function with no pipeline", async () => {
-    render({ functions: [businessFunction()], cases: [open({ stageId: null })] });
+    render({ functions: [businessFunction()], tasks: [open({ stageId: null })] });
     expect(await screen.findByRole("region", { name: "Being made" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
@@ -252,20 +260,15 @@ describe("TaskBoardPage", () => {
   });
 
   it("counts the chosen function's cards under the chip in the heading", async () => {
-    render({
-      cases: [
-        open({ stageId: stageIds.working, asks: { verb: "decide", options: [{ key: "yes", label: "Yes", detail: "" }] } }),
-        open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working, title: "Script for the LEGO video", asks: { verb: "do", instruction: "x", confirmLabel: "y" } }),
-        open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: stageIds.working, title: "Notes for the Ford video" }),
-      ],
-    });
-    expect(await screen.findByRole("heading", { level: 2, name: "3 work items are open" })).toBeInTheDocument();
+    const owed = [open({ stageId: stageIds.working }), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working, title: "Script for the LEGO video" })];
+    render({ tasks: [...owed, open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: stageIds.working, title: "Notes for the Ford video" })], groups: queueOf(owed) });
+    expect(await screen.findByRole("heading", { level: 2, name: "3 tasks are open" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Waiting on you/ }));
     expect(screen.getByRole("heading", { level: 2, name: "2 wait on you" })).toBeInTheDocument();
   });
 
   it("names the grouping it shows, with the current one pressed", async () => {
-    render({ cases: [open({ stageId: stageIds.working })] });
+    render({ tasks: [open({ stageId: stageIds.working })] });
     const byLane = await screen.findByRole("button", { name: "By lane" });
     const byAgent = screen.getByRole("button", { name: "By agent" });
     expect(byLane).toHaveAttribute("aria-pressed", "true");
@@ -287,12 +290,12 @@ describe("TaskBoardPage", () => {
     expect(within(runs).getByRole("link", { name: "Open" })).toHaveAttribute("href", `/c/${company().slug}/tasks/MEMORY-12`);
   });
 
-  it("opens a deliverable on its review page and any other card on its work item, and says so", async () => {
-    const card = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working, status: "open", resolvedAt: null, tasks: [] });
-    render({ cases: [open({ stageId: stageIds.working }), card] });
+  it("opens a deliverable on its review page and any other card on its task, and says so", async () => {
+    const card = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working, status: "in_progress", completedAt: null });
+    render({ tasks: [open({ stageId: stageIds.working }), card] });
     const links = await screen.findAllByTestId("board-card").then((cards) => cards.map((one) => within(one).getByRole("link").getAttribute("href")));
-    expect(links).toContain(`/c/${company().slug}/review/${card.id}`);
-    expect(links).toContain(`/c/${company().slug}/cases/${workProduct().id}`);
-    expect(screen.getByText("A deliverable opens its review page. Any other card opens its work item.")).toBeInTheDocument();
+    expect(links).toContain(`/c/${company().slug}/review/${card.identifier}`);
+    expect(links).toContain(`/c/${company().slug}/tasks/${workProduct().identifier}`);
+    expect(screen.getByText("A deliverable opens its review page. Any other card opens its task.")).toBeInTheDocument();
   });
 });

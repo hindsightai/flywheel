@@ -1,5 +1,5 @@
-import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
-import { agent, api, ids } from "@/test/fixtures";
+import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Task, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
+import { agent, api, ids, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
 
@@ -32,7 +32,7 @@ export const kpiIds = {
   engaged: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fb3",
 };
 
-export const deliverableCaseId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31";
+export const deliverableTaskId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31";
 export const approvalId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41";
 export const assetId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f51";
 export const outputTaskId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61";
@@ -65,7 +65,7 @@ export const deliverableType = (overrides: Partial<DeliverableType> = {}): Deliv
   ...overrides,
 });
 
-/** A type the function tracks but never sends out. Work items of this type are work products. */
+/** A type the function tracks but never sends out. Tasks of this type are work products. */
 export const workProductType = (): DeliverableType => deliverableType({ id: typeIds.factSheet, key: "fact-sheet", label: "Fact sheet", completedBy: null, isDeliverable: false });
 
 export const businessFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction => ({
@@ -190,7 +190,7 @@ export const withTrait = (fn: BusinessFunction, trait: TraitName, yes: boolean):
 export const invoiceType = (): DeliverableType =>
   deliverableType({ id: typeIds.invoice, businessFunctionId: functionIds.invoices, key: "invoice", label: "Invoice", completedBy: null, isDeliverable: false });
 
-/** A function with the four case answers: hundreds of alike work items, each waiting on somebody outside, and nothing reviewed. */
+/** A function with the four case answers: hundreds of alike tasks, each waiting on somebody outside, and nothing reviewed. */
 export const caseFunction = (overrides: Partial<BusinessFunction> = {}): BusinessFunction =>
   businessFunction({
     id: functionIds.invoices,
@@ -203,13 +203,59 @@ export const caseFunction = (overrides: Partial<BusinessFunction> = {}): Busines
     ...overrides,
   });
 
+/** A task of a function: no agent, no due date, no priority, made by the person. Open in `todo` unless a test says otherwise. */
+export const workTask = (overrides: Partial<Task> = {}): Task =>
+  task({ priority: 0, assignee: null, dueDate: null, description: "", createdAt: at, updatedAt: at, ...overrides });
+
 /**
  * One invoice, which the customer's accounts payable team has held since 20 October 2026.
  *
- * The party and the date are the work item's own two fields, and it carries no blocker. P4.3 stores who the
- * work waits on, so a customer holding an invoice is no longer written down as something we did.
+ * The party and the date are the task's own two fields, and it carries no blocker. A customer holding an
+ * invoice is not written down as something we did.
  */
-export const invoice = (overrides: Partial<Case> = {}): Case =>
+export const invoice = (overrides: Partial<Task> = {}): Task =>
+  workTask({
+    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35",
+    identifier: "CASH-114",
+    title: "Invoice 2041 to Trellis Foods",
+    businessFunctionId: functionIds.invoices,
+    deliverableTypeId: typeIds.invoice,
+    enteredStageAt: "2026-10-21T09:00:00.000Z",
+    waitingOn: "Trellis Foods accounts payable",
+    waitingSince: "2026-10-20T09:00:00.000Z",
+    ...overrides,
+  });
+
+/** The Ford video: a deliverable task that is done, so it went out. Its video names this task. */
+export const deliverable = (overrides: Partial<Task> = {}): Task =>
+  workTask({
+    id: deliverableTaskId,
+    identifier: "MEDA-387",
+    title: "Ford's $5 day came with home inspectors",
+    businessFunctionId: functionIds.shorts,
+    deliverableTypeId: typeIds.shortVideo,
+    status: "done",
+    completedAt: at,
+    ...overrides,
+  });
+
+export const workProduct = (overrides: Partial<Task> = {}): Task =>
+  workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", identifier: "MEDA-388", title: "Fact sheet for the Ford video", businessFunctionId: functionIds.shorts, deliverableTypeId: typeIds.factSheet, ...overrides });
+
+/** A row the queue still answers as a case. Task 3.17 makes the queue answer tasks. */
+export const queuedCase = (overrides: Partial<Case> = {}): Case =>
+  caseRow({
+    id: deliverableTaskId,
+    identifier: "MEDA-387",
+    title: "Ford's $5 day came with home inspectors",
+    businessFunctionId: functionIds.shorts,
+    deliverableTypeId: typeIds.shortVideo,
+    tasks: [{ taskId: deliverableTaskId, taskIdentifier: "MEDA-387", taskTitle: "Ford's $5 day came with home inspectors", taskStatus: "in_review", role: "work", assignee: null, blocked: null }],
+    ...overrides,
+  });
+
+/** The invoice as the queue still answers it, as a case. */
+export const queuedInvoice = (overrides: Partial<Case> = {}): Case =>
   caseRow({
     id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35",
     identifier: "CASH-114",
@@ -222,24 +268,8 @@ export const invoice = (overrides: Partial<Case> = {}): Case =>
     ...overrides,
   });
 
-export const deliverable = (overrides: Partial<Case> = {}): Case =>
-  caseRow({
-    id: deliverableCaseId,
-    identifier: "MEDA-387",
-    title: "Ford's $5 day came with home inspectors",
-    businessFunctionId: functionIds.shorts,
-    deliverableTypeId: typeIds.shortVideo,
-    status: "resolved",
-    resolvedAt: at,
-    tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Build the video", taskStatus: "done", role: "output", assignee: null, blocked: null }],
-    ...overrides,
-  });
-
-export const workProduct = (overrides: Partial<Case> = {}): Case =>
-  caseRow({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", identifier: "MEDA-388", title: "Fact sheet for the Ford video", businessFunctionId: functionIds.shorts, deliverableTypeId: typeIds.factSheet, ...overrides });
-
 export const waitingItem = (overrides: Partial<WaitingItem> = {}): WaitingItem => ({
-  case: deliverable({ status: "open", resolvedAt: null }),
+  case: queuedCase(),
   chain: [
     { approvalId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", title: "Reviewer signed off", status: "approved", decidedBy: { kind: "agent", id: ids.cmo }, decidedAt: at, createdAt: at },
     { approvalId, title: "You approve", status: "pending", decidedBy: null, decidedAt: null, createdAt: at },
@@ -257,7 +287,7 @@ export const approvalDetail = (overrides: Partial<ApprovalDetail> = {}): Approva
   rationale: "",
   payload: {},
   subject: { kind: "unrenderable" },
-  effect: { kind: "publish_deliverable", caseId: deliverableCaseId },
+  effect: { kind: "send_out", taskId: deliverableTaskId },
   effectState: "pending",
   effectError: null,
   requestedBy: null,
@@ -283,33 +313,35 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
   ...overrides,
 });
 
+/** A question on a task, as the queue answers it. */
+export const waitingQuestion = (overrides: Partial<WaitingQuestion> = {}): WaitingQuestion => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b71",
+  kind: "questions",
+  title: "Which pages name the price?",
+  taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61",
+  taskIdentifier: "ACME-21",
+  taskTitle: "Read the pages",
+  agentId: ids.cmo,
+  agentName: "Producer",
+  caseId: null,
+  since: at,
+  ...overrides,
+});
+
 /**
  * One of each thing that can sit in front of a person, and what each screen must count: 2.
  *
- * A deliverable a rule holds is in the queue, with no ask of its own. A question an agent asked on the task of
- * a second work item is in the queue. A deliverable the person sent back waits on its agent, so the server
- * leaves it out of the queue, and it is open on the board with no ask.
+ * A deliverable a rule holds is in review, and the queue holds its approval. A question an agent asked on a
+ * second task is in the queue. A deliverable the person sent back waits on its agent, so the server leaves it
+ * out of the queue, and it is open on the board with no ask.
  */
-export function oneOfEach(): { cases: Case[]; groups: WaitingGroup[] } {
-  const held = deliverable({ status: "open", resolvedAt: null, title: "Mem0 battlecard", tasks: [] });
-  const asked = workProduct({
-    title: "Read the Zep pages",
-    tasks: [{ taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61", taskIdentifier: "ACME-21", taskTitle: "Read the pages", taskStatus: "in_progress", role: "work", assignee: { kind: "agent", id: ids.cmo }, blocked: null }],
-  });
-  const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b31", identifier: "MEDA-390", title: "Letta battlecard", status: "open", resolvedAt: null, tasks: [] });
-  const question: WaitingQuestion = {
-    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b71",
-    kind: "questions",
-    title: "Which pages name the price?",
-    taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61",
-    taskIdentifier: "ACME-21",
-    taskTitle: "Read the pages",
-    agentId: ids.cmo,
-    agentName: "Producer",
-    caseId: asked.id,
-    since: at,
-  };
-  return { cases: [held, asked, sentBack], groups: [waitingGroup({ items: [waitingItem({ case: held })], questions: [question] })] };
+export function oneOfEach(): { tasks: Task[]; groups: WaitingGroup[] } {
+  const held = deliverable({ status: "in_review", completedAt: null, title: "Mem0 battlecard", assignee: { kind: "agent", id: ids.cmo } });
+  const asked = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61", identifier: "ACME-21", title: "Read the Zep pages", status: "in_progress", assignee: { kind: "agent", id: ids.cmo } });
+  const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b31", identifier: "MEDA-390", title: "Letta battlecard", status: "in_progress", completedAt: null, assignee: { kind: "agent", id: ids.cmo } });
+  const approval = waitingQuestion({ id: approvalId, kind: "approval", title: "Send out the battlecard", taskId: held.id, taskIdentifier: held.identifier, taskTitle: held.title });
+  const question = waitingQuestion({ taskId: asked.id, taskIdentifier: asked.identifier, taskTitle: asked.title });
+  return { tasks: [held, asked, sentBack], groups: [waitingGroup({ items: [], questions: [approval, question] })] };
 }
 
 export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
@@ -320,9 +352,9 @@ export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
   documentId: null,
   body: null,
   preview: null,
-  taskId: outputTaskId,
-  taskIdentifier: "ACME-12",
-  taskTitle: "Build the video",
+  taskId: deliverableTaskId,
+  taskIdentifier: "MEDA-387",
+  taskTitle: "Ford's $5 day came with home inspectors",
   producedByRunId: null,
   producedByAgentId: null,
   producedByAgentName: null,
@@ -445,7 +477,8 @@ export function teamRoutes(
   options: {
     teams?: Team[];
     functions?: BusinessFunction[];
-    cases?: Case[];
+    /** Every task under a function. The board, the gallery and setup read these. */
+    tasks?: Task[];
     groups?: WaitingGroup[];
     artifacts?: Artifact[];
     /** The KPI readings of each function, by function id. A function left out answers no readings. */
@@ -468,7 +501,7 @@ export function teamRoutes(
     rules?: Rule[];
   } = {},
 ): MockRoute[] {
-  const items = options.cases ?? [deliverable(), workProduct()];
+  const items = options.tasks ?? [deliverable(), workProduct()];
   const artifacts = options.artifacts ?? [videoArtifact()];
   const functions = options.functions ?? [businessFunction()];
   const readings = options.readings ?? { [functionIds.shorts]: youtubeReadings() };
@@ -477,7 +510,7 @@ export function teamRoutes(
   return [
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
-    { path: api(`/companies/${ids.company}/cases?status=all`), body: { items } },
+    { path: functionTasksPath, body: { items, nextCursor: null } },
     { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()] } },
     { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
     { path: api(`/companies/${ids.company}/pipelines`), body: { items: options.pipelines ?? [pipeline()] } },
@@ -499,6 +532,9 @@ export function teamRoutes(
     ]),
   ];
 }
+
+/** The one read of every task under a function. */
+export const functionTasksPath = api(`/companies/${ids.company}/tasks?inFunction=true&limit=200`);
 
 export const ruleIds = {
   entry: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01",

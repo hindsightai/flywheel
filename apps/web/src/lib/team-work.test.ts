@@ -1,10 +1,10 @@
-import { findSolution, type Case } from "@hindsight-os/shared";
-import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, team, teamIds, typeIds, waitingGroup, waitingItem } from "@/components/teams/test-fixtures";
+import { findSolution, type Task } from "@hindsight-os/shared";
+import { approvalDetail, businessFunction, deliverable, deliverableType, functionIds, oneOfEach, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
 import { platformOf, splitByTeam, waitingOnPerson } from "./team-work";
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
 describe("waitingOnPerson", () => {
-  const { cases, groups } = oneOfEach();
+  const { tasks, groups } = oneOfEach();
   const queue = { groups };
 
   it("counts a held deliverable and a question as 2, and leaves out the sent-back deliverable", () => {
@@ -13,9 +13,9 @@ describe("waitingOnPerson", () => {
     expect(waitingOnPerson(queue, { kind: "function", functionId: functionIds.shorts }).count).toBe(2);
   });
 
-  it("names the work items that wait: the held one, and the one whose task asks a question", () => {
-    const [held, asked, sentBack] = cases;
-    const waiting = waitingOnPerson(queue, { kind: "organization" }).caseIds;
+  it("names the tasks that wait: the held one, and the one that asks a question", () => {
+    const [held, asked, sentBack] = tasks;
+    const waiting = waitingOnPerson(queue, { kind: "organization" }).taskIds;
     expect(waiting.has(held!.id)).toBe(true);
     expect(waiting.has(asked!.id)).toBe(true);
     expect(waiting.has(sentBack!.id)).toBe(false);
@@ -28,32 +28,58 @@ describe("waitingOnPerson", () => {
   });
 
   it("gives the team tile the same count", () => {
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], cases, queue, now: Date.parse("2026-10-30T09:00:00.000Z") });
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks, queue, now: Date.parse("2026-10-30T09:00:00.000Z") });
     expect(work?.waitingCount).toBe(2);
   });
 });
 
-/** Run three: the team approved three cards, and nobody sent them on. The dashboard says so. */
-describe("approved, not published", () => {
-  const now = Date.parse("2026-10-30T09:00:00.000Z");
-  const workTask = (taskStatus: string) => ({ taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f62", taskIdentifier: "ACME-13", taskTitle: "Write the card", taskStatus, role: "work" as const, assignee: null, blocked: null });
-  const card = (id: string, taskStatus: string, overrides: Partial<Case> = {}) => deliverable({ id, status: "open", resolvedAt: null, tasks: [workTask(taskStatus)], ...overrides });
+/** The queue answers a request on a task. The board marks that task, and names the verb. */
+describe("the tasks the queue holds", () => {
+  it("marks each task a request is on, with the verb of a question and of a confirmation", () => {
+    const groups = [
+      waitingGroup({
+        items: [],
+        questions: [
+          waitingQuestion({ id: ids2.a, kind: "questions", taskId: ids2.b }),
+          waitingQuestion({ id: ids2.c, kind: "confirmation", taskId: ids2.d }),
+          waitingQuestion({ id: ids2.e, kind: "approval", taskId: ids2.e }),
+        ],
+      }),
+    ];
+    const waiting = waitingOnPerson({ groups }, { kind: "organization" });
+    expect([...waiting.taskIds].sort()).toEqual([ids2.b, ids2.d, ids2.e].sort());
+    expect(waiting.verbs.get(ids2.b)).toBe("decide");
+    expect(waiting.verbs.get(ids2.d)).toBe("do");
+    expect(waiting.verbs.has(ids2.e)).toBe(false);
+  });
+});
 
-  it("holds an open deliverable whose work task is done", () => {
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], cases: [card(ids2.a, "done")], queue: { groups: [] }, now });
-    expect(work!.approvedNotPublished.map((item) => item.id)).toEqual([ids2.a]);
+/** Done on a deliverable sends it out. So Published is the deliverable tasks that are done, and nothing else. */
+describe("published", () => {
+  const now = Date.parse("2026-10-30T09:00:00.000Z");
+
+  it("holds a deliverable task that is done, and leaves out an open one, a cancelled one and a work product", () => {
+    const tasks = [
+      deliverable({ id: ids2.a, completedAt: "2026-10-29T09:00:00.000Z" }),
+      deliverable({ id: ids2.b, status: "in_review", completedAt: null }),
+      deliverable({ id: ids2.c, status: "cancelled", completedAt: null }),
+      workProduct({ id: ids2.d, status: "done", completedAt: "2026-10-29T09:00:00.000Z" }),
+    ];
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks, queue: { groups: [] }, now });
+    expect(work!.published.map((item) => item.id)).toEqual([ids2.a]);
+    expect(work!.publishedThisWeek.map((item) => item.id)).toEqual([ids2.a]);
   });
 
-  it("leaves out a deliverable whose work task still runs, a resolved one, a work product, and one that waits on the person", () => {
-    const cases = [
-      card(ids2.a, "in_progress"),
-      card(ids2.b, "done", { status: "resolved", resolvedAt: "2026-10-29T09:00:00.000Z" }),
-      card(ids2.c, "done", { deliverableTypeId: typeIds.factSheet }),
-      card(ids2.d, "done"),
-    ];
-    const groups = [waitingGroup({ items: [waitingItem({ case: cases[3]! })], questions: [] })];
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], cases, queue: { groups }, now });
-    expect(work!.approvedNotPublished).toEqual([]);
+  it("leaves a deliverable done more than seven days ago out of this week", () => {
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [deliverable({ completedAt: "2026-10-20T09:00:00.000Z" })], queue: { groups: [] }, now });
+    expect(work!.published).toHaveLength(1);
+    expect(work!.publishedThisWeek).toEqual([]);
+  });
+
+  it("moves a deliverable to Being changed when the person sent its approval back", () => {
+    const { tasks: _tasks, comments: _comments, ...asked } = approvalDetail({ status: "revision_requested", effect: { kind: "send_out", taskId: ids2.a } });
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [], queue: { groups: [] }, now, approvals: [asked] });
+    expect([...work!.changingTaskIds]).toEqual([ids2.a]);
   });
 });
 
@@ -62,6 +88,7 @@ const ids2 = {
   b: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02",
   c: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03",
   d: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04",
+  e: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a05",
 };
 
 /** The rail's "Task Board" number is the board's own count for "All work": cards after the fold, published ones left out. */
@@ -69,16 +96,16 @@ describe("boardCount", () => {
   const now = Date.parse("2026-10-30T12:00:00.000Z");
   const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
   const fn = businessFunction({ deliverableTypes: [card] });
-  const zep = (id: string, overrides: Partial<Case> = {}) => deliverable({ id, stageId: null, fields: { competitor: "Zep" }, status: "open", resolvedAt: null, tasks: [], ...overrides });
+  const zep = (id: string, overrides: Partial<Task> = {}) => deliverable({ id, stageId: null, fields: { competitor: "Zep" }, status: "in_progress", completedAt: null, ...overrides });
 
   it("counts two open versions of one competitor as one card, and leaves out a published one", () => {
-    const cases = [
+    const tasks = [
       zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01"),
       zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02"),
-      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03", { status: "resolved", resolvedAt: "2026-10-29T09:00:00.000Z" }),
-      deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stageId: null, fields: { competitor: "Mem0" }, status: "open", resolvedAt: null, tasks: [] }),
+      zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03", { status: "done", completedAt: "2026-10-29T09:00:00.000Z" }),
+      deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stageId: null, fields: { competitor: "Mem0" }, status: "in_progress", completedAt: null }),
     ];
-    const [work] = splitByTeam({ teams: [team()], functions: [fn], cases, queue: { groups: [] }, now });
+    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [] }, now });
     expect(work!.boardCount).toBe(2);
   });
 });

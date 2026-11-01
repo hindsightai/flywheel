@@ -192,6 +192,8 @@ export const TaskListQuery = z.object({
   /** Part 3: only the tasks of one function, or of one deliverable type. */
   businessFunctionId: Id.optional(),
   deliverableTypeId: Id.optional(),
+  /** Only the tasks that belong to a business function. The team screens read every one of them. */
+  inFunction: z.coerce.boolean().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Opaque; returned as `nextCursor` by the previous page. */
   cursor: z.string().min(1).optional(),

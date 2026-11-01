@@ -3,26 +3,25 @@
 import { useTranslations } from "next-intl";
 import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useCases } from "@/lib/api/cases";
 import { useSolutionsByKey } from "@/lib/api/solutions";
-import { useBusinessFunctions } from "@/lib/api/teams";
+import { useBusinessFunctions, useFunctionTasks } from "@/lib/api/teams";
 import { connectionStates, type ConnectionState } from "@/lib/team-work";
 
 /**
  * P20: the connections the organization's functions asked for, before any aggregator.
  *
- * Each function came from a solution, and the solution names its connection slots. Each slot filed a work item,
- * and that work item says whether the person connected the tool or skipped it. Nothing renders while no
+ * Each function came from a solution, and the solution names its connection slots. Each slot made a task at
+ * install, and that task says whether the person connected the tool or skipped it. Nothing renders while no
  * function asks for a connection.
  */
 export function RequestedConnections({ companyId, slug }: { companyId: string; slug: string }) {
   const t = useTranslations("connectors.requested");
   const functions = useBusinessFunctions(companyId);
-  const cases = useCases(companyId, { status: "all" });
+  const tasks = useFunctionTasks(companyId);
   const fns = functions.data?.items ?? [];
   const keys = [...new Set(fns.map((fn) => fn.solutionKey).filter((key): key is string => typeof key === "string" && key !== ""))];
   const solutions = useSolutionsByKey(keys);
-  const items = cases.data?.items ?? [];
+  const items = tasks.data ?? [];
   const rows = fns.flatMap((fn) => {
     const solution = solutions[keys.indexOf(fn.solutionKey ?? "")]?.data;
     return connectionStates(solution, fn.id, items).map((state) => ({ fn, state }));

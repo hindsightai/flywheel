@@ -3603,7 +3603,6 @@
     "functionsStopped": "{count, plural, one {1 agent stopped} other {# agents stopped}}",
     "functionsSub": "{paused, plural, =0 {None paused} one {1 paused} other {# paused}}",
     "waitingForYou": "Waiting for you",
-    "approvedNotPublished": "{count, plural, one {# card approved by the team, not yet sent for your approval} other {# cards approved by the team, not yet sent for your approval}}",
     "seeAll": "See all",
     "nothingWaiting": "Nothing waits on you",
     "nothingWaitingDetail": "The team works on. It asks you when it reaches something only you can answer.",
@@ -4074,14 +4073,14 @@
   "taskBoard": {
     "title": "Task Board",
     "heading": {
-      "all": "{count, plural, =0 {Nothing is open} one {1 work item is open} other {# work items are open}}",
+      "all": "{count, plural, =0 {Nothing is open} one {1 task is open} other {# tasks are open}}",
       "waiting": "{count, plural, =0 {Nothing waits on you} one {1 waits on you} other {# wait on you}}",
       "deliverables": "{count, plural, =0 {No deliverable is open} one {1 deliverable is open} other {# deliverables are open}}",
       "products": "{count, plural, =0 {No work product is open} one {1 work product is open} other {# work products are open}}",
       "blocked": "{count, plural, =0 {Nothing is blocked} one {1 is blocked} other {# are blocked}}"
     },
-    "opensReview": "A deliverable opens its review page. Any other card opens its work item.",
-    "opensWorkItem": "A card opens its work item.",
+    "opensReview": "A deliverable opens its review page. Any other card opens its task.",
+    "opensTask": "A card opens its task.",
     "filterByFunction": "Filter by business function",
     "filterByState": "Filter the board",
     "filter": {

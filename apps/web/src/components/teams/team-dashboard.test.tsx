@@ -13,7 +13,8 @@ import {
   kpiReading,
   measureIds,
   oneOfEach,
-  outputTaskId,
+  queuedCase,
+  queuedInvoice,
   routine,
   sreFunction,
   stagedFunction,
@@ -22,6 +23,7 @@ import {
   videoArtifact,
   waitingGroup,
   waitingItem,
+  waitingQuestion,
   withTrait,
   workProduct,
 } from "@/components/teams/test-fixtures";
@@ -58,7 +60,7 @@ describe("TeamDashboard", () => {
 
   /** A question an agent asked takes one of the four places, before the work items. */
   it("shows the question an agent asked first, and the work items fill the places left", async () => {
-    const item = (id: string) => waitingItem({ case: deliverable({ id, status: "open", resolvedAt: null }) });
+    const item = (id: string) => waitingItem({ case: queuedCase({ id }) });
     render({
       groups: [
         waitingGroup({
@@ -89,7 +91,7 @@ describe("TeamDashboard", () => {
 
   /** P2: the question sat alone in a row and the work items started on the next one. One grid holds both. */
   it("puts the question and the work items in one grid", async () => {
-    const item = (id: string) => waitingItem({ case: deliverable({ id, status: "open", resolvedAt: null }) });
+    const item = (id: string) => waitingItem({ case: queuedCase({ id }) });
     render({
       groups: [
         waitingGroup({
@@ -108,7 +110,7 @@ describe("TeamDashboard", () => {
 
   /** The work product is in the same company and never counts as published. */
   it("counts a deliverable as published and leaves the work product out", async () => {
-    render({ cases: [deliverable(), workProduct({ status: "resolved", resolvedAt: "2026-10-28T09:00:00.000Z" })] });
+    render({ tasks: [deliverable(), workProduct({ status: "done", completedAt: "2026-10-28T09:00:00.000Z" })] });
     expect((await screen.findByText("Published this week")).parentElement).toHaveTextContent("1");
   });
 
@@ -125,7 +127,7 @@ describe("TeamDashboard", () => {
   });
 
   it("says when the first output arrives on a function with nothing published", async () => {
-    render({ cases: [], solution: { firstOutputWithin: "the same day" } });
+    render({ tasks: [], solution: { firstOutputWithin: "the same day" } });
     const card = await screen.findByTestId("function-card");
     expect(await within(card).findByText("First output the same day")).toBeInTheDocument();
   });
@@ -180,19 +182,22 @@ describe("TeamDashboard", () => {
   /**
    * `day-zero.html#team`: "Setting up the YouTube channel: 2 of 8 settled", then the four states as a row.
    *
-   * The four states come from the work item itself: settled is resolved; waits on you is open with an ask; an
-   * agent is doing it when its work task is open; blocked when its work task is blocked.
+   * The four states come from the setup tasks: settled is done; waits on you is a task with a request the
+   * queue holds; an agent is doing it when an agent moves its task; blocked when its task is blocked.
    */
   describe("setup progress", () => {
+    const asked = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41";
     const setupItems = () => [
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41", asks: { verb: "do", instruction: "Sign in.", confirmLabel: "Done" } }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-1", taskTitle: "Read", taskStatus: "in_progress", role: "work", assignee: null, blocked: null }] }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-2", taskTitle: "Read", taskStatus: "blocked", role: "work", assignee: null, blocked: null }] }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f44", status: "resolved", resolvedAt: "2026-10-30T02:00:00.000Z" }),
+      workProduct({ id: asked, identifier: "MEDA-401", title: "Connect YouTube" }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", identifier: "MEDA-402", status: "in_progress", assignee: { kind: "agent", id: ids.cmo } }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", identifier: "MEDA-403", status: "blocked" }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f44", identifier: "MEDA-404", status: "done", completedAt: "2026-10-30T02:00:00.000Z" }),
     ];
+    /** The setup request on the first task, as the queue answers it. */
+    const setupQueue = () => [waitingGroup({ items: [], questions: [waitingQuestion({ kind: "confirmation", title: "Connect YouTube", taskId: asked, taskIdentifier: "MEDA-401", taskTitle: "Connect YouTube", agentId: null, agentName: null })] })];
 
     it("counts the four states of setup while a function is still setting up", async () => {
-      render({ functions: [stagedFunction({ status: "setting_up" })], cases: setupItems() });
+      render({ functions: [stagedFunction({ status: "setting_up" })], tasks: setupItems(), groups: setupQueue() });
       const panel = await screen.findByTestId("setup-progress");
       expect(panel).toHaveTextContent("Setting up Generated Genius AI");
       expect(panel).toHaveTextContent("1 of 4 settled");
@@ -203,20 +208,22 @@ describe("TeamDashboard", () => {
       expect(panel).toHaveTextContent("The team starts producing on its own as soon as everything that waits on you is settled.");
     });
 
-    /** The panel counts the function's own work items. Another function's items are not its setup. */
-    it("counts only the work items of the function that is setting up", async () => {
+    /** The panel counts the function's own tasks. Another function's tasks are not its setup. */
+    it("counts only the tasks of the function that is setting up", async () => {
       render({
         functions: [stagedFunction({ status: "setting_up" }), sreFunction()],
-        cases: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f45", businessFunctionId: functionIds.sre, status: "resolved", resolvedAt: "2026-10-30T02:00:00.000Z" })],
+        tasks: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f45", businessFunctionId: functionIds.sre, status: "done", completedAt: "2026-10-30T02:00:00.000Z" })],
+        groups: setupQueue(),
       });
       expect(await screen.findByTestId("setup-progress")).toHaveTextContent("1 of 4 settled");
     });
 
-    /** A cancelled work item is not setup any more. It is in no state and not in the total. */
-    it("leaves a cancelled work item out of every count", async () => {
+    /** A cancelled task is not setup any more. It is in no state and not in the total. */
+    it("leaves a cancelled task out of every count", async () => {
       render({
         functions: [stagedFunction({ status: "setting_up" })],
-        cases: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f46", status: "cancelled", asks: { verb: "do", instruction: "Sign in.", confirmLabel: "Done" } })],
+        tasks: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f46", status: "cancelled" })],
+        groups: setupQueue(),
       });
       const panel = await screen.findByTestId("setup-progress");
       expect(panel).toHaveTextContent("1 of 4 settled");
@@ -224,7 +231,7 @@ describe("TeamDashboard", () => {
     });
 
     it("draws no setup panel for a function that is running", async () => {
-      render({ functions: [stagedFunction()], cases: setupItems() });
+      render({ functions: [stagedFunction()], tasks: setupItems() });
       expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
       expect(screen.queryByTestId("setup-progress")).toBeNull();
     });
@@ -280,7 +287,7 @@ describe("TeamDashboard", () => {
     });
 
     it("says the team has nothing to do when no routine is on and nothing is open", async () => {
-      render({ functions: [businessFunction()], groups: [], cases: [], routines: [] });
+      render({ functions: [businessFunction()], groups: [], tasks: [], routines: [] });
       const why = await screen.findByTestId("why-nothing-runs");
       expect(why).toHaveTextContent("No routine is on and nothing is open. The team has nothing to do.");
       expect(within(why).getByRole("link", { name: "Open the routines" })).toHaveAttribute("href", "/c/acme/routines");
@@ -311,7 +318,7 @@ describe("TeamDashboard", () => {
 
   /** Spec section 3: do not render a gallery for a team that was never going to fill one. */
   it("leaves the gallery out when no function declares a deliverable type", async () => {
-    render({ functions: [sreFunction()], cases: [] });
+    render({ functions: [sreFunction()], tasks: [] });
     expect(await screen.findByText("Keep the site up")).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
   });
@@ -325,17 +332,17 @@ describe("TeamDashboard", () => {
   });
 
   /** Decision 4: hundreds, all alike, are one row each. */
-  it("lists what waits on the person as rows for a function with hundreds of alike work items", async () => {
+  it("lists what waits on the person as rows for a function with hundreds of alike tasks", async () => {
     render({
       functions: [caseFunction()],
-      cases: [invoice()],
+      tasks: [invoice()],
       groups: [
         waitingGroup({
           businessFunctionId: functionIds.invoices,
           businessFunctionName: "Collect what we are owed",
           businessFunctionSlug: "collect-what-we-are-owed",
           teamId: teamIds.video,
-          items: [waitingItem({ case: invoice(), chain: [] })],
+          items: [waitingItem({ case: queuedInvoice(), chain: [] })],
         }),
       ],
     });
@@ -347,7 +354,7 @@ describe("TeamDashboard", () => {
   /**
    * P4.3 Task 3.2: the case function beside the video one, in one rail.
    *
-   * One team, two functions, and every work item on this page comes from the one cases route. The video
+   * One team, two functions, and every task on this page comes from the one task read. The video
    * function reviews its output, so the gallery is drawn and its deliverable is in it. The case function
    * reviews nothing and waits on somebody outside, so its row names the party and the video row names
    * nobody. No screen reads which solution either function came from.
@@ -355,7 +362,7 @@ describe("TeamDashboard", () => {
   it("draws the gallery for the video function and names who holds the case function's work, side by side", async () => {
     render({
       functions: [businessFunction(), caseFunction()],
-      cases: [deliverable(), invoice()],
+      tasks: [deliverable(), invoice()],
       groups: [
         waitingGroup(),
         waitingGroup({
@@ -363,7 +370,7 @@ describe("TeamDashboard", () => {
           businessFunctionName: "Collect what we are owed",
           businessFunctionSlug: "collect-what-we-are-owed",
           teamId: teamIds.video,
-          items: [waitingItem({ case: invoice(), chain: [] })],
+          items: [waitingItem({ case: queuedInvoice(), chain: [] })],
         }),
       ],
     });
@@ -407,22 +414,6 @@ describe("TeamDashboard hand-overs", () => {
     render({ artifacts: [] });
     await screen.findByText("Published this week");
     expect(screen.queryByText("Handed over")).toBeNull();
-  });
-});
-
-describe("TeamDashboard approved, not published", () => {
-  /** Run three: the team approved cards at 22:34 and nobody sent them on. No screen said so. */
-  it("says how many deliverables the team approved and nobody sent for approval, and links the board", async () => {
-    const card = deliverable({ status: "open", resolvedAt: null, tasks: [{ taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Write the card", taskStatus: "done", role: "work", assignee: null, blocked: null }] });
-    render({ cases: [card], groups: [] });
-    const line = await screen.findByText("1 card approved by the team, not yet sent for your approval");
-    expect(line.closest("a")).toHaveAttribute("href", "/c/acme/teams/video-production/board");
-  });
-
-  it("draws no such line when every approved deliverable waits on the person", async () => {
-    render();
-    await screen.findByText("Published this week");
-    expect(screen.queryByText(/approved by the team, not yet sent/)).toBeNull();
   });
 });
 
