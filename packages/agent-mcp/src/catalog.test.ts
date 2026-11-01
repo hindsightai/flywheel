@@ -74,11 +74,11 @@ describe("tool catalog", () => {
     expect(liveTools()).toHaveLength(CATALOG.length);
     expect(liveTools().at(-1)?.name).toBe("api_request");
   });
-  it("hire_agent is live: it asks at the agent door, hires from a role, and says the hire waits for the operator", async () => {
+  it("hire_agent is live: it asks at the agent door, hires from a role, and says a rule may hold the hire", async () => {
     const hire = CATALOG.find((t) => t.name === "hire_agent")!;
     expect(hire.stub).toBeUndefined();
     expect(liveTools().map((t) => t.name)).toContain("hire_agent");
-    expect(hire.description).toMatch(/approval/i);
+    expect(hire.description).toMatch(/rule from the person holds hires/i);
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
