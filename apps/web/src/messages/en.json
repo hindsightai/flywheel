@@ -1291,7 +1291,8 @@
       "skipped": "Skipped",
       "notConnected": "Not connected",
       "connect": "Connect {tool}",
-      "find": "Find a tool"
+      "find": "Find a tool",
+      "openTask": "Open the task"
     },
     "accounts": {
       "title": "Your accounts",
@@ -3511,7 +3512,7 @@
     "title": "Learnings",
     "subtitle": "What the organization learned, by day: what the supervisor found and did, what the rules did, what you decided, and the work items a person moved.",
     "emptyTitle": "Nothing learned yet",
-    "emptyDescription": "Findings, the supervisor's acts, answered decisions and work item moves will show up here as they happen.",
+    "emptyDescription": "Findings, the supervisor's acts, answered decisions and task moves will show up here as they happen.",
     "older": "Older",
     "open": "Open",
     "kind": {
@@ -3519,16 +3520,16 @@
       "supervisor_action": "Supervisor acted",
       "system_action": "Rules acted",
       "decision_answered": "Decision",
-      "case_transition": "Work item moved",
-      "case_resolved": "Work item resolved"
+      "task_transition": "Task moved",
+      "deliverable_done": "Deliverable sent out"
     },
     "sentence": {
       "finding": "{agent} on {task}: {severity}",
       "supervisor_action": "{supervisor}: {action} on {task}",
       "system_action": "The rules: {action} for {cause} on {task}",
       "decision_answered": "Raised by {raisedBy} on {task}, answered",
-      "case_transition": "Moved by a person to {to}",
-      "case_resolved": "Resolved by a person"
+      "task_transition": "Moved by a person to {to}",
+      "deliverable_done": "Marked done by a person"
     }
   },
   "supervisorPage": {

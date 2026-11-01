@@ -223,7 +223,7 @@ export const TaskMonitor = z
   .meta({ id: "TaskMonitor" });
 export type TaskMonitor = z.infer<typeof TaskMonitor>;
 
-export const LEARNING_KINDS = ["finding", "supervisor_action", "system_action", "decision_answered", "case_transition", "case_resolved"] as const;
+export const LEARNING_KINDS = ["finding", "supervisor_action", "system_action", "decision_answered", "task_transition", "deliverable_done"] as const;
 export const LearningKind = z.enum(LEARNING_KINDS);
 export type LearningKind = z.infer<typeof LearningKind>;
 /** One thing the company learned, rendered by kind; `text` is the words where there are words (a finding, a decision's answer). */

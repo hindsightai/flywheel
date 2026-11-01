@@ -42,6 +42,15 @@ describe("the Connectors page", () => {
     expect(asked.compareDocumentPosition(accounts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  /** The slot made a task at install, with the sign-in request on it. The row opens that task. */
+  it("links an open connection to the task that holds its sign-in request", async () => {
+    const slot = solution().startingWork.connections[0]!;
+    mockFetch([...connections([]), ...requested([workProduct({ identifier: "MEDA-401", title: connectionWorkTitle(slot), deliverableTypeId: null })])]);
+    open();
+    const row = await screen.findByTestId("requested-youtube");
+    expect(await within(row).findByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-401");
+  });
+
   it("says when the person skipped a requested connection, and offers no link for it", async () => {
     const slot = solution().startingWork.connections[0]!;
     mockFetch([...connections([]), ...requested([workProduct({ title: connectionWorkTitle(slot), deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." })])]);

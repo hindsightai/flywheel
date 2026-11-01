@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { TaskCost, TaskDetail } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, liveRun, me, project, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
+import { activity, agent, api, artifact, blocked, cmo, comment, company, documentDetail, documentRow, ids, inbox, interaction, liveRun, me, project, revision, run, runEvent, secondTask, task, taskCost, taskDetail, thread, writer } from "@/test/fixtures";
 import { apiError, mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { TaskPage } from "./task-page";
@@ -394,6 +394,22 @@ describe("TaskPage", () => {
     const strip = await screen.findByTestId("task-action-strip");
     expect(within(strip).getByRole("status")).toBeInTheDocument();
     expect(within(strip).queryByRole("button", { name: "Resume agent" })).not.toBeInTheDocument();
+  });
+
+  /** A setup question opens its task. The request is at the top of the page, before the description and the thread. */
+  it("puts a pending request at the top of the task page, above the description", async () => {
+    const setup = interaction({ title: "Connect YouTube", requestedByAgentId: null, payload: { prompt: "Sign in to YouTube Studio.", details: "", acceptLabel: "I connected it", setup: true } });
+    mockFetch([
+      ...shared(),
+      ...liveTask(taskDetail({ assignee: null, description: "Upload, schedule, comments." })),
+      { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [setup] } },
+      { path: `${base}/inbox`, body: inbox() },
+    ]);
+    open();
+    const request = await screen.findByRole("button", { name: "I connected it" });
+    const description = await screen.findByText("Upload, schedule, comments.");
+    expect(request.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByTestId("task-action-strip")).queryByRole("button", { name: "I connected it" })).toBeNull();
   });
 
   /** Nothing to act on is no strip at all, which is what makes a pinned element tolerable. */

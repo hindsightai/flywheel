@@ -15,7 +15,7 @@ import { companyHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/lib/format";
 
-const KIND_TONE = { finding: "warning", supervisor_action: "success", system_action: "neutral", decision_answered: "outline", case_transition: "neutral", case_resolved: "success" } as const;
+const KIND_TONE = { finding: "warning", supervisor_action: "success", system_action: "neutral", decision_answered: "outline", task_transition: "neutral", deliverable_done: "success" } as const;
 
 /** What the company learned, by day: findings, the supervisor's acts, the rules' acts, answered decisions, case moves by a person. */
 export function LearningsPage({ embedded = false }: { embedded?: boolean | undefined }) {

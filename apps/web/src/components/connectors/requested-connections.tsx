@@ -55,6 +55,12 @@ export function RequestedConnections({ companyId, slug }: { companyId: string; s
                   {tool.signInUrl ? t("connect", { tool: tool.label }) : t("find")}
                 </Link>
               ) : null}
+              {/* The task holds the sign-in request. The person confirms the connection there, or skips it. */}
+              {open && state.task ? (
+                <Link href={`/c/${slug}/tasks/${state.task.identifier}`} className="text-[13px] font-medium text-primary hover:underline">
+                  {t("openTask")}
+                </Link>
+              ) : null}
             </li>
           );
         })}

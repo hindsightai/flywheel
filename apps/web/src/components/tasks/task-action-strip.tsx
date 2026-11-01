@@ -6,14 +6,13 @@ import { toast } from "sonner";
 import type { BlockedReason, Task } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { useClearAgentError, useResumeAgent } from "@/lib/api/agents";
-import { TaskDecisions } from "@/components/tasks/task-decisions";
 import { BlockedReasonLine } from "@/components/blocked-reason";
 
 /**
  * The one place on a task where the operator acts, and it does not scroll.
  *
- * Everything that currently stops this task lives here: the decision waiting for an answer, and — above it — a
- * banner for a stop whose remedy is a single call we already have. On a task with nothing to act on there is no
+ * What currently stops this task lives here: a banner for a stop whose remedy is a single call we already
+ * have. The request waiting for the person's answer sits at the top of the conversation, in `TaskDecisions`. On a task with nothing to act on there is no
  * strip at all, which is the property that makes a pinned element tolerable.
  *
  * Why pinned. Before this, a task's sentence sat in the header and the decision sat above the description, so on
@@ -39,7 +38,7 @@ const REMEDY_FOR: Partial<Record<BlockedReason["code"], Remedy>> = {
   // a link pretending to be a remedy.
 };
 
-export function TaskActionStrip({ task, companyId, taskId, slug }: { task: Task; companyId: string; taskId: string; slug: string }) {
+export function TaskActionStrip({ task, companyId, taskId }: { task: Task; companyId: string; taskId: string }) {
   const reason = task.blockedReason;
   const agentId = task.assignee?.kind === "agent" ? task.assignee.id : null;
   const remedy = reason ? REMEDY_FOR[reason.code] : undefined;
@@ -53,7 +52,6 @@ export function TaskActionStrip({ task, companyId, taskId, slug }: { task: Task;
       {reason && remedy && (agentId || remedy === "check_now") ? <RemedyBanner reason={reason} remedy={remedy} companyId={companyId} agentId={agentId ?? ""} taskId={taskId} /> : null}
       {/* The sentence on its own, for a stop with no one-press fix. Pinned because reading it is the point. */}
       {reason && !(remedy && (agentId || remedy === "check_now")) ? <BlockedReasonLine reason={reason} /> : null}
-      <TaskDecisions companyId={companyId} taskId={taskId} slug={slug} />
     </div>
   );
 }

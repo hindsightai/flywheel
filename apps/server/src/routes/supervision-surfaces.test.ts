@@ -99,6 +99,6 @@ describe("the learnings feed", () => {
     for (const id of [card.id, plain.id]) expect((await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${id}`, { status: "done" })).status).toBe(200);
     const feed = await (await ctx.request("GET", `/api/v1/companies/${c.id}/learnings`)).json();
     expect(feed.items).toHaveLength(1);
-    expect(feed.items[0]).toMatchObject({ kind: "case_resolved", taskId: card.id, href: `tasks/${card.identifier}`, params: { task: card.identifier } });
+    expect(feed.items[0]).toMatchObject({ kind: "deliverable_done", taskId: card.id, href: `tasks/${card.identifier}`, params: { task: card.identifier } });
   });
 });

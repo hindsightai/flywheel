@@ -43,6 +43,7 @@ import { ArtifactEntry } from "@/components/tasks/artifact-entry";
 import { CommentComposer } from "@/components/tasks/comment-composer";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
+import { TaskDecisions } from "@/components/tasks/task-decisions";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; artifact: Artifact };
 
@@ -152,6 +153,8 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
 
   return (
     <div className="flex flex-col gap-4">
+      {/* What the person owes on this task opens the page: a setup question or a sign-in is answered here, before the thread. */}
+      <TaskDecisions companyId={companyId} taskId={task.id} slug={slug} />
       <DescriptionEntry task={task} companyId={companyId} />
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
@@ -184,7 +187,7 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
                 {entry.item.activity.kind === "created" && task.createdByRunId ? <CreatingRun runId={task.createdByRunId} companyId={companyId} /> : null}
               </li>
             ) : (
-              // Read-only: the thread is the record of what was asked; the live form is pinned below, once.
+              // Read-only: the thread is the record of what was asked. The live form is at the top of the page, once.
               <li key={`interaction-${entry.item.interaction.id}`}>
                 <InteractionCard interaction={entry.item.interaction} companyId={companyId} readOnly />
               </li>
@@ -193,10 +196,10 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
         </ol>
       )}
       {/*
-        What stops the task and what is waiting for an answer close the thread, in the page's own scroll. They were
-        pinned once, and three approvals filled more than the window, so the thread above them could not be reached.
+        What stops the task closes the thread, in the page's own scroll. It was pinned once, and three approvals
+        filled more than the window, so the thread above them could not be reached.
       */}
-      <TaskActionStrip task={task} companyId={companyId} taskId={task.id} slug={slug} />
+      <TaskActionStrip task={task} companyId={companyId} taskId={task.id} />
       {/* The foot of the thread, which the page opens on. */}
       <div ref={endRef} data-testid="thread-end" aria-hidden />
       {/* Only the composer is pinned. Sticky rather than fixed so it never covers the rail. */}
