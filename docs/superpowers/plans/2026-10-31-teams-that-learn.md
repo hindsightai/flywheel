@@ -848,25 +848,33 @@ task.
 
 **Files:** create `packages/shared/src/solutions/start-from-nothing.ts`, `packages/shared/src/solutions/index.ts`, test `the-twelve.test.ts`, `apps/server/src/routes/solutions.test.ts`
 
-- [ ] **Step 1: Failing tests.** The entry has one role, the lead, with `canHire: true`. Its mission is empty under
+- [x] **Step 1: Failing tests.** The entry has one role, the lead, with `canHire: true`. Its mission is empty under
   each heading. It declares no rules, so install writes the six guardrails only. It asks one question: "What do you want
   this team to do first?". It declares no deliverable type and no routine.
-- [ ] **Step 2:** Write the entry. The lead's charter teaches: do the first task, write the mission from what the
+- [x] **Step 2:** Write the entry. The lead's charter teaches: do the first task, write the mission from what the
   person asked, propose rules, hire when the mission needs a role.
-- [ ] **Step 3:** Run the tests. Commit `feat(catalog): start from nothing`.
+- [x] **Step 3:** Run the tests. Commit `feat(catalog): start from nothing`.
 
 ### Task 6.2: The lead may create a deliverable type and a routine
 
 **Files:** `packages/agent-mcp/src/catalog.ts` (new tools `declare_deliverable_type`, which calls `POST /api/v1/companies/{companyId}/business-functions/{id}/deliverable-types`, and `create_routine`, which calls the create route in `apps/server/src/routes/routines.ts`), `apps/server/src/auth/agent-surface.ts`, tests `catalog.test.ts`, `routes/business-functions.test.ts`, `routes/routines.test.ts`
 
-- [ ] **Step 1: Failing test.** The lead of a team declares a deliverable type with fields and choices, and a
+- [x] **Step 1: Failing test.** The lead of a team declares a deliverable type with fields and choices, and a
   routine with a schedule, each with a reason. A non-lead gets 403. Add both kinds of change to the progress route
   of Task 4.4, and test that they come back.
-- [ ] **Step 2:** Implement. Commit `feat: a team's lead shapes its work`.
+- [x] **Step 2:** Implement. Commit `feat: a team's lead shapes its work`.
 
 **Part 6 passes when** a person starts from nothing, asks for "a weekly summary of what our competitors shipped",
 and within one day the team has a mission, proposed rules, and a first summary.
 
+
+**Walked on 2026-11-01.** Organization `blank-check`, "Start from nothing" installed: one agent (Team lead), the six
+guardrails, one question. The person answered "A weekly summary of what our competitors shipped" and named Hindsight,
+Mem0, Zep and Letta. Within 2 minutes the lead wrote the mission's first version with a reason quoting the answer,
+hired a Researcher (no hold), and delegated the research. Within about 8 minutes the first summary was a sourced
+document, and the lead created the routine "Weekly competitor summary" with a reason, on its own. It then asked who
+reads the summary, where it goes and on which day. It proposed no rules, because the person stated no limits; the
+skill allows rules only for stated limits.
 ---
 
 # Part 7: The runs
