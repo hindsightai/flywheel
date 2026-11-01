@@ -37,7 +37,7 @@ export interface InteractionServiceDeps {
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
    * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
    */
-  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus">;
+  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf">;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -176,9 +176,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (row.kind === "approve") throw new ConflictError("This request asks for an approval. Approve it, refuse it, or ask for a change.", { code: "approve_request" });
   }
 
-  /** The answer is delivered by waking the asking agent; `delivery` remembers whether that worked. */
-  async function deliver(tx: Executor, row: repo.InteractionRow, by: Actor): Promise<"pending" | "failed"> {
+  /**
+   * The answer is delivered by waking the asking agent; `delivery` remembers whether that worked.
+   *
+   * A closed task wakes nobody. Admission drops every wake on it, so the delivery is `not_applicable`. The retry
+   * sweep then stops. Before this, each retry made a new wake on the closed task, and admission dropped each one.
+   */
+  async function deliver(tx: Executor, row: repo.InteractionRow, by: Actor): Promise<"pending" | "failed" | "not_applicable"> {
     if (!row.requestedByAgentId) return "failed";
+    const task = await findTask(tx, row.companyId, row.taskId);
+    if (!task || task.status === "done" || task.status === "cancelled") return "not_applicable";
     const outcome = await deps.wakes.enqueue(tx, {
       companyId: row.companyId,
       agentId: row.requestedByAgentId,
@@ -459,18 +466,23 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by);
       /*
-       * A request sent back wakes the agent that asked, with the person's note.
+       * A request sent back wakes the agent that reworks the card, with the person's note.
        *
-       * Nobody else reads the note. Without this wake the request waits for a change that no agent knows about.
-       * The wake goes on the task, which stays open while the person decides.
+       * A request the agent made itself goes back to that agent, which asks again with the tool it used.
+       * A rule hold on a deliverable goes to the agent that holds the task, else the agent that filed it. The
+       * asker of a rule hold can be a reviewer that marked the card done. A reviewer does not rework the card,
+       * and admission drops its wake on a task it does not hold.
+       * The task is assigned to the reworker and leaves review for `todo`, so admission admits the wake.
        */
-      if (next === "revision_requested" && row.requestedByAgentId) {
-        const task = await findTask(tx, companyId, row.taskId);
-        const open = task && task.status !== "done" && task.status !== "cancelled";
-        const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : "request_approval";
+      const task = next === "revision_requested" ? await findTask(tx, companyId, row.taskId) : null;
+      const open = task !== null && task.status !== "done" && task.status !== "cancelled";
+      const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : "request_approval";
+      const reworker = task && open && again === null ? (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId) : row.requestedByAgentId;
+      if (next === "revision_requested" && reworker) {
+        if (open) await deps.tasks.reworkWithin(tx, companyId, row.taskId, reworker, by);
         await deps.wakes.enqueue(tx, {
           companyId,
-          agentId: row.requestedByAgentId,
+          agentId: reworker,
           taskId: open ? row.taskId : null,
           reason: "commented",
           detail: `revision:${id}:${newId()}`,

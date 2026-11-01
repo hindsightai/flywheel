@@ -395,6 +395,38 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
   }
 
+  /**
+   * A deliverable came back for a change. One agent reworks it, on the caller's transaction.
+   *
+   * The task is assigned to that agent, with an `assigned` activity. A task in review goes back to `todo`.
+   * The caller wakes the agent. This writes no wake, so the one wake carries the note.
+   */
+  async function reworkWithin(tx: Executor, companyId: string, taskId: string, agentId: string, actor: RequestActor | null): Promise<void> {
+    const current = await load(tx, companyId, taskId);
+    if (isClosed(current.status)) return;
+    const before = toActor(current.assigneeKind, current.assigneeId);
+    const after: Actor = { kind: "agent", id: agentId };
+    const changes: repo.TaskChanges = {};
+    const assign = !sameActor(before, after);
+    if (assign) {
+      await validateActor(tx, companyId, after, "assignee");
+      changes.assigneeKind = "agent";
+      changes.assigneeId = agentId;
+    }
+    if (current.status === "in_review") changes.status = "todo";
+    if (Object.keys(changes).length === 0) return;
+    await repo.updateTask(tx, companyId, taskId, changes);
+    if (assign) await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after } });
+    if (changes.status) await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: changes.status } });
+  }
+
+  /** The agent that reworks a deliverable that came back: the agent that holds it, else the agent that filed it. */
+  function reworkerOf(task: Pick<repo.TaskRow, "assigneeKind" | "assigneeId" | "createdByKind" | "createdById">, not: string | null = null): string | null {
+    if (task.assigneeKind === "agent" && task.assigneeId && task.assigneeId !== not) return task.assigneeId;
+    if (task.createdByKind === "agent" && task.createdById && task.createdById !== not) return task.createdById;
+    return null;
+  }
+
   /** blocked → todo with activity; the dependency-cleared trigger calls this. */
   async function unblockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
     const current = await load(tx, companyId, taskId);
@@ -933,7 +965,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.assigneeKind = "agent";
           changes.assigneeId = owner.id;
         }
-        const updated = await repo.updateTask(tx, companyId, taskId, changes);
+        let updated = await repo.updateTask(tx, companyId, taskId, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
         // Part 5: an agent other than the filer that sends a deliverable to an earlier stage, with a note, failed it in review.
         const sentBack = from !== undefined && to.position < from.position && input.note.trim() !== "" && isReviewer(current, actor) && (await isDeliverableTask(tx, companyId, current));
@@ -942,6 +974,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           data: { fromStageId: from?.id ?? null, toStageId: to.id, fromStage: from?.name ?? null, toStage: to.name, note: input.note, ...(input.waitingOn !== undefined ? { waitingOn: input.waitingOn } : {}), ...(sentBack ? { review: "fail" } : {}) },
         });
         if (sentBack) failed = { task: updated, round: await countActivityMarked(tx, companyId, taskId, "review"), stage: to.name };
+        // A failed review carries the reviewer's note to the agent that reworks the card.
+        const failedReview = sentBack ? { failedReview: { identifier: current.identifier, stage: to.name, note: input.note.trim() } } : {};
         if (reassigned) {
           await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after: owner } });
           const previousAgent = current.assigneeKind === "agent" ? current.assigneeId : null;
@@ -952,8 +986,27 @@ export function createTaskService(deps: TaskServiceDeps) {
             reason: previousAgent ? "reassigned" : "assigned",
             detail: previousAgent ? `${previousAgent}>${owner.id}` : taskId,
             requestedBy: actor,
-            payload: { mutation: "move", stage: to.name },
+            payload: { mutation: "move", stage: to.name, ...failedReview },
           });
+        } else if (sentBack) {
+          /*
+           * No stage owner takes the card. The agent that holds it reworks it, else the agent that filed it.
+           * The reviewer is never that agent. A task with no assignee is assigned to the filer, so admission admits the wake.
+           */
+          const reworker = reworkerOf(updated, actor.kind === "agent" ? actor.id : null);
+          if (reworker) {
+            await reworkWithin(tx, companyId, taskId, reworker, actor);
+            updated = (await repo.findTask(tx, companyId, taskId)) ?? updated;
+            await deps.wakes.enqueue(tx, {
+              companyId,
+              agentId: reworker,
+              taskId,
+              reason: "assigned",
+              detail: `review:${taskId}:${newId()}`,
+              requestedBy: actor,
+              payload: { mutation: "move", stage: to.name, ...failedReview },
+            });
+          }
         }
         log.info("task moved", { companyId, taskId, fromStage: from?.name ?? null, toStage: to.name });
         return repo.toTask(updated);
@@ -976,6 +1029,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     cancelWithin,
     releaseFromBacklogWithin,
     reassignWithin,
+    reworkWithin,
+    reworkerOf,
 
     /** Why the task stopped, newest first (P7 slice one). */
     async blockers(companyId: string, taskId: string): Promise<TaskBlockerList> {

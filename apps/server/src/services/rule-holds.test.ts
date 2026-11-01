@@ -452,7 +452,7 @@ describe("an agent marking a deliverable task done", () => {
     expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 2, changesAsked: 1 });
   });
 
-  it("asking for a change records the note, leaves the task open, and wakes the agent with the note", async () => {
+  it("asking for a change records the note, sends the task back to todo, and wakes the agent with the note", async () => {
     const { functionId, typeId } = await theChannel();
     await writeHold(functionId);
     const publisher = (await hireAgent(ctx, companyId, { role: "designer", name: "Publisher" })) as { id: string; apiKey: { token: string } };
@@ -461,7 +461,8 @@ describe("an agent marking a deliverable task done", () => {
     const res = await decide(requestId, "request-change", { note: "Shorter, please." });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ status: "change_requested", result: { note: "Shorter, please." }, changesRequested: 1 });
-    expect((await taskOf(video.id)).status).toBe("in_review");
+    // A person filed the task and nobody holds it, so the agent that asked reworks it. The task leaves review.
+    expect(await taskOf(video.id)).toMatchObject({ status: "todo", assignee: { kind: "agent", id: publisher.id } });
 
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, publisher.id));
     const sentBack = wakes.find((wake) => wake.reason === "commented");
@@ -632,7 +633,8 @@ describe("an agent marking a deliverable task done", () => {
       });
       expect(await racing.sendOutOverdue(new Date())).toBe(0);
       expect(await requestOf(requestId)).toMatchObject({ status: "change_requested", result: { note: "Cut the first ten seconds.", effectState: "pending" } });
-      expect((await taskOf(video.id)).status).toBe("in_review");
+      // The change sends the task back to the agent, so it is not done.
+      expect((await taskOf(video.id)).status).toBe("todo");
     });
 
     it("counts the wait again from the moment a sent-back request is made again", async () => {

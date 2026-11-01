@@ -475,6 +475,13 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     else lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then mark the task done with update_task. The person sees it again.`);
     if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
   }
+  // A reviewer moved the deliverable back to an earlier stage. The reviewer's note is why the run exists.
+  const failedReview = typeof payload.failedReview === "object" && payload.failedReview !== null ? (payload.failedReview as Record<string, unknown>) : null;
+  if (failedReview && input.wakeReason !== "look_back") {
+    const stage = typeof failedReview.stage === "string" && failedReview.stage ? ` to ${failedReview.stage}` : "";
+    lines.push("", "## A reviewer sent the deliverable back", `A reviewer moved ${String(failedReview.identifier ?? "this deliverable")} back${stage}. Make the change, then move it on again.`);
+    if (typeof failedReview.note === "string" && failedReview.note.trim()) lines.push("The reviewer wrote:", fence(failedReview.note));
+  }
   // Part 5, Task 5.3: a deliverable closed after a bad outcome. The look-back is why the run exists.
   if (input.wakeReason === "look_back") lines.push(...lookBackSection(input, payload));
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
