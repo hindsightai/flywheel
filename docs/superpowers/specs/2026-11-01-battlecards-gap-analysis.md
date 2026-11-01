@@ -1,5 +1,8 @@
 # Battlecards: why Paperclip wrote better cards, and what Hotsauce lacks
 
+**Superseded on 2026-11-01** by `2026-11-01-tasks-orchestration-and-visibility.md`. This document put the model
+first. The person rejected that. The deeper look found that Hotsauce skips stage owners and hides the work.
+
 Date: 2026-11-01. Source: battlecards run five (`2026-11-01-battlecards-run-five.md`) and two read-only
 investigations of the prompts, run logs and session files of both products. SEEN means read in a file or log.
 INFERRED means a conclusion from what was read. Working copies are in the session scratchpad (`prompts/`,
