@@ -13,6 +13,8 @@ export interface LearnedRouteDeps {
 const tags = ["What the team learned"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 const personOnly = errorResponse("An agent key cannot read or correct what the team learned");
+/** `requireUser`: the route is for a person. */
+const noPerson = errorResponse("No person is signed in");
 const unavailable = errorResponse("Hindsight did not answer");
 
 /**
@@ -26,7 +28,7 @@ const listRoute = createRoute({
   tags,
   summary: "What the team learned: the team's mental models and the caller's own model",
   request: { params: z.object({ companyId: z.uuid(), id: z.uuid() }) },
-  responses: { 200: json("The models", LearnedList), 400: errorResponse("Malformed id"), 403: personOnly, 404: errorResponse("Organization or business function not found"), 502: unavailable },
+  responses: { 200: json("The models", LearnedList), 400: errorResponse("Malformed id"), 401: noPerson, 403: personOnly, 404: errorResponse("Organization or business function not found"), 502: unavailable },
 });
 
 /**
@@ -38,7 +40,7 @@ const correctRoute = createRoute({
   tags,
   summary: "A person corrects a model; the team learns it on the next refresh",
   request: { params: z.object({ companyId: z.uuid() }), body: { required: true, content: { "application/json": { schema: LearnedCorrectionCreate } } } },
-  responses: { 201: json("The correction", LearnedCorrection), 400: errorResponse("Validation failed"), 403: personOnly, 404: errorResponse("Organization, business function or model not found"), 502: unavailable },
+  responses: { 201: json("The correction", LearnedCorrection), 400: errorResponse("Validation failed"), 401: noPerson, 403: personOnly, 404: errorResponse("Organization, business function or model not found"), 502: unavailable },
 });
 
 export function learnedRoutes(deps: LearnedRouteDeps) {

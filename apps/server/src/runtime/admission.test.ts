@@ -77,6 +77,12 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "done", assigneeAgentId: "b", authorAgentId: "c" } })).toEqual({ kind: "drop", why: "task_reassigned" });
     expect(decideAdmission({ ...lookBack, task: { ...base.task!, status: "cancelled" } })).toEqual({ kind: "drop", why: "task_closed" });
   });
+  it("does not admit a look-back on a task another agent has checked out", () => {
+    const lookBack = { ...base, wake: { reason: "look_back" as const, taskId: "t" } };
+    const reopened = { ...base.task!, status: "in_progress" as const, assigneeAgentId: "b", authorAgentId: base.agent.id, checkout: { agentId: "b", agentName: "Editor", forced: false } };
+    expect(decideAdmission({ ...lookBack, task: reopened })).toMatchObject({ kind: "refuse", code: "task_locked", params: { agent: "Writer", other: "Editor" }, keep: false });
+    expect(decideAdmission({ ...lookBack, task: { ...reopened, checkout: { agentId: base.agent.id, agentName: "Writer", forced: false } } })).toEqual({ kind: "admit" });
+  });
   it("P7: a supervision wake is admitted with nothing actionable, and is not gated behind children", () => {
     // Pinned: the skip and the children gate are `timer`-only today; a later change must not quietly gate the supervisor.
     expect(decideAdmission({ ...base, wake: { reason: "supervision", taskId: null }, task: null, actionableTasks: 0 })).toEqual({ kind: "admit" });

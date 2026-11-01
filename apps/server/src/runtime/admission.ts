@@ -93,6 +93,8 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     if (s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
     if (s.task.assigneeAgentId !== s.agent.id && s.task.authorAgentId !== s.agent.id) return { kind: "drop", why: "task_reassigned" };
     if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };
+    // A task reopened and checked out by another agent is that agent's work now. The look-back does not run on it.
+    if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
   } else if (s.task) {
     if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
     /*

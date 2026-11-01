@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { agentWakeupRequests, type Executor } from "@hindsight-os/db";
 import type { WakeupRequest } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -53,11 +53,20 @@ export async function findWake(db: Executor, id: string): Promise<WakeRow | null
   return row ?? null;
 }
 
-export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string): Promise<WakeRow | null> {
+/** The oldest pending wake of the agent on the task. `notReason` skips the wakes with that reason. */
+export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { notReason?: WakeRow["reason"] } = {}): Promise<WakeRow | null> {
   const [row] = await db
     .select()
     .from(agentWakeupRequests)
-    .where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, agentId), eq(agentWakeupRequests.taskId, taskId), eq(agentWakeupRequests.status, "pending")))
+    .where(
+      and(
+        eq(agentWakeupRequests.companyId, companyId),
+        eq(agentWakeupRequests.agentId, agentId),
+        eq(agentWakeupRequests.taskId, taskId),
+        eq(agentWakeupRequests.status, "pending"),
+        options.notReason ? ne(agentWakeupRequests.reason, options.notReason) : undefined,
+      ),
+    )
     .orderBy(asc(agentWakeupRequests.createdAt))
     .limit(1);
   return row ?? null;

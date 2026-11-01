@@ -142,8 +142,11 @@ export interface HindsightBanks {
   retain(bankId: string, items: RetainItem[], options?: { async?: boolean }): Promise<void>;
   /** `POST /mental-models`; resolves when Hindsight accepts the model. The first content arrives with the refresh it queues. */
   createMentalModel(bankId: string, input: MentalModelInput): Promise<{ id: string; operationId: string }>;
-  /** Throws HindsightError with status 404 for an unknown bank or model. */
-  getMentalModel(bankId: string, id: string): Promise<MentalModel>;
+  /**
+   * Throws HindsightError with status 404 for an unknown bank or model. `options.timeoutMs` replaces the client's
+   * request timeout for this call. A call that runs longer throws HindsightError with no status.
+   */
+  getMentalModel(bankId: string, id: string, options?: { timeoutMs?: number }): Promise<MentalModel>;
   /** Models that carry every tag in `options.tags` (`tags_match: "all"`), or every model. */
   listMentalModels(bankId: string, options?: { tags?: readonly string[] }): Promise<MentalModel[]>;
   /** Queues a refresh; throws HindsightError with status 404 for an unknown model. */

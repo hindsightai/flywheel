@@ -174,11 +174,14 @@ export function createSetupService(deps: SetupServiceDeps) {
   async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
     if (!businessFunctionId) return false;
     // The lock serializes two last answers. The second reads the first's close, so the function starts once.
+    // NO KEY UPDATE. Each answer updates its task twice before this point. In Postgres, a second update of a row
+    // in one transaction checks the foreign key again, and that takes KEY SHARE on the function row. FOR UPDATE
+    // conflicts with KEY SHARE, so two last answers deadlocked. NO KEY UPDATE does not.
     const [row] = await tx
       .select({ status: businessFunctions.status })
       .from(businessFunctions)
       .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
-      .for("update");
+      .for("no key update");
     if (!row || row.status !== "setting_up") return false;
     const [owed] = await tx
       .select({ id: tasks.id })

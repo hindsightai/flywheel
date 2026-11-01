@@ -102,6 +102,8 @@ export interface ChannelPublishSeam {
 const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
 
 const isClosed = (status: TaskStatus) => CLOSED.includes(status);
+/** Part 5: the most notes a look-back wake carries. The newest are kept. */
+export const LOOK_BACK_NOTES = 5;
 
 interface WorkInput {
   businessFunctionId: string | null;
@@ -274,9 +276,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     const sentBack = activity.filter((a) => a.kind === "approval_decided" && a.data.status === "change_requested");
     const failed = activity.filter((a) => a.kind === "transitioned" && a.data.review === "fail");
     if (sentBack.length === 0 && failed.length === 0) return [];
-    const notes = new Map((await listInteractionsForTask(tx, companyId, taskId)).map((row) => [row.id, typeof row.result?.note === "string" ? row.result.note : ""]));
+    // The note is read from the decision itself. A later decision on the same request overwrites the request's result.
     const outcomes = [
-      ...sentBack.map((a) => ({ at: a.createdAt.getTime(), kind: "send_back" as const, note: notes.get(String(a.data.interactionId)) ?? "" })),
+      ...sentBack.map((a) => ({ at: a.createdAt.getTime(), kind: "send_back" as const, note: typeof a.data.note === "string" ? a.data.note : "" })),
       ...failed.map((a) => ({ at: a.createdAt.getTime(), kind: "failed_review" as const, note: typeof a.data.note === "string" ? a.data.note : "" })),
     ];
     return outcomes.sort((a, b) => a.at - b.at).map(({ kind, note }) => ({ kind, note }));
@@ -309,7 +311,11 @@ export function createTaskService(deps: TaskServiceDeps) {
           identifier: closed.identifier,
           sendBacks: outcomes.filter((o) => o.kind === "send_back").length,
           failedReviews: outcomes.filter((o) => o.kind === "failed_review").length,
-          notes: outcomes.filter((o) => o.note.trim() !== "").map((o) => ({ kind: o.kind, note: o.note.trim().slice(0, 2000) })),
+          // The last five notes only. A task sent back many times would fill the prompt with old notes.
+          notes: outcomes
+            .filter((o) => o.note.trim() !== "")
+            .slice(-LOOK_BACK_NOTES)
+            .map((o) => ({ kind: o.kind, note: o.note.trim().slice(0, 2000) })),
         },
       },
     });

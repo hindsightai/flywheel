@@ -147,6 +147,9 @@ wrong fact.
 
 No person is needed in steps 1 to 5. The person enters with instructions, approvals, send-backs and rules.
 
+The look-back can lead an agent to change its own charter. That is the one path where words the team read become
+instructions. Rules still win over the charter.
+
 ### 3.1 Testing strategies
 
 An agent that is not sure which choice is better tests both. The test is a task with two arms, for example two

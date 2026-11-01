@@ -90,6 +90,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * The same hand that approves decides what waits for it. No agent holds the claim, and the agent surface refuses
    * an agent key on these routes before this table is read. Declining the offer to hold a sample is the same claim.
    */
+  // Part 5, Task 5.6. A correction feeds the team's memory, as a comment does. It needs the same capability.
+  ["POST", "learned/corrections", "tasks:write"],
   ["POST", "rules", "approvals:decide"],
   ["PATCH", "rules/{id}", "approvals:decide"],
   ["POST", "rules/{id}/drop", "approvals:decide"],

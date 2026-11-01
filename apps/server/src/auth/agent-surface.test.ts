@@ -45,7 +45,8 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(open).toEqual([]);
     // The table really was walked: the operator surface is the bulk of the API, not a handful of routes.
     expect(checked.length).toBeGreaterThan(50);
-  });
+    // One request per route. The walk takes about 5 s, which is the default limit, so it gets its own.
+  }, 30_000);
 
   it("lets through exactly the allowlist, and refuses with the code and the sentence a machine reads", async () => {
     const company = (await createCompany(ctx)) as { id: string };

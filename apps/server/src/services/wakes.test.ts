@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, runs } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, runs } from "@hindsight-os/db";
+import { listDeferredForTask } from "../repos/wakes";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -90,6 +91,46 @@ describe("wake enqueue", () => {
     expect(pending[0]?.coalescedCount).toBe(2);
     // Every comment that waited is still named, so the run's prompt can show all three.
     expect((pending[0]?.payload as { commentIds?: string[] }).commentIds).toHaveLength(3);
+  });
+
+  /** Part 5: a look-back runs with its own payload. No other wake folds into it, and it folds into no other wake. */
+  it("a look-back deferred behind a run comes back on its own, with only its own payload", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "Write" });
+    // The rows a run leaves deferred behind it: a comment with a send-back, then a look-back.
+    const deferred = (reason: "commented" | "look_back", payload: Record<string, unknown>) => ({
+      id: newId(),
+      companyId,
+      agentId: agent.id,
+      taskId: task.id,
+      reason,
+      status: "deferred" as const,
+      payload,
+      idempotencyKey: `${reason}:${agent.id}:${task.id}:${newId()}`,
+    });
+    await ctx.db.insert(agentWakeupRequests).values(deferred("commented", { commentIds: ["c1"], sentBack: { note: "Name the pricing." } }));
+    await ctx.db.insert(agentWakeupRequests).values(deferred("look_back", { lookBack: { identifier: task.identifier, sendBacks: 1 } }));
+    await ctx.db.transaction(async (tx) => ctx.services.wakes.promoteDeferred(tx, await listDeferredForTask(tx, companyId, task.id)));
+
+    const pending = (await wakesFor(agent.id)).filter((w) => w.status === "pending");
+    expect(pending.map((w) => w.reason).sort()).toEqual(["commented", "look_back"]);
+    expect(pending.find((w) => w.reason === "look_back")?.payload).toEqual({ lookBack: { identifier: task.identifier, sendBacks: 1 } });
+    expect(pending.find((w) => w.reason === "commented")?.payload).toMatchObject({ commentIds: ["c1"] });
+  });
+
+  it("a wake that arrives while a look-back is pending is queued on its own", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "Write" });
+    const wake = (reason: "commented" | "look_back", detail: string, payload: Record<string, unknown>) =>
+      ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: task.id, reason, detail, requestedBy: null, payload });
+    expect((await wake("look_back", `${task.id}:1`, { lookBack: { sendBacks: 1 } })).kind).toBe("enqueued");
+    expect((await wake("commented", "c1", { commentIds: ["c1"] })).kind).toBe("enqueued");
+    const pending = (await wakesFor(agent.id)).filter((w) => w.status === "pending");
+    expect(pending.map((w) => w.reason)).toEqual(["look_back", "commented"]);
+    expect(pending[0]?.payload).toEqual({ lookBack: { sendBacks: 1 } });
+    // A second comment folds into the comment's wake, never into the look-back.
+    expect((await wake("commented", "c2", { commentIds: ["c2"] })).kind).toBe("coalesced");
+    expect((await wakesFor(agent.id)).find((w) => w.status === "coalesced")?.coalescedIntoId).toBe(pending[1]?.id);
   });
 
   it("a mention of a non-assignee is recorded and refused; a comment by the agent itself wakes nobody", async () => {

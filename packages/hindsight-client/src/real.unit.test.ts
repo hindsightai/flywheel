@@ -99,6 +99,18 @@ describe("createRealHindsight", () => {
     expect(DEFAULT_TIMEOUT_MS).toBe(5000);
   });
 
+  it("getMentalModel takes its own timeout in place of the client's", async () => {
+    const hanging = ((input: RequestInfo | URL) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = (input as Request).signal;
+        signal.addEventListener("abort", () => reject(signal.reason));
+      })) as typeof fetch;
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch: hanging, timeoutMs: 5000 });
+    const err = await hs.getMentalModel("hos-acme", "m1", { timeoutMs: 20 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect((err as Error).message).toBe("Hindsight getMentalModel failed: timed out after 20ms");
+  });
+
   it("deleteBank succeeds on 200 and on 404, and fails otherwise", async () => {
     const { fetch, calls } = scriptedFetch([{ status: 200, body: { success: true } }, { status: 404, body: { detail: "not found" } }, { status: 503, body: { detail: "db down" } }]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });

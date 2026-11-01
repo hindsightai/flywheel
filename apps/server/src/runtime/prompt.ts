@@ -378,6 +378,7 @@ function lookBackSection(input: PromptInput, payload: Record<string, unknown>): 
 export const LEARNED_MAX_CHARS = 6000;
 /** A model with less room than this left is not shown. A few words of a model mislead. */
 const LEARNED_MIN_CHARS = 200;
+const LEARNED_CUT_NOTE = "(The rest of this model is cut.)";
 
 /**
  * Part 5, Task 5.5: "What the team learned". One block per model, after the Mission.
@@ -393,11 +394,22 @@ function learnedSection(learned: NonNullable<PromptInput["learned"]>): string[] 
   let room = LEARNED_MAX_CHARS;
   for (const model of shown) {
     if (room < LEARNED_MIN_CHARS) break;
-    const body = missionBody(model.content, { keepTitle: true, maxChars: room, cutNote: "(The rest of this model is cut.)" });
-    if (!body) continue;
-    room -= body.length;
     const refreshed = model.lastRefreshedAt ? `last refreshed ${model.lastRefreshedAt}` : "not refreshed yet";
-    lines.push("", `### ${JSON.stringify(model.name)} (${refreshed})`, fence(body));
+    const heading = `### ${JSON.stringify(model.name)} (${refreshed})`;
+    // The room counts what the prompt carries: the heading, the fence and the cut note, not only the content.
+    // A heading of the content gets two more marks, so a block that is still too long is cut again.
+    let maxChars = room - heading.length - LEARNED_CUT_NOTE.length - 16;
+    let block = "";
+    while (maxChars >= LEARNED_MIN_CHARS) {
+      const body = missionBody(model.content, { keepTitle: true, maxChars, cutNote: LEARNED_CUT_NOTE });
+      block = body ? fence(body) : "";
+      if (heading.length + block.length <= room) break;
+      maxChars -= heading.length + block.length - room;
+      block = "";
+    }
+    if (!block) continue;
+    room -= heading.length + block.length;
+    lines.push("", heading, block);
   }
   return lines;
 }
@@ -454,7 +466,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   }
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
-  if (sentBack) {
+  // Part 5: a look-back run is about a deliverable that went out. A send-back on it is history, not a change to make.
+  if (sentBack && input.wakeReason !== "look_back") {
     // A deliverable task goes out when it is marked done.
     // Task 3.15: a request the agent made itself names the tool that asks again. A deliverable names none.
     const again = typeof sentBack.again === "string" && sentBack.again ? sentBack.again : null;

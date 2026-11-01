@@ -47,6 +47,11 @@ export interface FakeHindsight extends HindsightBanks {
   setMentalModels(bankId: string, count: number): void;
   /** Test helper: writes a model's content as a refresh would, saving the earlier content in its history. */
   setMentalModelContent(bankId: string, id: string, content: string): void;
+  /**
+   * Test helper: getMentalModel waits this many milliseconds before it answers; `null` answers at once. A call
+   * with a shorter `timeoutMs` throws HindsightError after `timeoutMs`, as the real client does.
+   */
+  setMentalModelDelay(ms: number | null): void;
   /** Test helper: what retain() stored in the bank, oldest first (a copy). */
   retained(bankId: string): RetainItem[];
 }
@@ -69,6 +74,7 @@ export function createFakeHindsight(): FakeHindsight {
   const banks = new Map<string, FakeBank>();
   const calls: FakeCall[] = [];
   let unreachable: string | null = null;
+  let modelDelayMs: number | null = null;
 
   const touch = (operation: keyof HindsightBanks, bankId: string) => {
     calls.push({ operation, bankId });
@@ -128,10 +134,14 @@ export function createFakeHindsight(): FakeHindsight {
     setUnreachable(reason) {
       unreachable = reason;
     },
+    setMentalModelDelay(ms) {
+      modelDelayMs = ms;
+    },
     reset() {
       banks.clear();
       calls.length = 0;
       unreachable = null;
+      modelDelayMs = null;
       nextOperation = 1;
     },
     addDocument(bankId, tags) {
@@ -225,7 +235,16 @@ export function createFakeHindsight(): FakeHindsight {
       });
       return { id, operationId: operationId() };
     },
-    async getMentalModel(bankId, id) {
+    async getMentalModel(bankId, id, options = {}) {
+      if (modelDelayMs !== null) {
+        const timeoutMs = options.timeoutMs;
+        if (timeoutMs !== undefined && timeoutMs < modelDelayMs) {
+          await new Promise((resolve) => setTimeout(resolve, timeoutMs));
+          calls.push({ operation: "getMentalModel", bankId });
+          throw new HindsightError({ operation: "getMentalModel", bankId, message: `Hindsight getMentalModel timed out after ${timeoutMs} ms` });
+        }
+        await new Promise((resolve) => setTimeout(resolve, modelDelayMs ?? 0));
+      }
       return view(existingModel("getMentalModel", bankId, id));
     },
     async listMentalModels(bankId, options = {}) {

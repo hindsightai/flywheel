@@ -3655,9 +3655,9 @@
     "correctionLabel": "What is wrong here? Write what is true.",
     "send": "Send",
     "cancel": "Cancel",
-    "thanks": "Thanks. The team learns this on the next refresh.",
+    "thanks": "Sent. The team learns this on the next refresh.",
     "makeRule": "Make this a rule",
-    "footer": "A correction replaces the wrong fact. Hindsight keeps every earlier version."
+    "footer": "Hindsight reads your correction on the next refresh."
   },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."

@@ -236,9 +236,12 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       return { id, operationId: created.operation_id };
     },
 
-    async getMentalModel(bankId, id) {
-      const body = await call("getMentalModel", bankId, (signal) =>
-        sdk.getMentalModel({ client, signal, path: { bank_id: bankId, mental_model_id: id }, query: { detail: "content" } }),
+    async getMentalModel(bankId, id, options = {}) {
+      const body = await call(
+        "getMentalModel",
+        bankId,
+        (signal) => sdk.getMentalModel({ client, signal, path: { bank_id: bankId, mental_model_id: id }, query: { detail: "content" } }),
+        options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {},
       );
       return toMentalModel(parse("getMentalModel", bankId, MentalModelBody, body));
     },

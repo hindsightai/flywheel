@@ -136,19 +136,19 @@ describe("migrate", () => {
     expect(labels.map((l) => l.enumlabel)).toContain("blocked");
   });
 
-  it("creates the governance and money tables, the partial unique index, the pause and permission columns, and the approval subject", async () => {
+  it("creates the governance and money tables, the partial unique index, and the pause and permission columns", async () => {
     const tables = await t.sql<{ table_name: string }[]>`
       select table_name from information_schema.tables where table_schema = 'hindsight_os' and table_name in
-      ('approvals','task_approvals','approval_comments','task_interactions','budget_policies','budget_reservations','budget_incidents','cost_events','run_usage_receipts','supervisor_actions')
+      ('task_interactions','budget_policies','budget_reservations','budget_incidents','cost_events','run_usage_receipts','supervisor_actions')
       order by table_name`;
     expect(tables.map((r) => r.table_name)).toEqual([
-      "approval_comments", "approvals", "budget_incidents", "budget_policies", "budget_reservations", "cost_events",
-      "run_usage_receipts", "supervisor_actions", "task_approvals", "task_interactions",
+      "budget_incidents", "budget_policies", "budget_reservations", "cost_events",
+      "run_usage_receipts", "supervisor_actions", "task_interactions",
     ]);
     const [open] = await t.sql<{ indexdef: string }[]>`select indexdef from pg_indexes where schemaname = 'hindsight_os' and indexname = 'budget_incidents_open_unique'`;
     expect(open?.indexdef).toMatch(/WHERE \(status = 'open'/);
-    const cols = await t.sql<{ table_name: string; column_name: string }[]>`select table_name, column_name from information_schema.columns where table_schema = 'hindsight_os' and column_name in ('pause_reason','permissions','source_trust','subject') order by table_name, column_name`;
-    expect(cols.map((c) => `${c.table_name}.${c.column_name}`)).toEqual(["agents.pause_reason", "agents.permissions", "approvals.subject", "companies.pause_reason", "documents.source_trust", "projects.pause_reason", "task_comments.source_trust"]);
+    const cols = await t.sql<{ table_name: string; column_name: string }[]>`select table_name, column_name from information_schema.columns where table_schema = 'hindsight_os' and column_name in ('pause_reason','permissions','source_trust') order by table_name, column_name`;
+    expect(cols.map((c) => `${c.table_name}.${c.column_name}`)).toEqual(["agents.pause_reason", "agents.permissions", "companies.pause_reason", "documents.source_trust", "projects.pause_reason", "task_comments.source_trust"]);
     const labels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'task_activity_kind'`;
     expect(labels.map((l) => l.enumlabel)).toEqual(expect.arrayContaining(["approval_requested", "approval_decided", "question_asked", "question_answered", "budget_incident", "supervisor_action", "promoted"]));
     const wakeLabels = await t.sql<{ enumlabel: string }[]>`select e.enumlabel from pg_enum e join pg_type ty on ty.oid = e.enumtypid join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os' and ty.typname = 'wake_reason'`;

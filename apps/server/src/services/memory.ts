@@ -75,6 +75,8 @@ export interface LearnedModel extends LearnedBlock {
 
 /** The token limit of each mental model. */
 const MODEL_TOKENS = 1500;
+/** Part 5: how long a run's prompt waits for one model. The three reads run together. */
+export const MODEL_READ_TIMEOUT_MS = 1500;
 
 /** A Hindsight model id has lowercase letters, digits and hyphens only. */
 const idPart = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x";
@@ -187,14 +189,23 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     } catch (err) {
       if (!isNotFound(err)) throw err;
     }
-    await hindsight.createMentalModel(bank(company), input);
+    try {
+      await hindsight.createMentalModel(bank(company), input);
+    } catch (err) {
+      // Another caller created the model between the read and the create. The model exists.
+      if (err instanceof HindsightError && err.status === 409) return false;
+      throw err;
+    }
     return true;
   }
 
-  /** The model, or null when the bank has none with this id. Throws on any other Hindsight failure. */
-  async function modelOrNull(company: CompanyRow, id: string): Promise<MentalModel | null> {
+  /**
+   * The model, or null when the bank has none with this id. Throws on any other Hindsight failure.
+   * `timeoutMs` replaces the client's request timeout. A run's prompt uses it, so a slow Hindsight cannot hold the run.
+   */
+  async function modelOrNull(company: CompanyRow, id: string, timeoutMs?: number): Promise<MentalModel | null> {
     try {
-      return await hindsight.getMentalModel(bank(company), id);
+      return await hindsight.getMentalModel(bank(company), id, timeoutMs === undefined ? {} : { timeoutMs });
     } catch (err) {
       if (isNotFound(err)) return null;
       throw err;
@@ -325,24 +336,25 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       } catch (err) {
         log.warn("the models of the run were not all found", { companyId: input.company.id, functionId: input.functionId, error: errorOf(err) });
       }
-      const blocks: LearnedBlock[] = [];
-      for (const id of ids) {
+      // The reads run together, each with its own short timeout. A slow Hindsight delays a run by one timeout at most.
+      const read = async (id: string): Promise<LearnedBlock | null> => {
         try {
-          const model = await modelOrNull(input.company, id);
+          const model = await modelOrNull(input.company, id, MODEL_READ_TIMEOUT_MS);
           if (!model) {
             log.info("a model is left out of the prompt: the bank has none", { companyId: input.company.id, modelId: id });
-            continue;
+            return null;
           }
           if (!model.content?.trim()) {
             log.info("a model is left out of the prompt: it has no content yet", { companyId: input.company.id, modelId: id });
-            continue;
+            return null;
           }
-          blocks.push({ name: model.name, content: model.content, lastRefreshedAt: model.lastRefreshedAt });
+          return { name: model.name, content: model.content, lastRefreshedAt: model.lastRefreshedAt };
         } catch (err) {
           log.warn("a model is left out of the prompt: Hindsight failed", { companyId: input.company.id, modelId: id, error: errorOf(err) });
+          return null;
         }
-      }
-      return blocks;
+      };
+      return (await Promise.all(ids.map(read))).filter((block): block is LearnedBlock => block !== null);
     },
 
     /**

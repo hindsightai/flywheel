@@ -39,11 +39,11 @@ describe("TeamLearned", () => {
     expect(within(block).getByRole("heading", { name: "What the team learned" })).toBeInTheDocument();
     const works = await cardOf("What works");
     expect(within(works).getByText(/^Refreshed /)).toBeInTheDocument();
-    // The markdown is drawn: a list item, not the raw dash.
-    expect(within(works).getByText("A household name carries a video.").tagName).toBe("LI");
+    // The content goes to the markdown renderer. Jest replaces the renderer with one that prints the source.
+    expect(within(works).getByTestId("markdown")).toHaveTextContent("A household name carries a video.");
     expect(within(await cardOf("What we know about Ford")).getByText("The two Ford videos are the best on the channel.")).toBeInTheDocument();
     expect(within(await cardOf("What Chris sends back, and why")).getByText("Not refreshed yet.")).toBeInTheDocument();
-    expect(within(block).getByText("A correction replaces the wrong fact. Hindsight keeps every earlier version.")).toBeInTheDocument();
+    expect(within(block).getByText("Hindsight reads your correction on the next refresh.")).toBeInTheDocument();
   });
 
   it("sends a correction in the person's words, and thanks the person", async () => {
@@ -52,7 +52,7 @@ describe("TeamLearned", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Correct this" }));
     fireEvent.change(within(card).getByLabelText("What is wrong here? Write what is true."), { target: { value: "The second Ford video has 5,644 views, not 6,000." } });
     fireEvent.click(within(card).getByRole("button", { name: "Send" }));
-    expect(await within(card).findByText("Thanks. The team learns this on the next refresh.")).toBeInTheDocument();
+    expect(await within(card).findByText("Sent. The team learns this on the next refresh.")).toBeInTheDocument();
     const sent = calls.filter((call) => call.method === "POST" && call.url === correctionsUrl);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.body).toEqual({ businessFunctionId: functionIds.shorts, modelId: ford.id, text: "The second Ford video has 5,644 views, not 6,000." });
@@ -75,14 +75,17 @@ describe("TeamLearned", () => {
   it("makes a rule from the text the person selected in the model", async () => {
     const { onMakeRule } = renderLearned();
     const card = await cardOf("What works");
-    const item = within(card).getByText("Viewers leave when the hook waits too long.");
+    const line = "Viewers leave when the hook waits too long.";
+    const source = within(card).getByTestId("markdown").firstChild as Text;
+    const start = source.data.indexOf(line);
     const range = document.createRange();
-    range.selectNodeContents(item);
+    range.setStart(source, start);
+    range.setEnd(source, start + line.length);
     const selection = window.getSelection()!;
     selection.removeAllRanges();
     selection.addRange(range);
     fireEvent.click(within(card).getByRole("button", { name: "Make this a rule" }));
-    expect(onMakeRule).toHaveBeenCalledWith("Viewers leave when the hook waits too long.", functionIds.shorts);
+    expect(onMakeRule).toHaveBeenCalledWith(line, functionIds.shorts);
     selection.removeAllRanges();
   });
 

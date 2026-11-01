@@ -90,7 +90,13 @@ describe("createFakeHindsight", () => {
   it("getBankConfig reads back what ensureBank wrote and 404s for an unknown bank", async () => {
     const hs = createFakeHindsight();
     await hs.ensureBank({ bankId: "hos-acme", reflectMission: "Ship videos", disposition });
-    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({
+      reflectMission: "Ship videos",
+      disposition,
+      retainMission: null,
+      memoryDefense: null,
+      observationStrategies: [],
+    });
     const err = await hs.getBankConfig("hos-nope").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HindsightError);
     expect(err).toMatchObject({ operation: "getBankConfig", bankId: "hos-nope", status: 404 });
@@ -155,6 +161,21 @@ describe("createFakeHindsight", () => {
       lastRefreshedAt: null,
     });
     expect(await hs.countMentalModels("hos-acme")).toBe(1);
+  });
+
+  it("delays getMentalModel when a test asks, and throws after a shorter timeout", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    await hs.createMentalModel("hos-acme", { id: "m1", name: "What works", sourceQuery: "q", tags: [], maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
+    hs.setMentalModelDelay(200);
+    const started = Date.now();
+    const err = await hs.getMentalModel("hos-acme", "m1", { timeoutMs: 20 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(Date.now() - started).toBeLessThan(150);
+    expect((await hs.getMentalModel("hos-acme", "m1")).id).toBe("m1");
+    hs.reset();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    await expect(hs.getMentalModel("hos-acme", "m1")).rejects.toMatchObject({ status: 404 });
   });
 
   it("returns the content a test sets, the time of the last refresh and the history, most recent first", async () => {

@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, tasks as tasksTable } from "@hindsight-os/db";
-import type { RetainItem } from "@hindsight-os/hindsight-client";
+import { agents as agentsTable, newId, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
+import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
 import { MeasureDefine, type Pipeline } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
 
 // Spec §7a and Part 5, through the fake: recall at run start, and each event retained once with a stable id.
 let ctx: TestContext;
@@ -194,6 +194,46 @@ describe("retainEvent", () => {
     ctx.hindsight.setUnreachable("down");
     await expect(ctx.services.memory.retainEvent({ company: await company(), documentId: "x:1", kind: "feedback", content: "c", context: "c", tags: ["company"] })).resolves.toBeUndefined();
     ctx.hindsight.setUnreachable(null);
+  });
+});
+
+/** Part 5: the models a run reads, when Hindsight is slow or another caller races the create. */
+describe("models under a slow or racing Hindsight", () => {
+  const company = async () => (await ctx.db.query.companies.findFirst({ where: (t, { eq: is }) => is(t.id, companyId) }))!;
+  const aFunction = async () => {
+    const teamId = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards-team", agentIds: [agentId] })).id;
+    return (await createBusinessFunction(ctx, companyId, { teamId, name: "Battlecards", slug: "battlecards" })).id;
+  };
+
+  it("reads the models together, each with a 1,500 ms timeout, so a slow Hindsight holds the run about 1.5 s", async () => {
+    const functionId = await aFunction();
+    await ctx.services.memory.createWhatWorks(companyId, functionId);
+    ctx.hindsight.setMentalModelContent(bankId, `what-works-${functionId}`, "Cards that name the pricing pass.");
+    await ctx.db.insert(taskActivity).values({ id: newId(), companyId, taskId: (await createTask(ctx, companyId, { title: "T", businessFunctionId: functionId })).id, actorKind: "user", actorId: ctx.operator.id, kind: "approval_decided", data: { status: "accepted" } });
+    ctx.hindsight.setMentalModelDelay(5000);
+    try {
+      const started = Date.now();
+      expect(await ctx.services.memory.learnedForRun({ company: await company(), functionId, task: null })).toEqual([]);
+      expect(Date.now() - started).toBeLessThan(2500);
+    } finally {
+      ctx.hindsight.setMentalModelDelay(null);
+    }
+    // With Hindsight fast again, the same call reads What works.
+    expect(await ctx.services.memory.learnedForRun({ company: await company(), functionId, task: null })).toEqual([expect.objectContaining({ name: "What works" })]);
+  }, 10_000);
+
+  it("takes a 409 from the create as a model that exists, and logs no failure", async () => {
+    const functionId = await aFunction();
+    const create = vi.spyOn(ctx.hindsight, "createMentalModel").mockRejectedValueOnce(new HindsightError({ operation: "createMentalModel", bankId, status: 409, message: "exists" }));
+    const warn = vi.spyOn(silentLog, "warn");
+    try {
+      await ctx.services.memory.createWhatWorks(companyId, functionId);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("What works was not created"), expect.anything());
+    } finally {
+      create.mockRestore();
+      warn.mockRestore();
+    }
   });
 });
 
@@ -431,6 +471,32 @@ describe("events of a deliverable", () => {
       const woken = await lookBacks();
       expect(woken).toHaveLength(1);
       expect(woken[0]).toMatchObject({ taskId: card.id, payload: { lookBack: { identifier: card.identifier, sendBacks: 1, failedReviews: 0, notes: [{ kind: "send_back", note: "Name the pricing." }] } } });
+    });
+
+    it("a card sent back with one note and approved with another shows the send-back note in the look-back", async () => {
+      await holdEveryCard();
+      const card = await aCard();
+      const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).json()).error.details.requestId);
+      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
+      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(409);
+      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, { note: "Good." })).status).toBe(200);
+      const [woken] = await lookBacks();
+      expect((woken?.payload as { lookBack: { notes: unknown[] } }).lookBack.notes).toEqual([{ kind: "send_back", note: "Name the pricing." }]);
+    });
+
+    it("a card sent back six times carries only the last five notes in its look-back", async () => {
+      await holdEveryCard();
+      const card = await aCard();
+      const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).json()).error.details.requestId);
+      for (let i = 1; i <= 6; i++) {
+        expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: `Note ${i}.` })).status).toBe(200);
+        expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(409);
+      }
+      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(200);
+      const [woken] = await lookBacks();
+      const lookBack = (woken?.payload as { lookBack: { sendBacks: number; notes: Array<{ note: string }> } }).lookBack;
+      expect(lookBack.sendBacks).toBe(6);
+      expect(lookBack.notes.map((n) => n.note)).toEqual(["Note 2.", "Note 3.", "Note 4.", "Note 5.", "Note 6."]);
     });
 
     it("a card that closed clean wakes nobody to look back", async () => {

@@ -453,7 +453,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         deliveryAttempts: delivery === "not_applicable" ? 0 : 1,
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
-      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status } });
+      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(note ? { note } : {}) } });
       // Part 5: a round counts every decision on the task's approve requests. A request sent back and asked again is decided twice.
       after = { row, round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided"), sentOut: next === "approved" && payload.effect?.kind === "send_out" && settled.effectState === "done" };
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
