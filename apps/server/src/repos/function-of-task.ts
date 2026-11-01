@@ -222,6 +222,28 @@ export async function pipelineOfFunction(db: Executor, companyId: string, functi
   return row?.pipelineId ?? null;
 }
 
+/** One stage of a pipeline, for the prompt: its name and the name of the agent that owns it. */
+export interface StageOfPipeline {
+  name: string;
+  owner: string | null;
+}
+
+/**
+ * The stages of a pipeline in their order, each with its owner's name.
+ *
+ * A move to a stage with an owner assigns the task to that owner. The prompt lists these, so an agent hands
+ * work on by a move.
+ */
+export async function stagesOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<StageOfPipeline[]> {
+  const rows = await db
+    .select({ name: pipelineStages.name, owner: agents.name })
+    .from(pipelineStages)
+    .leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId))
+    .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId)))
+    .orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+  return rows.map((row) => ({ name: row.name, owner: row.owner ?? null }));
+}
+
 /** The lead agent of the team that owns the function whose pipeline this is. Null when there is none. */
 export async function leadOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
   const [row] = await db

@@ -19,6 +19,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import * as repo from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
+import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask } from "../repos/tasks";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
@@ -35,7 +36,7 @@ export interface InteractionServiceDeps {
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
    * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
    */
-  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin">;
+  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus">;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -184,9 +185,26 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
-      await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+      if (row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await releaseAgentTask(tx, row, by);
+      else await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       return repo.toTaskInteraction(updated);
     });
+  }
+
+  /**
+   * The person answered an agent's request. The task goes back to `todo` when nothing else holds it.
+   *
+   * The agent blocked the task to ask. The answer is the reason it waited, so the answer also clears the agent's
+   * own `agent_blocked` sentence. A task that waits on another request or on an open blocker task stays blocked.
+   * The wake from `deliver` names the task, so the next run is on the task and reads the answer.
+   */
+  async function releaseAgentTask(tx: Executor, row: repo.InteractionRow, by: Actor): Promise<void> {
+    const { companyId, taskId } = row;
+    const left = await deps.governance.release(tx, { companyId, taskId, codes: [...REQUEST_CODES, "agent_blocked"], resolvedBy: "operator" });
+    if (left) return;
+    if (await repo.findPendingForTask(tx, companyId, taskId)) return;
+    if ((await listOpenBlockersForTask(tx, companyId, taskId)).length > 0) return;
+    await deps.tasks.unblockStatus(tx, companyId, taskId, by);
   }
 
   /**

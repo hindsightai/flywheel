@@ -10,7 +10,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentsByOwner } from "../repos/documents";
-import { deliverableOfTask, functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall } from "../repos/function-of-task";
+import { deliverableOfTask, functionOfTask, leadOfPipeline, leadsATeam, pipelineOfFunction, scopeOfCall, stagesOfPipeline } from "../repos/function-of-task";
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
@@ -371,7 +371,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // it, so an interrupted agent still reads what the operator said, and a long history cannot crowd out the task.
       answers: answers.slice(-10),
       documents,
-      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts } : null,
+      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
       skills,
       rules,
       mission,

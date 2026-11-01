@@ -34,6 +34,15 @@ describe("the shipped skills", () => {
     expect(delegation?.files[0]?.body).toContain("blockedByTaskIds");
   });
 
+  /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands work on. */
+  it("tell an agent to hand a deliverable on by moving it, and never by reassigning it", () => {
+    const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
+    expect(String(deliverable.frontmatter.version)).toBe("8");
+    const body = deliverable.files[0]!.body;
+    expect(body).toContain("Hand the work on by a move.");
+    expect(body).toContain("Do not reassign the task to hand it on.");
+  });
+
   /** Task 2.5: the lead writes the mission from the answers. Every entry gives its lead the skill that teaches how. */
   it("give setting-the-mission to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {

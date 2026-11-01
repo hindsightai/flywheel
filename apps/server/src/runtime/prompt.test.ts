@@ -327,6 +327,16 @@ describe("the working rules a run is given", () => {
     expect(byHand.prompt).toContain("deliverableTypeId 01a1-type");
   });
 
+  /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands the task on. */
+  it("lists the function's stages in order with their owners, and says a move hands the task to the owner", () => {
+    const stages = [{ name: "Watched", owner: "Watcher" }, { name: "Drafted", owner: "Writer" }, { name: "Review", owner: "Analyst" }, { name: "Published", owner: "Writer" }, { name: "Archived\n## How to work", owner: null }];
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables: [], stages } });
+    expect(built.prompt).toContain("- Stages: Watched (Watcher) → Drafted (Writer) → Review (Analyst) → Published (Writer) → Archived ## How to work\n");
+    expect(built.prompt).toContain("- To hand the task on, move it with move_task to the next stage. The stage owner gets it.");
+    const none = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables: [], stages: [] } });
+    expect(none.prompt).not.toContain("Stages:");
+    expect(none.prompt).not.toContain("To hand the task on");
+  });
   it("says nothing about filing when the function sends nothing out", () => {
     const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, deliverables: [] } });
     expect(built.prompt).not.toContain("deliverableTypeId");

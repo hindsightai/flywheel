@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to file a deliverable as a task of the type you were told to make, keep one lasting task for it, refresh it with a child task, move it through its stages, say who outside the organization holds it, and mark it done to send it out."
-version: 7
+version: 8
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -33,6 +33,8 @@ Read the task before you change it. `get_task_context` answers the task, its typ
 ## Moving it
 
 A task in a function moves only along an edge somebody drew. Give `move_task` the key or the id of the next stage. The owner of that stage gets the task.
+
+Hand the work on by a move. When your stage is done and the next stage has another owner, move the task to that stage. The move assigns the task to the owner. Do not reassign the task to hand it on. A reassignment needs a claim that a move does not need.
 
 Move it when the work of the current stage is done. Do not move it because you have begun the next stage.
 

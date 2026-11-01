@@ -419,6 +419,11 @@ describe("move_task", () => {
     expect(move.sideEffect).toBe("write");
   });
 
+  it("says the stage owner gets the task, so a move hands the work on", () => {
+    expect(move.description).toContain("The owner of the stage you move it to gets the task.");
+    expect(move.description).toContain("To hand the task on, move it to the next stage.");
+  });
+
   it("a refused move throws the server's sentence, which names both stages", async () => {
     const refused = new ApiCallError(400, { error: { code: "validation_failed", message: "Draft does not lead to Published", requestId: "r" } });
     const { api } = record(refused);

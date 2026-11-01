@@ -98,6 +98,8 @@ export interface PromptInput {
         deliverables?: Array<{ id: string; label: string; completedBy: string | null; filedBy?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
         /** Task 6.6: the function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
+        /** The function's stages in order, each with its owner's name. A move to a stage hands the task to its owner. */
+        stages?: Array<{ name: string; owner: string | null }> | undefined;
       }
     | null
     | undefined;
@@ -426,6 +428,15 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       // Task 6.6: the server's own counts. An agent that counted lines in its own document reported 0 after 3.
       const counts = fn.counts ?? [];
       if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);
+      // A move to a stage with an owner assigns the task to that owner. A Writer in a live walk tried to reassign its
+      // cards for review and was refused: it had no claim to assign, and nothing told it that a move hands work on.
+      const stages = fn.stages ?? [];
+      if (stages.length > 0) {
+        // One line: a name with a line break in it cannot open a section.
+        const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+        lines.push(`- Stages: ${stages.map((stage) => (stage.owner ? `${flat(stage.name)} (${flat(stage.owner)})` : flat(stage.name))).join(" → ")}`);
+        lines.push("- To hand the task on, move it with move_task to the next stage. The stage owner gets it.");
+      }
       // A document is work product. Only a task of a declared type reaches Published work, and only done on one
       // is the act a rule holds. So the prompt hands over the two ids that filing one takes.
       // Only the role that files a type reads these lines. Run three's Watcher read them and filed its baseline

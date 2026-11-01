@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, documents, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agents, documents, pipelineStages, tasks, teams } from "@hindsight-os/db";
 import { isNeedsYou } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -368,6 +368,26 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("Business history, one minute each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
+  /** A Writer in a live walk tried to reassign its cards for review and was refused. The prompt says a move hands work on. */
+  it("the prompt of a function's task lists its stages in order with their owners", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const [begun] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"))).limit(1);
+    const question = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ request }) => request.kind === "questions")!;
+    await answerSetupRequest(ctx, companyId, question.request, "Business history, one minute each.");
+    await run();
+    const rows = await ctx.db
+      .select({ name: pipelineStages.name, owner: agents.name })
+      .from(pipelineStages)
+      .leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId))
+      .where(eq(pipelineStages.pipelineId, made.pipelineId!))
+      .orderBy(pipelineStages.position);
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.some((row) => row.owner !== null)).toBe(true);
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun!.id);
+    expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => (row.owner ? `${row.name} (${row.owner})` : row.name)).join(" → ")}\n`);
+    expect(call!.prompt).toContain("- To hand the task on, move it with move_task to the next stage. The stage owner gets it.");
+  });
   /**
    * Task 2.3: the mission leads every run of the function.
    *
@@ -445,6 +465,35 @@ describe("result contract", () => {
     const call = ctx.fakeAdapter.calls.at(-1)!;
     expect(call).toBeDefined();
     expect(call.prompt).not.toContain("## The organization's mission");
+  });
+  /**
+   * Live walk, WORKCH-6: the person answered the Writer's question and the task stayed blocked.
+   *
+   * The answer sets the task back to todo, clears the sentence, and wakes the agent on that task.
+   */
+  it("an answer to a block that needs the person sets the task to todo and wakes the agent on it", async () => {
+    const writer = await hireAgent(ctx, companyId, { name: "Card writer", title: "W", harness: { kind: "fake", config: {} } });
+    const t = await createTask(ctx, companyId, { title: "Draft the card", assignee: { kind: "agent", id: writer.id }, status: "todo" });
+    await run(); // drains the `assigned` wake
+    const begun = await startRun(ctx, companyId, writer.id, t.id);
+    const blocked = await ctx.request("POST", `/api/v1/agents/me/tasks/${t.id}/block`, { reason: "Which deliverable type do I file?", needsPerson: true }, boundAgent(writer.apiKey.token, begun.id));
+    expect((await blocked.json()).status).toBe("blocked");
+    await finishRun(ctx, begun.id, { outcome: "blocked" });
+    const [asked] = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}/interactions`)).json()).items as Array<{ id: string }>;
+    const answered = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${asked!.id}/respond`, { answers: [{ questionId: "answer", optionIds: [], otherText: "File a Battlecard." }] });
+    expect(answered.status).toBe(200);
+
+    const after = await task(t.id);
+    expect(after.status).toBe("todo");
+    expect(after.blockedReason).toBeNull();
+    const wake = (await wakesFor(ctx, companyId, writer.id)).find((w) => w.reason === "question_answered");
+    expect(wake).toMatchObject({ taskId: t.id, status: "pending" });
+
+    await run();
+    const call = ctx.fakeAdapter.calls.at(-1)!;
+    expect(call.env).toMatchObject({ HOS_TASK_ID: t.id, HOS_WAKE_REASON: "question_answered" });
+    expect(call.prompt).toContain("## What the operator answered");
+    expect(call.prompt).toContain("```\nFile a Battlecard.\n```");
   });
   it("an agent woken by question_answered reads the operator's words in its prompt", async () => {
     const asker = await hireAgent(ctx, companyId, { name: "Asker", title: "A", harness: { kind: "fake", config: {} } });
