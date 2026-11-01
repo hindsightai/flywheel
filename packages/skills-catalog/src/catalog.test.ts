@@ -61,6 +61,18 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
   });
 
+  /** Part 4: a number goes in as a reading. A Watcher kept counts in its own document and reported 0 after 3. */
+  it("teach that a number lives in a reading, never in a document table", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "metrics-and-ledger")!;
+    expect(String(skill.frontmatter.version)).toBe("2");
+    const body = skill.files[0]!.body;
+    expect(body).toContain("record_reading");
+    expect(body).toContain("once per deliverable per read time");
+    expect(body).toContain("Counted by the server today");
+    expect(body).toContain("Never keep a table of numbers in a document.");
+    expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
+  });
+
   /** Nothing in the shipped set names the product it was modelled on, and nothing names the memory system. */
   it("carry no borrowed names", () => {
     for (const skill of shippedSkills()) for (const file of skill.files) expect(file.body.toLowerCase(), `${skill.slug}/${file.path}`).not.toMatch(/paperclip|hindsight/);

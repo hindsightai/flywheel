@@ -217,7 +217,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "analyst",
-      instruction: "Take the counts from your prompt. Do not count by hand. Write the week into the card record with those counts.",
+      instruction: "Take the counts from your prompt. Do not count by hand, and write no count into a document. Say what the week shows and what the team changes next.",
     },
   ],
   documents: [

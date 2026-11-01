@@ -230,7 +230,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "planner",
-      instruction: "Read the three numbers and write the week into the post record. Name the slots we skipped and why, and what you are changing next week.",
+      instruction: "Read the three numbers in your prompt, and write none of them into a document. In the post record, name the slots we skipped and why. Say what you are changing next week.",
     },
     {
       key: "comment-sweep",

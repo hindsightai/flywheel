@@ -199,6 +199,28 @@ describe("the twelve solutions", () => {
     expect(entry.tracks.fields.filter((field) => field.identity).map((field) => field.name)).toEqual(["competitor"]);
   });
 
+  /** Part 4: a number lives in a reading. A Weekly review counted lines in its own document and said 0 after 3. */
+  it("keep no table of numbers in any document template", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const document of solution.documents) {
+        const where = `${solution.key}/${document.key}`;
+        expect(document.template, where).not.toMatch(/^\s*\|.*\|\s*$/m);
+        expect(document.template, where).not.toMatch(/weekly counts|how many/i);
+      }
+    }
+  });
+
+  it("tell no routine to write a number into a document", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const routine of solution.routines) {
+        expect(routine.instruction, `${solution.key}/${routine.key}`).not.toMatch(/write the week into|with those counts|how often/i);
+      }
+    }
+    const review = findSolution("watch-competitors")!.routines.find((routine) => routine.key === "weekly-review")!;
+    expect(review.instruction).toContain("Take the counts from your prompt.");
+    expect(review.instruction).not.toContain("card record");
+  });
+
   /** Part 4: a card records no choice. Only a type whose numbers split by a choice declares one. */
   it("watch-competitors declares no choice on a card", () => {
     const entry = findSolution("watch-competitors")!;

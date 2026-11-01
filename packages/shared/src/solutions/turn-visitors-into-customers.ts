@@ -221,7 +221,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "analyst",
-      instruction: "Write every test that closed this week into the test record: the question, the arms, the number, the winner and what we learned. Include the tests that changed nothing.",
+      instruction: "Write every test that closed this week into the test record: the question, the arms, the measure that decided it, the winner and what we learned. Include the tests that changed nothing.",
     },
   ],
   documents: [
@@ -229,7 +229,7 @@ const definition: SolutionInput = {
       key: "test-record",
       title: "Test record",
       writtenByRoles: ["analyst"],
-      template: ["# Test record", "", "One block per test: the question, the arms, the number that decided it, the winner and what we learned.", ""].join("\n"),
+      template: ["# Test record", "", "One block per test: the question, the arms, the measure that decided it, the winner and what we learned.", ""].join("\n"),
     },
     {
       key: "where-visitors-leave",

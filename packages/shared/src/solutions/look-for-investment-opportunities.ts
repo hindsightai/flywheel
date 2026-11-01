@@ -256,7 +256,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "principal",
-      instruction: "Read the numbers this function reports and write the week into the pass record: what we screened, what we passed on and why. Name the sources that keep producing good ones and the ones to stop reading.",
+      instruction: "Read the numbers in your prompt, and write none of them into a document. In the pass record, write what we passed on and why. Name the sources that keep producing good ones and the ones to stop reading.",
     },
   ],
   documents: [
@@ -277,7 +277,7 @@ const definition: SolutionInput = {
       key: "source-record",
       title: "Source record",
       writtenByRoles: ["scout"],
-      template: ["# Source record", "", "One block per source: what it produced, how many we screened from it, and how many we looked into.", ""].join("\n"),
+      template: ["# Source record", "", "One block per source: what it produced, and the companies from it that we looked into.", ""].join("\n"),
     },
   ],
   startingWork: {

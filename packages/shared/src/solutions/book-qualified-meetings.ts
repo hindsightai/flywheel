@@ -198,7 +198,7 @@ const definition: SolutionInput = {
       cron: "0 7 * * *",
       timezone: "America/Chicago",
       ownerRole: "representative",
-      instruction: "Read how many meetings are booked and record the number. Name the meetings booked since yesterday and the leads they came from.",
+      instruction: "Read how many meetings are booked and record it with record_reading. Name the meetings booked since yesterday and the leads they came from.",
       /** The one number a connector serves. The other two are counts the server takes from our own rows. */
       reads: ["meetings-booked"],
     },
@@ -208,7 +208,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "representative",
-      instruction: "Read the three numbers and write the week into the outreach record: how many we wrote to, how many replied, how many booked. Name the kinds of organization that replied and the kinds that did not.",
+      instruction: "Read the three numbers in your prompt, and write none of them into a document. In the outreach record, name the kinds of organization that replied and the kinds that did not.",
     },
   ],
   documents: [

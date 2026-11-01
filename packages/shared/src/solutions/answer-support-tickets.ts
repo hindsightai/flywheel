@@ -221,7 +221,7 @@ const definition: SolutionInput = {
       cron: "0 7 * * *",
       timezone: "America/Chicago",
       ownerRole: "lead",
-      instruction: "Read how many tickets the help desk opened and record the number. Name the busiest topic since yesterday.",
+      instruction: "Read how many tickets the help desk opened and record it with record_reading. Name the busiest topic since yesterday.",
       /** The one number a connector serves. The other three are counts the server takes from our own rows. */
       reads: ["tickets-opened"],
     },
@@ -231,7 +231,7 @@ const definition: SolutionInput = {
       cron: "0 15 * * 5",
       timezone: "America/Chicago",
       ownerRole: "lead",
-      instruction: "Read the four numbers and write the week into the topic record: the topics that came back, how often, and what the product would have to change to stop them. Name the answers to add to the answer book.",
+      instruction: "Read the four numbers in your prompt, and write none of them into a document. In the topic record, name the topics that came back and the product change that would stop them. Name the answers to add to the answer book.",
     },
   ],
   documents: [

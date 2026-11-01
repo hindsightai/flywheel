@@ -212,7 +212,7 @@ const definition: SolutionInput = {
       cron: "0 7 * * 1-5",
       timezone: "America/Chicago",
       ownerRole: "controller",
-      instruction: "Read how many bills are awaiting payment and record the number. Name the ones due inside seven days.",
+      instruction: "Read how many bills are awaiting payment and record it with record_reading. Name the ones due inside seven days.",
       /** The one number a connector serves. Two of the rest are counts, and the fourth has no count yet. */
       reads: ["bills-awaiting-payment"],
     },
