@@ -3541,7 +3541,6 @@
     "send": "Send",
     "cancel": "Cancel",
     "thanks": "Sent. The team learns this on the next refresh.",
-    "makeRule": "Make this a rule",
     "footer": "Hindsight reads your correction on the next refresh."
   },
   "deliverables": {

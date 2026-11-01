@@ -819,13 +819,13 @@ The bank belongs to the organization. A team's install must never overwrite what
 - [x] **Step 2:** Implement. A missing model or a Hindsight failure leaves the section out and logs it.
 - [x] **Step 3:** Run the tests. Expect PASS. Commit `feat: what the team learned, in every run`.
 
-### Task 5.6: The person reads, corrects and promotes
+### Task 5.6: The person reads and corrects
 
 **Files:** create `apps/web/src/components/teams/team-learned.tsx`, test `team-learned.test.tsx`, routes in `apps/server/src/routes/` for list, read and correct, tests beside them
 
 - [x] **Step 1: Failing tests.** The team page lists the team's models with their content and refresh time. "Correct
-  this" retains a `kind:correction` with the person's words. "Make this a rule" opens the rule form with the
-  selected text.
+  this" retains a `kind:correction` with the person's words. Removed on 2026-11-01: "Make this a rule". A lesson
+  stays a lesson that the agents keep changing. Only the person writes a rule, as a limit (data strategy 2.2).
 - [x] **Step 2:** Implement. Run the tests and `pnpm lint:words`. Commit `feat(web): what the team learned`.
 
 **Part 5 passes when** a battlecards run with two send-backs shows, within an hour, a "What works" that names the

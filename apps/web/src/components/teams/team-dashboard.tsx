@@ -28,7 +28,7 @@ import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamLearned } from "@/components/teams/team-learned";
 import { TeamMission } from "@/components/teams/team-mission";
 import { TeamProgress } from "@/components/teams/team-progress";
-import { TeamRules, type RuleDraft } from "@/components/teams/team-rules";
+import { TeamRules } from "@/components/teams/team-rules";
 import { WaitingCard } from "@/components/teams/waiting-card";
 import { stoppedAgents, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { WorkTable } from "@/components/teams/work-table";
@@ -56,12 +56,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const media = useDeliverableMedia(company.id);
   const handed = useArtifacts(company.id, {});
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
-  // Task 5.6: "Make this a rule" opens the Rules block's add form with the text, and the page goes to it.
-  const [ruleDraft, setRuleDraft] = useState<RuleDraft | null>(null);
-  const makeRule = (text: string, businessFunctionId: string) => {
-    setRuleDraft({ key: Date.now(), text, businessFunctionId });
-    if (typeof document !== "undefined") document.getElementById("rules")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  };
+
 
   if (isPending) {
     return (
@@ -259,7 +254,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       </section>
 
       {/* UX spec section 5.9 block 1. The function page links here with `#rules`. */}
-      <TeamRules functions={team.functions} draft={ruleDraft} onDraftDone={() => setRuleDraft(null)} />
+      <TeamRules functions={team.functions} />
 
       {/* UX spec section 5.9 block 2. */}
       <TeamMission functions={team.functions} />
@@ -268,7 +263,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
       <TeamProgress functions={team.functions} />
 
       {/* UX spec section 5.9: what the team learned, below "Is this team getting better?". */}
-      <TeamLearned functions={team.functions} onMakeRule={makeRule} />
+      <TeamLearned functions={team.functions} />
     </PageContainer>
   );
 }

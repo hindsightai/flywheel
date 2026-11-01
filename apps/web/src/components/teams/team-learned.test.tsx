@@ -5,7 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { businessFunction, functionIds, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamDashboard } from "./team-dashboard";
-import { firstLineOf, TeamLearned } from "./team-learned";
+import { TeamLearned } from "./team-learned";
 
 const learnedUrl = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/learned`);
 const correctionsUrl = api(`/companies/${ids.company}/learned/corrections`);
@@ -25,9 +25,8 @@ function renderLearned(items: LearnedModel[] = [whatWorks, ford, mine]) {
     { method: "POST", path: correctionsUrl, body: (body: { modelId: string }) => ({ documentId: "correction:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a77", modelId: body.modelId }) },
     { path: api("/me"), body: me() },
   ]);
-  const onMakeRule = jest.fn();
-  renderWithProviders(<TeamLearned functions={[businessFunction()]} onMakeRule={onMakeRule} />, { company: company() });
-  return { calls, onMakeRule };
+  renderWithProviders(<TeamLearned functions={[businessFunction()]} />, { company: company() });
+  return { calls };
 }
 
 const cardOf = async (name: string) => (await screen.findByRole("heading", { name })).closest("[data-testid='learned-model']") as HTMLElement;
@@ -65,28 +64,10 @@ describe("TeamLearned", () => {
     expect(within(card).getByRole("button", { name: "Send" })).toBeDisabled();
   });
 
-  it("makes a rule from the first line when nothing is selected", async () => {
-    const { onMakeRule } = renderLearned();
+  it("offers no way to turn a lesson into a rule", async () => {
+    renderLearned();
     const card = await cardOf("What works");
-    fireEvent.click(within(card).getByRole("button", { name: "Make this a rule" }));
-    expect(onMakeRule).toHaveBeenCalledWith("Hooks", functionIds.shorts);
-  });
-
-  it("makes a rule from the text the person selected in the model", async () => {
-    const { onMakeRule } = renderLearned();
-    const card = await cardOf("What works");
-    const line = "Viewers leave when the hook waits too long.";
-    const source = within(card).getByTestId("markdown").firstChild as Text;
-    const start = source.data.indexOf(line);
-    const range = document.createRange();
-    range.setStart(source, start);
-    range.setEnd(source, start + line.length);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    fireEvent.click(within(card).getByRole("button", { name: "Make this a rule" }));
-    expect(onMakeRule).toHaveBeenCalledWith(line, functionIds.shorts);
-    selection.removeAllRanges();
+    expect(within(card).queryByRole("button", { name: /rule/i })).not.toBeInTheDocument();
   });
 
   it("says nothing is learned yet when the team has no model", async () => {
@@ -96,30 +77,7 @@ describe("TeamLearned", () => {
   });
 });
 
-describe("firstLineOf", () => {
-  it("drops the markdown marks of the first line with text", () => {
-    expect(firstLineOf("\n## Hooks\n- a")).toBe("Hooks");
-    expect(firstLineOf("- **A household name** carries a video.")).toBe("A household name carries a video.");
-    expect(firstLineOf("1. Name the source.")).toBe("Name the source.");
-    expect(firstLineOf("   ")).toBe("");
-  });
-});
-
-describe("Make this a rule, on the team page", () => {
-  it("opens the Rules block's add form with the model's line in it", async () => {
-    mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes({ learned: { [functionIds.shorts]: [whatWorks] } })]);
-    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    const card = await cardOf("What works");
-    expect(screen.queryByTestId("add-rule")).not.toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: "Make this a rule" }));
-    const form = await screen.findByTestId("add-rule");
-    expect(within(screen.getByTestId("team-rules")).getByTestId("add-rule")).toBe(form);
-    expect(within(form).getByLabelText("The rule")).toHaveValue("Hooks");
-    expect(within(form).getByLabelText("Where it applies")).toHaveValue(functionIds.shorts);
-    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByTestId("add-rule")).not.toBeInTheDocument());
-  });
-
+describe("What the team learned, on the team page", () => {
   it("shows the empty state on the team page when nothing is learned yet", async () => {
     mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes()]);
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
