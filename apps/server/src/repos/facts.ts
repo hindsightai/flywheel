@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { approvals, cases, deliverableTypes, facts, kpis, measures, type Executor } from "@hindsight-os/db";
+import { approvals, deliverableTypes, facts, kpis, measures, tasks, type Executor } from "@hindsight-os/db";
 import { PUBLISHED_COUNT_KEYS, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
@@ -37,7 +37,7 @@ export function toFact(row: FactRow): Fact {
     companyId: row.companyId,
     measureId: row.measureId,
     businessFunctionId: row.businessFunctionId,
-    caseId: row.caseId,
+    taskId: row.taskId,
     value: amount(row.value),
     dimensions: row.dimensions,
     sampleSize: row.sampleSize,
@@ -129,41 +129,34 @@ export async function listFactsOfMeasure(db: Executor, companyId: string, measur
 }
 
 /**
- * Task 6.1: the work items a count of one function reads.
+ * The deliverable tasks a count of one function reads.
  *
- * A function that declares a deliverable type counts only work items of those types. Its setup questions
- * and other work products are resolved work items too, and they are not what it publishes. A function that
- * declares no deliverable type has nothing to tell them apart by, so it counts every work item it holds.
+ * A deliverable task has a type the function declares as a deliverable. Setup questions and other work of
+ * the function are tasks too, and they are not what it sends out. A function with no deliverable type counts
+ * nothing.
  */
 function deliverablesOf(functionId: string) {
-  return sql`(
-    not exists (
-      select 1 from ${deliverableTypes}
-      where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
-    )
-    or ${cases.deliverableTypeId} in (
-      select ${deliverableTypes.id} from ${deliverableTypes}
-      where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
-    )
+  return sql`${tasks.deliverableTypeId} in (
+    select ${deliverableTypes.id} from ${deliverableTypes}
+    where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
   )`;
 }
 
-/** The resolved deliverables of one function. The one count P3 can take from our own rows. */
-export async function countResolvedCases(db: Executor, companyId: string, functionId: string): Promise<number> {
+/** The done deliverable tasks of one function. */
+export async function countDoneDeliverables(db: Executor, companyId: string, functionId: string): Promise<number> {
   const [row] = await db
     .select({ n: count() })
-    .from(cases)
-    .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, functionId), eq(cases.status, "resolved"), deliverablesOf(functionId)));
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, functionId), eq(tasks.status, "done"), deliverablesOf(functionId)));
   return row?.n ?? 0;
 }
 
 /**
- * Task 6.2: the share of one function's approved deliverables a person approved with no change asked.
+ * The share of one function's sent-out deliverables a person approved with no change asked.
  *
- * Read from the approvals that publish a work item of the function's deliverable types. Only an approval a
- * person has approved is in the share. One sent back for a change and approved later is approved, but not
- * with no change. "No human touch" was this number's old name. Beside a stop that asks a person every time,
- * it was always 0%. A function whose deliverables nobody has approved yet reads zero.
+ * Read from the approvals that send out a deliverable task of the function. Only an approval a person has
+ * approved is in the share. One sent back for a change and approved later is approved, but not with no
+ * change. A function whose deliverables nobody has approved yet reads zero.
  */
 export async function percentApprovedWithNoChange(db: Executor, companyId: string, functionId: string): Promise<number> {
   const rows = await db.execute<{ approved: string | number; clean: string | number }>(sql`
@@ -171,12 +164,12 @@ export async function percentApprovedWithNoChange(db: Executor, companyId: strin
       count(*) as approved,
       count(*) filter (where ${approvals.revisionsRequested} = 0) as clean
     from ${approvals}
-    join ${cases} on ${cases.id}::text = ${approvals.effect}->>'caseId'
+    join ${tasks} on ${tasks.id}::text = ${approvals.effect}->>'taskId'
     where ${approvals.companyId} = ${companyId}
       and ${approvals.status} = 'approved'
-      and ${approvals.effect}->>'kind' = 'publish_deliverable'
-      and ${cases.companyId} = ${companyId}
-      and ${cases.businessFunctionId} = ${functionId}
+      and ${approvals.effect}->>'kind' = 'send_out'
+      and ${tasks.companyId} = ${companyId}
+      and ${tasks.businessFunctionId} = ${functionId}
       and ${deliverablesOf(functionId)}`);
   const approved = Number(rows[0]?.approved ?? 0);
   const clean = Number(rows[0]?.clean ?? 0);
@@ -184,22 +177,22 @@ export async function percentApprovedWithNoChange(db: Executor, companyId: strin
 }
 
 /**
- * P4.3: the median days from filing one work item to finishing it.
+ * The median days from creating one deliverable task to marking it done.
  *
- * Both dates are our own: `created_at` is when the function filed the work, and `resolved_at` is when it
- * closed. The median, because one deal that took 180 days moves a mean too far for a reader to use. Zero
+ * Both dates are our own: `created_at` is when the function filed the work, and `completed_at` is when it
+ * was done. The median, because one deal that took 180 days moves a mean too far for a reader to use. Zero
  * when the function has finished nothing.
  */
-export async function medianDaysToResolve(db: Executor, companyId: string, functionId: string): Promise<number> {
+export async function medianDaysToDone(db: Executor, companyId: string, functionId: string): Promise<number> {
   const rows = await db.execute<{ days: string | number | null }>(sql`
     select percentile_cont(0.5) within group (
-      order by extract(epoch from (${cases.resolvedAt} - ${cases.createdAt})) / 86400
+      order by extract(epoch from (${tasks.completedAt} - ${tasks.createdAt})) / 86400
     ) as days
-    from ${cases}
-    where ${cases.companyId} = ${companyId}
-      and ${cases.businessFunctionId} = ${functionId}
-      and ${cases.status} = 'resolved'
-      and ${cases.resolvedAt} is not null
+    from ${tasks}
+    where ${tasks.companyId} = ${companyId}
+      and ${tasks.businessFunctionId} = ${functionId}
+      and ${tasks.status} = 'done'
+      and ${tasks.completedAt} is not null
       and ${deliverablesOf(functionId)}`);
   const days = rows[0]?.days;
   return days === null || days === undefined ? 0 : Math.round(Number(days));
@@ -209,7 +202,7 @@ export async function medianDaysToResolve(db: Executor, companyId: string, funct
  * Three counts over our own rows, and the measure keys each one serves.
  *
  * A solution names a number in its own words, and the measure key is the slug of that name. So one count
- * serves many keys: "Tickets resolved" and "Articles published" are both the resolved work items of one
+ * serves many keys: "Tickets resolved" and "Articles published" are both the done deliverable tasks of one
  * function. The key lists are here rather than in the solutions, because the count is what this server can
  * really do and the name is what a reader of that function calls it.
  *
@@ -240,7 +233,7 @@ const APPROVED_WITH_NO_CHANGE = [
 ];
 
 const DAYS_TO_FINISH = [
-  // P4.3 named the first. Every one is the median days from filing one work item to finishing it.
+  // P4.3 named the first. Each is the median days from creating one deliverable task to marking it done.
   "days-from-close-to-cash",
   "days-from-first-contact-to-a-meeting",
   "days-from-idea-to-published-post",
@@ -276,9 +269,9 @@ function countFor(keys: readonly string[], counter: Counter): Record<string, Cou
  * sentence, which is the honest answer.
  */
 export const COUNTS: Record<string, Counter> = {
-  ...countFor(RESOLVED_WORK_ITEMS, (db, companyId, functionId) => countResolvedCases(db, companyId, functionId)),
+  ...countFor(RESOLVED_WORK_ITEMS, (db, companyId, functionId) => countDoneDeliverables(db, companyId, functionId)),
   ...countFor(APPROVED_WITH_NO_CHANGE, (db, companyId, functionId) => percentApprovedWithNoChange(db, companyId, functionId)),
-  ...countFor(DAYS_TO_FINISH, (db, companyId, functionId) => medianDaysToResolve(db, companyId, functionId)),
+  ...countFor(DAYS_TO_FINISH, (db, companyId, functionId) => medianDaysToDone(db, companyId, functionId)),
 };
 
 export async function insertKpi(db: Executor, row: NewKpiRow): Promise<KpiRow> {

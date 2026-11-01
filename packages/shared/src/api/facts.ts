@@ -78,8 +78,8 @@ export const Fact = z
     companyId: Id,
     measureId: Id,
     businessFunctionId: Id,
-    /** The work item this number is about. Null for a number about the whole function. */
-    caseId: Id.nullable(),
+    /** The task this number is about. Null for a number about the whole function. */
+    taskId: Id.nullable(),
     value: z.number(),
     dimensions: FactDimensions,
     /** How many the number is over. Null for a number that is not a sample. */
@@ -109,7 +109,7 @@ export type FactList = z.infer<typeof FactList>;
 export const FactRecord = z
   .object({
     measureId: Id,
-    caseId: Id.nullable().default(null),
+    taskId: Id.nullable().default(null),
     value: z.number(),
     dimensions: FactDimensions.default({}),
     sampleSize: z.number().int().nonnegative().max(1_000_000_000).nullable().default(null),

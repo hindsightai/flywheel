@@ -104,7 +104,7 @@ export function createFactService(deps: FactServiceDeps) {
       measureId: measure.id,
       // The function comes from the measure, so a reading cannot be filed against the wrong one.
       businessFunctionId: measure.businessFunctionId,
-      caseId: input.caseId,
+      taskId: input.taskId,
       value: String(input.value),
       dimensions: input.dimensions,
       sampleSize: input.sampleSize,
@@ -165,7 +165,7 @@ export function createFactService(deps: FactServiceDeps) {
       const value = await counter(db, companyId, measure.businessFunctionId);
       const readAt = new Date().toISOString();
       return db.transaction((tx) =>
-        recordWithin(tx, companyId, { measureId: measure.id, caseId: null, value, dimensions: {}, sampleSize: null, readAt }, null, "count"),
+        recordWithin(tx, companyId, { measureId: measure.id, taskId: null, value, dimensions: {}, sampleSize: null, readAt }, null, "count"),
       );
     },
 

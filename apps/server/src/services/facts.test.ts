@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { cases, facts } from "@hindsight-os/db";
-import { CaseCreate, MeasureDefine, type MeasureDefineInput } from "@hindsight-os/shared";
+import { facts, tasks } from "@hindsight-os/db";
+import { MeasureDefine, TaskCreate, TaskPatch, type MeasureDefineInput } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -36,8 +36,17 @@ const videoViews = (over: Partial<MeasureDefineInput> = {}): MeasureDefineInput 
 /** Through the shape the route parses, so a test gets the defaults a request would get. */
 const define = (over: Partial<MeasureDefineInput> = {}) => ctx.services.facts.define(companyId, functionId, MeasureDefine.parse(videoViews(over)));
 
-/** One work item in the function, for the count `recount` takes from our own rows. */
-const caseIn = (businessFunctionId: string, title: string) => CaseCreate.parse({ title, businessFunctionId });
+/** One task, for the count `recount` takes from our own rows. A type alone names its function. */
+const taskIn = (title: string, work: { businessFunctionId?: string; deliverableTypeId?: string }) => TaskCreate.parse({ title, ...work });
+
+/** A function with one deliverable type, and the type's id. */
+async function aFunctionWithADeliverable(key: string, label: string) {
+  const team = await createTeam(ctx, companyId, { name: `Team ${key}`, slug: `team-${key}` });
+  const made = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: `Make ${label}`, slug: `make-${key}`, deliverableTypes: [{ key, label }] });
+  return { functionId: made.id, typeId: made.deliverableTypes[0]!.id };
+}
+
+const markDone = (taskId: string, actor: { kind: "user"; id: string }) => ctx.services.tasks.patch(companyId, taskId, TaskPatch.parse({ status: "done" }), actor);
 
 describe("defining a measure", () => {
   it("keeps the name, the unit, what reads it and the time of day", async () => {
@@ -83,7 +92,7 @@ describe("defining a measure", () => {
 describe("recording a fact", () => {
   it("keeps the value, the time the number was true and who wrote it", async () => {
     const measure = await define();
-    const fact = await ctx.services.facts.record(companyId, { measureId: measure.id, caseId: null, value: 22_140, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:04:00.000Z" }, operator, "browser");
+    const fact = await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: 22_140, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:04:00.000Z" }, operator, "browser");
     expect(fact).toMatchObject({
       measureId: measure.id,
       businessFunctionId: functionId,
@@ -99,14 +108,14 @@ describe("recording a fact", () => {
   /** The rule the old model had no way to keep. The server decides the source; the writer only says the number. */
   it("writes the source the server decided and ignores the one in the body", async () => {
     const measure = await define();
-    const fact = await ctx.services.facts.record(companyId, { measureId: measure.id, caseId: null, value: 1, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:00:00.000Z", source: "connector" }, operator, "agent");
+    const fact = await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: 1, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:00:00.000Z", source: "connector" }, operator, "agent");
     expect(fact.source).toBe("agent");
   });
 
   it("keeps two readings of one measure, and neither edits the other", async () => {
     const measure = await define();
-    const older = await ctx.services.facts.record(companyId, { measureId: measure.id, caseId: null, value: 21_000, dimensions: {}, sampleSize: null, readAt: "2026-10-27T12:00:00.000Z" }, operator, "browser");
-    const newer = await ctx.services.facts.record(companyId, { measureId: measure.id, caseId: null, value: 22_140, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:00:00.000Z" }, operator, "browser");
+    const older = await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: 21_000, dimensions: {}, sampleSize: null, readAt: "2026-10-27T12:00:00.000Z" }, operator, "browser");
+    const newer = await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: 22_140, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:00:00.000Z" }, operator, "browser");
     const rows = await ctx.db.select().from(facts).where(eq(facts.measureId, measure.id));
     expect(rows).toHaveLength(2);
     expect(await ctx.services.facts.listFacts(companyId, measure.id)).toMatchObject([{ id: newer.id, value: 22_140 }, { id: older.id, value: 21_000 }]);
@@ -114,26 +123,31 @@ describe("recording a fact", () => {
 
   it("carries a label and a sample size, which an A/B test needs and nothing else does yet", async () => {
     const measure = await define({ key: "signups", name: "Signups", source: "count", from: "signup rows", origin: null, readAtClock: null });
-    const fact = await ctx.services.facts.record(companyId, { measureId: measure.id, caseId: null, value: 2.8, dimensions: { variant: "B" }, sampleSize: 4_120, readAt: "2026-10-28T12:00:00.000Z" }, operator, "count");
+    const fact = await ctx.services.facts.record(companyId, { measureId: measure.id, taskId: null, value: 2.8, dimensions: { variant: "B" }, sampleSize: 4_120, readAt: "2026-10-28T12:00:00.000Z" }, operator, "count");
     expect(fact).toMatchObject({ value: 2.8, dimensions: { variant: "B" }, sampleSize: 4_120 });
   });
 
   it("counts our own rows and says a count read it", async () => {
-    const measure = await define({ key: "work-items-resolved", name: "Work items resolved", source: "count", from: "our own work items", origin: null, readAtClock: null });
-    const first = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Publish the Tuesday short"), operator);
-    await ctx.services.pipelines.createCase(companyId, caseIn(functionId, "Publish the Wednesday short"), operator);
-    await ctx.services.pipelines.resolve(companyId, first.id, "Published", operator);
+    const shorts = await aFunctionWithADeliverable("short", "Short");
+    const measure = await ctx.services.facts.define(
+      companyId,
+      shorts.functionId,
+      MeasureDefine.parse({ key: "work-items-resolved", name: "Work items resolved", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
+    );
+    const first = await ctx.services.tasks.create(companyId, taskIn("Publish the Tuesday short", { deliverableTypeId: shorts.typeId }), operator);
+    await ctx.services.tasks.create(companyId, taskIn("Publish the Wednesday short", { deliverableTypeId: shorts.typeId }), operator);
+    await markDone(first.id, operator);
     const fact = await ctx.services.facts.recount(companyId, measure.id);
-    // One of the two work items is resolved, and nobody is behind the number: the server counted it.
+    // One of the two deliverable tasks is done, and nobody is behind the number: the server counted it.
     expect(fact).toMatchObject({ measureId: measure.id, value: 1, source: "count", recordedBy: null });
   });
 
   /**
-   * Task 6.1: a function that declares a deliverable type counts only work items of that type.
+   * A function that declares a deliverable type counts only tasks of that type.
    *
-   * Setup questions are resolved work items too. They are not battlecards, so they do not count.
+   * Setup questions are done tasks of the function too. They are not battlecards, so they do not count.
    */
-  it("counts only the work items of a declared deliverable type", async () => {
+  it("counts only the done tasks of a declared deliverable type", async () => {
     const team = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
     const watching = await createBusinessFunction(ctx, companyId, {
       teamId: team.id,
@@ -148,18 +162,20 @@ describe("recording a fact", () => {
       MeasureDefine.parse({ key: "battlecards-published", name: "Battlecards published", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
     );
     for (const title of ["Which competitors?", "Where do the cards go?"]) {
-      const question = await ctx.services.pipelines.createCase(companyId, caseIn(watching.id, title), operator);
-      await ctx.services.pipelines.resolve(companyId, question.id, "Answered", operator);
+      const question = await ctx.services.tasks.create(companyId, taskIn(title, { businessFunctionId: watching.id }), operator);
+      await markDone(question.id, operator);
     }
     for (const title of ["Paperclip", "Acme", "Globex"]) {
-      const card = await ctx.services.pipelines.createCase(companyId, CaseCreate.parse({ title, businessFunctionId: watching.id, deliverableTypeId: battlecard }), operator);
-      await ctx.services.pipelines.resolve(companyId, card.id, "Published", operator);
+      const card = await ctx.services.tasks.create(companyId, taskIn(title, { deliverableTypeId: battlecard }), operator);
+      await markDone(card.id, operator);
     }
+    // A battlecard still open is not counted.
+    await ctx.services.tasks.create(companyId, taskIn("Initech", { deliverableTypeId: battlecard }), operator);
     expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 3, source: "count" });
   });
 
   /**
-   * Task 6.2: the share of the type's approvals a person approved with no change asked.
+   * The share of the type's send-out approvals a person approved with no change asked.
    *
    * Three cards go to the person. One is approved at once. One is sent back for a change and then approved.
    * One still waits, so it is not in the share. One of the two approvals had no change asked: the share is half.
@@ -181,10 +197,10 @@ describe("recording a fact", () => {
     const hired = (await hireAgent(ctx, companyId, { role: "general", name: "Writer" })) as { id: string };
     const writer = { kind: "agent", id: hired.id } as const;
     const sendToThePerson = async (title: string) => {
-      const card = await ctx.services.pipelines.createCase(companyId, CaseCreate.parse({ title, businessFunctionId: watching.id, deliverableTypeId: battlecard }), writer);
+      const card = await ctx.services.tasks.create(companyId, taskIn(title, { deliverableTypeId: battlecard }), writer);
       return ctx.services.approvals.create(
         companyId,
-        { title: `Publish: ${card.identifier}`, rationale: "", payload: {}, subject: { kind: "unrenderable" }, taskIds: [], effect: { kind: "publish_deliverable", caseId: card.id } },
+        { title: `Send out: ${card.identifier}`, rationale: "", payload: {}, subject: { kind: "unrenderable" }, taskIds: [card.id], effect: { kind: "send_out", taskId: card.id } },
         writer,
       );
     };
@@ -200,19 +216,25 @@ describe("recording a fact", () => {
   });
 
   /**
-   * P4.3: the second number. The median, so one deal that took a month leaves it where it is.
+   * The median days from creating a deliverable task to marking it done. One deal that took a month leaves it
+   * where it is.
    *
-   * The three dates are written straight onto the rows, because the service stamps both of them with the
-   * clock and a test cannot wait two days.
+   * The dates are written straight onto the rows, because the service stamps both of them with the clock and a
+   * test cannot wait two days.
    */
-  it("counts the median days from filing work to finishing it", async () => {
-    const measure = await define({ key: "days-from-close-to-cash", name: "Days from close to cash", source: "count", from: "deal rows", origin: null, readAtClock: null });
+  it("counts the median days from creating a deliverable task to marking it done", async () => {
+    const invoices = await aFunctionWithADeliverable("invoice", "Invoice");
+    const measure = await ctx.services.facts.define(
+      companyId,
+      invoices.functionId,
+      MeasureDefine.parse({ key: "days-from-close-to-cash", name: "Days from close to cash", unit: "count", source: "count", from: "deal rows", origin: null, readAtClock: null }),
+    );
     const day = 86_400_000;
     for (const [index, days] of [2, 10, 30].entries()) {
-      const filed = await ctx.services.pipelines.createCase(companyId, caseIn(functionId, `Invoice 204${index}`), operator);
-      await ctx.services.pipelines.resolve(companyId, filed.id, "Paid.", operator);
+      const filed = await ctx.services.tasks.create(companyId, taskIn(`Invoice 204${index}`, { deliverableTypeId: invoices.typeId }), operator);
+      await markDone(filed.id, operator);
       const createdAt = new Date(Date.now() - days * day);
-      await ctx.db.update(cases).set({ createdAt, resolvedAt: new Date(createdAt.getTime() + days * day) }).where(eq(cases.id, filed.id));
+      await ctx.db.update(tasks).set({ createdAt, completedAt: new Date(createdAt.getTime() + days * day) }).where(eq(tasks.id, filed.id));
     }
     expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 10, source: "count" });
   });
@@ -237,7 +259,7 @@ describe("recording a fact", () => {
 
   it("refuses a measure from another company, naming the field", async () => {
     await expect(
-      ctx.services.facts.record(companyId, { measureId: UNKNOWN_ID, caseId: null, value: 1, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:00:00.000Z" }, operator, "agent"),
+      ctx.services.facts.record(companyId, { measureId: UNKNOWN_ID, taskId: null, value: 1, dimensions: {}, sampleSize: null, readAt: "2026-10-28T12:00:00.000Z" }, operator, "agent"),
     ).rejects.toMatchObject({ status: 404, details: { field: "measureId" } });
   });
 });

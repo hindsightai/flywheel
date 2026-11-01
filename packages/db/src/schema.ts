@@ -5325,8 +5325,8 @@ export const facts = hos.table(
     businessFunctionId: uuid("business_function_id")
       .notNull()
       .references(() => businessFunctions.id, { onDelete: "cascade" }),
-    /** The work item this number is about. Null for a number about the whole function. */
-    caseId: uuid("case_id").references(() => cases.id, { onDelete: "set null" }),
+    /** The task this number is about. Null for a number about the whole function. */
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     value: numeric("value", { precision: 30, scale: 6 }).notNull(),
     /** Labels such as `{"variant":"B"}`. An A/B test needs them and nothing else does yet. */
     dimensions: jsonb("dimensions").$type<Record<string, string>>().notNull().default({}),

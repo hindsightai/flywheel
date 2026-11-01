@@ -33,7 +33,7 @@ const kpi = (over: Partial<KpiDefineInput> & { measureId: string }) =>
 const reading = (measureId: string, value: number, daysAgo: number, source: ReportSource = "browser", extraMs = 0) =>
   ctx.services.facts.record(
     companyId,
-    { measureId, caseId: null, value, dimensions: {}, sampleSize: null, readAt: new Date(Date.now() - daysAgo * DAY_MS - extraMs).toISOString() },
+    { measureId, taskId: null, value, dimensions: {}, sampleSize: null, readAt: new Date(Date.now() - daysAgo * DAY_MS - extraMs).toISOString() },
     operator,
     source,
   );

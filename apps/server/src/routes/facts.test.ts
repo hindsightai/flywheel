@@ -45,7 +45,7 @@ describe("POST .../facts", () => {
       readAt: "2026-10-28T12:04:00.000Z",
       source: "agent",
       recordedBy: { kind: "agent" },
-      caseId: null,
+      taskId: null,
       sampleSize: null,
     });
   });

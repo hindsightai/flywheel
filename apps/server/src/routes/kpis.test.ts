@@ -32,7 +32,7 @@ const kpis = async () => {
 
 describe("GET .../business-functions/{id}/kpis", () => {
   it("fills a tile in one request: the name, the unit, what supplies it, and what it reads", async () => {
-    await ctx.services.facts.record(companyId, { measureId, caseId: null, value: 22_140, dimensions: {}, sampleSize: null, readAt: new Date().toISOString() }, { kind: "user", id: ctx.operator.id }, "browser");
+    await ctx.services.facts.record(companyId, { measureId, taskId: null, value: 22_140, dimensions: {}, sampleSize: null, readAt: new Date().toISOString() }, { kind: "user", id: ctx.operator.id }, "browser");
     const { res, body } = await kpis();
     expect(res.status).toBe(200);
     expect(body.items).toHaveLength(1);
