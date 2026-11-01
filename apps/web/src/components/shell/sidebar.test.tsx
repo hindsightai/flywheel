@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, company, me, session } from "@/test/fixtures";
+import { api, company, me, profile } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
@@ -16,7 +16,7 @@ function PaletteState() {
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api("/companies"), body: { items: [company()] } },
   { path: api("/me"), body: me() },
-  { path: api("/auth/session"), body: session() },
+  { path: api("/me/profile"), body: profile() },
   { path: api(`/companies/${company().id}/plugins`), body: { items: [] } },
   ...teamRoutes(extra),
 ];

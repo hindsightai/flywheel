@@ -101,7 +101,7 @@ export const WEBHOOK_MAX_BYTES = 1_048_576;
 
 export function pluginRoutes(deps: PluginRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
-  const caps: CapabilityDeps = { db: deps.db, principal: deps.principal };
+  const caps: Pick<CapabilityDeps, "principal"> = { principal: deps.principal };
   const { plugins } = deps;
 
   // ---- instance ----

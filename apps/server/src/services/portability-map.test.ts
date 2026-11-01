@@ -9,7 +9,7 @@ describe("the portability map", () => {
   });
 
   it("keeps every table that holds a value, a hash, a token or a key out of the bundle", () => {
-    for (const table of ["company_secrets", "company_secret_versions", "user_credentials", "sessions", "agent_api_keys", "board_api_keys", "plugin_config", "tool_connections", "verifications"]) {
+    for (const table of ["company_secrets", "company_secret_versions", "agent_api_keys", "plugin_config", "tool_connections", "public_mcp_tokens"]) {
       expect(TABLE_PORTABILITY[table], table).toBe("secret");
     }
   });

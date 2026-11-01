@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { companyMembers, publicMcpClients, publicMcpGrants, publicMcpRequests, publicMcpTokens } from "@hindsight-os/db";
+import { publicMcpClients, publicMcpGrants, publicMcpRequests, publicMcpTokens } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import type { TenancySlot } from "@hindsight-os/shared";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -9,7 +10,19 @@ beforeAll(async () => {
   ctx = await createTestContext();
 });
 afterAll(() => ctx.close());
-beforeEach(() => ctx.reset());
+let defaultRole: TenancySlot["role"];
+beforeEach(async () => {
+  await ctx.reset();
+  defaultRole = ctx.services.slots.TENANCY.role;
+});
+afterEach(() => {
+  ctx.services.slots.TENANCY.role = defaultRole;
+});
+
+/** The TENANCY slot takes the Boss's role in one organization away, as the cloud does when a member leaves. */
+const withoutRoleIn = (companyId: string) => {
+  ctx.services.slots.TENANCY.role = async (person, organization) => (organization.id === companyId ? null : defaultRole(person, organization));
+};
 
 const REDIRECT = "https://assistant.test/oauth/callback";
 /** A real PKCE verifier: 64 characters of the unreserved set, which is inside RFC 7636's 43..128. */
@@ -245,7 +258,7 @@ describe("consent is explicit, and recorded as what the person was shown", () =>
     // One company they belong to, so the page renders at all, and one they do not.
     await aCompany();
     const theirs = await aCompany();
-    await ctx.db.delete(companyMembers).where(eq(companyMembers.companyId, theirs.id));
+    withoutRoleIn(theirs.id);
     const clientId = await registerClient();
     const { requestId, nonce } = fromPage(await (await ctx.app.request(authorizeUrl(clientId, "tasks:read"))).text());
     const refused = await form("/mcp/public/oauth/consent", { requestId, nonce, decision: "approve", companyId: theirs.id, "scopes[]": ["tasks:read"] });
@@ -411,7 +424,7 @@ describe("the subject is the person who consented, and nothing else", () => {
     const connection = await connect(company.id, ["directory:read"]);
     expect(await (await rpc(connection.accessToken, "tools/list")).status).toBe(200);
 
-    await ctx.db.delete(companyMembers).where(eq(companyMembers.companyId, company.id));
+    withoutRoleIn(company.id);
     const after = await rpc(connection.accessToken, "tools/list");
     expect(after.status).toBe(401);
   });

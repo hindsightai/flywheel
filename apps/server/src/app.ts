@@ -66,7 +66,6 @@ import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
 import { inboxRoutes } from "./routes/inbox";
 import { interactionRoutes } from "./routes/interactions";
-import { accessRoutes } from "./routes/access";
 import { artifactRoutes } from "./routes/artifacts";
 import { conversationRoutes } from "./routes/conversations";
 import { annotationRoutes } from "./routes/annotations";
@@ -81,7 +80,6 @@ import { attachmentRoutes } from "./routes/attachments";
 import { attentionRoutes } from "./routes/attention";
 import { searchRoutes } from "./routes/search";
 import { instanceRoutes } from "./routes/instance";
-import { authRoutes } from "./routes/auth";
 import { meRoutes } from "./routes/me";
 import { overviewRoutes } from "./routes/overview";
 import { projectRoutes } from "./routes/projects";
@@ -111,7 +109,6 @@ import { RunEventBus } from "./runtime/event-bus";
 import { createRunService } from "./runtime/runs";
 import { createActivityService } from "./services/activity";
 import { createAgentApiService } from "./services/agent-api";
-import { createAuthService } from "./services/auth";
 import { createAttachmentService } from "./services/attachments";
 import { createArtifactService } from "./services/artifacts";
 import { createConversationService } from "./services/conversations";
@@ -259,9 +256,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const banks = createOrganizationBanks({ memory: slots.MEMORY, client: deps.hindsight, url: config.hindsightUrl, apiKey: config.hindsightApiKey, fake: config.hindsightMode === "fake" });
   const currentActor = createActorResolver(principal);
   const keys = createAgentKeyService({ db: deps.db });
-  // Sign-in, invites, join requests, board keys and device login. Built early because nothing it does depends
-  // on a company existing, and several services below want to read who is acting.
-  const auth = createAuthService({ db: deps.db, publicUrl: config.publicUrl });
   /**
    * The instance itself: settings, the drain, backups. Backups land under the instance directory the CLI
    * created, and under the OS temp directory when there is none — never inside the repository, which is
@@ -373,7 +367,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const holdsRef: TaskHoldSeam = { guardTaskWithin: async () => null };
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef });
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -384,7 +378,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
-  const projects = createProjectService({ db: deps.db, log: deps.log, agents, tasks });
+  const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
@@ -545,8 +539,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // attached in `createApp`, because the surface *is* the app. See the long comment at the top of
   // `services/public-mcp.ts` for why an inbound caller acts as the person who consented and nothing else.
   /** P5b close: the device grant, receipts, subscriptions and file tickets the door was missing. */
-  const publicMcpExtras = createPublicMcpExtras({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, secrets, attachments, fetch: deps.publicMcpFetch });
-  const publicMcp = createPublicMcpService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, extras: publicMcpExtras });
+  const publicMcpExtras = createPublicMcpExtras({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, tenancy: slots.TENANCY, secrets, attachments, fetch: deps.publicMcpFetch });
+  const publicMcp = createPublicMcpService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, tenancy: slots.TENANCY, extras: publicMcpExtras });
   toolApprovalRef.open = toolActionRequests.open;
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
@@ -746,7 +740,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, progress, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, progress, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -772,7 +766,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, memory, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, memory, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -806,16 +800,14 @@ export function createApp({ config, deps, services = createServices({ config, de
   /**
    * P6b W1: the person-side gate, in front of every company-scoped route rather than inside forty of them.
    * Reads need `company:read`; writes need what `capability-table.ts` declares; a write it does not declare is
-   * refused. Agents pass through — their authority is claims, checked by `trust.requireClaims`.
+   * refused. The role comes from the TENANCY slot. Agents pass through: `trust.requireClaims` checks their claims.
    */
   const registered: { is?: (method: string, path: string) => boolean } = {};
-  app.use("/api/v1/companies/:companyId/*", companyCapabilityGuard({ db: deps.db, principal, isRegistered: (method, path) => registered.is?.(method, path) ?? false }));
+  app.use("/api/v1/companies/:companyId/*", companyCapabilityGuard({ db: deps.db, principal, tenancy: slots.TENANCY, isRegistered: (method, path) => registered.is?.(method, path) ?? false }));
 
   app.route("/", healthRoutes(config, deps));
-  app.route("/", authRoutes({ db: deps.db, auth, principal }));
-  app.route("/", accessRoutes({ db: deps.db, auth, principal }));
   app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides }));
-  app.route("/", meRoutes({ db: deps.db, principal }));
+  app.route("/", meRoutes({ db: deps.db, principal, tenancy: slots.TENANCY }));
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));

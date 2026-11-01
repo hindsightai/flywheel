@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus } from "@hindsight-os/shared";
+import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus, TenancySlot } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -13,6 +13,8 @@ import { validateActor } from "./actors";
 export interface ProjectServiceDeps {
   db: Database;
   log: Logger;
+  /** Whether a person may be named on work here. A person needs a role in the organization. */
+  tenancy: TenancySlot;
   /**
    * P10c R21, R22: closing a project retires its temps, and the order is the point. `reassignWithin` hands their
    * open tasks on first; `retireWithin` is what makes a temp stop existing. Both take the caller's transaction, so
@@ -174,7 +176,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
       throw new ConflictError(`Project key "${input.key}" is this company's task key`, { field: "key", taskKey: company.taskKey });
     }
     if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
-    await validateActor(tx, companyId, input.lead, "lead");
+    await validateActor(tx, deps.tenancy, companyId, input.lead, "lead");
     if (input.parentProjectId) await requireParentProject(tx, companyId, input.parentProjectId);
     const lead = actorPair(input.lead);
     let row: repo.ProjectRow;
@@ -259,7 +261,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
         if (patch.targetDate !== undefined) changes.targetDate = patch.targetDate;
         if (patch.scheduleKind !== undefined) changes.scheduleKind = patch.scheduleKind;
         if (patch.lead !== undefined) {
-          await validateActor(tx, companyId, patch.lead, "lead");
+          await validateActor(tx, deps.tenancy, companyId, patch.lead, "lead");
           const lead = actorPair(patch.lead);
           changes.leadKind = lead.kind;
           changes.leadId = lead.id;

@@ -64,9 +64,9 @@ describe("InstancePluginsPage", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "DELETE" && call.url.endsWith(`/plugins/${pluginId}`))).toBe(true));
   });
 
-  it("turns a non-administrator away with a sentence", async () => {
-    mockFetch([{ path: api("/plugins"), status: 403, body: { error: { code: "missing_capability", message: "This is an instance administrator action", requestId: "r" } } }, { path: api("/plugins/examples"), body: { items: [] } }]);
+  it("says with a sentence that the server refused the person", async () => {
+    mockFetch([{ path: api("/plugins"), status: 403, body: { error: { code: "missing_capability", message: "no", requestId: "r" } } }, { path: api("/plugins/examples"), body: { items: [] } }]);
     renderWithProviders(<InstancePluginsPage />);
-    expect(await screen.findByText("Instance administrators only")).toBeInTheDocument();
+    expect(await screen.findByText("You cannot change this instance")).toBeInTheDocument();
   });
 });

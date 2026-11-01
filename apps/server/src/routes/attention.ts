@@ -4,9 +4,6 @@ import {
   AnnouncementList,
   Attention,
   InboxAgentPolicy,
-  ResourceKind,
-  ResourceMemberships,
-  SetResourceMembership,
   SidebarBadges,
   UpdateInboxAgentPolicy,
 } from "@hindsight-os/shared";
@@ -25,7 +22,6 @@ const tags = ["Attention"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 const notFound = errorResponse("Company not found");
 
-const ResourceParam = z.object({ companyId: z.uuid(), resourceKind: ResourceKind, resourceId: z.uuid() });
 const AnnouncementParam = z.object({ id: z.uuid() });
 
 const r = {
@@ -35,8 +31,6 @@ const r = {
   setPolicy: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/users/me/inbox-agent-policy", tags, summary: "Change which agents may put something in your inbox", request: { params: CompanyIdParam, body: { content: { "application/json": { schema: UpdateInboxAgentPolicy } } } }, responses: { 200: json("Policy", InboxAgentPolicy), 404: notFound } }),
   announcements: createRoute({ method: "get", path: "/api/v1/announcements/current", tags, summary: "Anything the instance wants to tell you that you have not dismissed", responses: { 200: json("Announcements", AnnouncementList), 401: errorResponse("Sign in first") } }),
   dismissAnnouncement: createRoute({ method: "post", path: "/api/v1/announcements/{id}/dismiss", tags, summary: "Dismiss an announcement for yourself", request: { params: AnnouncementParam }, responses: { 204: { description: "Dismissed" }, 404: errorResponse("Announcement not found") } }),
-  memberships: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/resource-memberships/me", tags, summary: "What you are following", request: { params: CompanyIdParam }, responses: { 200: json("Memberships", ResourceMemberships), 404: notFound } }),
-  setMembership: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/resource-memberships/me/{resourceKind}/{resourceId}", tags, summary: "Follow or stop following one thing", request: { params: ResourceParam, body: { content: { "application/json": { schema: SetResourceMembership } } } }, responses: { 200: json("Memberships", ResourceMemberships), 404: notFound } }),
 };
 
 export function attentionRoutes(deps: AttentionRouteDeps) {
@@ -51,11 +45,6 @@ export function attentionRoutes(deps: AttentionRouteDeps) {
   app.openapi(r.dismissAnnouncement, async (c) => {
     await deps.attention.dismissAnnouncement(c.req.valid("param").id, (await me(c)).id);
     return c.body(null, 204);
-  });
-  app.openapi(r.memberships, async (c) => c.json(await deps.attention.memberships(c.req.valid("param").companyId, (await me(c)).id), 200));
-  app.openapi(r.setMembership, async (c) => {
-    const { companyId, resourceKind, resourceId } = c.req.valid("param");
-    return c.json(await deps.attention.follow(companyId, (await me(c)).id, resourceKind, resourceId, c.req.valid("json").following), 200);
   });
 
   // Registered so the schema is a named component even though no route returns one on its own.

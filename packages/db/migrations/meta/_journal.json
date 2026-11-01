@@ -225,6 +225,13 @@
       "when": 1793532351688,
       "tag": "0031_team_lead_shapes_work",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1793548872621,
+      "tag": "0032_one_person_in_open_source",
+      "breakpoints": true
     }
   ]
 }

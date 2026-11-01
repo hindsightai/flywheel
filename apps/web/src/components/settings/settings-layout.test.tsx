@@ -4,7 +4,7 @@ import { renderWithProviders } from "@/test/render";
 import { SettingsLayout } from "./settings-layout";
 
 describe("SettingsLayout", () => {
-  it("puts the thirteen settings pages in four groups on the left, under the organization's name", () => {
+  it("puts the twelve settings pages in four groups on the left, under the organization's name", () => {
     globalThis.__hosTestPathname = "/c/acme/settings/secrets";
     renderWithProviders(
       <SettingsLayout>
@@ -15,7 +15,7 @@ describe("SettingsLayout", () => {
     const nav = screen.getByTestId("settings-nav");
     const links = within(nav).getAllByRole("link").map((link) => link.textContent);
     // P8: the organization's name leads home. The menu has no "Back to" line, because it is the one menu.
-    expect(links).toEqual(["Acme Video", "Settings", "People", "Secrets", "Environments", "Tools", "Browsers", "Export", "Import", "Plugins", "Supervisor", "Instance settings", "Instance plugins"]);
+    expect(links).toEqual(["Acme Video", "Settings", "Secrets", "Environments", "Tools", "Browsers", "Export", "Import", "Plugins", "Supervisor", "Instance settings", "Instance plugins"]);
     expect(within(nav).queryByText(/Back to/)).toBeNull();
     expect(within(nav).getByRole("link", { name: "Acme Video" })).toHaveAttribute("href", "/c/acme");
     expect(within(nav).getByRole("link", { name: "Browsers" })).toHaveAttribute("href", "/c/acme/settings/browsers");
@@ -31,6 +31,6 @@ describe("SettingsLayout", () => {
     globalThis.__hosTestPathname = "/c/acme/settings";
     renderWithProviders(<SettingsLayout>x</SettingsLayout>, { company: company() });
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "People" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Secrets" })).not.toHaveAttribute("aria-current");
   });
 });

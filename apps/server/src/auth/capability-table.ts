@@ -132,12 +132,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "interactions/{id}/request-change", "decisions:answer"],
   ["POST", "interactions/{id}/respond", "decisions:answer"],
   ["POST", "interactions/{id}/verdicts", "decisions:answer"],
-  ["POST", "invites", "members:invite"],
-  ["POST", "join-requests/{requestId}/approve", "members:manage"],
-  ["POST", "join-requests/{requestId}/reject", "members:manage"],
-  ["PATCH", "members/{userId}", "members:manage"],
-  ["POST", "members/{userId}/archive", "members:manage"],
-  ["PATCH", "members/{userId}/grants", "grants:manage"],
   /**
    * P6b W3. Every one of these changes what *this person* sees, not what the company is, so they need only
    * the capability that lets them see it at all. A viewer who could not tidy their own inbox would have an
@@ -147,7 +141,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "tasks/{id}/inbox-archive", "company:read"],
   ["DELETE", "tasks/{id}/dismiss", "company:read"],
   ["PUT", "users/me/inbox-agent-policy", "company:read"],
-  ["PUT", "resource-memberships/me/{resourceKind}/{resourceId}", "company:read"],
   // P6b W4. Labels and folders are how the company files its work, so they move with the work itself; an
   // upload is a write to the company's own storage and needs the same.
   ["POST", "labels", "tasks:write"],
@@ -364,13 +357,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PUT", "user-secrets/{key}/value", "secrets:write"],
 ];
 
-/**
- * Writes under a company that deliberately need no capability.
- *
- * `join-requests` is the only one and it has to be: it is how somebody who is *not* a member asks to become
- * one, so requiring standing in the company would make the route unreachable by everybody it exists for.
- */
-export const UNGATED_COMPANY_WRITES: readonly (readonly [method: string, path: string])[] = [["POST", "join-requests"]];
+/** Writes under a company that need no capability. None today; the matcher still takes the list. */
+export const UNGATED_COMPANY_WRITES: readonly (readonly [method: string, path: string])[] = [];
 
 export type RouteGate = { kind: "capability"; capability: Capability } | { kind: "ungated" } | { kind: "unmapped" };
 

@@ -1,6 +1,8 @@
-import { asc, eq, inArray } from "drizzle-orm";
-import { companies, companyMembers, users, type Executor } from "@hindsight-os/db";
-import type { Membership, User } from "@hindsight-os/shared";
+import { asc, eq, inArray, isNull } from "drizzle-orm";
+import { users, type Executor } from "@hindsight-os/db";
+import type { UpdateProfileRequest, User } from "@hindsight-os/shared";
+import { isUniqueViolation } from "../db/errors";
+import { ConflictError, NotFoundError } from "../errors";
 
 type UserRow = typeof users.$inferSelect;
 
@@ -44,16 +46,32 @@ export async function findOperator(db: Executor): Promise<User | null> {
   return row ? toUser(row) : null;
 }
 
-export async function listMemberships(db: Executor, userId: string): Promise<Membership[]> {
-  return db
-    .select({
-      companyId: companyMembers.companyId,
-      companySlug: companies.slug,
-      companyName: companies.name,
-      role: companyMembers.role,
-    })
-    .from(companyMembers)
-    .innerJoin(companies, eq(companies.id, companyMembers.companyId))
-    .where(eq(companyMembers.userId, userId))
-    .orderBy(asc(companies.name));
+/** Every person who is not archived, oldest first. The TENANCY slot decides who has a role in an organization. */
+export async function listActiveUsers(db: Executor): Promise<User[]> {
+  const rows = await db.select().from(users).where(isNull(users.archivedAt)).orderBy(asc(users.createdAt), asc(users.id));
+  return rows.map(toUser);
+}
+
+export async function findUserBySlug(db: Executor, slug: string): Promise<User | null> {
+  const [row] = await db.select().from(users).where(eq(users.slug, slug)).limit(1);
+  return row ? toUser(row) : null;
+}
+
+/** A rename here renames the person on every screen: screens and prompts read the row when they render. */
+export async function updateProfile(db: Executor, user: User, input: UpdateProfileRequest): Promise<User> {
+  const changes: Partial<typeof users.$inferInsert> = {};
+  if (input.displayName !== undefined) changes.displayName = input.displayName;
+  if (input.slug !== undefined) changes.slug = input.slug;
+  if (input.title !== undefined) changes.title = input.title;
+  if (input.bio !== undefined) changes.bio = input.bio;
+  if (input.timezone !== undefined) changes.timezone = input.timezone;
+  if (Object.keys(changes).length === 0) return user;
+  try {
+    const [row] = await db.update(users).set(changes).where(eq(users.id, user.id)).returning();
+    if (!row) throw new NotFoundError("User not found");
+    return toUser(row);
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new ConflictError("That handle is already taken", { field: "slug" });
+    throw err;
+  }
 }

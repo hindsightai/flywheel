@@ -73,11 +73,8 @@ export async function main() {
     sql: db.sql,
     hindsight,
     /*
-     * The IDENTITY slot. Its default is the seeded operator, always, with no credential.
-     *
-     * The Boss installs this and uses it. There is no registration and no sign-in: `sessionResolver` switched
-     * the product to sessions the moment anybody set a password, which turned a working install into a login
-     * wall. The local operator is the one the one-command install was built on.
+     * The IDENTITY slot. Its default returns the seeded person, the Boss, with no credential. Open source has no
+     * registration and no sign-in. A deployment that needs sign-in names its own IDENTITY slot.
      */
     currentUser: identityResolver(loadedSlots.slots.IDENTITY),
     slots: loadedSlots.slots,
@@ -106,7 +103,7 @@ export async function main() {
 
   // Loopback unless HOS_SERVER_HOST says otherwise: everything that talks to this API — the web app, the CLI, the
   // coding agents it spawns — runs on this machine, so there is nothing to gain from answering the network and a
-  // company's data, its agents' keys, and the operator's sign-ins to lose.
+  // company's data and its agents' keys to lose.
   const server = serve({ fetch: app.fetch, port: config.serverPort, hostname: config.serverHost }, (info) => {
     log.info(`hindsight-os server listening on http://${info.address}:${info.port}`, { port: info.port, host: config.serverHost });
   });

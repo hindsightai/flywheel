@@ -89,13 +89,15 @@ export function createCompanyService(deps: CompanyServiceDeps) {
      * install had no screen to open and the product sent the person to a sign-in form.
      *
      * It goes through `create`, so the organization gets everything a real one gets, including the month budget
-     * policy. Idempotent by the row count, and it names the operator as its member.
+     * policy. Idempotent: an organization the Boss can see already counts.
      */
     async ensureFirst(): Promise<Company | null> {
       const operator = await findOperator(db);
       if (!operator) return null;
-      const existing = await repo.listCompaniesForUser(db, operator.id);
-      if (existing.length > 0) return repo.toCompany(existing[0]!);
+      const every = await repo.listCompanies(db);
+      const visible = await deps.tenancy.organizations(operator, every);
+      const first = every.find((row) => visible.some((organization) => organization.id === row.id));
+      if (first) return repo.toCompany(first);
       const input = CompanyCreate.parse({ name: FIRST_ORGANIZATION_NAME, slug: FIRST_ORGANIZATION_SLUG });
       try {
         return await this.create(input, operator);
@@ -136,7 +138,6 @@ export function createCompanyService(deps: CompanyServiceDeps) {
           if (isUniqueViolation(err)) throw slugTaken(input.slug);
           throw err;
         }
-        await repo.addMember(tx, id, user.id, "owner");
         await deps.environments.ensureLocal(id, tx);
         await deps.budgets.createWithin(tx, id, BudgetPolicyUpsert.parse({ scopeKind: "company", scopeId: id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }));
         // The mission text becomes revision 1. With no text, a short template gives a team lead a place to start.

@@ -54,7 +54,7 @@ const r = {
 
 export function instanceRoutes(deps: InstanceRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
-  const caps: CapabilityDeps = { db: deps.db, principal: deps.principal };
+  const caps: Pick<CapabilityDeps, "principal"> = { principal: deps.principal };
   const { instance } = deps;
 
   // Any person may read it: the web asks before it draws the shell, to know which screens to show.

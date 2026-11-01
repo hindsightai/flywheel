@@ -46,12 +46,11 @@ export const SidebarBadges = z
     decisions: z.number().int().nonnegative(),
     blocked: z.number().int().nonnegative(),
     failedRuns: z.number().int().nonnegative(),
-    joinRequests: z.number().int().nonnegative(),
   })
   .meta({ id: "SidebarBadges" });
 export type SidebarBadges = z.infer<typeof SidebarBadges>;
 
-export const ATTENTION_KINDS = ["decision", "blocked", "failed_run", "join_request", "unread", "sign_in_needed", "routine_missed"] as const;
+export const ATTENTION_KINDS = ["decision", "blocked", "failed_run", "unread", "sign_in_needed", "routine_missed"] as const;
 export const AttentionKind = z.enum(ATTENTION_KINDS);
 export type AttentionKind = z.infer<typeof AttentionKind>;
 
@@ -92,16 +91,3 @@ export type Announcement = z.infer<typeof Announcement>;
 
 export const AnnouncementList = z.object({ items: z.array(Announcement) }).meta({ id: "AnnouncementList" });
 export type AnnouncementList = z.infer<typeof AnnouncementList>;
-
-export const RESOURCE_KINDS = ["project", "agent"] as const;
-export const ResourceKind = z.enum(RESOURCE_KINDS);
-export type ResourceKind = z.infer<typeof ResourceKind>;
-
-/** What this person is following. Opt-in: an absent row is the default, which is "only what I am assigned". */
-export const ResourceMemberships = z
-  .object({ projects: z.array(Id), agents: z.array(Id) })
-  .meta({ id: "ResourceMemberships" });
-export type ResourceMemberships = z.infer<typeof ResourceMemberships>;
-
-export const SetResourceMembership = z.object({ following: z.boolean() }).meta({ id: "SetResourceMembership" });
-export type SetResourceMembership = z.infer<typeof SetResourceMembership>;

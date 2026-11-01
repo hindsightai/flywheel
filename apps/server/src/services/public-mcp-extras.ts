@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, asc, desc, eq, gt, isNull, lte, sql, count } from "drizzle-orm";
 import { newId, publicMcpDeliveries, publicMcpDeviceRequests, publicMcpFileTickets, publicMcpReceipts, publicMcpSubscriptions, publicMcpGrants, publicMcpClients, taskActivity, taskAttachments, tasks, users, type Database } from "@hindsight-os/db";
-import { PUBLIC_MCP_SCOPE_SENTENCES, PublicMcpScope, type PublicMcpDeviceAuthorizationRequest, type PublicMcpDeviceConsent, type PublicMcpSubscription, type User } from "@hindsight-os/shared";
+import { PUBLIC_MCP_SCOPE_SENTENCES, PublicMcpScope, type PublicMcpDeviceAuthorizationRequest, type PublicMcpDeviceConsent, type PublicMcpSubscription, type TenancySlot, type User } from "@hindsight-os/shared";
 import { z } from "zod";
 import { hashPublicMcpSecret, mintConsentNonce } from "../auth/public-mcp-tokens";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -36,6 +36,8 @@ export interface PublicMcpExtrasDeps {
   publicUrl: string;
   secrets: Pick<SecretsService, "put" | "readValue" | "remove">;
   attachments: Pick<AttachmentService, "upload" | "attach" | "content">;
+  /** The organizations a person may grant. */
+  tenancy: TenancySlot;
   /** How a delivery leaves. Injected so a test can be the other end. */
   fetch?: ((url: string, init: { method: "POST"; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ status: number }>) | undefined;
 }
@@ -213,7 +215,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
     async describeDevice(userCode: string, signedIn: User): Promise<{ kind: "consent"; view: PublicMcpConsentView } | { kind: "error"; message: string }> {
       const [row] = await db.select({ request: publicMcpDeviceRequests, client: publicMcpClients }).from(publicMcpDeviceRequests).innerJoin(publicMcpClients, eq(publicMcpClients.id, publicMcpDeviceRequests.clientId)).where(eq(publicMcpDeviceRequests.userCodeHash, userCodeHash(userCode))).limit(1);
       if (!row || row.request.status !== "pending" || row.request.expiresAt.getTime() <= Date.now()) return { kind: "error", message: "That code is expired, already decided, or not one of ours. Start again from your assistant." };
-      const companies = await repo.listMembershipsOf(db, signedIn.id);
+      const companies = await repo.listMembershipsOf(db, deps.tenancy, signedIn);
       if (companies.length === 0) return { kind: "error", message: "You are not a member of any company, so there is nothing here you can grant access to." };
       const nonce = mintConsentNonce();
       await db.update(publicMcpDeviceRequests).set({ consentNonceHash: nonce.hash }).where(eq(publicMcpDeviceRequests.id, row.request.id));
@@ -235,7 +237,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
         await db.update(publicMcpDeviceRequests).set({ status: "denied" }).where(eq(publicMcpDeviceRequests.id, row.id));
         return { granted: false };
       }
-      const membership = await repo.findMembership(db, input.companyId, signedIn.id);
+      const membership = await repo.findMembership(db, deps.tenancy, input.companyId, signedIn);
       if (!membership) throw new ForbiddenError("You are not a member of that company", { companyId: input.companyId });
       const ticked = new Set(input["scopes[]"]);
       const granted = row.requestedScopes.filter((s): s is PublicMcpScope => PublicMcpScope.safeParse(s).success).filter((s) => ticked.has(s));

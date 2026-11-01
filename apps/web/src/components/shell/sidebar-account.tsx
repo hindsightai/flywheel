@@ -2,10 +2,9 @@
 
 import { Check, MoreHorizontal, Monitor, Moon, Sun } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { Avatar, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@hindsight-os/ui";
-import { Link, useRouter } from "@/i18n/navigation";
-import { useSession, useSignOut } from "@/lib/api/auth";
+import { Link } from "@/i18n/navigation";
+import { useProfile } from "@/lib/api/people";
 import { useTheme, type ThemeMode } from "@/lib/theme-context";
 
 const MODES: { mode: ThemeMode; icon: typeof Sun }[] = [
@@ -15,20 +14,18 @@ const MODES: { mode: ThemeMode; icon: typeof Sun }[] = [
 ];
 
 /**
- * The person is the sidebar's footer: avatar, name, and a menu with the things that are about them rather than
- * about the company — settings, inviting people, the theme, the account. In local mode there is nothing to sign out
- * of, so the menu says the instance is open and offers to close it, as the header's menu did.
+ * The person is the sidebar's footer: avatar, name, and a menu with settings, the theme and the account.
+ *
+ * The name comes from the person's row, so a rename shows here at once. While the row loads, the menu shows a
+ * placeholder and no name.
  */
 export function SidebarAccount({ slug, collapsed }: { slug: string; collapsed: boolean }) {
   const t = useTranslations("auth");
   const ts = useTranslations("shell");
   const tt = useTranslations("theme");
-  const router = useRouter();
-  const session = useSession();
-  const signOut = useSignOut();
+  const profile = useProfile();
   const { mode, setMode } = useTheme();
-  const name = session.data?.user?.displayName ?? (session.data?.localMode ? ts("operator") : t("someone"));
-  const localMode = session.data?.localMode ?? false;
+  const name = profile.data?.displayName ?? t("someone");
 
   return (
     <DropdownMenu>
@@ -50,14 +47,11 @@ export function SidebarAccount({ slug, collapsed }: { slug: string; collapsed: b
       <DropdownMenuContent align="start" side="top" className="w-[260px]">
         <DropdownMenuLabel className="flex flex-col gap-0.5">
           <span className="text-[13px] font-medium text-foreground">{name}</span>
-          {session.data?.user?.email ? <span className="text-[12px] font-normal text-muted-foreground">{session.data.user.email}</span> : null}
+          {profile.data?.email ? <span className="text-[12px] font-normal text-muted-foreground">{profile.data.email}</span> : null}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link href={`/c/${slug}/settings`}>{ts("settings")}</Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href={`/c/${slug}/settings/access`}>{ts("invite")}</Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{tt("heading")}</DropdownMenuLabel>
@@ -69,35 +63,9 @@ export function SidebarAccount({ slug, collapsed }: { slug: string; collapsed: b
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        {localMode ? (
-          <>
-            <div className="px-2 py-1.5">
-              <p className="text-[12px] font-medium text-warning">{t("localMode")}</p>
-              <p className="text-[12px] leading-[17px] text-muted-foreground">{t("localModeHint")}</p>
-            </div>
-            <DropdownMenuItem asChild>
-              <Link href="/auth">{t("claim")}</Link>
-            </DropdownMenuItem>
-          </>
-        ) : (
-          <>
-            <DropdownMenuItem asChild>
-              <Link href="/me">{t("yourAccount")}</Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                signOut.mutate(undefined, {
-                  onSuccess: () => {
-                    toast.success(t("signedOut"));
-                    router.push("/auth");
-                  },
-                })
-              }
-            >
-              {t("signOut")}
-            </DropdownMenuItem>
-          </>
-        )}
+        <DropdownMenuItem asChild>
+          <Link href="/me">{t("yourAccount")}</Link>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

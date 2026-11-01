@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronsUpDown, Plus, UserPlus } from "lucide-react";
+import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Identity, Skeleton } from "@hindsight-os/ui";
-import { Link, useRouter } from "@/i18n/navigation";
+import { useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { rememberLastCompany } from "@/lib/last-company";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";
@@ -70,14 +70,6 @@ export function SidebarCompany({ slug, collapsed }: { slug: string; collapsed: b
             <Plus className="size-4" />
             {t("createCompany")}
           </DropdownMenuItem>
-          {current ? (
-            <DropdownMenuItem asChild>
-              <Link href={`/c/${current.slug}/settings/access`}>
-                <UserPlus className="size-4" />
-                {t("invitePeople", { company: current.name })}
-              </Link>
-            </DropdownMenuItem>
-          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </>

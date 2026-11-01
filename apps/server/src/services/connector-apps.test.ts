@@ -216,9 +216,8 @@ describe("which services an aggregator account has already authorized", () => {
   /**
    * A snapshot is an observation made by one person's credential, and it stays theirs.
    *
-   * Today `localOperatorResolver` returns a single operator, so this is the scope being correct before it is
-   * load-bearing rather than after: when real auth lands (P6b) one colleague's authorizations must not appear on
-   * everybody's cards. `docs/.../2026-10-21-who-may-do-what.md` is the list of why that matters.
+   * Open source has one person, so the scope matters only when an IDENTITY slot adds a second person. Then one
+   * person's authorizations must not appear on every card. `docs/.../2026-10-21-who-may-do-what.md` is the list of why that matters.
    */
   it("does not show one operator's authorizations to another", async () => {
     const { companyId, apps } = await withComposio(["github"]);

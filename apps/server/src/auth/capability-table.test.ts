@@ -85,10 +85,8 @@ describe("the route capability table", () => {
     expect(match("POST", "secrets/openai/rotate")).toEqual({ kind: "capability", capability: "secrets:write" });
   });
 
-  it("leaves asking to join ungated, because the asker is by definition not a member", () => {
-    expect(gateFor("POST", "join-requests")).toEqual({ kind: "ungated" });
-    // Deciding one is not: that is the company's move, not the asker's.
-    expect(gateFor("POST", "join-requests/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01/approve")).toEqual({ kind: "capability", capability: "members:manage" });
+  it("leaves no company write ungated", () => {
+    expect(UNGATED_COMPANY_WRITES).toEqual([]);
   });
 
   it("keeps every sharp control out of reach of an operator", () => {

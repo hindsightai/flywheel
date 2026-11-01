@@ -24,6 +24,7 @@ import type {
   TaskStatus,
   TaskThread,
   ThreadItem,
+  TenancySlot,
 } from "@hindsight-os/shared";
 import type { CommentReaction, DeliverableField } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -68,6 +69,8 @@ const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description",
 export interface TaskServiceDeps {
   db: Database;
   log: Logger;
+  /** Whether a person may be named on work here. A person needs a role in the organization. */
+  tenancy: TenancySlot;
   blockers: BlockerService;
   /** The one place that decides which governance cause a task shows: a clear here resolves only what moved and restates the rest. */
   governance: GovernanceBlockers;
@@ -382,7 +385,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const current = await load(tx, companyId, taskId);
     const before = toActor(current.assigneeKind, current.assigneeId);
     if (sameActor(before, assignee)) return;
-    await validateActor(tx, companyId, assignee, "assignee");
+    await validateActor(tx, deps.tenancy, companyId, assignee, "assignee");
     const pair = actorPair(assignee);
     await repo.updateTask(tx, companyId, taskId, { assigneeKind: pair.kind, assigneeId: pair.id });
     await record(tx, companyId, taskId, null, { kind: "assigned", data: { before, after: assignee } });
@@ -413,7 +416,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const changes: repo.TaskChanges = {};
     const assign = !sameActor(before, after);
     if (assign) {
-      await validateActor(tx, companyId, after, "assignee");
+      await validateActor(tx, deps.tenancy, companyId, after, "assignee");
       changes.assigneeKind = "agent";
       changes.assigneeId = agentId;
     }
@@ -695,7 +698,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * answer yet, and the person speaks first. The `created` activity is written either way.
    */
   async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
-    await validateActor(tx, companyId, input.assignee, "assignee");
+    await validateActor(tx, deps.tenancy, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
     // A child names no function of its own, so it works for its parent's function. A type names its own function.
     const parentFunctionId = !input.businessFunctionId && !input.deliverableTypeId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
@@ -850,7 +853,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (patch.assignee !== undefined) {
           const before = toActor(current.assigneeKind, current.assigneeId);
           if (!sameActor(before, patch.assignee)) {
-            await validateActor(tx, companyId, patch.assignee, "assignee");
+            await validateActor(tx, deps.tenancy, companyId, patch.assignee, "assignee");
             const assignee = actorPair(patch.assignee);
             changes.assigneeKind = assignee.kind;
             changes.assigneeId = assignee.id;

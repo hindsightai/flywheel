@@ -3,7 +3,7 @@ import type { Database } from "./client";
 import { newId } from "./ids";
 import { users } from "./schema";
 
-/** P10c R50: the product calls the human the Boss, which is what the Chief of Staff has called him since P10a. */
+/** The display name the seed gives the one person. The person can rename the row; only the seed and its tests read this constant. */
 export const OPERATOR_DISPLAY_NAME = "Boss";
 /**
  * The handle in `/u/:slug` for the user a local install starts with. Fixed, so the URL is stable across installs
@@ -13,12 +13,10 @@ export const OPERATOR_DISPLAY_NAME = "Boss";
 export const OPERATOR_SLUG = "operator";
 
 /**
- * Local mode (spec §5): exactly one operator user, inserted at first boot and never again.
+ * Open source has one person: this row, the Boss. The seed inserts it at first boot and never again.
  *
- * It has no email and no password, and that is the whole of why it can exist: `pnpm dev` must reach a working
- * product without anybody typing an address. From P6b on it is also the fallback the request resolver uses
- * while the instance is unclaimed — the moment somebody claims it, sessions take over and this row stops being
- * an identity anyone acts as.
+ * It has no email and no password, so `pnpm dev` reaches a working product with no sign-in. The default IDENTITY
+ * slot returns this row for every request. Records keep its id; screens and prompts read its display name.
  */
 export async function seed(db: Database): Promise<{ created: boolean; userId: string }> {
   const [existing] = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);

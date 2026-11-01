@@ -78,12 +78,12 @@ describe("InstanceSettingsPage", () => {
     expect(await screen.findByText("This instance runs here, and nowhere else.")).toBeInTheDocument();
   });
 
-  it("turns a non-administrator away once, with a sentence, instead of five broken panels", async () => {
+  it("says once that the server refused the person, instead of five broken panels", async () => {
     mockFetch(
       routes([{ path: api("/instance/settings/general"), status: 403, body: { error: { code: "missing_capability", message: "no", requestId: "r" } } }]),
     );
     renderWithProviders(<InstanceSettingsPage />);
-    expect(await screen.findByText("Instance administrators only")).toBeInTheDocument();
+    expect(await screen.findByText("You cannot change this instance")).toBeInTheDocument();
     expect(screen.queryByText("How it runs")).toBeNull();
   });
 });

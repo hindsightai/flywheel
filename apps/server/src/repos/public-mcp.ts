@@ -1,7 +1,6 @@
 import { and, asc, desc, eq, gt, isNull, lt, lte, notExists, sql } from "drizzle-orm";
 import {
   companies,
-  companyMembers,
   publicMcpClients,
   publicMcpGrants,
   publicMcpRequests,
@@ -9,6 +8,7 @@ import {
   users,
   type Executor,
 } from "@hindsight-os/db";
+import type { TenancySlot, User } from "@hindsight-os/shared";
 
 export type PublicMcpClientRow = typeof publicMcpClients.$inferSelect;
 export type NewPublicMcpClientRow = typeof publicMcpClients.$inferInsert;
@@ -250,27 +250,34 @@ export interface CompanyMembership {
 }
 
 /**
- * Is this person a member of this company, and what is the company called.
+ * Does the TENANCY slot give this person a role in this organization, and what is it called.
  *
- * Read on every authenticated call, not just at consent. A membership that has been taken away has to stop a
- * connection that was authorized while it existed, and the only way for that to be true is to ask again.
+ * Read on every authenticated call, not only at consent. When the slot takes the role away, a connection that was
+ * authorized while it existed stops at the next call.
  */
-export async function findMembership(db: Executor, companyId: string, userId: string): Promise<CompanyMembership | null> {
+export async function findMembership(db: Executor, tenancy: TenancySlot, companyId: string, user: User): Promise<CompanyMembership | null> {
   const [row] = await db
-    .select({ companyId: companyMembers.companyId, companyName: companies.name, companySlug: companies.slug, role: companyMembers.role })
-    .from(companyMembers)
-    .innerJoin(companies, eq(companies.id, companyMembers.companyId))
-    .where(and(eq(companyMembers.companyId, companyId), eq(companyMembers.userId, userId)))
+    .select({ id: companies.id, slug: companies.slug, name: companies.name, hindsightBankId: companies.hindsightBankId })
+    .from(companies)
+    .where(eq(companies.id, companyId))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const role = await tenancy.role(user, row);
+  return role ? { companyId: row.id, companyName: row.name, companySlug: row.slug, role } : null;
 }
 
-/** The companies the consent screen may offer: the ones this person is actually a member of, and no others. */
-export async function listMembershipsOf(db: Executor, userId: string): Promise<CompanyMembership[]> {
-  return db
-    .select({ companyId: companyMembers.companyId, companyName: companies.name, companySlug: companies.slug, role: companyMembers.role })
-    .from(companyMembers)
-    .innerJoin(companies, eq(companies.id, companyMembers.companyId))
-    .where(eq(companyMembers.userId, userId))
+/** The organizations the consent screen may offer: the ones the TENANCY slot gives this person a role in. */
+export async function listMembershipsOf(db: Executor, tenancy: TenancySlot, user: User): Promise<CompanyMembership[]> {
+  const every = await db
+    .select({ id: companies.id, slug: companies.slug, name: companies.name, hindsightBankId: companies.hindsightBankId })
+    .from(companies)
     .orderBy(asc(companies.name));
+  const visible = new Set((await tenancy.organizations(user, every)).map((organization) => organization.id));
+  const memberships: CompanyMembership[] = [];
+  for (const row of every) {
+    if (!visible.has(row.id)) continue;
+    const role = await tenancy.role(user, row);
+    if (role) memberships.push({ companyId: row.id, companyName: row.name, companySlug: row.slug, role });
+  }
+  return memberships;
 }

@@ -7,6 +7,7 @@ import {
   type PublicMcpConsent,
   type PublicMcpGrant,
   type PublicMcpTokenRequest,
+  type TenancySlot,
   type User,
 } from "@hindsight-os/shared";
 import { z } from "zod";
@@ -148,6 +149,8 @@ export interface PublicMcpDeps {
   publicUrl: string;
   /** P5b close: the device grant, receipts, subscriptions and tickets. */
   extras: PublicMcpExtras;
+  /** The organizations a person may grant, and whether a grant still holds. */
+  tenancy: TenancySlot;
 }
 
 /** Fifteen minutes: long enough for a session of work, short enough that a leaked one is a small window. */
@@ -437,7 +440,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
       }
 
       const user = signedIn;
-      const companies = await repo.listMembershipsOf(db, user.id);
+      const companies = await repo.listMembershipsOf(db, deps.tenancy, user);
       if (companies.length === 0) {
         return { kind: "error", message: "You are not a member of any company, so there is nothing here you can grant access to." };
       }
@@ -495,7 +498,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
 
       if (input.decision === "deny") {
         await repo.updateRequest(db, row.id, { decidedAt: now });
-        const membership = await repo.findMembership(db, input.companyId, user.id);
+        const membership = await repo.findMembership(db, deps.tenancy, input.companyId, user);
         if (membership) {
           await audit({
             id: newId(),
@@ -511,9 +514,9 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
         return redirectWithError(row.redirectUri, row.state, "access_denied", "You said no.");
       }
 
-      // The company is chosen on the page, and may only be one this person belongs to. Asked of
-      // `company_members` — the same fact the page's own list was built from, read again at the moment it counts.
-      const membership = await repo.findMembership(db, input.companyId, user.id);
+      // The person chooses the organization on the page. It must be one the TENANCY slot gives them a role in, which
+      // is the same fact the page's own list came from, asked again at the moment it counts.
+      const membership = await repo.findMembership(db, deps.tenancy, input.companyId, user);
       if (!membership) throw new ForbiddenError("You are not a member of that company", { companyId: input.companyId });
 
       const ticked = new Set(input["scopes[]"] ?? []);
@@ -711,7 +714,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
       if (grant.revokedAt) throw await refuse(grant, "grant_revoked");
       const user = await findUserById(db, grant.userId);
       if (!user) throw await refuse(grant, "user_gone");
-      const membership = await repo.findMembership(db, grant.companyId, grant.userId);
+      const membership = await repo.findMembership(db, deps.tenancy, grant.companyId, user);
       if (!membership) throw await refuse(grant, "membership_gone");
       await repo.touchGrant(db, grant.id, now);
       return {

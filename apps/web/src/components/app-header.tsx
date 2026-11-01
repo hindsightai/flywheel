@@ -7,7 +7,7 @@ import { Link } from "@/i18n/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /**
- * The bare header, for pages outside a company: sign-in and the instance pages. The wordmark on
+ * The bare header, for pages outside a company: onboarding and the instance pages. The wordmark on
  * the left (the square mark below `sm`), the theme toggle on the right. Inside a company the sidebar is the chrome and
  * there is no header at all (P9 W1).
  */

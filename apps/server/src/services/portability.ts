@@ -1,16 +1,14 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import {
   agentApiKeys,
   chatEndpoints,
   companyExports,
   companyImportJobs,
-  companyMembers,
   companySecrets,
   costEvents,
   newId,
   pluginState,
   runs,
-  sessions,
   skillSources,
   taskActivity,
   taskInteractions,
@@ -57,7 +55,7 @@ import type { TaskService } from "./tasks";
  *
  * The export walks every entity the plan's thirteen phases made the company's own definition, by the
  * services that own them, and writes it under slugs and keys rather than ids so it lands anywhere. What it
- * cannot carry — runs, costs, approvals, secrets, keys, sessions — it counts, and the fidelity report says
+ * cannot carry — runs, costs, approvals, secrets, keys — it counts, and the fidelity report says
  * so by name. `portability.test.ts` scans the serialised bundle for every class of secret the instance holds.
  *
  * The import is a preview first, always: the plan names each collision and what will be done about it, and
@@ -101,7 +99,6 @@ const FIDELITY_SENTENCES: Record<FidelityReport["counts"] extends Record<infer K
   approvals: { singular: "request to approve", plural: "requests to approve", severity: "warning", tail: "stay here; an open one is not answered on the other side." },
   secrets: { singular: "secret", plural: "secrets", severity: "warning", tail: "are named in the bundle and never valued; set each again after import." },
   agentApiKeys: { singular: "agent API key", plural: "agent API keys", severity: "info", tail: "are never exported; every imported agent is issued a new one." },
-  sessions: { singular: "sign-in session", plural: "sign-in sessions", severity: "info", tail: "are never exported." },
   toolConnections: { singular: "tool connection", plural: "tool connections", severity: "warning", tail: "stay here: each carries a credential by key." },
   chatEndpoints: { singular: "chat channel", plural: "chat channels", severity: "warning", tail: "stay here: each is signed into a workspace." },
   attachments: { singular: "attachment", plural: "attachments", severity: "warning", tail: "stay here; the bundle carries text, not files." },
@@ -141,7 +138,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
   // ---- fidelity ----
 
   async function fidelity(companyId: string): Promise<FidelityReport> {
-    const memberIds = (await db.select({ userId: companyMembers.userId }).from(companyMembers).where(eq(companyMembers.companyId, companyId))).map((r) => r.userId);
     const counts: FidelityReport["counts"] = {
       runs: await n(db.select({ n: count() }).from(runs).where(eq(runs.companyId, companyId))),
       costEvents: await n(db.select({ n: count() }).from(costEvents).where(eq(costEvents.companyId, companyId))),
@@ -150,7 +146,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
       approvals: await n(db.select({ n: count() }).from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve")))),
       secrets: await n(db.select({ n: count() }).from(companySecrets).where(eq(companySecrets.companyId, companyId))),
       agentApiKeys: await n(db.select({ n: count() }).from(agentApiKeys).where(eq(agentApiKeys.companyId, companyId))),
-      sessions: memberIds.length === 0 ? 0 : await n(db.select({ n: count() }).from(sessions).where(inArray(sessions.userId, memberIds))),
       toolConnections: await n(db.select({ n: count() }).from(toolConnections).where(eq(toolConnections.companyId, companyId))),
       chatEndpoints: await n(db.select({ n: count() }).from(chatEndpoints).where(eq(chatEndpoints.companyId, companyId))),
       attachments: await n(db.select({ n: count() }).from(taskAttachments).where(eq(taskAttachments.companyId, companyId))),

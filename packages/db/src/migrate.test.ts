@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, MEMBER_ROLES, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, ACT_KINDS } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, ACT_KINDS } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -536,19 +536,7 @@ describe("0006 one stop table, and rules in its place", () => {
   });
 });
 
-describe("real users", () => {
-  it("member_role carries all five levels, in authority order, and matches the shared list exactly", async () => {
-    const labels = await t.sql<{ enumlabel: string }[]>`
-      select e.enumlabel from pg_enum e
-      join pg_type ty on ty.oid = e.enumtypid
-      join pg_namespace n on n.oid = ty.typnamespace
-      where n.nspname = 'hindsight_os' and ty.typname = 'member_role'
-      order by e.enumsortorder`;
-    // Exact equality, not containment: the failure this defends against is a value silently dropped, which a
-    // `arrayContaining` assertion would wave through.
-    expect(labels.map((row) => row.enumlabel)).toEqual([...MEMBER_ROLES]);
-  });
-
+describe("one person in open source", () => {
   it("gives the seeded operator a handle, so a profile URL exists before anyone has signed in", async () => {
     const [operator] = await t.sql<{ slug: string; display_name: string }[]>`
       select slug, display_name from hindsight_os.users order by created_at, id limit 1`;
@@ -572,25 +560,22 @@ describe("real users", () => {
     ).resolves.toBeDefined();
   });
 
-  it("refuses a company invite with no company, and allows a bootstrap invite without one", async () => {
-    const orphan = newId();
-    await expect(t.sql`
-      insert into hindsight_os.invites (id, company_id, type, token_hash, expires_at)
-      values (${orphan}, null, 'company_join', ${`h-${orphan}`}, now() + interval '1 day')`).rejects.toThrow();
-    const bootstrap = newId();
-    await expect(t.sql`
-      insert into hindsight_os.invites (id, company_id, type, token_hash, expires_at)
-      values (${bootstrap}, null, 'bootstrap_ceo', ${`h-${bootstrap}`}, now() + interval '1 day')`).resolves.toBeDefined();
+  it("gives each cloud user id at most one row, and lets every open-source row have none", async () => {
+    const a = newId();
+    await t.db.insert(users).values({ id: a, slug: `ext-a-${a.slice(0, 8)}`, displayName: "External A", externalId: "cloud-user-1", avatarSeed: a });
+    const b = newId();
+    await expect(t.db.insert(users).values({ id: b, slug: `ext-b-${b.slice(0, 8)}`, displayName: "External B", externalId: "cloud-user-1", avatarSeed: b })).rejects.toThrow();
+    const [operator] = await t.sql<{ external_id: string | null }[]>`select external_id from hindsight_os.users order by created_at, id limit 1`;
+    expect(operator?.external_id).toBeNull();
   });
 
-  it("keeps no column anywhere in W1 that a plaintext secret could be written to", async () => {
-    for (const table of ["user_credentials", "sessions", "verifications", "invites", "board_api_keys", "cli_auth_challenges"]) {
-      const columns = await columnNames(table);
-      expect(columns.filter((c) => /^(password|token|secret|device_code|api_key|value|plaintext)$/.test(c)), `${table} has a plaintext column`).toEqual([]);
+  // The table list test above already fails on a people table that comes back. This one checks their types.
+  it("has dropped the types of the people tables from Paperclip", async () => {
+    const types = await t.sql<{ typname: string }[]>`
+      select ty.typname from pg_type ty join pg_namespace n on n.oid = ty.typnamespace where n.nspname = 'hindsight_os'`;
+    for (const type of ["member_role", "invite_type", "join_request_kind", "join_request_status", "instance_role", "cli_auth_status", "resource_kind", "verification_purpose"]) {
+      expect(types.map((row) => row.typname), type).not.toContain(type);
     }
-    // And the one value a person is meant to read back — the short code they type into a browser — is the only
-    // unhashed credential in the set, by design: it is useless without the device code it is paired with.
-    expect(await columnNames("cli_auth_challenges")).toEqual(expect.arrayContaining(["device_code_hash", "user_code", "token_hash"]));
   });
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {

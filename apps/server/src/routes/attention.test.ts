@@ -118,7 +118,7 @@ describe("badges and the attention feed", () => {
   });
 
   it("gives every count in one request", async () => {
-    expect(Object.keys(await get("/sidebar-badges")).sort()).toEqual(["approvals", "blocked", "decisions", "failedRuns", "inbox", "joinRequests"]);
+    expect(Object.keys(await get("/sidebar-badges")).sort()).toEqual(["approvals", "blocked", "decisions", "failedRuns", "inbox"]);
   });
 
   /** Task 3.18: the approvals badge counts the pending `approve` requests on tasks. */
@@ -224,19 +224,5 @@ describe("announcements", () => {
 
   it("refuses to dismiss one that does not exist", async () => {
     expect((await ctx.request("POST", `/api/v1/announcements/${newId()}/dismiss`)).status).toBe(404);
-  });
-});
-
-describe("following things", () => {
-  it("starts with nothing followed, because following is opt-in", async () => {
-    expect(await get("/resource-memberships/me")).toEqual({ projects: [], agents: [] });
-  });
-
-  it("follows and unfollows one thing at a time", async () => {
-    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" })) as { id: string };
-    const followed = await (await ctx.request("PUT", `/api/v1/companies/${companyId}/resource-memberships/me/agent/${agent.id}`, { following: true })).json();
-    expect(followed.agents).toEqual([agent.id]);
-    const unfollowed = await (await ctx.request("PUT", `/api/v1/companies/${companyId}/resource-memberships/me/agent/${agent.id}`, { following: false })).json();
-    expect(unfollowed.agents).toEqual([]);
   });
 });

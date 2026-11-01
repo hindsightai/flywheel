@@ -39,11 +39,8 @@ export const CAPABILITIES = [
   "budgets:configure",
   "policies:configure",
   "plugins:configure",
-  // Who is in the company.
+  // Who is in the organization. The TENANCY slot says who; this only reads the list.
   "members:read",
-  "members:invite",
-  "members:manage",
-  "grants:manage",
   // Break glass, and portability.
   "company:pause",
   "company:export",
@@ -58,7 +55,7 @@ export const Capability = z.enum(CAPABILITIES);
 /**
  * Everything a role carries, stated in full rather than by inheritance.
  *
- * Written out per role on purpose. A chain of `[...OPERATOR, "members:manage"]` reads as less code and makes the
+ * Written out per role on purpose. A chain of `[...OPERATOR, "secrets:write"]` reads as less code and makes the
  * one question anybody ever asks of this table — *can a viewer do X?* — require following a chain to answer. It
  * also makes a mistake invisible: adding one capability to the bottom of a chain silently grants it to four
  * roles. The equality test below is written against this literal, so a change has to be deliberate.
@@ -80,7 +77,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<MemberRole, readonly Capability[
     "routines:run", "skills:write", "company:configure", "projects:write",
     "agents:hire", "agents:configure", "agents:charter", "secrets:write", "tools:configure",
     "connections:configure", "budgets:configure", "policies:configure", "plugins:configure", "members:read",
-    "members:invite", "members:manage", "grants:manage", "company:pause", "company:export", "company:import",
+    "company:pause", "company:export", "company:import",
   ),
   operator: caps(
     "company:read", "tasks:write", "decisions:answer", "approvals:decide", "agents:run", "runs:control",
@@ -91,29 +88,11 @@ export const ROLE_CAPABILITIES: Readonly<Record<MemberRole, readonly Capability[
   viewer: caps("company:read", "members:read"),
 });
 
-/**
- * What a person may do here: their role's capabilities plus any grant made to them personally.
- *
- * Grants only ever add. There is no deny, so there is no precedence rule, so there is nothing here to get
- * wrong — see the comment on `principal_permission_grants` in the schema. An unknown string in `grants` is
- * ignored rather than rejected: a capability removed from the product in a later version must not make every
- * request by a person who still has the old grant row fail.
- */
-export function capabilitiesFor(role: MemberRole, grants: readonly string[] = []): ReadonlySet<Capability> {
-  const set = new Set<Capability>(ROLE_CAPABILITIES[role]);
-  for (const grant of grants) if (isCapability(grant)) set.add(grant);
-  return set;
+/** What a person with this role may do. The TENANCY slot gives the role. */
+export function capabilitiesFor(role: MemberRole): ReadonlySet<Capability> {
+  return new Set<Capability>(ROLE_CAPABILITIES[role]);
 }
 
-export function can(role: MemberRole, capability: Capability, grants: readonly string[] = []): boolean {
-  return capabilitiesFor(role, grants).has(capability);
+export function can(role: MemberRole, capability: Capability): boolean {
+  return capabilitiesFor(role).has(capability);
 }
-
-/**
- * An instance admin's authority, which is not a company role and does not come from one.
- *
- * Deliberately short. An instance admin runs the *instance* — settings, backups, who the other admins are — and
- * is not thereby an owner of every company on it. Somebody who needs both gets both, visibly, in two places.
- */
-export const INSTANCE_CAPABILITIES = ["instance:read", "instance:configure", "instance:backup", "instance:lifecycle", "instance:admins"] as const;
-export type InstanceCapability = (typeof INSTANCE_CAPABILITIES)[number];

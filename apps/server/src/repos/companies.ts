@@ -1,6 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
-import { companies, companyMembers, type Executor } from "@hindsight-os/db";
-import { CompanySettings, type Company, type MemberRole } from "@hindsight-os/shared";
+import { companies, type Executor } from "@hindsight-os/db";
+import { CompanySettings, type Company } from "@hindsight-os/shared";
 
 export type CompanyRow = typeof companies.$inferSelect;
 export type NewCompanyRow = typeof companies.$inferInsert;
@@ -47,16 +47,6 @@ export async function findCompanyBySlug(db: Executor, slug: string): Promise<Com
   return row ?? null;
 }
 
-export async function listCompaniesForUser(db: Executor, userId: string): Promise<CompanyRow[]> {
-  const rows = await db
-    .select({ company: companies })
-    .from(companyMembers)
-    .innerJoin(companies, eq(companies.id, companyMembers.companyId))
-    .where(eq(companyMembers.userId, userId))
-    .orderBy(asc(companies.name));
-  return rows.map((r) => r.company);
-}
-
 /** Every company on the instance, by name. The TENANCY slot says which of them a person sees. */
 export async function listCompanies(db: Executor): Promise<CompanyRow[]> {
   return db.select().from(companies).orderBy(asc(companies.name));
@@ -71,10 +61,6 @@ export async function insertCompany(db: Executor, row: NewCompanyRow): Promise<C
   const [inserted] = await db.insert(companies).values(row).returning();
   if (!inserted) throw new Error("insert into companies returned no row");
   return inserted;
-}
-
-export async function addMember(db: Executor, companyId: string, userId: string, role: MemberRole): Promise<void> {
-  await db.insert(companyMembers).values({ companyId, userId, role });
 }
 
 export async function updateCompany(db: Executor, id: string, changes: CompanyChanges): Promise<CompanyRow | null> {

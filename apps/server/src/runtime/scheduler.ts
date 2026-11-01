@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database, Executor } from "@hindsight-os/db";
-import type { AgentHarness, UsageSlot, WakeReason } from "@hindsight-os/shared";
+import type { AgentHarness, UsageSlot, UsageVerdict, WakeReason } from "@hindsight-os/shared";
 import { utcDayWindow } from "../db/dates";
 import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
@@ -9,7 +9,7 @@ import { findCheckout } from "../repos/checkouts";
 import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
-import { claimDueWakes, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
+import { claimDueWakes, claimDueWakesById, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
 import type { BudgetService } from "../services/budgets";
 import type { CostService } from "../services/costs";
@@ -174,8 +174,14 @@ export function createScheduler(deps: SchedulerDeps) {
     }
   }
 
-  /** Everything one admitted or refused wake writes; runs inside the per-wake savepoint. */
-  async function admitOne(tx: Executor, wake: WakeRow, now: Date): Promise<{ counter: "admitted" | "refused" | "dropped"; runId: string | null }> {
+  /**
+   * Everything one admitted or refused wake writes; runs inside the per-wake savepoint.
+   *
+   * `usage` holds the USAGE slot's answers for this tick. A wake that every other gate admits and that has no answer
+   * yet writes nothing and comes back as `ask`: the tick asks the slot outside the transaction, then claims the
+   * wake again.
+   */
+  async function admitOne(tx: Executor, wake: WakeRow, now: Date, usage: ReadonlyMap<string, UsageVerdict>): Promise<{ counter: "admitted" | "refused" | "dropped" | "ask"; runId: string | null }> {
     const agent = await findAgent(tx, wake.companyId, wake.agentId);
     if (!agent) {
       await refuseWake(tx, wake.id, "agent_gone", now);
@@ -187,9 +193,14 @@ export function createScheduler(deps: SchedulerDeps) {
     // Asked once per wake rather than once per tick: a drain started mid-tick stops the next wake, not the
     // one after. One indexed row, and only while there are wakes to admit at all.
     const gates = decideAdmission({ ...snap, instanceDraining: (await deps.instanceDraining?.()) ?? false });
-    // Task 7.1: the USAGE slot is asked last, only for a wake that every other gate admits, so a refused wake costs
-    // the deployment no call. A refusal goes the same way as any other refusal below.
-    const decision = gates.kind === "admit" && deps.usage ? usageRefusal(await askUsage(deps.usage, wake), agent.name) ?? gates : gates;
+    // The USAGE slot is asked last, only for a wake that every other gate admits, so a refused wake costs the
+    // deployment no call. A refusal goes the same way as any other refusal below.
+    let decision = gates;
+    if (gates.kind === "admit" && deps.usage) {
+      const verdict = usage.get(wake.id);
+      if (!verdict) return { counter: "ask", runId: null };
+      decision = usageRefusal(verdict, agent.name) ?? gates;
+    }
     if (decision.kind === "drop") {
       await refuseWake(tx, wake.id, decision.why, now);
       return { counter: "dropped", runId: null };
@@ -234,6 +245,54 @@ export function createScheduler(deps: SchedulerDeps) {
     return { counter: "admitted", runId: run.id };
   }
 
+  /**
+   * One claim transaction. `only` is null on the first pass, which claims every due wake. On the second pass it names
+   * the wakes the USAGE slot has answered. Returns the wakes that still need an answer.
+   */
+  async function claimPass(now: Date, usage: ReadonlyMap<string, UsageVerdict>, result: TickResult, launches: { runId: string }[], only: readonly string[] | null): Promise<WakeRow[]> {
+    const ask: WakeRow[] = [];
+    await db.transaction(async (tx) => {
+      // A held row lock errors instead of waiting, so one stuck row never stalls the tick (Decisions: admission_lock).
+      await tx.execute(sql.raw(`set local lock_timeout = '${lockTimeoutMs}ms'`));
+      const wakes = only === null ? await claimDueWakes(tx, deps.claimLimit ?? 50, now) : await claimDueWakesById(tx, only, now);
+      if (only === null) result.claimed = wakes.length;
+      for (const wake of wakes) {
+        try {
+          // One savepoint per wake: a lock error rolls back this wake's writes only, never the whole claim.
+          await tx.transaction(async (sp) => {
+            const outcome = await admitOne(sp, wake, now, usage);
+            if (outcome.counter === "ask") {
+              ask.push(wake);
+              return;
+            }
+            result[outcome.counter] += 1;
+            if (outcome.runId) launches.push({ runId: outcome.runId });
+          });
+        } catch (err) {
+          const code = pgErrorCode(err);
+          if (!code || !LOCK_ERRORS.has(code)) throw err;
+          result.lockContention += 1;
+          const attempts = wake.claimAttempts + 1;
+          const exhausted = attempts >= MAX_CLAIM_ATTEMPTS;
+          if (exhausted) {
+            // Only now is the work parked: the wake is refused and nothing re-wakes it, so the sentence asks the operator to start it.
+            await refuseWake(tx, wake.id, "admission_lock", now, { claimAttempts: attempts });
+            if (wake.taskId) {
+              const agent = await findAgent(tx, wake.companyId, wake.agentId);
+              await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: "admission_lock", params: { agent: agent?.name ?? "The agent", attempts }, wakeId: wake.id });
+            }
+          } else {
+            // The wake stays pending and the next tick claims it again: nothing for the operator to see or do, so no sentence
+            // is written (the same silence a `deferred` wake keeps while it waits for the run ahead of it).
+            await updateWake(tx, wake.id, { claimAttempts: attempts, notBefore: null });
+          }
+          log.warn("wake claim hit a lock", { wakeId: wake.id, code, attempts, exhausted });
+        }
+      }
+    });
+    return ask;
+  }
+
   async function tick(now = new Date()): Promise<TickResult> {
     if (ticking) {
       pendingKick = true;
@@ -245,41 +304,15 @@ export function createScheduler(deps: SchedulerDeps) {
         result.timers = await fireTimers(now);
         result.retriesPromoted = await promoteRetries(now);
         const launches: { runId: string }[] = [];
-        await db.transaction(async (tx) => {
-          // A held row lock errors instead of waiting, so one stuck row never stalls the tick (Decisions: admission_lock).
-          await tx.execute(sql.raw(`set local lock_timeout = '${lockTimeoutMs}ms'`));
-          const wakes = await claimDueWakes(tx, deps.claimLimit ?? 50, now);
-          result.claimed = wakes.length;
-          for (const wake of wakes) {
-            try {
-              // One savepoint per wake: a lock error rolls back this wake's writes only, never the whole claim.
-              await tx.transaction(async (sp) => {
-                const outcome = await admitOne(sp, wake, now);
-                result[outcome.counter] += 1;
-                if (outcome.runId) launches.push({ runId: outcome.runId });
-              });
-            } catch (err) {
-              const code = pgErrorCode(err);
-              if (!code || !LOCK_ERRORS.has(code)) throw err;
-              result.lockContention += 1;
-              const attempts = wake.claimAttempts + 1;
-              const exhausted = attempts >= MAX_CLAIM_ATTEMPTS;
-              if (exhausted) {
-                // Only now is the work parked: the wake is refused and nothing re-wakes it, so the sentence asks the operator to start it.
-                await refuseWake(tx, wake.id, "admission_lock", now, { claimAttempts: attempts });
-                if (wake.taskId) {
-                  const agent = await findAgent(tx, wake.companyId, wake.agentId);
-                  await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: "admission_lock", params: { agent: agent?.name ?? "The agent", attempts }, wakeId: wake.id });
-                }
-              } else {
-                // The wake stays pending and the next tick claims it again: nothing for the operator to see or do, so no sentence
-                // is written (the same silence a `deferred` wake keeps while it waits for the run ahead of it).
-                await updateWake(tx, wake.id, { claimAttempts: attempts, notBefore: null });
-              }
-              log.warn("wake claim hit a lock", { wakeId: wake.id, code, attempts, exhausted });
-            }
-          }
-        });
+        const usage = new Map<string, UsageVerdict>();
+        const ask = await claimPass(now, usage, result, launches, null);
+        if (ask.length > 0 && deps.usage) {
+          // The slot may be slow: it is a network call in the cloud. It runs here, with no transaction open and no row
+          // locked. The second pass claims each wake again with FOR UPDATE SKIP LOCKED and runs every gate again, so a
+          // wake that another tick or another server admitted in between is not pending and is not admitted twice.
+          for (const wake of ask) usage.set(wake.id, await askUsage(deps.usage, wake));
+          await claimPass(now, usage, result, launches, ask.map((wake) => wake.id));
+        }
         // Outside the claim transaction: starting a process must never hold row locks. Each launch resolves once its run
         // is `running` (the adapter keeps going in the background), so a caller that ticked sees the runs it admitted.
         await Promise.all(launches.map((launch) => deps.executor.launch(launch.runId)));

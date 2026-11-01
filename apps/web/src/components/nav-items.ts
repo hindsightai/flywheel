@@ -12,7 +12,6 @@ import {
   Server,
   Settings,
   ShieldCheck,
-  Users,
   MessagesSquare,
   Gauge,
   Repeat,
@@ -47,7 +46,6 @@ export type NavId =
   | "activity"
   | "costs"
   | "settings"
-  | "people"
   | "secrets"
   | "environments"
   | "tools"
@@ -149,7 +147,6 @@ export const FOLDED_ITEMS: readonly NavItem[] = [
 /** The settings area's left nav. Three former sidebar entries (tools, environments, secrets) live here now. */
 export const SETTINGS_ITEMS: readonly NavItem[] = [
   { id: "settings", icon: Settings, group: "settings", segment: "settings", settingsGroup: "company" },
-  { id: "people", icon: Users, group: "settings", segment: "settings/access", settingsGroup: "company" },
   { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
   { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "company" },
   { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "company" },

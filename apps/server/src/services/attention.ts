@@ -2,8 +2,6 @@ import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   announcementDismissals,
   announcements,
-  joinRequests,
-  resourceMemberships,
   routineTriggers,
   routines,
   runs,
@@ -18,8 +16,6 @@ import {
   type Attention,
   type AttentionItem,
   type InboxAgentPolicy,
-  type ResourceKind,
-  type ResourceMemberships,
   type SidebarBadges,
   type UpdateInboxAgentPolicy,
 } from "@hindsight-os/shared";
@@ -90,10 +86,6 @@ export function createAttentionService(deps: AttentionServiceDeps) {
         .select({ id: taskInteractions.id })
         .from(taskInteractions)
         .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending")));
-      const pendingJoins = await db
-        .select({ id: joinRequests.id })
-        .from(joinRequests)
-        .where(and(eq(joinRequests.companyId, companyId), eq(joinRequests.status, "pending")));
       const blocked = inbox.items.filter((item) => item.task.blockedReason && NEEDS_YOU_CODES.includes(item.task.blockedReason.code)).length;
       return {
         inbox: inbox.unreadCount + inbox.decisions.length,
@@ -101,7 +93,6 @@ export function createAttentionService(deps: AttentionServiceDeps) {
         decisions: inbox.decisions.length,
         blocked,
         failedRuns: (await failedRuns(companyId)).length,
-        joinRequests: pendingJoins.length,
       };
     },
 
@@ -133,11 +124,6 @@ export function createAttentionService(deps: AttentionServiceDeps) {
       for (const run of await failedRuns(companyId)) {
         items.push({ kind: "failed_run", id: run.id, title: run.id, detail: "failed", since: (run.finishedAt ?? now()).toISOString(), href: `activity` });
       }
-      const joins = await db
-        .select({ id: joinRequests.id, note: joinRequests.note, createdAt: joinRequests.createdAt })
-        .from(joinRequests)
-        .where(and(eq(joinRequests.companyId, companyId), eq(joinRequests.status, "pending")));
-      for (const join of joins) items.push({ kind: "join_request", id: join.id, title: join.note || join.id, detail: "", since: join.createdAt.toISOString(), href: "settings/access" });
       for (const login of (await deps.browsers?.needingSignIn(companyId)) ?? []) items.push({ kind: "sign_in_needed", id: login.id, title: login.name, detail: "", since: login.since, href: `connectors/${login.connectionId}` });
       items.push(...(await missedRoutines(companyId)));
       items.sort((a, b) => a.since.localeCompare(b.since));
@@ -206,37 +192,6 @@ export function createAttentionService(deps: AttentionServiceDeps) {
       const [row] = await db.select({ id: announcements.id }).from(announcements).where(eq(announcements.id, announcementId)).limit(1);
       if (!row) throw new NotFoundError("Announcement not found");
       await db.insert(announcementDismissals).values({ announcementId, userId }).onConflictDoNothing();
-    },
-
-    async memberships(companyId: string, userId: string): Promise<ResourceMemberships> {
-      await requireCompany(companyId);
-      const rows = await db
-        .select({ resourceKind: resourceMemberships.resourceKind, resourceId: resourceMemberships.resourceId })
-        .from(resourceMemberships)
-        .where(and(eq(resourceMemberships.companyId, companyId), eq(resourceMemberships.userId, userId)));
-      return {
-        projects: rows.filter((row) => row.resourceKind === "project").map((row) => row.resourceId),
-        agents: rows.filter((row) => row.resourceKind === "agent").map((row) => row.resourceId),
-      };
-    },
-
-    async follow(companyId: string, userId: string, resourceKind: ResourceKind, resourceId: string, following: boolean): Promise<ResourceMemberships> {
-      await requireCompany(companyId);
-      if (following) {
-        await db.insert(resourceMemberships).values({ companyId, userId, resourceKind, resourceId }).onConflictDoNothing();
-      } else {
-        await db
-          .delete(resourceMemberships)
-          .where(
-            and(
-              eq(resourceMemberships.companyId, companyId),
-              eq(resourceMemberships.userId, userId),
-              eq(resourceMemberships.resourceKind, resourceKind),
-              eq(resourceMemberships.resourceId, resourceId),
-            ),
-          );
-      }
-      return this.memberships(companyId, userId);
     },
   };
 }

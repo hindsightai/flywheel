@@ -1,4 +1,4 @@
-import { agentApiKeys, sessions, userCredentials } from "@hindsight-os/db";
+import { agentApiKeys } from "@hindsight-os/db";
 import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult } from "@hindsight-os/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCompany, createProject, createTask, hireAgent } from "../test/fixtures";
@@ -18,8 +18,6 @@ afterAll(async () => {
 });
 
 const SECRET_VALUE = "s3cr3t-value-that-must-not-travel-7f3a";
-const CLAIM = { displayName: "Chris", email: "chris@example.com", password: "a-long-enough-password-9x" };
-const cookieFrom = (res: Response) => res.headers.get("set-cookie")?.split(";")[0] ?? "";
 
 /** A company with one of everything the bundle carries, and one of everything it must not. */
 async function richCompany() {
@@ -43,7 +41,7 @@ async function richCompany() {
   const pipeline = pipelines.items[0];
   await ctx.request("PUT", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/transitions`, { transitions: [{ fromStageId: pipeline.stages[0].id, toStageId: pipeline.stages[1].id }] });
   await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "company", ownerId: companyId, title: "Handbook", body: "Be kind." });
-  // What must not travel: a secret value, and (after the claim below) a password hash and a session token.
+  // What must not travel: a secret value.
   const secretRes = await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/API_KEY`, { value: SECRET_VALUE });
   expect(secretRes.status, await secretRes.clone().text()).toBeLessThan(300);
   return { companyId, ceo, writer, project, parent, child, skill };
@@ -51,7 +49,6 @@ async function richCompany() {
 
 describe("export", () => {
   let companyId: string;
-  let cookie: string;
   let exported: CompanyExport;
   let bundle: CompanyBundle;
   let text: string;
@@ -61,14 +58,10 @@ describe("export", () => {
     const made = await richCompany();
     companyId = made.companyId;
     apiKeyPlaintext = made.ceo.apiKey.key;
-    // Claiming writes a password hash and a session; the claimer owns every company, so the export runs as them.
-    const claim = await ctx.request("POST", "/api/v1/bootstrap/claim", CLAIM);
-    expect(claim.status, await claim.clone().text()).toBe(201);
-    cookie = cookieFrom(claim);
-    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/exports`, { include: {}, agents: "all" }, { cookie });
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/exports`, { include: {}, agents: "all" });
     expect(res.status, await res.clone().text()).toBe(201);
     exported = await res.json();
-    const content = await ctx.request("GET", `/api/v1/companies/${companyId}/exports/${exported.id}/content`, undefined, { cookie });
+    const content = await ctx.request("GET", `/api/v1/companies/${companyId}/exports/${exported.id}/content`, undefined);
     expect(content.headers.get("content-disposition")).toMatch(/attachment; filename="acme-\d{4}-\d{2}-\d{2}\.hindsight\.json"/);
     text = await content.text();
     bundle = JSON.parse(text);
@@ -106,18 +99,6 @@ describe("export", () => {
     expect(text).not.toContain(SECRET_VALUE);
     expect(text).not.toContain("harness-token-must-not-travel");
   });
-  it("carries no password hash", async () => {
-    const rows = await ctx.db.select({ hash: userCredentials.passwordHash }).from(userCredentials);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) expect(text).not.toContain(row.hash);
-    expect(text).not.toContain(CLAIM.password);
-  });
-  it("carries no session token or its digest", async () => {
-    const rows = await ctx.db.select({ hash: sessions.tokenHash }).from(sessions);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) expect(text).not.toContain(row.hash);
-    expect(text).not.toContain(cookie.split("=")[1]!);
-  });
   it("carries no agent API key or its digest", async () => {
     const rows = await ctx.db.select({ hash: agentApiKeys.keyHash }).from(agentApiKeys);
     expect(rows.length).toBe(2);
@@ -126,15 +107,15 @@ describe("export", () => {
   });
 
   it("the fidelity report counts what stays behind and says why", async () => {
-    const report: FidelityReport = await (await ctx.request("GET", `/api/v1/companies/${companyId}/export/fidelity`, undefined, { cookie })).json();
-    expect(report.counts).toMatchObject({ secrets: 1, agentApiKeys: 2, sessions: 1, runs: 0, attachments: 0 });
+    const report: FidelityReport = await (await ctx.request("GET", `/api/v1/companies/${companyId}/export/fidelity`, undefined)).json();
+    expect(report.counts).toMatchObject({ secrets: 1, agentApiKeys: 2, runs: 0, attachments: 0 });
     expect(report.counts.activity).toBeGreaterThan(0);
-    expect(report.warnings.map((w) => w.code)).toEqual(expect.arrayContaining(["secrets_not_exported", "agentApiKeys_not_exported", "sessions_not_exported", "activity_not_exported"]));
+    expect(report.warnings.map((w) => w.code)).toEqual(expect.arrayContaining(["secrets_not_exported", "agentApiKeys_not_exported", "activity_not_exported"]));
     expect(report.warnings.find((w) => w.code === "secrets_not_exported")?.message).toBe("1 secret are named in the bundle and never valued; set each again after import.");
     expect(exported.fidelity.counts.secrets).toBe(1);
-    const preview: ExportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/exports/preview`, { include: { tasks: false }, agents: ["wren"] }, { cookie })).json();
+    const preview: ExportPreview = await (await ctx.request("POST", `/api/v1/companies/${companyId}/exports/preview`, { include: { tasks: false }, agents: ["wren"] })).json();
     expect(preview.counts).toMatchObject({ tasks: 0, agents: 1 });
-    const list = await (await ctx.request("GET", `/api/v1/companies/${companyId}/exports`, undefined, { cookie })).json();
+    const list = await (await ctx.request("GET", `/api/v1/companies/${companyId}/exports`, undefined)).json();
     expect(list.items.map((e: CompanyExport) => e.id)).toEqual([exported.id]);
   });
 });

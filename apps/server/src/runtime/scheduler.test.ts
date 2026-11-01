@@ -280,3 +280,59 @@ describe("scheduler kick (runtime: auto)", () => {
     expect(await countActionableTasksForAgent(ctx.db, companyId, agent.id)).toBe(1);
   });
 });
+
+describe("the USAGE slot and the claim transaction", () => {
+  let beforeRun: typeof ctx.services.slots.USAGE.beforeRun;
+  beforeEach(() => {
+    beforeRun = ctx.services.slots.USAGE.beforeRun;
+  });
+  afterEach(() => {
+    ctx.services.slots.USAGE.beforeRun = beforeRun;
+  });
+
+  it("asks the slot while no transaction holds the wake, so a slow slot locks nothing", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    const locked: boolean[] = [];
+    ctx.services.slots.USAGE.beforeRun = async (run) => {
+      // Another connection takes the wake's row lock with NOWAIT. It fails at once if the claim transaction holds it.
+      try {
+        await ctx.sql.begin(async (q) => {
+          await q`select id from hindsight_os.agent_wakeup_requests where agent_id = ${run.agentId} for update nowait`;
+        });
+        locked.push(false);
+      } catch {
+        locked.push(true);
+      }
+      return { allow: true };
+    };
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const result = await ctx.runtime.tick();
+    expect(locked).toEqual([false]);
+    expect(result).toMatchObject({ claimed: 1, admitted: 1 });
+  });
+
+  it("does not admit a wake that something else claimed while the slot was answering", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.services.slots.USAGE.beforeRun = async (run) => {
+      // A second server claims the wake between the two passes.
+      await ctx.db.update(agentWakeupRequests).set({ status: "claimed", claimedAt: new Date() }).where(eq(agentWakeupRequests.agentId, run.agentId));
+      return { allow: true };
+    };
+    const result = await ctx.runtime.tick();
+    expect(result).toMatchObject({ claimed: 1, admitted: 0 });
+    const live = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json();
+    expect(live.items).toEqual([]);
+  });
+
+  it("refuses the run with the slot's sentence when the slot says no on the second pass", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.services.slots.USAGE.beforeRun = async () => ({ allow: false, status: 402, message: "No credits left." });
+    const result = await ctx.runtime.tick();
+    expect(result).toMatchObject({ claimed: 1, admitted: 0, refused: 1 });
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+    expect(detail.blockedReason).toMatchObject({ code: "usage_refused", params: { status: 402, message: "No credits left." } });
+  });
+});

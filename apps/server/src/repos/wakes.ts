@@ -94,6 +94,17 @@ export async function claimDueWakes(tx: Executor, limit: number, now: Date): Pro
     .for("update", { skipLocked: true });
 }
 
+/** `claimDueWakes`, for these wakes only: the scheduler's second pass, after the USAGE slot answered outside the transaction. */
+export async function claimDueWakesById(tx: Executor, ids: readonly string[], now: Date): Promise<WakeRow[]> {
+  if (ids.length === 0) return [];
+  return tx
+    .select()
+    .from(agentWakeupRequests)
+    .where(and(inArray(agentWakeupRequests.id, [...ids]), eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now))))
+    .orderBy(asc(agentWakeupRequests.createdAt))
+    .for("update", { skipLocked: true });
+}
+
 /** Deferred wakes for a task whose run just ended, oldest first; promoted back to pending by the run finalizer. */
 export async function listDeferredForTask(db: Executor, companyId: string, taskId: string): Promise<WakeRow[]> {
   return db

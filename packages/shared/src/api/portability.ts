@@ -126,7 +126,7 @@ export const BundleCounts = z.record(z.enum(BUNDLE_COUNT_KEYS), z.number().int()
 export type BundleCounts = z.infer<typeof BundleCounts>;
 
 /** What the bundle leaves behind, by count. Every key is a thing a company has that cannot travel, and why is in the warning. */
-export const FIDELITY_COUNT_KEYS = ["runs", "costEvents", "activity", "approvals", "secrets", "agentApiKeys", "sessions", "toolConnections", "chatEndpoints", "attachments", "pluginState", "skillSources"] as const;
+export const FIDELITY_COUNT_KEYS = ["runs", "costEvents", "activity", "approvals", "secrets", "agentApiKeys", "toolConnections", "chatEndpoints", "attachments", "pluginState", "skillSources"] as const;
 export const FidelityWarning = z.object({ code: z.string(), severity: z.enum(["info", "warning"]), message: z.string() }).meta({ id: "FidelityWarning" });
 export const FidelityReport = z
   .object({ schema: z.literal("hindsight-export-fidelity/1"), companyId: Id, counts: z.record(z.enum(FIDELITY_COUNT_KEYS), z.number().int().nonnegative()), warnings: z.array(FidelityWarning), generatedAt: z.iso.datetime() })

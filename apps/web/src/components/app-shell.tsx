@@ -11,7 +11,7 @@ export { PageHeader, type Crumb, type PageHeaderProps } from "@/components/shell
 /**
  * P9 W1. Inside a company: the sidebar on the left (it carries the company, the navigation and the viewer), the two
  * banners, and a scrolling main area; no global header — each page brings its own 48px one. Outside a company
- * (sign-in, the instance pages): a bare header with the wordmark and the theme toggle over the page.
+ * (onboarding, the instance pages): a bare header with the wordmark and the theme toggle over the page.
  */
 export function AppShell({ slug, bare = false, children }: { slug?: string | undefined; bare?: boolean; children: React.ReactNode }) {
   if (!slug) {

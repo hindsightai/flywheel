@@ -24,7 +24,7 @@ describe("what a person may do", () => {
       "routines:run", "skills:write", "company:configure", "projects:write",
       "agents:hire", "agents:configure", "agents:charter", "secrets:write", "tools:configure",
       "connections:configure", "budgets:configure", "policies:configure", "plugins:configure", "members:read",
-      "members:invite", "members:manage", "grants:manage", "company:pause", "company:export", "company:import",
+      "company:pause", "company:export", "company:import",
     ]);
     expect(ROLE_CAPABILITIES.owner).toEqual([...CAPABILITIES]);
   });
@@ -51,8 +51,7 @@ describe("what a person may do", () => {
     expect(can("operator", "decisions:answer")).toBe(true);
     expect(can("operator", "approvals:decide")).toBe(true);
     expect(can("operator", "runs:control")).toBe(true);
-    expect(can("operator", "members:manage")).toBe(false);
-    expect(can("operator", "grants:manage")).toBe(false);
+    expect(can("operator", "agents:configure")).toBe(false);
   });
 
   it("lets a viewer change nothing, anywhere", () => {
@@ -67,21 +66,9 @@ describe("what a person may do", () => {
     expect(can("admin", "company:delete")).toBe(false);
   });
 
-  it("adds a personal grant to a role, and only ever adds", () => {
-    expect(can("member", "secrets:write")).toBe(false);
-    expect(can("member", "secrets:write", ["secrets:write"])).toBe(true);
-    // There is no deny: a grant naming something the role already has changes nothing, and nothing removes.
-    expect(capabilitiesFor("viewer", ["company:read"])).toEqual(capabilitiesFor("viewer"));
-  });
-
-  /**
-   * A capability dropped from the product in a later version leaves grant rows behind. Rejecting them would
-   * make every request by a person holding one fail, which is an outage caused by a cleanup.
-   */
-  it("ignores a grant naming a capability that no longer exists", () => {
-    expect(() => capabilitiesFor("member", ["capability:that:was:removed"])).not.toThrow();
-    expect(capabilitiesFor("member", ["capability:that:was:removed"])).toEqual(capabilitiesFor("member"));
+  it("knows no capability by a name the list does not hold", () => {
     expect(isCapability("capability:that:was:removed")).toBe(false);
+    expect(capabilitiesFor("member")).toEqual(new Set(ROLE_CAPABILITIES.member));
   });
 
   it("is frozen, so nothing can widen a role at runtime", () => {

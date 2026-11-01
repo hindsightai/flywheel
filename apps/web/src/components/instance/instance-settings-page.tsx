@@ -21,8 +21,7 @@ const FLAGS: readonly (keyof InstanceExperimentalSettings)[] = ["enableAgentChat
 export function InstanceSettingsPage() {
   const t = useTranslations("instance");
   const general = useGeneralSettings();
-  // Only an administrator may read the general settings, so this is where a non-admin is turned away — once,
-  // with a sentence, rather than on each of the four panels below.
+  // A 403 here comes from a slot that refuses this person. The page says so once, not on each panel below.
   if (general.error) {
     return (
       <PageContainer className="max-w-[720px] xl:max-w-[720px] 2xl:max-w-[720px]">

@@ -16,7 +16,7 @@ import { createFakeAdapter } from "../adapters/fake";
 import { createAdapterRegistry } from "../adapters/registry";
 import { createProviderRegistry } from "../environments/registry";
 import { createApp, createServices, type AppDeps, type App, type Services } from "../app";
-import { identityResolver, sessionResolver } from "../auth/current-user";
+import { identityResolver } from "../auth/current-user";
 import { defaultSlots } from "../slots/defaults";
 import { loadSlots } from "../slots/loader";
 import type { Config } from "../config";
@@ -272,9 +272,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const fakeTelegram = createFakeTelegram();
   const fakeTeams = createFakeTeams();
   const fakeGithub = createFakeGithub();
-  // The slots load as they do at boot. The default IDENTITY slot is not used here: the session resolver stays
-  // until Task 7.2 deletes sign-in, and with no password it answers with the same seeded operator.
-  const { slots, loaded, provides } = await loadSlots({
+  // The slots load as they do at boot. With no IDENTITY slot named, every request runs as the seeded Boss.
+  const { slots, provides } = await loadSlots({
     env: options.slotEnv ?? {},
     context: { db: t.db, log: silentLog },
     defaults: defaultSlots({ hindsightUrl: config.hindsightUrl, hindsightApiKey: config.hindsightApiKey, operator }),
@@ -284,9 +283,8 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     db: t.db,
     sql: t.sql,
     hindsight: options.hindsight ?? hindsight,
-    // The production resolver, not the local-only one: it falls back to the seeded operator while the instance
-    // is unclaimed, which every suite that creates no password is, so the path under test is the shipped path.
-    currentUser: loaded.has("IDENTITY") ? identityResolver(slots.IDENTITY) : sessionResolver(t.db),
+    // The resolver production uses: the IDENTITY slot, which is the default unless the suite names one.
+    currentUser: identityResolver(slots.IDENTITY),
     slots,
     provides,
     registry,

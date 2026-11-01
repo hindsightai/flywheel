@@ -7,7 +7,7 @@ import { TaskStatus, type TaskDetail, type TaskOrigin, type TaskPatch } from "@h
 import { Button, Input, RelativeTime, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { useUserDirectory } from "@/lib/api/auth";
+import { useUserDirectory } from "@/lib/api/people";
 import { useTaskCost } from "@/lib/api/costs";
 import { useMe } from "@/lib/api/me";
 import { useProjects } from "@/lib/api/projects";

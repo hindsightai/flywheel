@@ -1,12 +1,10 @@
 import { z } from "zod";
 
 /**
- * What a person may do, as five levels rather than the three the column had before P6b.
+ * A person's role in one organization. The TENANCY slot returns it; the open-source default returns `owner`.
  *
- * The order is the authority order and the UI relies on it: `owner` ⊃ `admin` ⊃ `operator` ⊃ `member` ⊃ `viewer`
- * for everything except ownership itself. `operator` runs the work without being able to change who may do what;
- * `viewer` reads and changes nothing. Kept in step with the `member_role` Postgres enum — the migrate test
- * compares the two, so adding a value on one side alone fails the suite.
+ * The order is the authority order: `owner` ⊃ `admin` ⊃ `operator` ⊃ `member` ⊃ `viewer`, except ownership
+ * itself. No table stores a role in open source.
  */
 export const MEMBER_ROLES = ["owner", "admin", "operator", "viewer", "member"] as const;
 export const MemberRole = z.enum(MEMBER_ROLES);

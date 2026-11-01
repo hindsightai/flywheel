@@ -37,8 +37,9 @@ export const defaultHttp: HttpSlot = { handle: async () => null };
 export function defaultSlots(options: DefaultSlotOptions): Slots {
   return {
     IDENTITY: defaultIdentity(options.operator),
-    TENANCY: defaultTenancy,
-    USAGE: defaultUsage,
+    // A copy, so a test that replaces a method on one server's slot leaves every other server's slot alone.
+    TENANCY: { ...defaultTenancy },
+    USAGE: { ...defaultUsage },
     MEMORY: defaultMemory(options.hindsightUrl, options.hindsightApiKey),
     HTTP: defaultHttp,
   };

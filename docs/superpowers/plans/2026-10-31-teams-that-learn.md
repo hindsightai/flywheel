@@ -940,12 +940,29 @@ organization list and create only. Server suite: 2,330 tests pass, 10 skip.
 web `app/[locale]/{cli-auth,invites,instance/settings}`, `app/[locale]/c/[slug]/settings/access`,
 `components/access/`, `lib/api/{auth,keys}.ts`, `packages/shared/src/api/attention.ts`
 
-- [ ] **Step 1:** Delete the tables, with a migration that drops them. Add `external_id` (unique, nullable) to
+- [x] **Step 1:** Delete the tables, with a migration that drops them. Add `external_id` (unique, nullable) to
   `users`. Keep the seeded Boss row. Keep agent keys.
-- [ ] **Step 2:** Delete their routes, services, repos, screens, messages and tests. Role checks call `TENANCY`.
-- [ ] **Step 3:** Records keep the person's row id. Screens and prompts read the display name when they render. No
+- [x] **Step 2:** Delete their routes, services, repos, screens, messages and tests. Role checks call `TENANCY`.
+- [x] **Step 3:** Records keep the person's row id. Screens and prompts read the display name when they render. No
   code names "Boss" outside the seed.
-- [ ] **Step 4:** Run every suite and `pnpm typecheck`. Commit `refactor: one person in open source`.
+- [x] **Step 4:** Run every suite and `pnpm typecheck`. Commit `refactor: one person in open source`.
+
+Done 2026-11-01. Migration `0032_one_person_in_open_source` drops the ten tables, `verifications` (unused email and
+password-reset proofs), and their eight enums. It adds `users.external_id`. Role checks in the capability guard,
+`validateActor`, the user directory, `GET /api/v1/me` and the public MCP door call `TENANCY.role()`. The scheduler asks
+`USAGE.beforeRun` outside the claim transaction, then claims the wake again. Server suite: 2,265 tests pass, 10 skip.
+Web: 970 tests pass.
+
+Checked on 2026-11-01:
+- (a) A new database `hos_scratch_72`, migrated with `pnpm --filter @hindsight-os/db migrate`. The server on port 4899
+  answered `GET /api/v1/instance` with every `provides` false. `GET /api/v1/companies` listed "My organization".
+  `GET /api/v1/me` returned the Boss as owner of it. `POST .../tasks` answered 201. The deleted routes answered 404.
+  The drop of `hos_scratch_72` failed: Postgres on port 5440 stopped answering right after the check. Drop it by hand.
+- (b) `slots/wiring.test.ts` passes: `HOS_IDENTITY_EXTENSION` names a module, and a request runs as a second person.
+- (c) `PATCH /api/v1/me/profile` with "Chris" changed the name in `GET /api/v1/me`, `GET /api/v1/me/profile`, the user
+  directory and the profile, on the live server and in `routes/me.test.ts`.
+- (d) `git grep -w` for each deleted table name finds only this plan, the spec, and generic English uses of
+  "sessions" and "invites". Migrations and archived docs are out of scope.
 
 **Part 7 passes when** a fresh database with `pnpm db:migrate` and `pnpm dev` reaches a working product as the Boss;
 a test slot module, named by one environment variable, makes a person's request run as a second person; renaming the
