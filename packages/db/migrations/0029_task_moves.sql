@@ -1,0 +1,2 @@
+ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "moves_measure_id" uuid;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."tasks" ADD CONSTRAINT "tasks_moves_measure_id_measures_id_fk" FOREIGN KEY ("moves_measure_id") REFERENCES "hindsight_os"."measures"("id") ON DELETE set null ON UPDATE no action;

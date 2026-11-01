@@ -757,6 +757,7 @@
       "originYou": "You",
       "originVia": "via {agents}",
       "originRoutine": "{name} routine",
+      "moves": "Moves",
       "createdBy": "Created by",
       "created": "Created",
       "updated": "Updated",

@@ -5,6 +5,9 @@ import { toActor } from "../db/actors";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { findDeliverableType } from "../repos/business-functions";
+import { listMeasures } from "../repos/facts";
+import { scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -87,7 +90,12 @@ export interface CreateTaskInput {
   businessFunctionId?: string | undefined;
   deliverableTypeId?: string | undefined;
   fields?: Record<string, unknown> | undefined;
+  /** Part 4: the key of the measure this work moves, in the task's function. */
+  moves?: string | undefined;
 }
+
+/** Part 4: the refusal a root task nobody asked for gets without `moves`. */
+export const NAME_THE_NUMBER = "Name the number this moves.";
 /** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
 export interface UpsertDocumentInput {
   ownerKind: DocumentOwnerKind;
@@ -102,6 +110,41 @@ export interface UpsertDocumentInput {
 /** The agent's own views, plus the task lock (checkout, release, force-release) and the operator's queued comments. */
 export function createAgentApiService(deps: AgentApiServiceDeps) {
   const { db } = deps;
+
+  /**
+   * Part 4: the function a new task works for, as the create will decide it.
+   *
+   * The body's function, then the type's, then the parent's, then the agent's one function.
+   */
+  async function functionOfNewTask(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<string | null> {
+    if (input.businessFunctionId) return input.businessFunctionId;
+    if (input.deliverableTypeId) return (await findDeliverableType(db, p.companyId, input.deliverableTypeId))?.businessFunctionId ?? null;
+    if (parentTaskId) return (await findTask(db, p.companyId, parentTaskId))?.businessFunctionId ?? null;
+    const scope = await scopeOfCall(db, p.companyId, { agentId: p.agentId, taskId: null });
+    return scope.businessFunctionId ?? (scope.functionIds.length === 1 ? (scope.functionIds[0] ?? null) : null);
+  }
+
+  /**
+   * Part 4: the measure a new task moves, or null.
+   *
+   * A root task an agent starts on its own names the number it moves. A deliverable and a child need none. A
+   * function that reports no number cannot be named, so a task of it needs none either.
+   */
+  async function movesOf(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
+    const initiative = parentTaskId === null && !input.deliverableTypeId;
+    if (!input.moves && !initiative) return null;
+    const functionId = await functionOfNewTask(p, input, parentTaskId);
+    const measures = functionId ? await listMeasures(db, p.companyId, functionId) : [];
+    if (!input.moves) {
+      if (measures.length === 0) return null;
+      throw new ValidationError(NAME_THE_NUMBER, { field: "moves", measureKeys: measures.map((measure) => measure.key) });
+    }
+    if (!functionId) throw new ValidationError("This task has no business function, so it moves no number.", { field: "moves" });
+    const measure = measures.find((candidate) => candidate.key === input.moves);
+    if (!measure) throw new ValidationError(`Your function reports no number called ${input.moves}.`, { field: "moves", measureKeys: measures.map((candidate) => candidate.key) });
+    return { measureId: measure.id, businessFunctionId: functionId };
+  }
+
   return {
     async me(p: AgentPrincipal): Promise<AgentMe> {
       const agent = await findAgent(db, p.companyId, p.agentId);
@@ -260,6 +303,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task & { reused?: true }> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const parentTaskId = input.parentTaskId === undefined ? p.taskId : input.parentTaskId;
+      const moves = await movesOf(p, input, parentTaskId);
       const created = await deps.tasks.create(p.companyId, {
         title: input.title,
         description: input.description,
@@ -267,12 +312,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         priority: input.priority,
         assignee: input.assigneeAgentId ? { kind: "agent", id: input.assigneeAgentId } : null,
         projectId: input.projectId ?? null,
-        parentTaskId: input.parentTaskId === undefined ? p.taskId : input.parentTaskId,
+        parentTaskId,
         dueDate: null,
-        businessFunctionId: input.businessFunctionId ?? null,
+        businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
         deliverableTypeId: input.deliverableTypeId ?? null,
         fields: input.fields ?? {},
-      }, actor);
+      }, actor, moves ? { movesMeasureId: moves.measureId } : {});
       // The home of a deliverable is answered as it is. Its relations are not changed by a second create.
       if (created.reused) return created;
       for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);

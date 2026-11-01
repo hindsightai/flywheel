@@ -64,6 +64,8 @@ const taskShape = {
   waitingSince: z.iso.datetime().nullable(),
   /** One sentence that says how the work finished. */
   resolution: z.string().nullable(),
+  /** Part 4: the measure this work moves. Null for work somebody asked for, a deliverable, or a child. */
+  movesMeasureId: Id.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };
@@ -274,6 +276,8 @@ export const TaskDetail = z
     origin: TaskOrigin.nullable(),
     /** The agent run that created the task. Null for a task a person, a routine or an entry wrote. */
     createdByRunId: Id.nullable(),
+    /** Part 4: the number this work moves, named. Null when it names none. */
+    moves: z.object({ measureId: Id, key: z.string(), name: z.string() }).nullable(),
   })
   .meta({ id: "TaskDetail" });
 export type TaskDetail = z.infer<typeof TaskDetail>;

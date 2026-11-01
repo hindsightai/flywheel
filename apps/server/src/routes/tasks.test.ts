@@ -1,5 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { agents as agentsTable, businessFunctions, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
+import { MeasureDefine } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -871,5 +872,68 @@ describe("a filer files its team's deliverable without the delegation claim", ()
     expect(error.details.code).toBe("held");
     const requests = (await (await ctx.request("GET", `${base()}/${card.id}/interactions`)).json()) as { items: Array<{ id: string; kind: string; status: string }> };
     expect(requests.items).toEqual([expect.objectContaining({ id: error.details.requestId, kind: "approve", status: "pending" })]);
+  });
+});
+
+/**
+ * Part 4, Task 4.5: work nobody asked for names its number.
+ *
+ * An agent that starts a root task on its own names the measure it moves. A child of somebody's task and a
+ * deliverable filing need none.
+ */
+describe("a root task an agent starts on its own", () => {
+  let lead: { id: string; apiKey: { token: string } };
+  let typeId: string;
+  let measureId: string;
+  let key: Record<string, string>;
+
+  beforeEach(async () => {
+    lead = (await hireAgent(ctx, companyId, { role: "general", name: "Producer" })) as { id: string; apiKey: { token: string } };
+    const team = await createTeam(ctx, companyId, { name: "Channel", slug: "channel", agentIds: [lead.id] });
+    const fn = await createBusinessFunction(ctx, companyId, {
+      teamId: team.id,
+      name: "Channel",
+      slug: "channel",
+      deliverableTypes: [{ key: "short-video", label: "Short video", fields: [{ name: "title", kind: "text", required: true }] }],
+    });
+    typeId = fn.deliverableTypes[0]!.id;
+    measureId = (await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "agent", from: "YouTube Studio" }))).id;
+    key = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, null)).id);
+  });
+
+  const create = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/tasks", body, key);
+
+  it("is refused without moves", async () => {
+    const res = await create({ title: "Try a new format" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatchObject({ message: "Name the number this moves.", details: { field: "moves" } });
+  });
+
+  it("is created with moves, stores the measure, and the task page names it", async () => {
+    const res = await create({ title: "Try a new format", moves: "video-views" });
+    expect(res.status).toBe(201);
+    const made = (await res.json()) as { id: string; movesMeasureId: string | null };
+    expect(made.movesMeasureId).toBe(measureId);
+    const detail = await (await ctx.request("GET", `${base()}/${made.id}`)).json();
+    expect(detail.moves).toEqual({ measureId, key: "video-views", name: "Video views" });
+  });
+
+  it("is refused with a key its function does not report", async () => {
+    const res = await create({ title: "Try a new format", moves: "subscribers" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.details).toMatchObject({ field: "moves" });
+  });
+
+  it("needs no moves as a child of a person's task", async () => {
+    const asked = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: lead.id } });
+    const res = await create({ title: "Draft Monday", parentTaskId: asked.id });
+    expect(res.status).toBe(201);
+    expect((await res.json()).movesMeasureId).toBeNull();
+  });
+
+  it("needs no moves to file a deliverable", async () => {
+    const res = await create({ title: "Why the sky is blue", deliverableTypeId: typeId, fields: { title: "Why the sky is blue" } });
+    expect(res.status).toBe(201);
+    expect((await res.json()).movesMeasureId).toBeNull();
   });
 });

@@ -35,6 +35,7 @@ import type { Logger } from "../log";
 import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { solutionOfTask } from "../repos/function-of-task";
+import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
@@ -384,6 +385,13 @@ export function createTaskService(deps: TaskServiceDeps) {
    * transaction, so the detail is a single snapshot: a concurrent re-parent or relation change
    * cannot show up in one part of the response and not another.
    */
+  /** Part 4: the measure the task names in `moves`, with its key and name. Null when it names none. */
+  async function movesOfRow(tx: Executor, companyId: string, row: repo.TaskRow): Promise<TaskDetail["moves"]> {
+    if (!row.movesMeasureId) return null;
+    const measure = await findMeasure(tx, companyId, row.movesMeasureId);
+    return measure ? { measureId: measure.id, key: measure.key, name: measure.name } : null;
+  }
+
   async function detail(companyId: string, find: (tx: Executor) => Promise<repo.TaskRow | null>, missing: Record<string, unknown>): Promise<TaskDetail> {
     return db.transaction(
       async (tx) => {
@@ -418,6 +426,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           fromSolution,
           origin: await originOf(tx, companyId, row, fromSolution),
           createdByRunId: row.createdByRunId,
+          moves: await movesOfRow(tx, companyId, row),
         };
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -540,7 +549,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * `extra.silentAssign` skips only the `assigned` wake: a conversation the person starts gives the agent nothing to
    * answer yet, and the person speaks first. The `created` activity is written either way.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
     // A child names no function of its own, so it works for its parent's function. A type names its own function.
@@ -576,6 +585,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       businessFunctionId: work.businessFunctionId,
       deliverableTypeId: work.deliverableTypeId,
       fields: work.fields,
+      movesMeasureId: extra.movesMeasureId ?? null,
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
@@ -614,9 +624,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     createWithin,
 
     /** A deliverable that already has a home answers that task, with `reused: true`. */
-    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor): Promise<Task & { reused?: true }> {
+    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
-      return db.transaction((tx) => createWithin(tx, companyId, input, actor));
+      return db.transaction((tx) => createWithin(tx, companyId, input, actor, options));
     },
 
     async get(companyId: string, id: string): Promise<TaskDetail> {

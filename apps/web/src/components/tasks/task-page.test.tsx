@@ -767,6 +767,22 @@ describe("TaskPage", () => {
       expect(within(line).getByRole("link", { name: "Daily start routine" })).toHaveAttribute("href", `/c/acme/routines/${routineId}`);
     });
 
+    /** Part 4: work an agent started on its own names the number it moves. */
+    it("names the number the task moves", async () => {
+      mockFetch([producer(), ...shared(), ...liveTask(taskDetail({ moves: { measureId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f81", key: "video-views", name: "Video views" } }))]);
+      open();
+      const moves = await within(await rail()).findByTestId("task-moves");
+      expect(moves).toHaveTextContent("Video views");
+      expect(within(await rail()).getByText("Moves")).toBeInTheDocument();
+    });
+
+    it("shows no Moves line for a task that names no number", async () => {
+      mockFetch([producer(), ...shared(), ...liveTask()]);
+      open();
+      await within(await rail()).findByTestId("task-origin");
+      expect(within(await rail()).queryByTestId("task-moves")).toBeNull();
+    });
+
     it("names the catalog entry", async () => {
       mockFetch([producer(), ...shared(), ...liveTask(taskDetail({ origin: { kind: "entry", solution: { key: "watch-competitors", name: "Watch competitors" }, via: [] } }))]);
       open();

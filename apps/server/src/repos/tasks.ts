@@ -33,6 +33,7 @@ export function toTask(row: TaskRow): Task {
     waitingOn: row.waitingOn,
     waitingSince: row.waitingSince ? row.waitingSince.toISOString() : null,
     resolution: row.resolution,
+    movesMeasureId: row.movesMeasureId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

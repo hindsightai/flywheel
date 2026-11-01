@@ -273,6 +273,7 @@ export function task(overrides: Partial<Task> = {}): Task {
     waitingOn: null,
     waitingSince: null,
     resolution: null,
+    movesMeasureId: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,
@@ -297,6 +298,7 @@ export function taskDetail(overrides: Partial<TaskDetail> = {}): TaskDetail {
     fromSolution: null,
     origin: { kind: "person", by: { kind: "user", id: ids.operator }, via: [], run: null },
     createdByRunId: null,
+    moves: null,
     ...overrides,
   };
 }

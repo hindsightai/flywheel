@@ -277,6 +277,10 @@ export const MISSION_LEAD_OTHERS = "The team lead owns this.";
 /** Task 2.8: every agent owns its charter, and changes it with a reason. */
 export const CHARTER_OWNED = "Your charter is yours. When you learn a better way to do your part, change it and give the reason.";
 
+/** Part 4: the line after the mission body, for every agent. Initiative names the number it moves. */
+export const MISSION_INITIATIVE = "When you start work nobody asked for, name the number it moves with moves on create_task.";
+const MISSION_INITIATIVE_HTTP = "When you start work nobody asked for, name the number it moves with moves on POST /api/v1/agents/me/tasks.";
+
 /** The line the organization's mission section opens with. */
 export const ORGANIZATION_MISSION_LEAD = "Every team works toward this. A team lead may change it, with the reason.";
 
@@ -362,7 +366,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   // Right after the rules, and unquoted: the team's agents wrote it, and they follow it unless a rule says otherwise.
   const mission = input.mission && hasText(input.mission.body) ? missionBody(input.mission.body) : "";
   if (input.mission && mission.length > 0) {
-    lines.push("", "## Mission", input.mission.byLead ? MISSION_LEAD : MISSION_LEAD_OTHERS, "", mission, "");
+    lines.push("", "## Mission", input.mission.byLead ? MISSION_LEAD : MISSION_LEAD_OTHERS, "", mission, "", input.tools === "mcp" ? MISSION_INITIATIVE : MISSION_INITIATIVE_HTTP);
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
     if (input.mission.byLead) {
       const how = input.tools === "mcp" ? "call upsert_document" : "POST /api/v1/agents/me/documents";

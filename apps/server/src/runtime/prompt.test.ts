@@ -510,6 +510,18 @@ describe("the mission in the prompt", () => {
     expect(section).not.toContain("Change it when");
   });
 
+  /** Part 4: initiative names the number it moves. Every agent of the team reads the line after the body. */
+  it("tells every agent, the lead and the others, to name the number new work moves", () => {
+    const line = "When you start work nobody asked for, name the number it moves with moves on create_task.";
+    for (const byLead of [true, false]) {
+      const { prompt } = buildRunPrompt({ ...base, mission: { ...mission, byLead } });
+      const section = prompt.slice(prompt.indexOf("## Mission\n"), prompt.indexOf("## Why you were woken"));
+      expect(section, String(byLead)).toContain(`#### What we learned\n\n${line}`);
+    }
+    expect(buildRunPrompt({ ...base, tools: "http", mission }).prompt).toContain("name the number it moves with moves on POST /api/v1/agents/me/tasks.");
+    expect(buildRunPrompt({ ...base }).prompt).not.toContain("name the number it moves");
+  });
+
   it("cuts a mission over 20,000 characters, and says so", () => {
     const long = ["# Mission", "", "## Our strategy now", "", ...Array.from({ length: 500 }, (_, i) => `Line ${i} of a strategy that has grown far too long.`)].join("\n");
     const out = missionBody(long);

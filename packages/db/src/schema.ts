@@ -535,6 +535,8 @@ export const tasks = hos.table(
     waitingSince: tz("waiting_since"),
     /** One sentence that says how the work finished. */
     resolution: text("resolution"),
+    /** Part 4: the number this work moves. An agent names one for a root task nobody asked for. */
+    movesMeasureId: uuid("moves_measure_id").references((): AnyPgColumn => measures.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -207,6 +207,11 @@ export function TaskRail({ task, companyId, slug }: { task: TaskDetail; companyI
 
           <ContextPaneSection title={tr("about")}>
             {task.origin ? <TaskOriginRow origin={task.origin} companyId={companyId} slug={slug} /> : null}
+            {task.moves ? (
+              <PropertyRow label={tr("moves")}>
+                <span data-testid="task-moves">{task.moves.name}</span>
+              </PropertyRow>
+            ) : null}
             {task.createdBy && creator ? (
               <PropertyRow label={tr("createdBy")}>
                 <ActorChip actor={task.createdBy} companyId={companyId} />
