@@ -16,7 +16,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "raise_decision", "get_decisions", "get_approval_context",
+      "create_task", "update_task", "move_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval", "raise_decision", "get_decisions", "get_approval_context",
       "request_credential", "request_access",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
@@ -432,3 +432,31 @@ describe("the case tools (P4.1)", () => {
  * fifth, and the server then refuses every proposal it writes.
  */
 
+
+/** Part 3, Task 3.2: the move of a task through its function's stages. */
+describe("move_task", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const record = (fail?: unknown) => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      if (fail) throw fail;
+      return {};
+    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+    return { calls, api };
+  };
+  const move = CATALOG.find((t) => t.name === "move_task")!;
+
+  it("moves the bound task by stage key on the company task route", async () => {
+    const { calls, api } = record();
+    await move.call(z.object(move.input).parse({ stageKey: "review", note: "The draft is sourced." }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/tasks/t1/move", body: { stageKey: "review", note: "The draft is sourced." } }]);
+    expect(move.sideEffect).toBe("write");
+  });
+
+  it("a refused move throws the server's sentence, which names both stages", async () => {
+    const refused = new ApiCallError(400, { error: { code: "validation_failed", message: "Draft does not lead to Published", requestId: "r" } });
+    const { api } = record(refused);
+    await expect(move.call(z.object(move.input).parse({ taskId: "t2", stageKey: "published" }), api, env)).rejects.toThrow("Draft does not lead to Published");
+  });
+});

@@ -719,6 +719,78 @@ export function createTaskService(deps: TaskServiceDeps) {
       return repo.toTask(row);
     },
 
+    /**
+     * Part 3, Task 3.2: move a task to a stage of its function.
+     *
+     * The move is legal only along an edge somebody drew. The refusal names both stages, because a person can act
+     * on "Draft does not lead to Published" and cannot act on two ids. A task in no stage enters the first stage.
+     *
+     * The move assigns the task to the owner of the stage it enters, when that stage has an owner. A terminal stage
+     * does not mark the task done. Done is its own act, and a rule may hold it.
+     */
+    async move(companyId: string, taskId: string, input: TaskMove, actor: RequestActor): Promise<Task> {
+      await requireCompany(companyId);
+      const field = input.stageId !== undefined ? "stageId" : "stageKey";
+      return db.transaction(async (tx) => {
+        const current = await load(tx, companyId, taskId);
+        if (isClosed(current.status)) throw new ConflictError("That task is already finished", { status: current.status });
+        const fn = current.businessFunctionId ? await findFunction(tx, companyId, current.businessFunctionId) : null;
+        if (!fn) throw new ConflictError("This task is under no business function, so it has no stages", { taskId });
+        if (!fn.pipelineId) throw new ConflictError(`${fn.name} has no stages`, { taskId, businessFunctionId: fn.id });
+        const stages = await tx.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, fn.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
+        const to = stages.find((stage) => (input.stageId !== undefined ? stage.id === input.stageId : stage.key === input.stageKey));
+        if (!to) throw new NotFoundError(`That stage is not one of the stages of ${fn.name}`, { field });
+        const from = current.stageId ? stages.find((stage) => stage.id === current.stageId) : undefined;
+        if (from && from.id === to.id) throw new ValidationError(`The task is already in ${to.name}`, { field, toStage: to.name });
+        if (!from) {
+          const first = stages[0]!;
+          if (first.id !== to.id) throw new ValidationError(`A task enters ${first.name} first`, { field, toStage: to.name, firstStage: first.name });
+        } else {
+          const [edge] = await tx
+            .select({ toStageId: pipelineTransitions.toStageId })
+            .from(pipelineTransitions)
+            .where(and(eq(pipelineTransitions.pipelineId, fn.pipelineId), eq(pipelineTransitions.fromStageId, from.id), eq(pipelineTransitions.toStageId, to.id)))
+            .limit(1);
+          if (!edge) throw new ValidationError(`${from.name} does not lead to ${to.name}`, { field, fromStage: from.name, toStage: to.name });
+        }
+
+        const at = new Date();
+        const changes: repo.TaskChanges = { stageId: to.id, enteredStageAt: at };
+        if (input.waitingOn !== undefined) {
+          changes.waitingOn = input.waitingOn;
+          changes.waitingSince = input.waitingOn === null ? null : at;
+        }
+        const before = toActor(current.assigneeKind, current.assigneeId);
+        const owner: Actor | null = to.ownerAgentId ? { kind: "agent", id: to.ownerAgentId } : null;
+        const reassigned = owner !== null && !sameActor(before, owner);
+        if (reassigned) {
+          changes.assigneeKind = "agent";
+          changes.assigneeId = owner.id;
+        }
+        const updated = await repo.updateTask(tx, companyId, taskId, changes);
+        if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
+        await record(tx, companyId, taskId, actor, {
+          kind: "transitioned",
+          data: { fromStageId: from?.id ?? null, toStageId: to.id, fromStage: from?.name ?? null, toStage: to.name, note: input.note, ...(input.waitingOn !== undefined ? { waitingOn: input.waitingOn } : {}) },
+        });
+        if (reassigned) {
+          await record(tx, companyId, taskId, actor, { kind: "assigned", data: { before, after: owner } });
+          const previousAgent = current.assigneeKind === "agent" ? current.assigneeId : null;
+          await deps.wakes.enqueue(tx, {
+            companyId,
+            agentId: owner.id,
+            taskId,
+            reason: previousAgent ? "reassigned" : "assigned",
+            detail: previousAgent ? `${previousAgent}>${owner.id}` : taskId,
+            requestedBy: actor,
+            payload: { mutation: "move", stage: to.name },
+          });
+        }
+        log.info("task moved", { companyId, taskId, fromStage: from?.name ?? null, toStage: to.name });
+        return repo.toTask(updated);
+      });
+    },
+
     /** todo/in_progress → blocked with activity; the scheduler's dependency gate (Task 6) and block_task (Task 12) call this. */
     async blockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
       const current = await load(tx, companyId, taskId);

@@ -15,6 +15,7 @@ import {
   TaskDetail,
   TaskList,
   TaskListQuery,
+  TaskMove,
   TaskPatch,
   TaskRelation,
   TaskRelationCreate,
@@ -106,6 +107,21 @@ const patchRoute = createRoute({
     403: errorResponse("The assignee takes no work assigned from outside"),
     404: errorResponse("Task, project, goal, parent task, or assignee not found"),
     409: errorResponse("Self-parent or cycle"),
+  },
+});
+
+const moveRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/move",
+  tags,
+  summary: "Move a task to a stage of its function, along an edge somebody drew; the stage's owner gets the task",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: TaskMove } } } },
+  responses: {
+    200: taskJson("Moved"),
+    400: errorResponse("A move along an edge nobody drew; the sentence names both stages"),
+    403: errorResponse("The task is outside the agent's boundary"),
+    404: errorResponse("Task or stage not found"),
+    409: errorResponse("The task is finished, or its function has no stages"),
   },
 });
 
@@ -273,6 +289,13 @@ export function taskRoutes(deps: TaskRouteDeps) {
     if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
     if (body.assignee !== undefined) await deps.trust.assertCanAssign(deps.db, companyId, body.assignee);
     return c.json(await deps.tasks.patch(companyId, id, body, await deps.currentActor(c)), 200);
+  });
+  app.openapi(moveRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    // The agent's `move_task`: a reviewed agent moves only the tasks inside its boundary.
+    const p = await deps.principal(c);
+    if (p.kind === "agent") await deps.trust.assertInsideBoundary(p, { taskId: id });
+    return c.json(await deps.tasks.move(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

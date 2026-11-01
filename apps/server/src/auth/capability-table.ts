@@ -364,6 +364,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "tasks", "tasks:write"],
   ["DELETE", "tasks/{id}", "tasks:write"],
   ["PATCH", "tasks/{id}", "tasks:write"],
+  ["POST", "tasks/{id}/move", "tasks:write"],
   ["POST", "tasks/{id}/comments", "tasks:write"],
   ["POST", "tasks/{id}/dismiss", "company:read"],
   ["POST", "tasks/{id}/force-release", "runs:control"],

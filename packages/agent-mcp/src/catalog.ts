@@ -70,6 +70,22 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     const { taskId: given, ...patch } = a;
     return api("PATCH", company(env, `/tasks/${taskId(env, given)}`), patch);
   } }),
+  /**
+   * The move, and the one refusal this tool shapes.
+   *
+   * A task moves only along an edge somebody drew. The server refuses any other move with a sentence that names
+   * both stages. The tool throws that sentence, so the model reads what was refused.
+   */
+  define({ name: "move_task", title: "Move a task", description: "Move a task to a stage of its business function. Name the stage by its key or its id. Give the note that says what the stage you leave finished. A task moves only along an edge somebody drew. Any other move is refused, and the refusal names both stages. The owner of the stage you move it to gets the task. Moving it to the last stage does not finish it: mark it done with update_task. Give waitingOn when the move hands the work to somebody outside this organization. Send waitingOn as null on the move that takes it back.", input: { taskId: Id.optional(), stageKey: z.string().min(1).max(64).optional(), stageId: Id.optional(), note: z.string().max(2000).default(""), waitingOn: z.string().max(200).optional().nullable() }, claims: [], sideEffect: "write", call: async (a, api, env) => {
+    const { taskId: given, ...move } = a;
+    try {
+      return await api("POST", company(env, `/tasks/${taskId(env, given)}/move`), move);
+    } catch (err) {
+      const sentence = refusalSentence(err);
+      if (sentence) throw new Error(sentence);
+      throw err;
+    }
+  } }),
   define({ name: "checkout_task", title: "Check out task", description: "Take a task: it becomes yours and in progress; another agent's checkout is refused.", input: { taskId: Id.optional() }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/checkout`, {}) }),
   define({ name: "release_task", title: "Release task", description: "Give a task back: it returns to todo and is unassigned.", input: { taskId: Id.optional() }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/release`, {}) }),
   define({ name: "add_comment", title: "Add comment", description: "Comment on a task (markdown).", input: { taskId: Id.optional(), body: z.string().min(1).max(50000) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/tasks/${taskId(env, a.taskId)}/comments`), { body: a.body }) }),
