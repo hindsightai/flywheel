@@ -5,6 +5,7 @@ import {
   QueuedCommentCreate,
   QueuedCommentList,
   QueuedCommentOrder,
+  RunElsewhereList,
   RunList,
   Task,
   TaskBlockerList,
@@ -234,6 +235,15 @@ const runsForTaskRoute = createRoute({
   responses: { 200: { description: "Runs", content: { "application/json": { schema: RunList } } }, 404: errorResponse("Not found") },
 });
 
+const runsElsewhereRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/runs/elsewhere",
+  tags,
+  summary: "The runs that changed the task while they ran on another task or on none, newest first, each with its own task and what it did here",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Runs", content: { "application/json": { schema: RunElsewhereList } } }, 404: errorResponse("Not found") },
+});
+
 const runsStreamRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/tasks/{id}/runs/stream",
@@ -352,6 +362,11 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const { companyId, id } = c.req.valid("param");
     await deps.tasks.get(companyId, id);
     return c.json(await deps.runs.list(companyId, { taskId: id, limit: 200 }), 200);
+  });
+  app.openapi(runsElsewhereRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    await deps.tasks.get(companyId, id);
+    return c.json(await deps.runs.elsewhere(companyId, id), 200);
   });
   app.openapi(runsStreamRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

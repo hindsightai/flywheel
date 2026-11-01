@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Id } from "../domain/slug";
 import { Actor } from "./actors";
 import { BlockedReason } from "./blockers";
-import { TaskSummary } from "./tasks";
+import { TaskActivityKind, TaskSummary } from "./tasks";
 
 // `TaskCheckout` is declared in tasks.ts (TaskDetail embeds it) and re-exported here with the rest of the runtime shapes.
 export { TaskCheckout } from "./tasks";
@@ -276,6 +276,23 @@ export type RunListItem = z.infer<typeof RunListItem>;
 
 export const RunList = z.object({ items: z.array(RunListItem), nextCursor: z.string().nullable() }).meta({ id: "RunList" });
 export type RunList = z.infer<typeof RunList>;
+
+/**
+ * What a run did to a task it did not run on. The task's activity kinds name most changes. `updated` is a change of
+ * the task's own fields through `update_task`. `document_revised` is a new revision of a document the task owns.
+ */
+export const TaskRunChangeKind = z.union([TaskActivityKind, z.enum(["updated", "document_revised"])]).meta({ id: "TaskRunChangeKind" });
+export type TaskRunChangeKind = z.infer<typeof TaskRunChangeKind>;
+export const TaskRunChange = z.object({ kind: TaskRunChangeKind, at: z.iso.datetime() }).meta({ id: "TaskRunChange" });
+export type TaskRunChange = z.infer<typeof TaskRunChange>;
+/**
+ * A run that changed a task while it ran on another task, or on none (a timer run). `task` is the run's own task.
+ * `changes` lists what it did on the asked task, oldest first.
+ */
+export const RunElsewhere = RunListItem.extend({ changes: z.array(TaskRunChange) }).meta({ id: "RunElsewhere" });
+export type RunElsewhere = z.infer<typeof RunElsewhere>;
+export const RunElsewhereList = z.object({ items: z.array(RunElsewhere) }).meta({ id: "RunElsewhereList" });
+export type RunElsewhereList = z.infer<typeof RunElsewhereList>;
 
 /** The run with the agent and task the dashboard card needs, no second query. */
 export const LiveRun = z.object({ run: Run, agent: z.object({ id: Id, name: z.string(), slug: z.string() }), task: TaskSummary.nullable() }).meta({ id: "LiveRun" });

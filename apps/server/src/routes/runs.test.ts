@@ -79,3 +79,51 @@ describe("run routes", () => {
     expect((await ctx.request("GET", `/api/v1/companies/${other.id}/runs/${run.id}`)).status).toBe(404);
   });
 });
+
+/**
+ * Run six, fault 2. A run belongs to one task, but it can change others: the Writer's run on the parent moves a card,
+ * and a timer run with no task signs one off. The card's page asks for those runs, each with its own task and what it
+ * did on the card.
+ */
+describe("the runs that worked on a task from elsewhere", () => {
+  const auth = (token: string, runId: string) => ({ authorization: `Bearer ${token}`, "x-hos-run-id": runId });
+
+  it("lists the runs on other tasks and the runs with no task that changed it, with their own task and the changes", async () => {
+    const writer = await hireAgent(ctx, companyId, { name: "Scribe", title: "Writer" });
+    const analyst = await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst" });
+    const parent = (await createTask(ctx, companyId, { title: "Write the first cards" })) as { id: string; identifier: string };
+    const card = (await createTask(ctx, companyId, { title: "Mem0" })) as { id: string; identifier: string };
+    const onParent = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: parent.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(onParent.id);
+    const timer = await ctx.runtime.runs.create(null, { companyId, agentId: analyst.id, taskId: null, wakeId: null, invocationSource: "timer", harness: "fake" });
+    await ctx.runtime.runs.start(timer.id);
+    const onCard = await ctx.runtime.runs.create(null, { companyId, agentId: writer.id, taskId: card.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.start(onCard.id);
+
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${card.id}/comments`, { body: "Draft is up." }, auth(writer.apiKey.token, onParent.id))).status).toBe(201);
+    const doc = await ctx.request("POST", `/api/v1/agents/me/documents`, { ownerKind: "task", ownerId: card.id, key: "source-check", title: "Source check", body: "Read on 2026-11-01." }, auth(writer.apiKey.token, onParent.id));
+    expect(doc.status).toBe(200);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${card.id}/comments`, { body: "Signed off." }, auth(analyst.apiKey.token, timer.id))).status).toBe(201);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${card.id}/comments`, { body: "Own run." }, auth(writer.apiKey.token, onCard.id))).status).toBe(201);
+    // A comment on the parent is no change to the card.
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${parent.id}/comments`, { body: "Filed." }, auth(writer.apiKey.token, onParent.id))).status).toBe(201);
+
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${card.id}/runs/elsewhere`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: { id: string; task: { identifier: string } | null; changes: { kind: string; at: string }[] }[] };
+    expect(body.items.map((run) => run.id)).toEqual([timer.id, onParent.id]);
+    expect(body.items[0]!.task).toBeNull();
+    expect(body.items[0]!.changes.map((change) => change.kind)).toEqual(["commented"]);
+    expect(body.items[1]!.task).toMatchObject({ id: parent.id, identifier: parent.identifier });
+    expect(body.items[1]!.changes.map((change) => change.kind).sort()).toEqual(["commented", "document_revised"]);
+    // The card's own runs stay on the old list.
+    const own = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${card.id}/runs`)).json();
+    expect(own.items.map((run: { id: string }) => run.id)).toEqual([onCard.id]);
+  });
+
+  it("answers 404 for a task of another company", async () => {
+    const other = await createCompany(ctx, { name: "N", slug: "northwind" });
+    const task = await createTask(ctx, companyId, { title: "T" });
+    expect((await ctx.request("GET", `/api/v1/companies/${other.id}/tasks/${task.id}/runs/elsewhere`)).status).toBe(404);
+  });
+});

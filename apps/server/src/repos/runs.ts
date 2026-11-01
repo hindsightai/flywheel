@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
-import { agents, runs, tasks, type Executor } from "@hindsight-os/db";
+import { agentActionAudit, agents, documentRevisions, documents, runs, taskActivity, tasks, type Executor } from "@hindsight-os/db";
 import type { Run, RunMarks, RunStatus, WakeReason } from "@hindsight-os/shared";
 import type { AgentRow } from "./agents";
 import type { TaskRow } from "./tasks";
@@ -141,6 +141,40 @@ export async function listRuns(db: Executor, companyId: string, filter: RunFilte
   if (filter.to) conditions.push(lt(runs.createdAt, filter.to));
   if (beforeId) conditions.push(lt(runs.id, beforeId));
   return db.select().from(runs).where(and(...conditions)).orderBy(desc(runs.id)).limit(limit);
+}
+
+/**
+ * Run six, fault 2: what runs did to a task they did not run on. Three records name the run. An agent's task
+ * activity carries `data.runId`. The agent action audit names the run and the target task of each `update_task`.
+ * A document revision names its run, and the document names the task that owns it. A run on the task itself is left
+ * out: the task's own runs list shows it.
+ */
+export async function changesByOtherRuns(db: Executor, companyId: string, taskId: string): Promise<{ runId: string; kind: string; at: Date }[]> {
+  const rows = await db.execute<{ run_id: string; kind: string; at: Date | string }>(sql`
+    select c.run_id, c.kind, c.at from (
+      select (a.data->>'runId')::uuid as run_id, a.kind::text as kind, a.created_at as at
+        from ${taskActivity} a
+        where a.company_id = ${companyId} and a.task_id = ${taskId} and a.actor_kind = 'agent' and a.data ? 'runId'
+          and a.kind not in ('run_started', 'run_finished')
+      union all
+      select au.run_id, 'updated', au.created_at
+        from ${agentActionAudit} au
+        where au.company_id = ${companyId} and au.task_id = ${taskId} and au.run_id is not null
+          and au.result = 'allowed' and au.action like 'PATCH %'
+      union all
+      select dr.run_id, 'document_revised', dr.created_at
+        from ${documentRevisions} dr join ${documents} d on d.id = dr.document_id
+        where d.company_id = ${companyId} and d.owner_kind = 'task' and d.owner_id = ${taskId} and dr.run_id is not null
+    ) c
+    join ${runs} r on r.id = c.run_id and r.company_id = ${companyId}
+    where r.task_id is distinct from ${taskId}
+    order by c.at asc`);
+  return [...rows].map((row) => ({ runId: row.run_id, kind: row.kind, at: row.at instanceof Date ? row.at : new Date(row.at) }));
+}
+
+export async function findRunsByIds(db: Executor, companyId: string, ids: readonly string[]): Promise<RunRow[]> {
+  if (ids.length === 0) return [];
+  return db.select().from(runs).where(and(eq(runs.companyId, companyId), inArray(runs.id, [...ids]))).orderBy(desc(runs.id));
 }
 
 /** The tasks these runs worked on, for the company runs list. `fromRoutine` is true when a routine made the task. */

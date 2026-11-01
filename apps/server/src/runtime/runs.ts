@@ -1,5 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, FailureCode, LiveRuns, Run, RunEffects, RunEventKind, RunList, RunListQuery, RunLogChunk, RunOutcome, RunStatus, RunUsage, WakeReason, WakeupResult } from "@hindsight-os/shared";
+import type { Actor, FailureCode, LiveRuns, Run, RunEffects, RunElsewhereList, RunEventKind, RunList, RunListQuery, RunLogChunk, RunOutcome, RunStatus, RunUsage, TaskRunChange, TaskRunChangeKind, WakeReason, WakeupResult } from "@hindsight-os/shared";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -384,6 +384,23 @@ export function createRunService(deps: RunServiceDeps) {
       const byId = new Map(refs.map((ref) => [ref.id, ref]));
       const items = (await withBilling(page)).map((run) => ({ ...run, task: run.taskId ? (byId.get(run.taskId) ?? null) : null }));
       return { items, nextCursor: rows.length > query.limit && last ? encodeCursor(last.id) : null };
+    },
+
+    /** Run six, fault 2: the runs that changed this task while they ran on another task or on none, newest first. */
+    async elsewhere(companyId: string, taskId: string): Promise<RunElsewhereList> {
+      const changes = await repo.changesByOtherRuns(db, companyId, taskId);
+      const byRun = new Map<string, TaskRunChange[]>();
+      for (const change of changes) {
+        const list = byRun.get(change.runId) ?? [];
+        const at = change.at.toISOString();
+        if (!list.some((seen) => seen.kind === change.kind && seen.at === at)) list.push({ kind: change.kind as TaskRunChangeKind, at });
+        byRun.set(change.runId, list);
+      }
+      const rows = await repo.findRunsByIds(db, companyId, [...byRun.keys()]);
+      const refs = await repo.taskRefsFor(db, companyId, [...new Set(rows.flatMap((row) => (row.taskId ? [row.taskId] : [])))]);
+      const refOf = new Map(refs.map((ref) => [ref.id, ref]));
+      const items = (await withBilling(rows)).map((run) => ({ ...run, task: run.taskId ? (refOf.get(run.taskId) ?? null) : null, changes: byRun.get(run.id) ?? [] }));
+      return { items };
     },
 
     /** P9 W3: the latest runs whatever their state, live first, with who and on what — the dashboard strip. */
