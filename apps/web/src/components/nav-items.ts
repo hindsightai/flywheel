@@ -195,8 +195,8 @@ export const functionHref = (slug: string, functionSlug: string): string => `/c/
 export const catalogHref = (organizationSlug: string, category?: string): string =>
   category ? `/catalog/${organizationSlug}?category=${category}` : `/catalog/${organizationSlug}`;
 
-/** One deliverable, open for review. */
-export const reviewHref = (slug: string, caseId: string): string => `/c/${slug}/review/${caseId}`;
+/** One deliverable task, open for review. Pass its identifier, such as MEDA-387. */
+export const reviewHref = (slug: string, taskIdentifier: string): string => `/c/${slug}/review/${taskIdentifier}`;
 
 /** True on every page of an organization's settings area, where the settings menu stands in for the rail (P8). */
 export function inSettings(slug: string, pathname: string): boolean {

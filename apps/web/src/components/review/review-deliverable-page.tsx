@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type Approval, type Case, type WaitingApprovalStep } from "@hindsight-os/shared";
+import { TaskIdentifier, type Approval, type TaskDetail, type ThreadItem, type WaitingApprovalStep } from "@hindsight-os/shared";
 import { Button, RelativeTime, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useApproval, useApprovals, useApproveApproval, useRequestRevision } from "@/lib/api/approvals";
-import { useCase, useCaseEvents } from "@/lib/api/cases";
 import { useSolution } from "@/lib/api/solutions";
+import { useTask, useTaskByIdentifier, useThread } from "@/lib/api/tasks";
 import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
@@ -23,60 +23,72 @@ import { DeliverableMedia, useDeliverableMedia } from "@/components/teams/delive
 import { Markdown } from "@/components/markdown";
 import { CommitmentLine } from "@/components/teams/function-card";
 
-const EVENTS_SHOWN = 6;
-
-/** The step the work is at: the one a person still has to answer. A step sent back for a change waits on the team. */
-function pendingStep(chain: readonly WaitingApprovalStep[]): WaitingApprovalStep | null {
-  return chain.find((step) => step.status === "pending") ?? null;
-}
-
-/** The step the person sent back for a change. Null while nobody has asked for one. */
-function sentBackStep(chain: readonly WaitingApprovalStep[]): WaitingApprovalStep | null {
-  return chain.find((step) => step.status === "revision_requested") ?? null;
-}
+const CHANGES_SHOWN = 6;
 
 /** An approval as one step of a chain. */
 function asStep(approval: Approval): WaitingApprovalStep {
   return { approvalId: approval.id, title: approval.title, status: approval.status, decidedBy: approval.decidedBy, decidedAt: approval.decidedAt, createdAt: approval.createdAt };
 }
 
-/** Who has already said yes, named. Empty while nobody has. */
-function signedOff(chain: readonly WaitingApprovalStep[]): WaitingApprovalStep[] {
-  return chain.filter((step) => step.status === "approved");
+/** One line of what changed: a comment, or a move with its note. */
+interface Change {
+  id: string;
+  text: string;
+  at: string;
+}
+
+/** The comments on the task and the notes of its moves, newest first. */
+function changesOf(items: readonly ThreadItem[]): Change[] {
+  const changes: Change[] = [];
+  for (const item of items) {
+    if (item.type === "comment") changes.push({ id: item.comment.id, text: item.comment.body, at: item.comment.createdAt });
+    else if (item.type === "activity" && item.activity.kind === "transitioned" && typeof item.activity.data.note === "string" && item.activity.data.note.trim() !== "") {
+      changes.push({ id: item.activity.id, text: item.activity.data.note, at: item.activity.createdAt });
+    }
+  }
+  return changes.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, CHANGES_SHOWN);
+}
+
+/** The task, read by its identifier or by its id. The route takes either. */
+function useReviewedTask(companyId: string, key: string) {
+  const byIdentifier = TaskIdentifier.safeParse(key).success;
+  const identified = useTaskByIdentifier(companyId, key, { enabled: byIdentifier });
+  const byId = useTask(companyId, key, { enabled: !byIdentifier });
+  return byIdentifier ? identified : byId;
 }
 
 /**
- * Review a deliverable, as UX spec section 5.5 describes it.
+ * Review a deliverable task, as UX spec section 5.5 describes it.
  *
  * The deliverable is the object on the screen. The video plays. Beside it: what it is, who signed it off,
- * what changed, which slot it takes, and the numbers it moves. The link to the work behind it sits at the
- * bottom, small. Two buttons: approve, and ask for a change.
+ * what changed, which slot it takes, and the numbers it moves. The link to the task sits at the bottom,
+ * small. Two buttons: approve, and ask for a change. They answer the approval a rule opened to hold the
+ * deliverable before it goes out.
  *
- * The screen exists only for a function that reviews its output. For every other function it names the work
- * item instead, because there is nothing on it to look at.
+ * The screen exists only for a function that reviews its output. For every other function it names the task
+ * instead, because there is nothing on it to look at.
  */
-export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
+export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const company = useCompany();
   const t = useTranslations("review");
-  const item = useCase(company.id, caseId);
-  const events = useCaseEvents(company.id, caseId);
+  const item = useReviewedTask(company.id, taskId);
+  const work: TaskDetail | undefined = item.data;
+  const thread = useThread(company.id, work?.id ?? "", { enabled: work !== undefined });
   // The function's traits decide whether this screen exists, so the page waits for the function list too.
-  const { functions, queue, types, isPending: workPending } = useTeamWork(company.id);
+  const { functions, types, isPending: workPending } = useTeamWork(company.id);
   const media = useDeliverableMedia(company.id);
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
 
-  const fn = functions.find((candidate) => candidate.id === item.data?.businessFunctionId) ?? null;
+  const fn = functions.find((candidate) => candidate.id === work?.businessFunctionId) ?? null;
   const solution = useSolution(fn?.solutionKey ?? null);
-  // A deliverable sent back for a change leaves the waiting queue. Its approval is still open, and names the
-  // work item in its effect, so the open approvals hold the step the queue no longer carries.
+  // The rule's hold opens one approval that sends this task out. It is pending, or sent back for a change.
   const open = useApprovals(company.id, "pending");
-  const queued = (queue?.groups ?? []).flatMap((group) => group.items).find((waiting) => waiting.case.id === caseId)?.chain ?? [];
-  const sentBack = (open.data ?? []).find((row) => row.status === "revision_requested" && row.effect?.kind === "publish_deliverable" && row.effect.caseId === caseId) ?? null;
-  const chain = queued.length > 0 || !sentBack ? queued : [asStep(sentBack)];
-  const step = pendingStep(chain);
-  const asked = sentBackStep(chain);
-  const approval = useApproval(company.id, step?.approvalId ?? "");
+  const held = (open.data ?? []).find((row) => row.effect?.kind === "send_out" && row.effect.taskId === work?.id) ?? null;
+  const chain = held ? [asStep(held)] : [];
+  const step = held?.status === "pending" ? held : null;
+  const asked = held?.status === "revision_requested" ? held : null;
+  const approval = useApproval(company.id, step?.id ?? "");
   const approve = useApproveApproval(company.id);
   const revise = useRequestRevision(company.id);
 
@@ -88,7 +100,7 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
       </PageContainer>
     );
   }
-  if (item.error) {
+  if (item.error || !work) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} />
@@ -97,7 +109,7 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
     );
   }
 
-  const work: Case = item.data;
+  const taskHref = `/c/${company.slug}/tasks/${work.identifier}`;
 
   // The function says whether a person looks at its output. A person chases one invoice and never looks at it.
   if (!reviewsItsOutput(fn)) {
@@ -105,8 +117,8 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
       <PageContainer>
         <PageHeader title={t("title")} crumbs={[{ label: work.title }]} />
         <EmptyState icon={FileVideo} title={t("nothingReviewed")} description={t("nothingReviewedDetail", { title: work.title })} />
-        <Link href={`/c/${company.slug}/cases/${work.id}`} className="text-[12px] text-primary hover:underline">
-          {t("openTheWorkItem")}
+        <Link href={taskHref} className="text-[12px] text-primary hover:underline">
+          {t("openTheTask")}
         </Link>
       </PageContainer>
     );
@@ -114,7 +126,8 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
 
   const type = work.deliverableTypeId ? types.get(work.deliverableTypeId) : undefined;
   const artifact = media.of(work);
-  const changed = (events.data?.items ?? []).filter((event) => event.kind === "note" || event.kind === "transitioned").slice(0, EVENTS_SHOWN);
+  const changed = changesOf(thread.data?.items ?? []);
+  const signedOff = chain.filter((one) => one.status === "approved");
   const decidable = approval.data ?? null;
   const busy = approve.isPending || revise.isPending;
 
@@ -145,11 +158,11 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
 
           <section className="flex flex-col gap-2">
             <SectionLabel>{t("signedOff")}</SectionLabel>
-            {signedOff(chain).length === 0 ? (
+            {signedOff.length === 0 ? (
               <p className="text-[13px] text-muted-foreground">{t("nobodySignedOff")}</p>
             ) : (
               <ul className="flex flex-col gap-1">
-                {signedOff(chain).map((done) => (
+                {signedOff.map((done) => (
                   <li key={done.approvalId} className="flex items-center justify-between gap-3 text-[13px]">
                     <span className="min-w-0 truncate text-foreground">{done.title}</span>
                     {done.decidedAt ? <RelativeTime at={done.decidedAt} className="shrink-0 text-[12px] text-muted-foreground" /> : null}
@@ -166,10 +179,10 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
               <p className="text-[13px] text-muted-foreground">{t("nothingChanged")}</p>
             ) : (
               <ul className="flex flex-col gap-1">
-                {changed.map((event) => (
-                  <li key={event.id} className="flex items-start justify-between gap-3 text-[13px]">
-                    <span className="min-w-0 text-foreground">{String(event.data.body ?? event.data.note ?? event.kind)}</span>
-                    <RelativeTime at={event.createdAt} className="shrink-0 text-[12px] text-muted-foreground" />
+                {changed.map((change) => (
+                  <li key={change.id} className="flex items-start justify-between gap-3 text-[13px]">
+                    <span className="min-w-0 text-foreground">{change.text}</span>
+                    <RelativeTime at={change.at} className="shrink-0 text-[12px] text-muted-foreground" />
                   </li>
                 ))}
               </ul>
@@ -194,7 +207,7 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
                   <Button disabled={busy || !decidable} onClick={() => decidable && approve.mutate(decidable)}>
                     {type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
                   </Button>
-                  <Button variant="outline" disabled={busy} onClick={() => setAsking((open) => !open)}>
+                  <Button variant="outline" disabled={busy} onClick={() => setAsking((shown) => !shown)}>
                     {t("askForAChange")}
                   </Button>
                 </div>
@@ -221,14 +234,9 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
             )}
           </section>
 
-          {/* Small, and at the bottom: the work behind the deliverable is not what this screen is for. */}
+          {/* Small, and at the bottom: the task behind the deliverable is not what this screen is for. */}
           <footer className="flex flex-wrap gap-3 border-t border-border pt-3 text-[11px] text-muted-foreground">
-            {work.tasks.map((link) => (
-              <Link key={link.taskId} href={`/c/${company.slug}/tasks/${link.taskIdentifier}`} className="hover:text-foreground hover:underline">
-                {link.taskIdentifier}
-              </Link>
-            ))}
-            <Link href={`/c/${company.slug}/cases/${work.id}`} className="hover:text-foreground hover:underline">
+            <Link href={taskHref} className="hover:text-foreground hover:underline">
               {work.identifier}
             </Link>
           </footer>

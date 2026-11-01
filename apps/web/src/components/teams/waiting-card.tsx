@@ -10,9 +10,14 @@ import { reviewHref } from "@/components/nav-items";
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 
-/** Where a row opens. Work a person reviews opens in the review screen; everything else opens on its own work item. */
+/**
+ * Where a row opens: the task that does the work. A deliverable a person reviews opens in the review screen,
+ * and everything else opens on its task page. A queued item names its tasks, and the work task comes first.
+ */
 export function waitingHref(slug: string, item: WaitingItem, reviewable: boolean): string {
-  return reviewable ? reviewHref(slug, item.case.id) : `/c/${slug}/cases/${item.case.id}`;
+  const work = item.case.tasks.find((link) => link.role === "work") ?? item.case.tasks[0];
+  const identifier = work?.taskIdentifier ?? item.case.identifier;
+  return reviewable ? reviewHref(slug, identifier) : `/c/${slug}/tasks/${identifier}`;
 }
 
 /** What the row asks for, in one word: decide, connect, do it, or review. */

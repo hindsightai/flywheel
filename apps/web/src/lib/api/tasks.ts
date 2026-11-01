@@ -158,11 +158,12 @@ export function useTasksByIds(companyId: string, taskIds: string[]) {
  * answer. A reload brought in two messages and the live work board at once. There was nothing wrong with the
  * company; the page was simply not asking.
  */
-export function useThread(companyId: string, taskId: string, options: { refetchInterval?: number | false } = {}) {
+export function useThread(companyId: string, taskId: string, options: { refetchInterval?: number | false; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.thread(companyId, taskId),
     queryFn: ({ signal }) => fetchThread(companyId, taskId, signal),
     refetchInterval: options.refetchInterval ?? false,
+    enabled: options.enabled ?? true,
   });
 }
 

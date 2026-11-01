@@ -60,12 +60,12 @@ describe("WaitingPage", () => {
     expect(within(shown).queryByText("Nothing is attached yet.")).toBeNull();
   });
 
-  it("opens a deliverable in the review screen and a decision on its own work item", async () => {
+  it("opens a deliverable in the review screen and a decision on its task", async () => {
     mockFetch(routes({ groups: [waitingGroup({ items: [waitingItem(), decision] })] }));
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const cards = await screen.findAllByTestId("waiting-card");
-    expect(within(cards[0]!).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", "/c/acme/review/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f31");
-    expect(within(cards[1]!).getByRole("link", { name: /2 November/ })).toHaveAttribute("href", "/c/acme/cases/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f91");
+    expect(within(cards[0]!).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", "/c/acme/review/MEDA-387");
+    expect(within(cards[1]!).getByRole("link", { name: /2 November/ })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
   });
 
   /** D13: the whole card is the link. The title alone was a small target on a card that looked pressable. */
@@ -152,7 +152,7 @@ describe("WaitingPage", () => {
     mockFetch(invoices(withTrait(caseFunction(), "manyInstances", false)));
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const cards = await screen.findAllByTestId("waiting-card");
-    expect(within(cards[0]!).getByRole("link", { name: /Invoice 2041/ })).toHaveAttribute("href", `/c/acme/cases/${invoice().id}`);
+    expect(within(cards[0]!).getByRole("link", { name: /Invoice 2041/ })).toHaveAttribute("href", "/c/acme/tasks/CASH-114");
   });
 
   /** The same work item under a function that reviews its output, which is the only difference. */
@@ -167,7 +167,7 @@ describe("WaitingPage", () => {
     );
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const card = await screen.findByTestId("waiting-card");
-    expect(within(card).getByRole("link", { name: /Invoice 2041/ })).toHaveAttribute("href", `/c/acme/review/${invoice().id}`);
+    expect(within(card).getByRole("link", { name: /Invoice 2041/ })).toHaveAttribute("href", "/c/acme/review/CASH-114");
   });
 
   /** A question an agent asked counts as much as a work item with an ask, and it opens on the task that holds it. */

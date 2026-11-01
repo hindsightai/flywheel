@@ -3,7 +3,8 @@ import { setRequestLocale } from "next-intl/server";
 import { ReviewDeliverablePage } from "@/components/review/review-deliverable-page";
 import { pageTitle } from "@/lib/page-title";
 
-type Params = Promise<{ locale: string; slug: string; caseId: string }>;
+/** `taskId` is the task's identifier, such as MEDA-387, or its id. */
+type Params = Promise<{ locale: string; slug: string; taskId: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { locale } = await params;
@@ -11,7 +12,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 export default async function Page({ params }: { params: Params }) {
-  const { locale, caseId } = await params;
+  const { locale, taskId } = await params;
   setRequestLocale(locale);
-  return <ReviewDeliverablePage caseId={caseId} />;
+  return <ReviewDeliverablePage taskId={decodeURIComponent(taskId)} />;
 }
