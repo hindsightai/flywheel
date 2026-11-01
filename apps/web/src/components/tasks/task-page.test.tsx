@@ -412,6 +412,68 @@ describe("TaskPage", () => {
     expect(within(screen.getByTestId("task-action-strip")).queryByRole("button", { name: "I connected it" })).toBeNull();
   });
 
+  /**
+   * Task 3.17: an `approve` request on a deliverable sits at the top of its task. It links to the deliverable's review,
+   * and its two buttons answer the request: Approve, and Ask for a change with a note.
+   */
+  describe("a request to approve", () => {
+    const held = interaction({
+      kind: "approve",
+      title: "Send out the Mem0 battlecard",
+      payload: { title: "Send out the Mem0 battlecard", detail: "A rule holds every card for you.", effect: { kind: "send_out", taskId: ids.task1 } },
+    });
+    const routes = (request = held) => [
+      ...shared(),
+      ...liveTask(taskDetail({ description: "The card body." })),
+      { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [request] } },
+      { method: "POST" as const, path: `${base}/interactions/${ids.interaction}/accept`, body: { ...request, status: "accepted" } },
+      { method: "POST" as const, path: `${base}/interactions/${ids.interaction}/request-change`, body: { ...request, status: "change_requested", changesRequested: 1 } },
+    ];
+
+    it("sits above the description, links to the deliverable and draws its chain", async () => {
+      mockFetch(routes());
+      open();
+      const card = await screen.findByRole("article", { name: "Send out the Mem0 battlecard" });
+      expect(card.compareDocumentPosition(await screen.findByText("The card body.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(card).getByText("A rule holds every card for you.")).toBeInTheDocument();
+      expect(within(card).getByRole("link", { name: "See the deliverable" })).toHaveAttribute("href", "/c/acme/review/ACME-1");
+      expect(within(card).getByTestId("approval-chain")).toHaveTextContent("You approve");
+    });
+
+    it("approves the request", async () => {
+      const calls = mockFetch(routes());
+      const user = userEvent.setup();
+      open();
+      const card = await screen.findByRole("article", { name: "Send out the Mem0 battlecard" });
+      await user.click(within(card).getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/accept`))).toBe(true));
+    });
+
+    it("asks for a change with a note", async () => {
+      const calls = mockFetch(routes());
+      const user = userEvent.setup();
+      open();
+      const card = await screen.findByRole("article", { name: "Send out the Mem0 battlecard" });
+      await user.click(within(card).getByRole("button", { name: "Ask for a change" }));
+      const send = within(card).getByRole("button", { name: "Send it back" });
+      expect(send).toBeDisabled();
+      await user.type(within(card).getByRole("textbox", { name: "What to change" }), "Name the pricing date.");
+      await user.click(send);
+      await waitFor(() => expect(calls.some((call) => call.url.endsWith(`/interactions/${ids.interaction}/request-change`))).toBe(true));
+      expect(calls.find((call) => call.url.endsWith("/request-change"))?.body).toEqual({ note: "Name the pricing date." });
+    });
+
+    /** A held tool call runs as it was sealed. The person declines it. Nobody can change it. */
+    it("offers Decline in place of Ask for a change on a held tool call", async () => {
+      mockFetch(routes(interaction({ kind: "approve", title: "Approve notion__create_page", payload: { title: "Approve notion__create_page", effect: { kind: "run_tool_call", toolActionRequestId: ids.actionRequest } } })));
+      open();
+      const card = await screen.findByRole("article", { name: "Approve notion__create_page" });
+      expect(within(card).getByRole("button", { name: "Decline" })).toBeInTheDocument();
+      expect(within(card).queryByRole("button", { name: "Ask for a change" })).toBeNull();
+      expect(within(card).queryByRole("link", { name: "See the deliverable" })).toBeNull();
+    });
+  });
+
   /** Nothing to act on is no strip at all, which is what makes a pinned element tolerable. */
   it("shows no strip on a task with nothing stopping it and nothing to answer", async () => {
     mockFetch([...shared(), ...liveTask(taskDetail({ blockedReason: null }))]);

@@ -2,10 +2,14 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, type TaskInteraction } from "@hindsight-os/shared";
+import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
-import { useAcceptInteraction, useRejectInteraction, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
+import { Link } from "@/i18n/navigation";
+import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
 import { Disclosure } from "@/components/disclosure";
+import { Markdown } from "@/components/markdown";
+import { RequestSubject } from "@/components/tasks/request-subject";
+import { ApprovalChain } from "@/components/teams/approval-chain";
 
 type Verdict = "approve" | "reject" | "defer";
 
@@ -31,10 +35,25 @@ function Prompt({ title, prompt }: { title: string; prompt: string }) {
  *
  * `readOnly` is the thread's view: the thread is the record of what was asked, and the live form lives once, above
  * the description, so there is a single answer surface for any one question.
+ *
+ * `reviewHref` is where a deliverable task opens for review. An `approve` request that sends a deliverable out links
+ * there, so the person sees the deliverable before they approve it.
  */
-export function InteractionCard({ interaction, companyId, readOnly = false }: { interaction: TaskInteraction; companyId: string; readOnly?: boolean | undefined }) {
+export function InteractionCard({
+  interaction,
+  companyId,
+  readOnly = false,
+  reviewHref = null,
+}: {
+  interaction: TaskInteraction;
+  companyId: string;
+  readOnly?: boolean | undefined;
+  reviewHref?: string | null | undefined;
+}) {
   if (readOnly || interaction.status !== "pending") return <ResolvedCard interaction={interaction} />;
   switch (interaction.kind) {
+    case "approve":
+      return <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
     case "questions":
       return <QuestionsForm interaction={interaction} companyId={companyId} />;
     case "confirmation":
@@ -46,6 +65,71 @@ export function InteractionCard({ interaction, companyId, readOnly = false }: { 
     case "suggested_tasks":
       return <SuggestedTasksForm interaction={interaction} companyId={companyId} />;
   }
+}
+
+/**
+ * UX spec section 5.4: an `approve` request. The person approves it, or asks for a change with a note.
+ *
+ * The card names the act, shows the thing, and draws the chain. A deliverable it sends out links to its review screen.
+ */
+function ApproveForm({ interaction, companyId, reviewHref }: { interaction: TaskInteraction; companyId: string; reviewHref: string | null }) {
+  const t = useTranslations("interactions");
+  const accept = useAcceptInteraction(companyId);
+  const change = useRequestChange(companyId);
+  const decline = useRejectInteraction(companyId);
+  const [note, setNote] = useState<string | null>(null);
+  const parsed = ApprovePayload.safeParse(interaction.payload);
+  const payload = parsed.success ? parsed.data : null;
+  const busy = accept.isPending || change.isPending || decline.isPending;
+  const sendsOut = payload?.effect?.kind === "send_out";
+  // The server runs a held tool call or a hire as it was sealed. Nobody can change it, so the person declines it.
+  const sealed = payload?.effect?.kind === "run_tool_call" || payload?.effect?.kind === "hire_agent";
+
+  return (
+    <Shell title={interaction.title}>
+      {payload?.detail ? <Markdown className="text-[13px] leading-[19px]">{payload.detail}</Markdown> : null}
+      {payload?.subject ? <RequestSubject subject={payload.subject} compact /> : null}
+      {sendsOut && reviewHref ? (
+        <Link href={reviewHref} className="text-[13px] text-primary hover:underline">
+          {t("seeTheDeliverable")}
+        </Link>
+      ) : null}
+      <ApprovalChain request={interaction} />
+      {note === null ? null : (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
+          <Textarea id={`interaction-${interaction.id}-note`} rows={3} autoFocus placeholder={t("changeNotePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
+        </div>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        {note === null ? (
+          <>
+            {sealed ? (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => decline.mutate({ interactionId: interaction.id, body: { reason: "" } })}>
+                {t("decline")}
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote("")}>
+                {t("askForAChange")}
+              </Button>
+            )}
+            <Button size="sm" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+              {t("approve")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote(null)}>
+              {t("cancel")}
+            </Button>
+            <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: interaction.id, body: { note: note.trim() } })}>
+              {t("sendTheChange")}
+            </Button>
+          </>
+        )}
+      </div>
+    </Shell>
+  );
 }
 
 /** The value "Something else" takes in a radio group. No option id can collide with it: ids are slugs. */
@@ -393,6 +477,7 @@ function ResolvedCard({ interaction }: { interaction: TaskInteraction }) {
   }
   for (const id of [...asStrings(result.selectedOptionIds), ...asStrings(result.selectedClientKeys)]) lines.push({ prompt: null, value: name(id) });
   if (typeof result.reason === "string" && result.reason.trim()) lines.push({ prompt: t("reason"), value: result.reason.trim() });
+  if (typeof result.note === "string" && result.note.trim()) lines.push({ prompt: t("yourNote"), value: result.note.trim() });
 
   // Still open: the thread shows what was asked and says where it is answered, rather than repeating the form.
   if (interaction.status === "pending") {

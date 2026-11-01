@@ -1,11 +1,11 @@
 import { findSolution, type Task } from "@hindsight-os/shared";
-import { approvalDetail, businessFunction, deliverable, deliverableType, functionIds, oneOfEach, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
 import { platformOf, splitByTeam, waitingOnPerson } from "./team-work";
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
 describe("waitingOnPerson", () => {
   const { tasks, groups } = oneOfEach();
-  const queue = { groups };
+  const queue = { groups, changeRequestedTaskIds: [] };
 
   it("counts a held deliverable and a question as 2, and leaves out the sent-back deliverable", () => {
     expect(waitingOnPerson(queue, { kind: "organization" }).count).toBe(2);
@@ -38,7 +38,6 @@ describe("the tasks the queue holds", () => {
   it("marks each task a request is on, with the verb of a question and of a confirmation", () => {
     const groups = [
       waitingGroup({
-        items: [],
         questions: [
           waitingQuestion({ id: ids2.a, kind: "questions", taskId: ids2.b }),
           waitingQuestion({ id: ids2.c, kind: "confirmation", taskId: ids2.d }),
@@ -46,7 +45,7 @@ describe("the tasks the queue holds", () => {
         ],
       }),
     ];
-    const waiting = waitingOnPerson({ groups }, { kind: "organization" });
+    const waiting = waitingOnPerson({ groups, changeRequestedTaskIds: [] }, { kind: "organization" });
     expect([...waiting.taskIds].sort()).toEqual([ids2.b, ids2.d, ids2.e].sort());
     expect(waiting.verbs.get(ids2.b)).toBe("decide");
     expect(waiting.verbs.get(ids2.d)).toBe("do");
@@ -65,20 +64,20 @@ describe("published", () => {
       deliverable({ id: ids2.c, status: "cancelled", completedAt: null }),
       workProduct({ id: ids2.d, status: "done", completedAt: "2026-10-29T09:00:00.000Z" }),
     ];
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks, queue: { groups: [] }, now });
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks, queue: { groups: [], changeRequestedTaskIds: [] }, now });
     expect(work!.published.map((item) => item.id)).toEqual([ids2.a]);
     expect(work!.publishedThisWeek.map((item) => item.id)).toEqual([ids2.a]);
   });
 
   it("leaves a deliverable done more than seven days ago out of this week", () => {
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [deliverable({ completedAt: "2026-10-20T09:00:00.000Z" })], queue: { groups: [] }, now });
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [deliverable({ completedAt: "2026-10-20T09:00:00.000Z" })], queue: { groups: [], changeRequestedTaskIds: [] }, now });
     expect(work!.published).toHaveLength(1);
     expect(work!.publishedThisWeek).toEqual([]);
   });
 
-  it("moves a deliverable to Being changed when the person sent its approval back", () => {
-    const { tasks: _tasks, comments: _comments, ...asked } = approvalDetail({ status: "revision_requested", effect: { kind: "send_out", taskId: ids2.a } });
-    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [], queue: { groups: [] }, now, approvals: [asked] });
+  /** Task 3.17: the queue names the tasks whose `approve` request the person sent back. */
+  it("moves a deliverable to Being changed when the person sent its request back", () => {
+    const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: [], queue: { groups: [], changeRequestedTaskIds: [ids2.a] }, now });
     expect([...work!.changingTaskIds]).toEqual([ids2.a]);
   });
 });
@@ -105,7 +104,7 @@ describe("boardCount", () => {
       zep("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a03", { status: "done", completedAt: "2026-10-29T09:00:00.000Z" }),
       deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04", stageId: null, fields: { competitor: "Mem0" }, status: "in_progress", completedAt: null }),
     ];
-    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [] }, now });
+    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [], changeRequestedTaskIds: [] }, now });
     expect(work!.boardCount).toBe(2);
   });
 });

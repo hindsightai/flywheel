@@ -5,14 +5,14 @@ import { NotFoundError } from "../errors";
 import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
-import { listPendingInteractions } from "../repos/interactions";
+import { listChangeRequestedTaskIds, listPendingInteractions } from "../repos/interactions";
 
 export interface WaitingServiceDeps {
   db: Database;
 }
 
 /**
- * Waiting on a person.
+ * Waiting on you.
  *
  * Task 3.15: one read of one question. What does a person owe? A pending request on a task. An `approve` request
  * asks the person to approve, and every other kind asks them to answer. Setup requests are requests too. Each one
@@ -56,7 +56,6 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         businessFunctionId: task.businessFunctionId,
         agentId: row.requestedByAgentId,
         agentName: row.requestedByAgentId ? (agentName.get(row.requestedByAgentId) ?? null) : null,
-        caseId: null,
         since: row.pendingSince.toISOString(),
         ageSeconds: Math.max(0, Math.floor((now.getTime() - row.pendingSince.getTime()) / 1000)),
       });
@@ -126,7 +125,6 @@ export function createWaitingService(deps: WaitingServiceDeps) {
           businessFunctionSlug: row.slug,
           businessFunctionStatus: row.status,
           teamId: row.teamId,
-          items: [],
           questions: askedHere,
           rules: rulesHere,
         });
@@ -134,9 +132,9 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       const askedLoose = asked.get(null) ?? [];
       const rulesLoose = proposed.get(null) ?? [];
       if (askedLoose.length > 0 || rulesLoose.length > 0) {
-        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, items: [], questions: askedLoose, rules: rulesLoose });
+        groups.push({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, teamId: null, questions: askedLoose, rules: rulesLoose });
       }
-      return { groups };
+      return { groups, changeRequestedTaskIds: await listChangeRequestedTaskIds(db, companyId) };
     },
   };
 }

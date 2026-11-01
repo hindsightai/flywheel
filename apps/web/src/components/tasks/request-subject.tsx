@@ -2,12 +2,11 @@
 
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import type { Approval, ApprovalDetail } from "@hindsight-os/shared";
+import type { ApprovalSubject as ApprovalSubjectData } from "@hindsight-os/shared";
 import { Badge, Card } from "@hindsight-os/ui";
-import { formatDateTime } from "@/lib/format";
-import { Disclosure } from "@/components/disclosure";
-import { Markdown } from "@/components/markdown";
 import { approvalAct } from "@/lib/approval-act";
+import { formatDateTime } from "@/lib/format";
+import { Markdown } from "@/components/markdown";
 
 /** Lines the revision adds or removes, marked in place. A whole-document diff library would be a dependency for one view. */
 function diffLines(body: string, previous: string): { text: string; change: "added" | "removed" | "same" }[] {
@@ -21,21 +20,15 @@ function diffLines(body: string, previous: string): { text: string; change: "add
 }
 
 /**
- * Roadmap allowed enhancement 2: the thing being approved, rendered as the thing. Used by the inbox decision row,
- * the approval card, and the approval detail page, so all three show the operator the same subject.
+ * The thing an `approve` request asks about, rendered as the thing: a post, a document, a hire, a tool call.
+ *
+ * The server writes the subject on the request. The request card on the task shows it above its buttons.
  */
-export function ApprovalSubject({
-  approval,
-  compact = false,
-}: {
-  approval: Approval | ApprovalDetail;
-  compact?: boolean | undefined;
-}) {
-  const t = useTranslations("approvals");
+export function RequestSubject({ subject, compact = false }: { subject: ApprovalSubjectData; compact?: boolean | undefined }) {
+  const t = useTranslations("interactions.subject");
   // The effect badge and the "no arguments" line are the tool vocabulary; they read the same here as on the Tools page.
   const ta = useTranslations("connectors");
   const tt = useTranslations("tools");
-  const subject = approval.subject;
   /**
    * What approving commits the company to, above the thing itself. The card used to show a post's body, its
    * account and "Goes out Oct 22" and never the verb, so the operator worked out what the button did from the
@@ -48,30 +41,10 @@ export function ApprovalSubject({
     </p>
   ) : null;
 
-  // Compact is the inbox row and the list card: one sentence, the subject, and the buttons. The identifiers belong to
-  // the one view that shows a single approval, where a fold is not a third control on every row.
-  const evidence = compact ? null : (
-    <Disclosure label={t("evidence")}>
-      <dl className="flex flex-col gap-1 text-[12px] text-muted-foreground">
-        <div className="flex gap-2">
-          <dt>{t("evidenceId")}</dt>
-          <dd className="font-mono">{approval.id}</dd>
-        </div>
-        {Object.entries(approval.payload).map(([key, value]) => (
-          <div key={key} className="flex gap-2">
-            <dt>{key}</dt>
-            <dd className="break-all font-mono">{String(value)}</dd>
-          </div>
-        ))}
-      </dl>
-    </Disclosure>
-  );
-
   if (subject.kind === "unrenderable") {
     return (
       <div className="flex flex-col gap-3">
         <p className="text-[13px] text-muted-foreground">{t("subjectUnavailable")}</p>
-        {evidence}
       </div>
     );
   }
@@ -153,8 +126,6 @@ export function ApprovalSubject({
           )}
         </Card>
       ) : null}
-
-      {evidence}
     </div>
   );
 }

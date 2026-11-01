@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { TaskIdentifier, type Approval, type TaskDetail, type ThreadItem, type WaitingApprovalStep } from "@hindsight-os/shared";
+import { ApprovePayload, TaskIdentifier, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
 import { Button, RelativeTime, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useApproval, useApprovals, useApproveApproval, useRequestRevision } from "@/lib/api/approvals";
+import { useAcceptInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
 import { useSolution } from "@/lib/api/solutions";
 import { useTask, useTaskByIdentifier, useThread } from "@/lib/api/tasks";
 import { formatDateTime } from "@/lib/format";
@@ -25,9 +25,19 @@ import { CommitmentLine } from "@/components/teams/function-card";
 
 const CHANGES_SHOWN = 6;
 
-/** An approval as one step of a chain. */
-function asStep(approval: Approval): WaitingApprovalStep {
-  return { approvalId: approval.id, title: approval.title, status: approval.status, decidedBy: approval.decidedBy, decidedAt: approval.decidedAt, createdAt: approval.createdAt };
+/** The effect an `approve` request runs, or null when its payload names none. */
+const effectOf = (request: TaskInteraction) => ApprovePayload.safeParse(request.payload).data?.effect ?? null;
+
+/**
+ * The request that holds this deliverable before it goes out: pending, or sent back for a change. The newest one wins,
+ * because a deliverable sent out once and refreshed opens a new request.
+ */
+function heldRequest(requests: readonly TaskInteraction[], taskId: string): TaskInteraction | null {
+  const sendsThisOut = (request: TaskInteraction) => {
+    const effect = effectOf(request);
+    return effect?.kind === "send_out" && effect.taskId === taskId;
+  };
+  return requests.filter((request) => request.kind === "approve" && (request.status === "pending" || request.status === "change_requested") && sendsThisOut(request)).at(-1) ?? null;
 }
 
 /** One line of what changed: a comment, or a move with its note. */
@@ -62,7 +72,7 @@ function useReviewedTask(companyId: string, key: string) {
  *
  * The deliverable is the object on the screen. The video plays. Beside it: what it is, who signed it off,
  * what changed, which slot it takes, and the numbers it moves. The link to the task sits at the bottom,
- * small. Two buttons: approve, and ask for a change. They answer the approval a rule opened to hold the
+ * small. Two buttons: approve, and ask for a change. They answer the `approve` request a rule opened to hold the
  * deliverable before it goes out.
  *
  * The screen exists only for a function that reviews its output. For every other function it names the task
@@ -82,15 +92,15 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
 
   const fn = functions.find((candidate) => candidate.id === work?.businessFunctionId) ?? null;
   const solution = useSolution(fn?.solutionKey ?? null);
-  // The rule's hold opens one approval that sends this task out. It is pending, or sent back for a change.
-  const open = useApprovals(company.id, "pending");
-  const held = (open.data ?? []).find((row) => row.effect?.kind === "send_out" && row.effect.taskId === work?.id) ?? null;
-  const chain = held ? [asStep(held)] : [];
+  // The rule's hold opens one `approve` request on this task. It is pending, or sent back for a change.
+  const requests = useTaskInteractions(company.id, work?.id ?? "", { enabled: work !== undefined });
+  const held = work ? heldRequest(requests.data ?? [], work.id) : null;
   const step = held?.status === "pending" ? held : null;
-  const asked = held?.status === "revision_requested" ? held : null;
-  const approval = useApproval(company.id, step?.id ?? "");
-  const approve = useApproveApproval(company.id);
-  const revise = useRequestRevision(company.id);
+  const asked = held?.status === "change_requested" ? held : null;
+  // Who signed it off: the requests on this task a person or an agent already approved.
+  const signedOff = (requests.data ?? []).filter((request) => request.kind === "approve" && request.status === "accepted" && request.id !== held?.id);
+  const approve = useAcceptInteraction(company.id);
+  const revise = useRequestChange(company.id);
 
   if (item.isPending || workPending) {
     return (
@@ -127,8 +137,6 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const type = work.deliverableTypeId ? types.get(work.deliverableTypeId) : undefined;
   const artifact = media.of(work);
   const changed = changesOf(thread.data?.items ?? []);
-  const signedOff = chain.filter((one) => one.status === "approved");
-  const decidable = approval.data ?? null;
   const busy = approve.isPending || revise.isPending;
 
   return (
@@ -163,14 +171,14 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
             ) : (
               <ul className="flex flex-col gap-1">
                 {signedOff.map((done) => (
-                  <li key={done.approvalId} className="flex items-center justify-between gap-3 text-[13px]">
+                  <li key={done.id} className="flex items-center justify-between gap-3 text-[13px]">
                     <span className="min-w-0 truncate text-foreground">{done.title}</span>
-                    {done.decidedAt ? <RelativeTime at={done.decidedAt} className="shrink-0 text-[12px] text-muted-foreground" /> : null}
+                    {done.resolvedAt ? <RelativeTime at={done.resolvedAt} className="shrink-0 text-[12px] text-muted-foreground" /> : null}
                   </li>
                 ))}
               </ul>
             )}
-            <ApprovalChain chain={chain} />
+            {held ? <ApprovalChain request={held} /> : null}
           </section>
 
           <section className="flex flex-col gap-2">
@@ -198,13 +206,13 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
 
           <section className="flex flex-col gap-2">
             {step === null && asked ? (
-              <p className="text-[13px] text-muted-foreground">{t("sentBack", { when: formatDateTime(asked.decidedAt ?? asked.createdAt) })}</p>
+              <p className="text-[13px] text-muted-foreground">{t("sentBack", { when: formatDateTime(asked.resolvedAt ?? asked.updatedAt) })}</p>
             ) : step === null ? (
               <p className="text-[13px] text-muted-foreground">{t("nothingToDecide")}</p>
             ) : (
               <>
                 <div className="flex flex-wrap gap-2">
-                  <Button disabled={busy || !decidable} onClick={() => decidable && approve.mutate(decidable)}>
+                  <Button disabled={busy} onClick={() => approve.mutate({ interactionId: step.id, body: {} })}>
                     {type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
                   </Button>
                   <Button variant="outline" disabled={busy} onClick={() => setAsking((shown) => !shown)}>
@@ -217,10 +225,9 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
                     <div>
                       <Button
                         size="sm"
-                        disabled={busy || note.trim() === "" || !decidable}
+                        disabled={busy || note.trim() === ""}
                         onClick={() => {
-                          if (!decidable) return;
-                          revise.mutate({ approval: decidable, decisionNote: note.trim() });
+                          revise.mutate({ interactionId: step.id, body: { note: note.trim() } });
                           setNote("");
                           setAsking(false);
                         }}

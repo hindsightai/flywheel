@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRespond, type InteractionVerdicts } from "@hindsight-os/shared";
+import { TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRequestChange, type InteractionRespond, type InteractionVerdicts } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -10,12 +10,17 @@ export async function fetchTaskInteractions(companyId: string, taskId: string, s
   return (await apiFetch(`/companies/${companyId}/tasks/${taskId}/interactions`, { schema: TaskInteractionList, ...(signal ? { signal } : {}) })).items;
 }
 
-function answer(companyId: string, interactionId: string, verb: "respond" | "accept" | "reject" | "verdicts", body: unknown): Promise<TaskInteraction> {
+type AnswerVerb = "respond" | "accept" | "reject" | "verdicts" | "request-change";
+
+function answer(companyId: string, interactionId: string, verb: AnswerVerb, body: unknown): Promise<TaskInteraction> {
   return apiFetch(`/companies/${companyId}/interactions/${interactionId}/${verb}`, { method: "POST", body, schema: TaskInteraction });
 }
 
-export function useTaskInteractions(companyId: string, taskId: string) {
-  return useQuery({ queryKey: queryKeys.interactions(companyId, taskId), queryFn: ({ signal }) => fetchTaskInteractions(companyId, taskId, signal) });
+/** Accept one request. Waiting on you calls this once for each request in "Approve all". */
+export const acceptInteraction = (companyId: string, interactionId: string, body: InteractionAccept): Promise<TaskInteraction> => answer(companyId, interactionId, "accept", body);
+
+export function useTaskInteractions(companyId: string, taskId: string, options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.interactions(companyId, taskId), queryFn: ({ signal }) => fetchTaskInteractions(companyId, taskId, signal), enabled: options.enabled ?? true });
 }
 
 /**
@@ -35,7 +40,7 @@ export function useTaskInteractions(companyId: string, taskId: string) {
  *   rather than a success, because it is one.
  * - `not_applicable` / `delivered` — nothing to hand off (no asking agent), so nothing is claimed.
  */
-function useAnswer<T>(companyId: string, verb: "respond" | "accept" | "reject" | "verdicts") {
+function useAnswer<T>(companyId: string, verb: AnswerVerb) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   const t = useTranslations("interactions.handoff");
@@ -66,3 +71,5 @@ export const useRespondToInteraction = (companyId: string) => useAnswer<Interact
 export const useAcceptInteraction = (companyId: string) => useAnswer<InteractionAccept>(companyId, "accept");
 export const useRejectInteraction = (companyId: string) => useAnswer<InteractionReject>(companyId, "reject");
 export const useSubmitVerdicts = (companyId: string) => useAnswer<InteractionVerdicts>(companyId, "verdicts");
+/** Send an `approve` request back with a note. The agent wakes and changes the work. */
+export const useRequestChange = (companyId: string) => useAnswer<InteractionRequestChange>(companyId, "request-change");

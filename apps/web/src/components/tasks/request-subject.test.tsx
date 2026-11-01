@@ -1,15 +1,14 @@
 import { screen } from "@testing-library/react";
-import { ApprovalSubject } from "./approval-subject";
-import { approval } from "@/test/fixtures";
+import { RequestSubject } from "./request-subject";
 import { renderWithProviders } from "@/test/render";
 
-describe("ApprovalSubject", () => {
+describe("RequestSubject", () => {
   /**
    * The card used to show a body, an account chip and "Goes out Oct 22" and never the verb, so the operator worked
    * out what Approve did from the shape of the card. The act, the thing and the time are now one sentence above it.
    */
   it("names the act above the post, and renders the post as the post", () => {
-    renderWithProviders(<ApprovalSubject approval={approval({ title: "Publish the launch post", subject: { kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: "2026-10-22T09:00:00.000Z" } })} />);
+    renderWithProviders(<RequestSubject subject={{ kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: "2026-10-22T09:00:00.000Z" }} />);
     expect(screen.getByTestId("approval-act")).toHaveTextContent('Publish "We shipped it." to linkedin:acme at Oct 22, 2026, 9:00 AM.');
     expect(screen.getByText("We shipped it.")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /image attached to the post/i })).toHaveAttribute("src", "https://example.test/a.png");
@@ -17,13 +16,13 @@ describe("ApprovalSubject", () => {
 
   it("says a destructive tool call cannot be undone", () => {
     renderWithProviders(
-      <ApprovalSubject approval={approval({ subject: { kind: "tool_call", toolName: "notion__delete_page", connectionName: "Notion (team)", argumentsPreview: [], riskLevel: "destructive" } })} />,
+      <RequestSubject subject={{ kind: "tool_call", toolName: "notion__delete_page", connectionName: "Notion (team)", argumentsPreview: [], riskLevel: "destructive" }} />,
     );
     expect(screen.getByTestId("approval-act")).toHaveTextContent("Run notion__delete_page through Notion (team), against the real account. This cannot be undone.");
   });
 
   it("renders a document, and marks the lines a revision changes", () => {
-    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "document", title: "Launch post", body: "One\nTwo changed", previousBody: "One\nTwo", documentId: null } })} />);
+    renderWithProviders(<RequestSubject subject={{ kind: "document", title: "Launch post", body: "One\nTwo changed", previousBody: "One\nTwo", documentId: null }} />);
     expect(screen.getByText("Launch post")).toBeInTheDocument();
     expect(screen.getByTestId("approval-subject-diff")).toHaveTextContent("Two changed");
     expect(screen.getByTestId("approval-subject-diff")).toHaveTextContent("Two");
@@ -41,7 +40,7 @@ describe("ApprovalSubject", () => {
    */
   it("sends a hire's charter through the markdown renderer, not a paragraph", () => {
     const charter = "# Chief Marketing Officer\n\nYou are the CMO.\n\n## What you own\n\n- Positioning and messaging\n";
-    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "hire", name: "Casey", role: "marketing", title: "Chief Marketing Officer", charter } })} />);
+    renderWithProviders(<RequestSubject subject={{ kind: "hire", name: "Casey", role: "marketing", title: "Chief Marketing Officer", charter }} />);
     const rendered = screen.getAllByTestId("markdown");
     expect(rendered.some((node) => node.textContent === charter)).toBe(true);
   });
@@ -49,25 +48,15 @@ describe("ApprovalSubject", () => {
   // `jest.setup.ts`'s next-intl mock resolves keys against the real `en.json`, so these assert the English Step 4
   // adds, not the key — a key coming back would mean the mock found nothing, which is the failure worth seeing.
   it("says plainly when it cannot show the subject, and never shows an identifier instead", () => {
-    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "unrenderable" } })} />);
+    renderWithProviders(<RequestSubject subject={{ kind: "unrenderable" }} />);
     expect(screen.getByText("The agent did not include what it wants approved, so there is nothing to show here. Ask it in a comment before deciding.")).toBeInTheDocument();
     expect(screen.queryByText(/[0-9a-f]{8}-[0-9a-f]{4}/)).not.toBeInTheDocument();
-  });
-
-  it("keeps the identifiers and the evidence collapsed, never as the primary content", () => {
-    renderWithProviders(<ApprovalSubject approval={approval({ subject: { kind: "post", body: "We shipped it.", imageUrl: null, account: "linkedin:acme", scheduledAt: null } })} />);
-    const evidence = screen.getByRole("button", { name: "Identifiers and references" });
-    expect(evidence).toHaveAttribute("aria-expanded", "false");
-    // The subject is above the disclosure in the DOM, so it is what the operator reads first.
-    expect(screen.getByText("We shipped it.").compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   // P5a: the call itself on the card, so a tool approval is decided from what would happen, not from an id.
   it("renders a tool call as the call: the tool, the connection, the effect, and the arguments", () => {
     renderWithProviders(
-      <ApprovalSubject
-        approval={approval({ kind: "tool_action", subject: { kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] } })}
-      />,
+      <RequestSubject subject={{ kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] }} />,
     );
     expect(screen.getByText("notion__create_page")).toBeInTheDocument();
     expect(screen.getByText("Notion (team)")).toBeInTheDocument();
@@ -76,11 +65,10 @@ describe("ApprovalSubject", () => {
     expect(screen.getByText("Q4 plan")).toBeInTheDocument();
   });
 
-  it("a tool call with no arguments says so rather than showing an empty list, and keeps its identifiers folded away", () => {
+  it("a tool call with no arguments says so rather than showing an empty list", () => {
     renderWithProviders(
-      <ApprovalSubject approval={approval({ kind: "tool_action", payload: { invocationId: "inv-1" }, subject: { kind: "tool_call", toolName: "notion__search_pages", connectionName: "Notion (team)", riskLevel: "read", argumentsPreview: [] } })} />,
+      <RequestSubject subject={{ kind: "tool_call", toolName: "notion__search_pages", connectionName: "Notion (team)", riskLevel: "read", argumentsPreview: [] }} />,
     );
     expect(screen.getByText("None")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Identifiers and references" })).toHaveAttribute("aria-expanded", "false");
   });
 });

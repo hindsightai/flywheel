@@ -27,7 +27,7 @@ describe("Sidebar", () => {
     window.localStorage.clear();
   });
 
-  it("draws the rail the spec draws: Home, Needs you, the teams with their functions, then the company", async () => {
+  it("draws the rail the spec draws: Home, Waiting on you, the teams with their functions, then the company", async () => {
     mockFetch(routes());
     globalThis.__hosTestPathname = "/c/acme/connectors";
     renderWithProviders(
@@ -68,7 +68,7 @@ describe("Sidebar", () => {
     expect(await screen.findByRole("button", { name: /Account menu/ })).toBeInTheDocument();
   });
 
-  it("counts what the person owes beside Needs you, and beside the team's queue", async () => {
+  it("counts what the person owes beside Waiting on you, and beside the team's Waiting on you", async () => {
     mockFetch(routes());
     renderWithProviders(
       <ShellProvider>
@@ -77,9 +77,12 @@ describe("Sidebar", () => {
       { company: company() },
     );
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    const needsYou = within(nav).getByRole("link", { name: /Needs you/ });
-    expect(await within(needsYou).findByText("1")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("1");
+    const [organization, team] = within(nav).getAllByRole("link", { name: /Waiting on you/ });
+    expect(organization).toHaveAttribute("href", "/c/acme/waiting");
+    expect(await within(organization!).findByText("1")).toBeInTheDocument();
+    expect(team).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
+    expect(team).toHaveTextContent("1");
+    expect(within(nav).queryByRole("link", { name: /Needs you|Waiting on a person/ })).toBeNull();
   });
 
   it("counts the team's late routines beside Routines", async () => {
@@ -106,8 +109,9 @@ describe("Sidebar", () => {
       { company: company() },
     );
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(within(nav).getByRole("link", { name: /Needs you/ })).findByText("2")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("2");
+    const [organization, team] = within(nav).getAllByRole("link", { name: /Waiting on you/ });
+    expect(await within(organization!).findByText("2")).toBeInTheDocument();
+    expect(team).toHaveTextContent("2");
   });
 
   /** Spec section 3: a function that was never going to fill a gallery gets no row for one. */

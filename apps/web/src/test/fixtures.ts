@@ -4,7 +4,6 @@ import type {
   AgentApiKey,
   AgentHired,
   AgentTrust,
-  Approval,
   Artifact,
   BlockedReason,
   BlockedReasonCode,
@@ -59,7 +58,6 @@ import {
   CompanySecretVersion,
   ConnectionGrant,
   DEFAULT_HEARTBEAT_POLICY,
-  InboxDecision,
   PRESET_CLAIMS,
   SecretProviderConfig,
   ToolCatalogEntry,
@@ -640,33 +638,6 @@ export function activityHub(overrides: Partial<ActivityHub> = {}): ActivityHub {
 
 // ---- P3: governance ----
 
-/**
- * One pending approval asked for by the CMO. `subject` defaults to `unrenderable` — the shape an approval whose
- * requester sent nothing renderable reads as — so a test that cares about a subject passes the one it is about.
- */
-export function approval(overrides: Partial<Approval> = {}): Approval {
-  return {
-    id: ids.approval,
-    companyId: ids.company,
-    kind: "generic",
-    status: "pending",
-    title: "Publish the launch post",
-    rationale: "It is ready to go out.",
-    payload: {},
-    subject: { kind: "unrenderable" },
-    effect: null,
-    effectState: null,
-    effectError: null,
-    requestedBy: { kind: "agent", id: ids.cmo },
-    decisionNote: null,
-    decidedBy: null,
-    decidedAt: null,
-    createdAt: at,
-    updatedAt: at,
-    ...overrides,
-  };
-}
-
 /** One pending yes-or-no the writer asked on ACME-1. Pass `kind` and `payload` together: the payload is read against the kind. */
 export function interaction(overrides: Partial<TaskInteraction> = {}): TaskInteraction {
   return {
@@ -1026,40 +997,6 @@ export function accessRequest(overrides: Partial<AccessRequest> = {}): AccessReq
     ...overrides,
   });
 }
-
-/**
- * One inbox decision of any kind, parsed through the discriminated union so a row that is missing a member of its
- * own variant fails here rather than inside the component. `kind` picks the defaults; everything else is yours.
- */
-export function inboxDecision(overrides: { kind: InboxDecision["kind"] } & Record<string, unknown>): InboxDecision {
-  const shared = { params: {}, since: at, actions: [] };
-  const perKind: Record<InboxDecision["kind"], Record<string, unknown>> = {
-    approval: { sentence: "generic_approval", approval: approval(), tasks: [] },
-    question: { sentence: "question" },
-    budget_incident: { sentence: "budget_incident" },
-    promotion: { sentence: "promotion", task: null },
-    tool_approval: { sentence: "tool_approval", approval: toolActionApproval(), tasks: [] },
-    secret_proposal: { sentence: "secret_proposal", proposal: secretProposal() },
-    access_request: { sentence: "access_request", request: accessRequest() },
-  };
-  return InboxDecision.parse({ ...shared, ...perKind[overrides.kind], ...overrides });
-}
-
-/** The approval a waiting tool call raises: kind `tool_action`, subject `tool_call`, and the request id in the payload. */
-export function toolActionApproval(overrides: Partial<Approval> = {}): Approval {
-  return approval({
-    kind: "tool_action",
-    title: "notion__create_page",
-    rationale: "",
-    payload: { toolActionRequestId: ids.actionRequest, invocationId: ids.invocation },
-    subject: { kind: "tool_call", toolName: "notion__create_page", connectionName: "Notion (team)", riskLevel: "write", argumentsPreview: [{ key: "title", value: "Q4 plan" }] },
-    ...overrides,
-  });
-}
-
-/** The tool approval three tests below all want: the CTO asking to create a page on Notion. */
-export const toolApprovalDecision = (): InboxDecision =>
-  inboxDecision({ kind: "tool_approval", sentence: "tool_approval", params: { agent: "CTO", tool: "notion__create_page", connection: "Notion (team)" }, actions: ["approve", "decline"], approval: toolActionApproval(), tasks: [] });
 
 // ---------------------------------------------------------------------------
 // P4a Task 11: the places work runs, what a provider declares about itself, and the leases taken on them.

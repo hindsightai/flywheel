@@ -1,90 +1,95 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { Artifact, WaitingItem } from "@hindsight-os/shared";
-import { Badge, RelativeTime } from "@hindsight-os/ui";
+import type { WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
+import { Badge, cn, Identity, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import type { WaitingOn } from "@/lib/traits";
-import { askKind } from "@/lib/work-item";
-import { reviewHref } from "@/components/nav-items";
-import { ApprovalChain } from "@/components/teams/approval-chain";
-import { DeliverableMedia } from "@/components/teams/deliverable-media";
+import { useAgentLabel } from "@/components/actor-chip";
+import { useCompany } from "@/components/company-context";
+import { Markdown } from "@/components/markdown";
 
-/**
- * Where a row opens: the task that does the work. A deliverable a person reviews opens in the review screen,
- * and everything else opens on its task page. A queued item names its tasks, and the work task comes first.
- */
-export function waitingHref(slug: string, item: WaitingItem, reviewable: boolean): string {
-  const work = item.case.tasks.find((link) => link.role === "work") ?? item.case.tasks[0];
-  const identifier = work?.taskIdentifier ?? item.case.identifier;
-  return reviewable ? reviewHref(slug, identifier) : `/c/${slug}/tasks/${identifier}`;
-}
+/** Where a request opens: its task. The request sits at the top of the task page. */
+export const waitingHref = (slug: string, request: Pick<WaitingQuestion, "taskIdentifier">): string => `/c/${slug}/tasks/${request.taskIdentifier}`;
 
-/** What the row asks for, in one word: decide, connect, do it, or review. */
-export function askLabel(item: WaitingItem, t: (key: string) => string): string {
-  const kind = askKind(item.case.asks);
-  if (kind === "decide") return t("verbDecide");
-  if (kind === "connect") return t("verbConnect");
-  if (kind === "do") return t("verbDo");
-  return t("verbReview");
-}
-
-/**
- * One work item waiting on a person.
- *
- * Deliverables and decisions sit in one grid, mixed across functions, because both are work items with an
- * ask and the person reads them in one pass. The card says which function it came from, so two numbers from
- * two platforms never read as one.
- *
- * `waitingOn` is set for a function whose work waits on somebody outside the company. The card then names
- * them and says since when. The team is not late on an invoice the customer holds.
- */
-export function WaitingCard({
-  slug,
-  item,
-  functionName,
-  artifact,
-  reviewable,
-  waitingOn = null,
-}: {
-  slug: string;
-  item: WaitingItem;
-  functionName: string | null;
-  artifact: Artifact | null;
-  reviewable: boolean;
-  waitingOn?: WaitingOn | null;
-}) {
+/** The verb label of a request, as the mock draws it: APPROVE or ANSWER. */
+export function VerbLabel({ verb }: { verb: WaitingQuestion["verb"] }) {
   const t = useTranslations("waiting");
-  const href = waitingHref(slug, item, reviewable);
-  // A text deliverable shows its own words in the media slot. The line under the title would repeat them.
-  const textInSlot = reviewable && artifact === null && item.case.description.trim().length > 0;
-
   return (
-    // The title link covers the card, so the whole card opens the item. The title alone was a small target.
-    <article data-testid="waiting-card" className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/30">
-      {reviewable ? <DeliverableMedia artifact={artifact} text={item.case.description} autoPlayable={false} className="aspect-video" /> : null}
+    <Badge data-testid="waiting-verb" variant={verb === "approve" ? "success" : "default"} className="shrink-0 uppercase tracking-[0.09em]">
+      {verb === "approve" ? t("verbApprove") : t("verbAnswer")}
+    </Badge>
+  );
+}
+
+/**
+ * One request that waits on you, as one row.
+ *
+ * UX spec section 5.4: the row carries the verb, the task, the function and the age. The request's own words follow the
+ * task title, in three lines at most. The whole row opens the task.
+ */
+export function WaitingCard({ slug, request, functionName, className }: { slug: string; request: WaitingQuestion; functionName: string | null; className?: string }) {
+  const t = useTranslations("waiting");
+  const label = useAgentLabel(useCompany().id);
+  const agentName = request.agentId ? label({ id: request.agentId, name: request.agentName }) : null;
+  return (
+    <article data-testid="waiting-card" data-verb={request.verb} className={cn("relative flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:border-foreground/30", className)}>
       <div className="flex items-start justify-between gap-2">
-        <h3 className="line-clamp-3 min-w-0 break-words text-[13px] font-medium text-foreground">
-          <Link href={href} className="after:absolute after:inset-0 hover:underline">
-            {item.case.title}
+        <h3 className="line-clamp-2 min-w-0 break-words text-[13px] font-medium text-foreground">
+          {/* The task link covers the row, so one press anywhere on it opens the task. */}
+          <Link href={waitingHref(slug, request)} className="after:absolute after:inset-0 hover:underline">
+            {request.taskTitle}
           </Link>
         </h3>
-        <Badge variant={reviewable ? "default" : "warning"} className="shrink-0">
-          {askLabel(item, t)}
+        <VerbLabel verb={request.verb} />
+      </div>
+      {/* P3: an agent writes the request as Markdown, and a blocked agent can write 20 lines. The row shows three. */}
+      {request.title.trim() !== request.taskTitle.trim() ? (
+        <div data-testid="question-title" className="line-clamp-3 min-w-0 break-words text-[12px] text-muted-foreground">
+          <Markdown className="gap-1 text-[12px] leading-[17px]">{request.title}</Markdown>
+        </div>
+      ) : null}
+      <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        {request.agentId && agentName ? <Identity id={request.agentId} name={agentName} size="xs" /> : null}
+        <span className="truncate">
+          {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · {request.taskIdentifier} · <RelativeTime at={request.since} prefix={t("waiting")} />
+        </span>
+      </p>
+    </article>
+  );
+}
+
+/**
+ * One rule an agent proposed, which waits for you.
+ *
+ * Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. The card shows the
+ * rule, the agent's reason and who proposed it. The person accepts or removes it in the Rules block of the team page,
+ * so the card links there.
+ */
+export function WaitingRuleCard({ slug, rule, functionName }: { slug: string; rule: WaitingRule; functionName: string | null }) {
+  const t = useTranslations("waiting");
+  const label = useAgentLabel(useCompany().id);
+  const agentName = rule.agentId ? label({ id: rule.agentId, name: rule.agentName }) : null;
+  const href = rule.teamSlug ? `/c/${slug}/teams/${rule.teamSlug}#rules` : `/c/${slug}/teams`;
+  return (
+    <article data-testid="waiting-rule" className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-warning/40 bg-card p-3">
+      <div className="flex items-start justify-between gap-2">
+        <p className="line-clamp-3 min-w-0 break-words text-[13px] font-medium text-foreground">{rule.text}</p>
+        <Badge variant="warning" className="shrink-0">
+          {t("verbRule")}
         </Badge>
       </div>
-      {/* What the item is for. The mock's cards carry it, and at day zero it is the whole reason to press one. */}
-      {item.case.description && !textInSlot ? <p className="line-clamp-3 break-words text-[12px] text-muted-foreground">{item.case.description}</p> : null}
-      <p className="truncate text-[12px] text-muted-foreground">
-        {functionName ?? t("noFunction")} · <RelativeTime at={item.case.updatedAt} />
+      {rule.reason ? <p className="line-clamp-3 break-words text-[12px] text-muted-foreground">{rule.reason}</p> : null}
+      <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        {rule.agentId && agentName ? <Identity id={rule.agentId} name={agentName} size="xs" /> : null}
+        <span className="truncate">
+          {agentName ?? t("anAgent")} · {functionName ?? t("noFunction")} · <RelativeTime at={rule.since} />
+        </span>
       </p>
-      {waitingOn === null ? null : (
-        <p data-testid="waits-on" className="truncate text-[12px] text-warning">
-          {t("waitsOn", { who: waitingOn.who })} <RelativeTime at={waitingOn.since} prefix={t("since")} />
-        </p>
-      )}
-      {/* A decision has no chain. A card that said so told the person nothing they could act on. */}
-      {item.chain.length > 0 ? <ApprovalChain chain={item.chain} /> : null}
+      <p className="truncate text-[12px] text-muted-foreground">
+        <Link href={href} className="after:absolute after:inset-0 hover:underline">
+          {t("decideRule")}
+        </Link>
+      </p>
     </article>
   );
 }

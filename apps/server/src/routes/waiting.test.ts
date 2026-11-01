@@ -3,7 +3,7 @@ import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask,
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
- * Waiting on a person.
+ * Waiting on you.
  *
  * Task 3.15: every pending request, grouped by the function its task works for. A request asks the person to
  * approve or to answer. Beside the requests sit the rules an agent proposed.
@@ -51,14 +51,13 @@ const askOne = (agentId: string, taskId: string, title = "Which competitors?") =
     payload: { questions: [{ id: "who", prompt: title, selectionMode: "single", required: true, options: [], allowOther: true }] },
   });
 
-describe("waiting on a person", () => {
+describe("waiting on you", () => {
   it("lists a pending question with its task, its function, the verb answer and its age", async () => {
     const fn = await makeFunction("Watch competitors", "watch-competitors");
     const { agent, task } = await anAgentOnATask(fn.id);
     const asked = await askOne(agent.id, task.id);
 
     const group = (await queue()).groups.find((g) => g.businessFunctionId === fn.id);
-    expect(group?.items).toEqual([]);
     expect(group?.questions).toEqual([
       expect.objectContaining({
         id: asked.id,
@@ -71,7 +70,6 @@ describe("waiting on a person", () => {
         businessFunctionId: fn.id,
         agentId: agent.id,
         agentName: agent.name,
-        caseId: null,
       }),
     ]);
     expect(group?.questions[0]?.ageSeconds).toBeGreaterThanOrEqual(0);
@@ -132,7 +130,8 @@ describe("waiting on a person", () => {
     const approve = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Post it" }, two.key)).json()) as { id: string };
     expect((await ctx.request("POST", `${base()}/interactions/${asked.id}/respond`, { answers: [{ questionId: "who", optionIds: [], otherText: "Zep" }] })).status).toBe(200);
     expect((await ctx.request("POST", `${base()}/interactions/${approve.id}/request-change`, { note: "Say the date." })).status).toBe(200);
-    expect(await queue()).toEqual({ groups: [] });
+    // Task 3.17: the sent-back task waits on its agent. The queue names it for the board's Being changed lane.
+    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [two.task.id] });
   });
 
   it("puts a request on a task under no function in a group of its own, last", async () => {
@@ -150,7 +149,7 @@ describe("waiting on a person", () => {
     const fn = await makeFunction("Watch competitors", "watch-competitors");
     const filed = await ctx.request("POST", `${base()}/cases`, { title: "Invoice 2041", businessFunctionId: fn.id, asks: { verb: "do", instruction: "Do it.", confirmLabel: "Done" } });
     expect(filed.status).toBe(201);
-    expect(await queue()).toEqual({ groups: [] });
+    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
   });
 
   /** Task 2.5: the lead proposes a rule from the setup answers. Only the person makes it a rule, so it waits on them. */
@@ -173,12 +172,12 @@ describe("waiting on a person", () => {
 
     expect((await ctx.request("POST", `${base()}/rules/${first.id}/accept`)).status).toBe(200);
     expect((await ctx.request("POST", `${base()}/rules/${second.id}/drop`)).status).toBe(200);
-    expect(await queue()).toEqual({ groups: [] });
+    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
   });
 
   it("is empty for a company that owes nobody anything, and not found for a company that does not exist", async () => {
     await makeFunction("Generated Genius AI", "generated-genius-ai");
-    expect(await queue()).toEqual({ groups: [] });
+    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
     expect((await ctx.request("GET", `/api/v1/companies/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50/waiting`)).status).toBe(404);
   });
 });

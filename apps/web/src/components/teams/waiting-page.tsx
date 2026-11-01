@@ -4,41 +4,43 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { BusinessFunction, WaitingApprovalStep, WaitingGroup, WaitingItem } from "@hindsight-os/shared";
+import type { WaitingGroup, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
 import { Button, cn, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, SectionLabel } from "@hindsight-os/ui";
-import { decideApproval, fetchApproval } from "@/lib/api/approvals";
 import { useErrorToast } from "@/lib/api/errors";
+import { acceptInteraction } from "@/lib/api/interactions";
 import { queryKeys } from "@/lib/api/keys";
-import { isReviewable, useTeamWork } from "@/lib/team-work";
-import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
+import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { useDeliverableMedia } from "@/components/teams/deliverable-media";
-import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
-import { WaitingQuestionCard, WaitingRuleCard } from "@/components/teams/waiting-question-card";
-import { WorkTable } from "@/components/teams/work-table";
+import { WaitingCard, WaitingRuleCard } from "@/components/teams/waiting-card";
+
+interface Row {
+  request: WaitingQuestion;
+  functionName: string | null;
+}
+
+interface RuleRow {
+  rule: WaitingRule;
+  functionName: string | null;
+}
 
 /**
- * Waiting on a person.
+ * Waiting on you. UX spec section 5.4.
  *
- * One queue. It holds setup work on day zero and finished deliverables after that, because both are work
- * items with an ask. There is no separate setup table and no separate setup screen. Each row shows which
- * approval step it is at, so a person can tell one step from three. The questions the team's agents ask sit
- * in the same queue, under the function each task works for, before that function's work items. The rules an
- * agent proposed follow the questions.
+ * One list of every task that needs the person. Each row carries one request with one of two verbs: approve or
+ * answer. Each row opens its task, where the request sits at the top. The requests to answer come first, with the
+ * rules an agent proposed. The requests to approve follow. The filter narrows the list to one business function.
  *
- * `teamSlug` narrows it to one team; without it the queue is the whole company, which is what the Needs you
- * row at the top of the rail opens.
+ * `teamSlug` narrows it to one team. Without it the list is the whole organization, which the rail opens.
  */
 export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const company = useCompany();
   const t = useTranslations("waiting");
-  const { work, types, functions, isPending, error, refetch } = useTeamWork(company.id);
-  const media = useDeliverableMedia(company.id);
-  const [functionId, setFunctionId] = useState<string | null>(null);
+  const { work, isPending, error, refetch } = useTeamWork(company.id);
+  const [functionId, setFunctionId] = useState<string | null | undefined>(undefined);
 
   const teams = teamSlug === undefined ? work : work.filter((team) => team.team.slug === teamSlug);
   const title = teamSlug === undefined ? t("title") : (teams[0]?.team.name ?? t("title"));
@@ -61,10 +63,15 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   }
 
   const groups: WaitingGroup[] = teams.flatMap((team) => team.waiting);
-  const sizeOf = (group: WaitingGroup) => group.items.length + group.questions.length + group.rules.length;
+  const sizeOf = (group: WaitingGroup) => group.questions.length + group.rules.length;
   const total = groups.reduce((count, group) => count + sizeOf(group), 0);
-  const shown = functionId === null ? groups : groups.filter((group) => group.businessFunctionId === functionId);
-  const pending = groups.flatMap((group) => group.items).flatMap((item) => item.chain).filter((step) => step.status === "pending");
+  const shown = functionId === undefined ? groups : groups.filter((group) => group.businessFunctionId === functionId);
+  const requests: Row[] = shown.flatMap((group) => group.questions.map((request) => ({ request, functionName: group.businessFunctionName })));
+  const rules: RuleRow[] = shown.flatMap((group) => group.rules.map((rule) => ({ rule, functionName: group.businessFunctionName })));
+  const toAnswer = requests.filter((row) => row.request.verb === "answer");
+  const toApprove = requests.filter((row) => row.request.verb === "approve");
+  const allApprove = groups.flatMap((group) => group.questions).filter((request) => request.verb === "approve");
+  const allAnswer = total - allApprove.length;
 
   return (
     <PageContainer>
@@ -73,13 +80,14 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: total })}</h2>
+          {total > 0 ? <p className="mt-1 text-[13px] text-muted-foreground">{t("headingDetail", { approve: allApprove.length, answer: allAnswer })}</p> : null}
         </div>
-        {pending.length > 0 ? <ApproveAll companyId={company.id} steps={pending} /> : null}
+        {allApprove.length > 0 ? <ApproveAll companyId={company.id} requests={allApprove} /> : null}
       </header>
 
       {groups.length > 0 ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByFunction")}>
-          <FilterChip active={functionId === null} onClick={() => setFunctionId(null)} label={t("everyFunction")} count={total} />
+          <FilterChip active={functionId === undefined} onClick={() => setFunctionId(undefined)} label={t("everyFunction")} count={total} />
           {groups.map((group) => (
             <FilterChip
               key={group.businessFunctionId ?? "none"}
@@ -92,76 +100,51 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
         </div>
       ) : null}
 
-      {shown.length === 0 ? (
+      {requests.length === 0 && rules.length === 0 ? (
         <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
       ) : (
-        shown.map((group) => {
-          const fn = functions.find((candidate: BusinessFunction) => candidate.id === group.businessFunctionId) ?? null;
-          // A function that waits on somebody outside is read longest wait first. Every other queue keeps the order the server sent.
-          const items = waitsOutside(fn) ? byWaitingTime(group.items, (row: WaitingItem) => row.case) : group.items;
-          const on = (item: WaitingItem) => (waitsOutside(fn) ? waitingOn(item.case) : null);
-
-          return (
-            <section key={group.businessFunctionId ?? "none"} className="flex flex-col gap-3">
-              <SectionLabel count={sizeOf(group)}>{group.businessFunctionName ?? t("noFunction")}</SectionLabel>
-              {group.questions.length > 0 ? (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {group.questions.map((question) => (
-                    <WaitingQuestionCard key={question.id} slug={company.slug} question={question} functionName={group.businessFunctionName} />
-                  ))}
-                </div>
-              ) : null}
-              {group.rules.length > 0 ? (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {group.rules.map((rule) => (
-                    <WaitingRuleCard key={rule.id} slug={company.slug} rule={rule} functionName={group.businessFunctionName} />
-                  ))}
-                </div>
-              ) : null}
-              {group.items.length === 0 ? null : listsAsRows(fn) ? (
-                <WorkTable
-                  atLabel={t("waitingSince")}
-                  rows={items.map((item) => ({
-                    item: item.case,
-                    href: waitingHref(company.slug, item, isReviewable(item.case, types, fn)),
-                    functionName: group.businessFunctionName,
-                    state: askLabel(item, t),
-                    waitingOn: on(item),
-                    at: waitingSince(item.case),
-                  }))}
-                />
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {items.map((item) => (
-                    <WaitingCard
-                      key={item.case.id}
-                      slug={company.slug}
-                      item={item}
-                      functionName={group.businessFunctionName}
-                      artifact={media.of(item.case)}
-                      reviewable={isReviewable(item.case, types, fn)}
-                      waitingOn={on(item)}
-                    />
-                  ))}
-                </div>
-              )}
+        <>
+          {toAnswer.length + rules.length > 0 ? (
+            <section className="flex flex-col gap-3" aria-label={t("toAnswer")}>
+              <SectionLabel count={toAnswer.length + rules.length}>{t("toAnswer")}</SectionLabel>
+              <ul className="flex flex-col gap-2">
+                {toAnswer.map((row) => (
+                  <li key={row.request.id}>
+                    <WaitingCard slug={company.slug} request={row.request} functionName={row.functionName} />
+                  </li>
+                ))}
+                {rules.map((row) => (
+                  <li key={row.rule.id}>
+                    <WaitingRuleCard slug={company.slug} rule={row.rule} functionName={row.functionName} />
+                  </li>
+                ))}
+              </ul>
             </section>
-          );
-        })
+          ) : null}
+          {toApprove.length > 0 ? (
+            <section className="flex flex-col gap-3" aria-label={t("toApprove")}>
+              <SectionLabel count={toApprove.length}>{t("toApprove")}</SectionLabel>
+              <ul className="flex flex-col gap-2">
+                {toApprove.map((row) => (
+                  <li key={row.request.id}>
+                    <WaitingCard slug={company.slug} request={row.request} functionName={row.functionName} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </>
       )}
     </PageContainer>
   );
 }
 
 /**
- * The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation.
+ * The mock's "Approve all 12": every request to approve, accepted in order, after one confirmation.
  *
- * A chain step carries only the approval's id. The decision needs its kind and subject to pick its door. So
- * each step is read before it is decided. The loop stops at the first failure. The queue refreshes either way,
- * so the ones already approved leave it. The count takes every pending step as the person's own, which is the
- * rule today: the queue (`services/waiting.ts`) names no approver on a step.
+ * The loop stops at the first failure. The list refreshes either way, so the requests already approved leave it.
  */
-function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApprovalStep[] }) {
+function ApproveAll({ companyId, requests }: { companyId: string; requests: WaitingQuestion[] }) {
   const t = useTranslations("waiting");
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(0);
@@ -170,9 +153,8 @@ function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApp
   const approveAll = useMutation({
     mutationFn: async () => {
       setDone(0);
-      for (const step of steps) {
-        const approval = await fetchApproval(companyId, step.approvalId);
-        await decideApproval(companyId, approval, "approve", "");
+      for (const request of requests) {
+        await acceptInteraction(companyId, request.id, {});
         setDone((n) => n + 1);
       }
     },
@@ -180,7 +162,7 @@ function ApproveAll({ companyId, steps }: { companyId: string; steps: WaitingApp
     onError: (err) => toastError(err),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
   });
-  const count = steps.length;
+  const count = requests.length;
 
   return (
     <>

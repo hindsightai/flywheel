@@ -1,7 +1,7 @@
-import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Task, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
-import { agent, api, ids, task } from "@/test/fixtures";
+import type { Agent, Artifact, BusinessFunction, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Task, TaskInteraction, Team, TraitName, WaitingGroup, WaitingQuestion } from "@hindsight-os/shared";
+import { agent, api, ids, interaction, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
-import { pipeline, pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
+import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
 
 export const teamIds = {
   video: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01",
@@ -242,100 +242,17 @@ export const deliverable = (overrides: Partial<Task> = {}): Task =>
 export const workProduct = (overrides: Partial<Task> = {}): Task =>
   workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", identifier: "MEDA-388", title: "Fact sheet for the Ford video", businessFunctionId: functionIds.shorts, deliverableTypeId: typeIds.factSheet, ...overrides });
 
-/** The case the waiting queue still answers. Task 3.17 makes the queue answer tasks. */
-const caseRow = (overrides: Partial<Case> = {}): Case => ({
-  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f01",
-  identifier: "SUPPORT-1",
-  title: "The printer is on fire",
-  description: "It is quite on fire.",
-  fields: {},
-  status: "open",
-  priority: 0,
-  pipelineId,
-  pipelineKey: "support",
-  stageId: stageIds.triage,
-  stageName: "Triage",
-  claimedByAgentId: null,
-  claimedByAgentName: null,
-  claimedAt: null,
-  parentCaseId: null,
-  businessFunctionId: null,
-  deliverableTypeId: null,
-  asks: null,
-  waitingOn: null,
-  waitingSince: null,
-  enteredStageAt: "2026-10-22T00:00:00.000Z",
-  resolvedAt: null,
-  resolution: null,
-  labels: [],
-  blockers: [],
-  tasks: [],
-  nextStages: [{ stageId: stageIds.working, stageName: "Working" }],
-  childCount: 0,
-  createdBy: { kind: "user", id: ids.operator },
-  createdAt: "2026-10-22T00:00:00.000Z",
-  updatedAt: "2026-10-22T00:00:00.000Z",
-  ...overrides,
-});
-
-/** A row the queue still answers as a case. Task 3.17 makes the queue answer tasks. */
-export const queuedCase = (overrides: Partial<Case> = {}): Case =>
-  caseRow({
-    id: deliverableTaskId,
-    identifier: "MEDA-387",
-    title: "Ford's $5 day came with home inspectors",
-    businessFunctionId: functionIds.shorts,
-    deliverableTypeId: typeIds.shortVideo,
-    tasks: [{ taskId: deliverableTaskId, taskIdentifier: "MEDA-387", taskTitle: "Ford's $5 day came with home inspectors", taskStatus: "in_review", role: "work", assignee: null, blocked: null }],
+/** The `approve` request a rule opened to hold the Ford video before it goes out. Still pending. */
+export const sendOutRequest = (overrides: Partial<TaskInteraction> = {}): TaskInteraction =>
+  interaction({
+    id: approvalId,
+    taskId: deliverableTaskId,
+    kind: "approve",
+    title: "Send out the Ford video",
+    payload: { title: "Send out the Ford video", effect: { kind: "send_out", taskId: deliverableTaskId } },
+    requestedByAgentId: ids.cmo,
     ...overrides,
   });
-
-/** The invoice as the queue still answers it, as a case. */
-export const queuedInvoice = (overrides: Partial<Case> = {}): Case =>
-  caseRow({
-    id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f35",
-    identifier: "CASH-114",
-    title: "Invoice 2041 to Trellis Foods",
-    businessFunctionId: functionIds.invoices,
-    deliverableTypeId: typeIds.invoice,
-    enteredStageAt: "2026-10-21T09:00:00.000Z",
-    waitingOn: "Trellis Foods accounts payable",
-    waitingSince: "2026-10-20T09:00:00.000Z",
-    ...overrides,
-  });
-
-export const waitingItem = (overrides: Partial<WaitingItem> = {}): WaitingItem => ({
-  case: queuedCase(),
-  chain: [
-    { approvalId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", title: "Reviewer signed off", status: "approved", decidedBy: { kind: "agent", id: ids.cmo }, decidedAt: at, createdAt: at },
-    { approvalId, title: "You approve", status: "pending", decidedBy: null, decidedAt: null, createdAt: at },
-  ],
-  ...overrides,
-});
-
-/** The last step of the chain, as the server answers it: the person's own approval of the Ford video, still open. */
-export const approvalDetail = (overrides: Partial<ApprovalDetail> = {}): ApprovalDetail => ({
-  id: approvalId,
-  companyId: ids.company,
-  kind: "generic",
-  status: "pending",
-  title: "Publish the Ford video",
-  rationale: "",
-  payload: {},
-  subject: { kind: "unrenderable" },
-  effect: { kind: "send_out", taskId: deliverableTaskId },
-  effectState: "pending",
-  effectError: null,
-  requestedBy: null,
-  decisionNote: null,
-  decidedBy: null,
-  decidedAt: null,
-  createdAt: at,
-  updatedAt: at,
-  tasks: [],
-  comments: [],
-  ...overrides,
-});
 
 export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGroup => ({
   businessFunctionId: functionIds.shorts,
@@ -343,8 +260,7 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
   businessFunctionSlug: "generated-genius-ai",
   businessFunctionStatus: "running",
   teamId: teamIds.video,
-  items: [waitingItem()],
-  questions: [],
+  questions: [waitingQuestion({ id: approvalId, kind: "approve", title: "Send out the Ford video", taskId: deliverableTaskId, taskIdentifier: "MEDA-387", taskTitle: "Ford's $5 day came with home inspectors" })],
   rules: [],
   ...overrides,
 });
@@ -362,7 +278,6 @@ export const waitingQuestion = (overrides: Partial<WaitingQuestion> = {}): Waiti
   businessFunctionId: functionIds.shorts,
   agentId: ids.cmo,
   agentName: "Producer",
-  caseId: null,
   since: at,
   ageSeconds: 0,
   ...overrides,
@@ -381,7 +296,7 @@ export function oneOfEach(): { tasks: Task[]; groups: WaitingGroup[] } {
   const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b31", identifier: "MEDA-390", title: "Letta battlecard", status: "in_progress", completedAt: null, assignee: { kind: "agent", id: ids.cmo } });
   const approval = waitingQuestion({ id: approvalId, kind: "approve", title: "Send out the battlecard", taskId: held.id, taskIdentifier: held.identifier, taskTitle: held.title });
   const question = waitingQuestion({ taskId: asked.id, taskIdentifier: asked.identifier, taskTitle: asked.title });
-  return { tasks: [held, asked, sentBack], groups: [waitingGroup({ items: [], questions: [approval, question] })] };
+  return { tasks: [held, asked, sentBack], groups: [waitingGroup({ questions: [approval, question] })] };
 }
 
 export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
@@ -535,8 +450,8 @@ export function teamRoutes(
     agents?: Agent[];
     /** Fields to change on the video solution the functions read. */
     solution?: Partial<Solution>;
-    /** The open approvals: pending ones, and the ones the person sent back. */
-    approvals?: Approval[];
+    /** The tasks whose `approve` request the person sent back for a change. */
+    changing?: string[];
     /** The organization's current rules. A list for a function answers that function's rules and the rules for every team. */
     rules?: Rule[];
   } = {},
@@ -551,13 +466,12 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
     { path: functionTasksPath, body: { items, nextCursor: null } },
-    { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()] } },
+    { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()], changeRequestedTaskIds: options.changing ?? [] } },
     { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
     { path: api(`/companies/${ids.company}/pipelines`), body: { items: options.pipelines ?? [pipeline()] } },
     { path: api(`/companies/${ids.company}/routines`), body: { items: options.routines ?? [routine()] } },
     { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
-    { path: api(`/companies/${ids.company}/approvals?status=pending`), body: { items: options.approvals ?? [] } },
     { path: rulesPath, body: (_: unknown, url: string) => ({ items: rulesOf(options.rules ?? [], url) }) },
     // A function with a pipeline reads its documents for the mission. A test that needs one puts its own route first.
     { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=pipeline&`), body: { items: [] } },

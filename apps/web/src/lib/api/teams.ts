@@ -68,10 +68,10 @@ export function useMoveTaskToStage(companyId: string) {
 }
 
 /**
- * Waiting on a person: every work item a person owes, grouped by the function that owns it.
+ * Waiting on you: every pending request, grouped by the function its task works for.
  *
- * Another agent owns the route and the shape. The screen reads `groups`, filters by person and then by
- * function, and never computes its own union of the sources.
+ * The server builds the list. The screen reads `groups`, filters by function, and never computes its own union of
+ * the sources. `changeRequestedTaskIds` names the tasks the person sent back for a change.
  */
 export function useWaiting(companyId: string) {
   return useQuery({

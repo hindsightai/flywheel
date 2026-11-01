@@ -20,7 +20,7 @@ export const FunctionTraits = z
   .object({
     /** Is there something to look at before it goes out? Draws the gallery and the player. */
     reviewableOutput: z.boolean().default(false),
-    /** Is a named person holding this up? Draws the Waiting on a person queue. */
+    /** Is a named person holding this up? Draws the Waiting on you queue. */
     owedToAPerson: z.boolean().default(false),
     /** Does the work move through steps? Draws the board columns. */
     hasStages: z.boolean().default(false),

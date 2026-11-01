@@ -5,13 +5,12 @@ import { stageIds } from "@/components/pipelines/test-fixtures";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { approvalDetail, businessFunction, deliverable, deliverableType, functionTasksPath, oneOfEach, routineRun, stagedFunction, teamRoutes, typeIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, deliverableType, functionTasksPath, oneOfEach, routineRun, stagedFunction, teamRoutes, typeIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "./task-board-page";
 
 /** The queue holds a request on each of these tasks. A test that names no queue gets an empty one. */
 const queueOf = (owed: readonly Task[], kind: WaitingQuestion["kind"] = "confirmation") => [
   waitingGroup({
-    items: [],
     questions: owed.map((item, index) => waitingQuestion({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c${String(index).padStart(2, "0")}`, kind, taskId: item.id, taskIdentifier: item.identifier, taskTitle: item.title })),
   }),
 ];
@@ -91,8 +90,7 @@ describe("TaskBoardPage", () => {
     const held = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, status: "in_review", completedAt: null, title: "Zep battlecard" });
     const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: null, status: "in_progress", completedAt: null, title: "Mem0 battlecard" });
     const published = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-391", stageId: null, title: "Cognee battlecard", completedAt: new Date().toISOString() });
-    const { tasks: _tasks, comments: _comments, ...asked } = approvalDetail({ status: "revision_requested", effect: { kind: "send_out", taskId: sentBack.id } });
-    render({ tasks: [made, held, sentBack, published], groups: queueOf([held], "approve"), approvals: [asked] });
+    render({ tasks: [made, held, sentBack, published], groups: queueOf([held], "approve"), changing: [sentBack.id] });
     const columns = await screen.findAllByRole("region");
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Being made", "Waiting on you", "Being changed", "Published"]);
     expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Letta battlecard")).toBeInTheDocument();

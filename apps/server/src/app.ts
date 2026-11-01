@@ -575,7 +575,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // sit beside the pipeline service rather than owning a table of work of their own.
   const companyTeams = createTeamService({ db: deps.db, log: deps.log });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log });
-  /** Task 3.15: Waiting on a person reads the pending requests and the proposed rules. */
+  /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
   const waiting = createWaitingService({ db: deps.db });
   /**
    * P3: the numbers. `facts` holds the measures and their readings; `kpis` reads them over a window. Picking a

@@ -21,14 +21,15 @@ describe("CommandPalette", () => {
     expect(useRouter().push).toHaveBeenCalledWith("/c/acme/org");
   });
 
-  /** Waiting on a person is the one queue. The palette does not offer a second one. */
-  it("lists neither the inbox nor the approvals page", async () => {
+  /** Waiting on you is the one list. The palette does not offer a second one. */
+  it("lists neither the inbox, the approvals page nor the decisions page", async () => {
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     renderWithProviders(<CommandPalette slug="acme" />);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(await screen.findByText("Org chart")).toBeInTheDocument();
     expect(screen.queryByText("Inbox")).not.toBeInTheDocument();
     expect(screen.queryByText("Approvals")).not.toBeInTheDocument();
+    expect(screen.queryByText("Decisions")).not.toBeInTheDocument();
     await userEvent.setup().keyboard("{Escape}");
   });
 

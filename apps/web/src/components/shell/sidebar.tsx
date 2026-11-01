@@ -23,7 +23,7 @@ import { QuickTask } from "@/components/shell/quick-task";
 /**
  * The rail, top to bottom, as UX spec section 4 draws it.
  *
- * The company and its switcher; New task and Search; Home and Needs you; the teams, each with its own rows
+ * The company and its switcher; New task and Search; Home and Waiting on you; the teams, each with its own rows
  * and its business functions flat under a label; the company block; the viewer's recent tasks; the running
  * signal; the viewer. 240px expanded, 56px as the icon rail, the icon rail always below `md`.
  */
@@ -34,7 +34,7 @@ export function Sidebar({ slug, runningCount = 0 }: { slug: string; runningCount
   const company = useCompanyMaybe();
   const recents = useRecentTasks(company?.id ?? null);
   const [taskOpen, setTaskOpen] = useState(false);
-  // What the person owes, counted from the queue the Needs you row opens. The two can never disagree.
+  // What the person owes, counted from the list the Waiting on you row opens. The two can never disagree.
   const queue = useWaiting(company?.id ?? "");
   const needsYou = waitingOnPerson(queue.data, { kind: "organization" }).count;
 

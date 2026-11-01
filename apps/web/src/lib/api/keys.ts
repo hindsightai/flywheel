@@ -34,9 +34,7 @@ export const queryKeys = {
   revision: (companyId: string, documentId: string, n: number) => ["company", companyId, "documents", "detail", documentId, "revisions", n] as const,
   /** The prefix of every inbox view, so one invalidation refreshes all five and the archived list. */
   inbox: (companyId: string) => ["company", companyId, "inbox"] as const,
-  // P3 governance: the approvals list is keyed by the status tab; an interaction list hangs off its task.
-  approvals: (companyId: string, status: "pending" | "all") => ["company", companyId, "approvals", status] as const,
-  approval: (companyId: string, approvalId: string) => ["company", companyId, "approvals", "detail", approvalId] as const,
+  /** The requests on one task. They hang off the task, so a task refresh refreshes them too. */
   interactions: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "interactions"] as const,
   /** The overview is per scope: the agent's Budget tab and the company's settings card are different questions. */
   budgets: (companyId: string, scope?: { scopeKind: string; scopeId: string } | undefined) => ["company", companyId, "budgets", scope ? `${scope.scopeKind}:${scope.scopeId}` : "all"] as const,
@@ -133,23 +131,6 @@ export const queryKeys = {
   chats: (companyId: string) => ["company", companyId, "chats"] as const,
   // P6b W8: status cards.
   statusCards: (companyId: string) => ["company", companyId, "status-cards"] as const,
-  /**
-   * P6b W9: decisions. The prefix is its own key, so answering one refreshes the list, the stats, the
-   * queue counts and every queue's items together rather than leaving one of them stale.
-   */
-  decisionsRoot: (companyId: string) => ["company", companyId, "decisions"] as const,
-  decisions: (companyId: string, view: string) => ["company", companyId, "decisions", "list", view] as const,
-  decision: (companyId: string, decisionId: string) => ["company", companyId, "decisions", "one", decisionId] as const,
-  decisionStats: (companyId: string) => ["company", companyId, "decisions", "stats"] as const,
-  decisionQueues: (companyId: string) => ["company", companyId, "decisions", "queues"] as const,
-  decisionQueueItems: (companyId: string, key: string) => ["company", companyId, "decisions", "queue-items", key] as const,
-  decisionRetention: (companyId: string) => ["company", companyId, "decisions", "retention"] as const,
-  decisionProposal: (companyId: string) => ["company", companyId, "decisions", "proposal"] as const,
-  decisionModel: (companyId: string) => ["company", companyId, "decisions", "model"] as const,
-  decisionModelAvailability: (companyId: string) => ["company", companyId, "decisions", "model-availability"] as const,
-  decisionModelHistory: (companyId: string) => ["company", companyId, "decisions", "model-history"] as const,
-  decisionExamples: (companyId: string) => ["company", companyId, "decisions", "examples"] as const,
-  decisionPrior: (companyId: string, decisionId: string) => ["company", companyId, "decisions", "prior", decisionId] as const,
   /**
    * P6b W10: routines. One prefix, because a firing changes the routine's last run, the runs list and the
    * next due time at once, and a call site that named one of those would leave the others stale.

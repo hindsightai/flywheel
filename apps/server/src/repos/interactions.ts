@@ -83,6 +83,16 @@ export async function listPendingInteractions(db: Executor, companyId: string): 
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
 }
 
+/** The tasks whose `approve` request the person sent back for a change, oldest first. */
+export async function listChangeRequestedTaskIds(db: Executor, companyId: string): Promise<string[]> {
+  const rows = await db
+    .select({ taskId: taskInteractions.taskId })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "change_requested")))
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
+  return [...new Set(rows.map((row) => row.taskId))];
+}
+
 export async function findPendingForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow | null> {
   const [row] = await db
     .select()

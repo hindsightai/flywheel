@@ -97,7 +97,7 @@ describe("GET .../overview", () => {
     const writer = (await hireAgent(ctx, companyId, { role: "general", name: "Card writer" })) as { id: string; apiKey: { token: string } };
     const run = await startRun(ctx, companyId, writer.id, null);
     // The pick files its setup work, and some of it asks the person. That is the count before this test adds to it.
-    const counted = async () => (await json<WaitingQueue>("GET", "/waiting")).groups.reduce((total, group) => total + group.items.length + group.questions.length, 0);
+    const counted = async () => (await json<WaitingQueue>("GET", "/waiting")).groups.reduce((total, group) => total + group.questions.length, 0);
     const before = await counted();
     // Task 3.14: a deliverable task marked done waits on an approve request when a rule holds it.
     await ctx.services.rules.create(companyId, { businessFunctionId: made.businessFunctionId, text: "Hold every card for my approval.", act: "send_out_deliverable" }, actor);

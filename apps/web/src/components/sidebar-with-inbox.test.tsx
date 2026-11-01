@@ -15,7 +15,7 @@ const routes = () => [
 describe("SidebarWithInbox", () => {
   /**
    * P2.6 took the Inbox row out of the rail, so the rail no longer asks for the badge counts. The one number
-   * it carries is what the person owes, and it reads that from the queue the Needs you row opens.
+   * it carries is what the person owes, and it reads that from the list the Waiting on you row opens.
    */
   it("reads the queue rather than the badge counts", async () => {
     mockFetch(routes());
@@ -40,20 +40,20 @@ describe("SidebarWithInbox", () => {
     expect(await screen.findByTestId("shell-rail")).not.toHaveClass("md:hidden");
   });
 
-  it("shows the count beside Needs you", async () => {
+  it("shows the count beside Waiting on you", async () => {
     mockFetch(routes());
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
-    const link = await screen.findByRole("link", { name: /Needs you/ });
-    expect(await within(link).findByText("1")).toBeInTheDocument();
+    const [link] = await screen.findAllByRole("link", { name: /Waiting on you/ });
+    expect(await within(link!).findByText("1")).toBeInTheDocument();
   });
 
   it("shows no count when nothing waits, rather than a zero", async () => {
     // First match wins in the mock, so the empty queue goes before the table it replaces a row of.
-    mockFetch([{ path: api(`/companies/${ids.company}/waiting`), body: { groups: [] } }, ...routes()]);
+    mockFetch([{ path: api(`/companies/${ids.company}/waiting`), body: { groups: [], changeRequestedTaskIds: [] } }, ...routes()]);
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
-    const link = await screen.findByRole("link", { name: /Needs you/ });
+    const [link] = await screen.findAllByRole("link", { name: /Waiting on you/ });
     await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/waiting"), expect.anything()));
-    expect(within(link).queryByText("0")).toBeNull();
-    expect(link).toHaveTextContent(/^Needs you$/);
+    expect(within(link!).queryByText("0")).toBeNull();
+    expect(link).toHaveTextContent(/^Waiting on you$/);
   });
 });

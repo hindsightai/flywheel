@@ -1,10 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Approval, Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
+import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
 import { connectionWorkTitle, findSolution, isSkippedResolution } from "@hindsight-os/shared";
 import { cardOf, foldVersions, identityFields, type AskVerb, type BoardCard } from "@/components/teams/board-lanes";
-import { useApprovals } from "@/lib/api/approvals";
 import { useSolution } from "@/lib/api/solutions";
 import { useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
@@ -90,7 +89,7 @@ export interface TeamWork {
   waitingTaskIds: Set<string>;
   /** What each waiting task asks the person to do, when the queue says. */
   waitingVerbs: Map<string, AskVerb>;
-  /** The deliverable tasks whose approval the person sent back. The board puts these in its Being changed lane. */
+  /** The tasks whose `approve` request the person sent back. The board puts these in its Being changed lane. */
   changingTaskIds: Set<string>;
   /** The open cards on the team's boards, after versions fold. The board's "All work" heading counts the same. */
   boardCount: number;
@@ -111,7 +110,7 @@ export interface WaitingOnPerson {
   groups: WaitingGroup[];
   /** Everything in the queue together. Every screen shows this number. */
   count: number;
-  /** The tasks that wait: each task a queued question is on, and each task a queued item works through. The board marks these. */
+  /** The tasks that wait: each task a pending request is on. The board marks these. */
   taskIds: Set<string>;
   /** What the person owes on a task: an answer to a question, or a thing to do. */
   verbs: Map<string, AskVerb>;
@@ -136,14 +135,13 @@ export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingS
   const taskIds = new Set<string>();
   const verbs = new Map<string, AskVerb>();
   for (const group of groups) {
-    for (const item of group.items) for (const link of item.case.tasks) taskIds.add(link.taskId);
     for (const question of group.questions) {
       taskIds.add(question.taskId);
       const verb = VERB_OF[question.kind];
       if (verb && !verbs.has(question.taskId)) verbs.set(question.taskId, verb);
     }
   }
-  return { groups, count: groups.reduce((total, group) => total + group.items.length + group.questions.length + group.rules.length, 0), taskIds, verbs };
+  return { groups, count: groups.reduce((total, group) => total + group.questions.length + group.rules.length, 0), taskIds, verbs };
 }
 
 /**
@@ -164,9 +162,9 @@ export function boardCards(items: readonly Task[], fn: BusinessFunction, waiting
 /** The open cards on a board: every card but a settled one. */
 export const openCardCount = (cards: readonly BoardCard[]): number => cards.filter((card) => card.state !== "settled").length;
 
-/** The deliverable tasks whose approval the person sent back, read from the open approvals. */
-export function sentBackTaskIds(approvals: readonly Approval[] | undefined): Set<string> {
-  return new Set((approvals ?? []).flatMap((row) => (row.status === "revision_requested" && row.effect?.kind === "send_out" ? [row.effect.taskId] : [])));
+/** The tasks whose `approve` request the person sent back for a change, read from the queue. */
+export function sentBackTaskIds(queue: WaitingQueue | undefined): Set<string> {
+  return new Set(queue?.changeRequestedTaskIds ?? []);
 }
 
 /** Split the company's work by team. Pure, so the dashboard and the rail read the same numbers. */
@@ -176,12 +174,10 @@ export function splitByTeam(input: {
   tasks: readonly Task[];
   queue: WaitingQueue | undefined;
   now: number;
-  /** The open approvals. A sent-back one moves its task to Being changed. */
-  approvals?: readonly Approval[] | undefined;
 }): TeamWork[] {
   const { teams, functions, tasks, queue, now } = input;
   const types = indexTypes(functions);
-  const changing = sentBackTaskIds(input.approvals);
+  const changing = sentBackTaskIds(queue);
   return teams.map((team) => {
     const own = functions.filter((fn) => fn.teamId === team.id);
     const ownIds = new Set(own.map((fn) => fn.id));
@@ -218,12 +214,11 @@ export function useTeamWork(companyId: string) {
   const functions = useBusinessFunctions(companyId);
   // Every status: the board counts the open ones and the gallery counts the finished ones.
   const tasks = useFunctionTasks(companyId);
+  // The pending requests, and the tasks the person sent back for a change.
   const queue = useWaiting(companyId);
-  // Pending and sent-back approvals. A sent-back one names the task its agent now changes.
-  const approvals = useApprovals(companyId, "pending");
   const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: tasks.data ?? [], queue: queue.data, approvals: approvals.data, now: Date.now() }),
-    [teams.data, functions.data, tasks.data, queue.data, approvals.data],
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: tasks.data ?? [], queue: queue.data, now: Date.now() }),
+    [teams.data, functions.data, tasks.data, queue.data],
   );
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
   return {
@@ -240,7 +235,6 @@ export function useTeamWork(companyId: string) {
       void functions.refetch();
       void tasks.refetch();
       void queue.refetch();
-      void approvals.refetch();
     },
   };
 }

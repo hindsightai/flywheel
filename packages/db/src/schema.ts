@@ -5144,7 +5144,7 @@ export const businessFunctions = hos.table(
     pipelineId: uuid("pipeline_id").references(() => pipelines.id, { onDelete: "set null" }),
     /** Is there something to look at before it goes out? Draws the gallery and the player. */
     reviewableOutput: boolean("reviewable_output").notNull().default(false),
-    /** Is a named person holding this up? Draws the Waiting on a person queue. */
+    /** Is a named person holding this up? Draws the Waiting on you queue. */
     owedToAPerson: boolean("owed_to_a_person").notNull().default(false),
     /** Does the work move through steps? Draws the board columns. */
     hasStages: boolean("has_stages").notNull().default(false),

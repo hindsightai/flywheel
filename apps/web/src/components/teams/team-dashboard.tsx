@@ -10,8 +10,8 @@ import { useMe } from "@/lib/api/me";
 import { useRoutines } from "@/lib/api/routines";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { lateRoutinesOf } from "@/lib/late-routines";
-import { isReviewable, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
-import { byWaitingTime, listsAsRows, waitingOn, waitingSince, waitsOutside } from "@/lib/traits";
+import { teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { listsAsRows } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
@@ -26,8 +26,7 @@ import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamMission } from "@/components/teams/team-mission";
 import { TeamRules } from "@/components/teams/team-rules";
-import { askLabel, WaitingCard, waitingHref } from "@/components/teams/waiting-card";
-import { WaitingQuestionCard } from "@/components/teams/waiting-question-card";
+import { WaitingCard } from "@/components/teams/waiting-card";
 import { stoppedAgents, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { WorkTable } from "@/components/teams/work-table";
 
@@ -45,8 +44,6 @@ const HANDED_ON_THE_DASHBOARD = 5;
 export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("teams");
-  // The queue's own words, so one row asks for the same thing here as it does on the queue screen.
-  const tw = useTranslations("waiting");
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const agents = useAgents(company.id);
@@ -89,15 +86,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
   const approver = me.data?.user?.displayName ?? t("you");
   const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
-  const waitingItems = team.waiting.flatMap((group) => group.items.map((item) => ({ item, functionName: group.businessFunctionName, fn: functionOf(group.businessFunctionId) })));
-  // A function that waits on somebody outside is read longest wait first.
-  const ordered = waitingItems.some((row) => waitsOutside(row.fn)) ? byWaitingTime(waitingItems, (row) => row.item.case) : waitingItems;
-  // The questions the team's agents ask come first. They take their places out of the four, and the work items fill what is left.
-  const questions = team.waiting.flatMap((group) => group.questions.map((question) => ({ question, functionName: group.businessFunctionName })));
-  const questionsShown = questions.slice(0, WAITING_ON_THE_DASHBOARD);
-  const waitingShown = ordered.slice(0, Math.max(0, WAITING_ON_THE_DASHBOARD - questionsShown.length));
-  const waitingAsRows = waitingShown.some((row) => listsAsRows(row.fn));
-  const questionCards = questionsShown.map((row) => <WaitingQuestionCard key={row.question.id} slug={company.slug} question={row.question} functionName={row.functionName} />);
+  // What waits on you, oldest first, as the server sent it. Four of them, and the rest behind "See all".
+  const requests = team.waiting.flatMap((group) => group.questions.map((request) => ({ request, functionName: group.businessFunctionName })));
+  const requestsShown = requests.slice(0, WAITING_ON_THE_DASHBOARD);
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const handedOver = teamHandOvers(team, handed.data?.items ?? []);
   const teamRoutines = routines.data?.items ?? [];
@@ -145,45 +136,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         >
           {t("waitingForYou")}
         </SectionLabel>
-        {waitingItems.length === 0 && questions.length === 0 ? (
-          <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} />
-        ) : null}
-        {/*
-          P2: one grid for what waits, questions first, so a lone question does not hold a row to itself. A
-          function with many alike work items lists them as a table, and its questions keep a grid above it.
-        */}
-        {questionsShown.length === 0 && waitingShown.length === 0 ? null : waitingAsRows ? (
-          <>
-            {questionsShown.length > 0 ? (
-              <div data-testid="waiting-grid" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {questionCards}
-              </div>
-            ) : null}
-            <WorkTable
-              atLabel={t("waitingSince")}
-              rows={waitingShown.map((row) => ({
-                item: row.item.case,
-                href: waitingHref(company.slug, row.item, isReviewable(row.item.case, types, row.fn)),
-                functionName: row.functionName,
-                state: askLabel(row.item, tw),
-                waitingOn: waitsOutside(row.fn) ? waitingOn(row.item.case) : null,
-                at: waitingSince(row.item.case),
-              }))}
-            />
-          </>
-        ) : (
+        {requests.length === 0 ? <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} /> : null}
+        {requestsShown.length === 0 ? null : (
           <div data-testid="waiting-grid" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {questionCards}
-            {waitingShown.map((row) => (
-              <WaitingCard
-                key={row.item.case.id}
-                slug={company.slug}
-                item={row.item}
-                functionName={row.functionName}
-                artifact={media.of(row.item.case)}
-                reviewable={isReviewable(row.item.case, types, row.fn)}
-                waitingOn={waitsOutside(row.fn) ? waitingOn(row.item.case) : null}
-              />
+            {requestsShown.map((row) => (
+              <WaitingCard key={row.request.id} slug={company.slug} request={row.request} functionName={row.functionName} />
             ))}
           </div>
         )}
@@ -201,7 +158,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                 slug={company.slug}
                 fn={fn}
                 published={team.published.filter((item: Task) => item.businessFunctionId === fn.id).length}
-                waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.items.length + group.questions.length + group.rules.length, 0)}
+                waitingCount={team.waiting.filter((group) => group.businessFunctionId === fn.id).reduce((total, group) => total + group.questions.length + group.rules.length, 0)}
                 approver={approver}
               />
             ))}

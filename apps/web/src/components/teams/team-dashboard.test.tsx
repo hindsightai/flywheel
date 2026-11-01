@@ -4,25 +4,19 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import {
   businessFunction,
-  caseFunction,
   deliverable,
   functionIds,
-  invoice,
   kpi,
   kpiIds,
   kpiReading,
   measureIds,
   oneOfEach,
-  queuedCase,
-  queuedInvoice,
   routine,
   sreFunction,
   stagedFunction,
-  teamIds,
   teamRoutes,
   videoArtifact,
   waitingGroup,
-  waitingItem,
   waitingQuestion,
   withTrait,
   workProduct,
@@ -40,12 +34,20 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
   return renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
 };
 
+/** The tile of what waits on you. The section below it carries the same words, so the tile is the first. */
+const waitingTile = () => screen.getAllByText("Waiting on you")[0]!.parentElement;
+
+/** One request to answer, on its own task. */
+const ask = (n: number) =>
+  waitingQuestion({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a0${n}`, kind: "questions", title: `Question ${n}`, taskId: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`, taskIdentifier: `ACME-1${n}`, taskTitle: `Task ${n}` });
+
 describe("TeamDashboard", () => {
   it("counts work items in the three team tiles", async () => {
     render();
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
     expect(screen.getByText("Published this week").parentElement).toHaveTextContent("1");
-    expect(screen.getByText("Waiting on a person").parentElement).toHaveTextContent("1");
+    expect(waitingTile()).toHaveTextContent("1");
+    expect(screen.queryByText(/Waiting on a person/)).toBeNull();
     expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 of 1");
     // P14: the note about the data model is gone.
     expect(screen.queryByText(/This row counts work items/)).toBeNull();
@@ -55,60 +57,23 @@ describe("TeamDashboard", () => {
   it("counts a held deliverable and a question as 2 on the tile, and leaves out the sent-back deliverable", async () => {
     render(oneOfEach());
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(screen.getByText("Waiting on a person").parentElement).toHaveTextContent("2");
+    expect(waitingTile()).toHaveTextContent("2");
   });
 
-  /** A question an agent asked takes one of the four places, before the work items. */
-  it("shows the question an agent asked first, and the work items fill the places left", async () => {
-    const item = (id: string) => waitingItem({ case: queuedCase({ id }) });
-    render({
-      groups: [
-        waitingGroup({
-          items: [item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a02"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a03"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a04")],
-          questions: [
-            {
-              id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01",
-              kind: "questions",
-              title: "The channel registry is empty. 5 answers start the pipeline.",
-              taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61",
-              taskIdentifier: "ACME-12",
-              taskTitle: "Daily start",
-              agentId: ids.cmo,
-              agentName: "Producer",
-              caseId: null,
-              since: "2026-10-30T03:08:00.000Z",
-              verb: "answer",
-              businessFunctionId: null,
-              ageSeconds: 0,
-            },
-          ],
-        }),
-      ],
-    });
-    const question = await screen.findByTestId("waiting-question");
-    expect(screen.getAllByTestId("waiting-card")).toHaveLength(3);
-    expect(screen.getByText("Waiting on a person").parentElement).toHaveTextContent("5");
-    // The question comes before every work item on the page.
-    expect(question.compareDocumentPosition(screen.getAllByTestId("waiting-card")[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  /** Four requests on the dashboard, and the rest behind "See all". The tile counts every one. */
+  it("shows four requests and counts all five on the tile", async () => {
+    render({ groups: [waitingGroup({ questions: [1, 2, 3, 4, 5].map(ask) })] });
+    expect(await screen.findAllByTestId("waiting-card")).toHaveLength(4);
+    expect(waitingTile()).toHaveTextContent("5");
+    expect(screen.getAllByRole("link", { name: "See all" }).map((link) => link.getAttribute("href"))).toContain("/c/acme/teams/video-production/waiting");
   });
 
-  /** P2: the question sat alone in a row and the work items started on the next one. One grid holds both. */
-  it("puts the question and the work items in one grid", async () => {
-    const item = (id: string) => waitingItem({ case: queuedCase({ id }) });
-    render({
-      groups: [
-        waitingGroup({
-          items: [item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a02")],
-          questions: [
-            { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01", kind: "questions", title: "Which competitors?", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61", taskIdentifier: "ACME-12", taskTitle: "Daily start", verb: "answer", businessFunctionId: null, agentId: ids.cmo, agentName: "Producer", caseId: null, since: "2026-10-30T03:08:00.000Z", ageSeconds: 0 },
-          ],
-        }),
-      ],
-    });
-    const question = await screen.findByTestId("waiting-question");
+  /** P2: one grid holds every request, so a lone one does not hold a row to itself. */
+  it("puts every request in one grid", async () => {
+    render({ groups: [waitingGroup({ questions: [ask(1), ask(2)] })] });
+    const cards = await screen.findAllByTestId("waiting-card");
     const grid = screen.getByTestId("waiting-grid");
-    expect(question.parentElement).toBe(grid);
-    for (const card of screen.getAllByTestId("waiting-card")) expect(card.parentElement).toBe(grid);
+    for (const card of cards) expect(card.parentElement).toBe(grid);
   });
 
   /** The work product is in the same company and never counts as published. */
@@ -174,12 +139,13 @@ describe("TeamDashboard", () => {
     expect(screen.queryByText("21,060")).toBeNull();
   });
 
-  it("shows what waits on the person, mixed across functions", async () => {
+  /** Every request opens its task, where the request sits at the top. */
+  it("shows what waits on you, with its verb, and opens its task", async () => {
     render();
     const cards = await screen.findAllByTestId("waiting-card");
     expect(cards).toHaveLength(1);
-    expect(within(cards[0]!).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/review/${deliverable().id}`);
-    expect(within(cards[0]!).getByTestId("approval-chain")).toHaveTextContent("Reviewer signed off");
+    expect(within(cards[0]!).getByTestId("waiting-verb")).toHaveTextContent("Approve");
+    expect(within(cards[0]!).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
   });
 
   /**
@@ -197,7 +163,7 @@ describe("TeamDashboard", () => {
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f44", identifier: "MEDA-404", status: "done", completedAt: "2026-10-30T02:00:00.000Z" }),
     ];
     /** The setup request on the first task, as the queue answers it. */
-    const setupQueue = () => [waitingGroup({ items: [], questions: [waitingQuestion({ kind: "confirmation", title: "Connect YouTube", taskId: asked, taskIdentifier: "MEDA-401", taskTitle: "Connect YouTube", agentId: null, agentName: null })] })];
+    const setupQueue = () => [waitingGroup({ questions: [waitingQuestion({ kind: "confirmation", title: "Connect YouTube", taskId: asked, taskIdentifier: "MEDA-401", taskTitle: "Connect YouTube", agentId: null, agentName: null })] })];
 
     it("counts the four states of setup while a function is still setting up", async () => {
       render({ functions: [stagedFunction({ status: "setting_up" })], tasks: setupItems(), groups: setupQueue() });
@@ -332,61 +298,6 @@ describe("TeamDashboard", () => {
     expect(await screen.findByTestId("function-card")).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
     expect(screen.queryByTestId("deliverable-card")).toBeNull();
-  });
-
-  /** Decision 4: hundreds, all alike, are one row each. */
-  it("lists what waits on the person as rows for a function with hundreds of alike tasks", async () => {
-    render({
-      functions: [caseFunction()],
-      tasks: [invoice()],
-      groups: [
-        waitingGroup({
-          businessFunctionId: functionIds.invoices,
-          businessFunctionName: "Collect what we are owed",
-          businessFunctionSlug: "collect-what-we-are-owed",
-          teamId: teamIds.video,
-          items: [waitingItem({ case: queuedInvoice(), chain: [] })],
-        }),
-      ],
-    });
-    const table = await screen.findByTestId("work-table");
-    expect(within(table).getByText("Trellis Foods accounts payable")).toBeInTheDocument();
-    expect(screen.queryByTestId("waiting-card")).toBeNull();
-  });
-
-  /**
-   * P4.3 Task 3.2: the case function beside the video one, in one rail.
-   *
-   * One team, two functions, and every task on this page comes from the one task read. The video
-   * function reviews its output, so the gallery is drawn and its deliverable is in it. The case function
-   * reviews nothing and waits on somebody outside, so its row names the party and the video row names
-   * nobody. No screen reads which solution either function came from.
-   */
-  it("draws the gallery for the video function and names who holds the case function's work, side by side", async () => {
-    render({
-      functions: [businessFunction(), caseFunction()],
-      tasks: [deliverable(), invoice()],
-      groups: [
-        waitingGroup(),
-        waitingGroup({
-          businessFunctionId: functionIds.invoices,
-          businessFunctionName: "Collect what we are owed",
-          businessFunctionSlug: "collect-what-we-are-owed",
-          teamId: teamIds.video,
-          items: [waitingItem({ case: queuedInvoice(), chain: [] })],
-        }),
-      ],
-    });
-    // One rail, two cards.
-    expect(await screen.findAllByTestId("function-card")).toHaveLength(2);
-    // The video function reviews its output, so the gallery holds its published deliverable.
-    expect(screen.getByText("Published work")).toBeInTheDocument();
-    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
-    // One queue, two rows, and the waiting column answers per function.
-    const rows = within(await screen.findByTestId("work-table")).getAllByTestId("work-row");
-    expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByText("Trellis Foods accounts payable")).toBeInTheDocument();
-    expect(within(rows[1]!).getByText("Nobody named")).toBeInTheDocument();
   });
 });
 

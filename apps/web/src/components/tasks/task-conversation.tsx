@@ -43,7 +43,7 @@ import { ArtifactEntry } from "@/components/tasks/artifact-entry";
 import { CommentComposer } from "@/components/tasks/comment-composer";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
-import { TaskDecisions } from "@/components/tasks/task-decisions";
+import { TaskRequests } from "@/components/tasks/task-requests";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; artifact: Artifact };
 
@@ -154,7 +154,7 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
   return (
     <div className="flex flex-col gap-4">
       {/* What the person owes on this task opens the page: a setup question or a sign-in is answered here, before the thread. */}
-      <TaskDecisions companyId={companyId} taskId={task.id} slug={slug} />
+      <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} />
       <DescriptionEntry task={task} companyId={companyId} />
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />

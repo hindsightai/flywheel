@@ -12,7 +12,7 @@ export interface WaitingRouteDeps {
   principal: PrincipalResolver;
 }
 
-const tags = ["Waiting on a person"];
+const tags = ["Waiting on you"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 
 const r = {
