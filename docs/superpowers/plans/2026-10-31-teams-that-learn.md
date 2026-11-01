@@ -665,28 +665,28 @@ the task; and the prompt and the skill do not say that a move to a stage hands t
 
 **Files:** `packages/shared/src/api/solutions.ts` (`SolutionType` fields), `packages/shared/src/solutions/run-a-youtube-channel.ts`, `watch-competitors.ts`, test `the-twelve.test.ts`
 
-- [ ] **Step 1: Failing test.** A type's field may say `choice: true`. In the YouTube short video type
+- [x] **Step 1: Failing test.** A type's field may say `choice: true`. In the YouTube short video type
   (`run-a-youtube-channel.ts:52`), `hook` and `duration-seconds` are choices. Two new fields, `topic` and
   `thumbnail-style`, are choices too. The battlecard has none.
-- [ ] **Step 2:** Implement. Run the test. Expect PASS. Commit `feat(catalog): a deliverable records its choices`.
+- [x] **Step 2:** Implement. Run the test. Expect PASS. Commit `feat(catalog): a deliverable records its choices`.
 
 ### Task 4.2: `record_reading`
 
 **Files:** `packages/agent-mcp/src/catalog.ts`, `apps/server/src/routes/facts.ts`, `apps/server/src/services/facts.ts`, tests `packages/agent-mcp/src/catalog.test.ts`, `apps/server/src/routes/facts.test.ts`
 
-- [ ] **Step 1: Failing test.** An agent records views of 1,200 for a deliverable, read at a time. The fact names
+- [x] **Step 1: Failing test.** An agent records views of 1,200 for a deliverable, read at a time. The fact names
   the deliverable, and its dimensions hold that deliverable's choices, copied by the server. A second reading of the
   same deliverable and measure at the same time is refused as a duplicate.
-- [ ] **Step 2:** Add the tool: measure key, value, deliverable id, read time. The server copies the choices.
-- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat: agents record a reading for a deliverable`.
+- [x] **Step 2:** Add the tool: measure key, value, deliverable id, read time. The server copies the choices.
+- [x] **Step 3:** Run the tests. Expect PASS. Commit `feat: agents record a reading for a deliverable`.
 
 ### Task 4.3: No number tables in documents
 
 **Files:** `packages/shared/src/solutions/watch-competitors.ts:156` (the "Card record" template), every other template with a table of numbers (`grep -rn "| Date |" packages/shared/src/solutions`), `packages/skills-catalog/skills/metrics-and-ledger/SKILL.md`
 
-- [ ] **Step 1:** Remove count tables from templates. The skill teaches: numbers go in with `record_reading`; the
+- [x] **Step 1:** Remove count tables from templates. The skill teaches: numbers go in with `record_reading`; the
   server counts what it can count.
-- [ ] **Step 2:** Run `the-twelve.test.ts`. Commit `fix(catalog): numbers live in readings`.
+- [x] **Step 2:** Run `the-twelve.test.ts`. Commit `fix(catalog): numbers live in readings`.
 
 ### Task 4.4: "Is this team getting better?"
 
@@ -704,10 +704,10 @@ the task; and the prompt and the skill do not say that a move to a stage hands t
 
 **Files:** `packages/agent-mcp/src/catalog.ts` (`create_task`), `apps/server/src/services/tasks.ts`, `packages/shared/src/api/tasks.ts`, tests `catalog.test.ts`, `routes/tasks.test.ts`
 
-- [ ] **Step 1: Failing test.** An agent creates a root task that no person asked for. Without `moves` (a measure key
+- [x] **Step 1: Failing test.** An agent creates a root task that no person asked for. Without `moves` (a measure key
   of its function) it gets 400 "Name the number this moves". With it, the task shows "Moves: <measure>". A child of a
   person's task needs no `moves`.
-- [ ] **Step 2:** Implement. Add one sentence to the mission section of the prompt (Task 2.3): "When you start work
+- [x] **Step 2:** Implement. Add one sentence to the mission section of the prompt (Task 2.3): "When you start work
   nobody asked for, name the number it moves with `moves` on `create_task`." Update `prompt.test.ts`. Commit
   `feat: initiative names the number it moves`.
 
