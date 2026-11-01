@@ -60,6 +60,12 @@ export const DeliverableField = z
      * A type keeps one open work item per value. Filing a second one with the same value updates the first.
      */
     identity: z.boolean().default(false),
+    /**
+     * True for a field that records a choice the team made, such as a video's hook.
+     *
+     * A reading of the deliverable copies each choice into the fact's dimensions, so a number can be split by it.
+     */
+    choice: z.boolean().default(false),
   })
   .meta({ id: "DeliverableField" });
 export type DeliverableField = z.infer<typeof DeliverableField>;

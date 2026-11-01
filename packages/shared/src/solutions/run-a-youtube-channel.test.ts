@@ -77,9 +77,17 @@ describe("run a YouTube channel", () => {
 
   it("tracks and produces the same type, and says what finishes one", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.tracks.key).toBe("short-video");
-    expect(RUN_A_YOUTUBE_CHANNEL.tracks.fields.map((field) => field.name)).toEqual(["title", "duration-seconds", "resolution", "file", "sha256", "hook", "slot"]);
+    expect(RUN_A_YOUTUBE_CHANNEL.tracks.fields.map((field) => field.name)).toEqual(["title", "duration-seconds", "resolution", "file", "sha256", "hook", "topic", "thumbnail-style", "slot"]);
     expect(RUN_A_YOUTUBE_CHANNEL.produces).toHaveLength(1);
     expect(RUN_A_YOUTUBE_CHANNEL.produces[0]).toMatchObject({ key: "short-video", completedBy: "publish" });
+  });
+
+  /** Part 4: a reading of a video copies these into its dimensions, so a number splits by the choice. */
+  it("records four choices on a video: the hook, the length, the topic and the thumbnail style", () => {
+    const choices = RUN_A_YOUTUBE_CHANNEL.tracks.fields.filter((field) => field.choice);
+    expect(choices.map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style"]);
+    expect(choices.find((field) => field.name === "topic")).toMatchObject({ kind: "text", required: true });
+    expect(choices.find((field) => field.name === "thumbnail-style")).toMatchObject({ kind: "text", required: false });
   });
 
   it("behaves like an artifact, and promises four slots a day with a cap of eight", () => {

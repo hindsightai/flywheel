@@ -100,7 +100,7 @@ describe("TaskBoardPage", () => {
   });
 
   it("keeps a published card in Published while a newer version of it is made", async () => {
-    const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
+    const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true, choice: false }] });
     const published = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, completedAt: new Date().toISOString() });
     const making = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null });
     render({ functions: [stagedFunction({ deliverableTypes: [card] })], tasks: [published, making] });
@@ -110,7 +110,7 @@ describe("TaskBoardPage", () => {
   });
 
   it("makes one card of two versions of one competitor's card, and says so", async () => {
-    const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
+    const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true, choice: false }] });
     const first = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null });
     const second = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null, createdAt: new Date().toISOString() });
     render({ functions: [stagedFunction({ deliverableTypes: [card] })], tasks: [first, second] });

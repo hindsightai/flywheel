@@ -153,7 +153,7 @@ describe("the lanes of a board whose tasks carry no stage", () => {
 });
 
 describe("one card per identity", () => {
-  const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
+  const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true, choice: false }] });
   const fields = identityFields([card], undefined);
 
   it("folds open versions of one identity in one state into one card, and counts them", () => {
@@ -188,8 +188,8 @@ describe("one card per identity", () => {
 
   /** A type stored before the identity flag existed has no flag. The catalog entry the function came from names the field. */
   it("reads the identity field from the solution when the stored type has no flag", () => {
-    const stored = deliverableType({ key: "battlecard", fields: [{ name: "competitor", kind: "text", required: true, identity: false }] });
-    const entry = solution({ tracks: { key: "battlecard", label: "Battlecard", fields: [{ name: "competitor", kind: "text", required: true, identity: true }], completedBy: "publish", maxBytes: null, filedBy: null } });
+    const stored = deliverableType({ key: "battlecard", fields: [{ name: "competitor", kind: "text", required: true, identity: false, choice: false }] });
+    const entry = solution({ tracks: { key: "battlecard", label: "Battlecard", fields: [{ name: "competitor", kind: "text", required: true, identity: true, choice: false }], completedBy: "publish", maxBytes: null, filedBy: null } });
     expect(identityFields([stored], entry).get(typeIds.shortVideo)).toBe("competitor");
   });
 });

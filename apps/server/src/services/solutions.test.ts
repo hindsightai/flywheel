@@ -51,6 +51,8 @@ describe("reading a solution before anything is written", () => {
     expect(types).toHaveLength(1);
     expect(types[0]).toMatchObject({ key: "short-video", isDeliverable: true, completedBy: "publish" });
     expect(types[0]?.fields.map((field) => field.name)).toContain("sha256");
+    // Part 4: the stored type keeps each choice, so a reading can copy it.
+    expect(types[0]?.fields.filter((field) => field.choice).map((field) => field.name)).toEqual(["duration-seconds", "hook", "topic", "thumbnail-style"]);
   });
 
   it("turns each REPORTS line into a measure, keyed by the slug of its name", () => {

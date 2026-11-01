@@ -93,7 +93,7 @@ const ids2 = {
 /** The rail's "Task Board" number is the board's own count for "All work": cards after the fold, published ones left out. */
 describe("boardCount", () => {
   const now = Date.parse("2026-10-30T12:00:00.000Z");
-  const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true }] });
+  const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true, choice: false }] });
   const fn = businessFunction({ deliverableTypes: [card] });
   const zep = (id: string, overrides: Partial<Task> = {}) => deliverable({ id, stageId: null, fields: { competitor: "Zep" }, status: "in_progress", completedAt: null, ...overrides });
 

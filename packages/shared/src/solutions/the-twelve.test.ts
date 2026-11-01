@@ -199,6 +199,12 @@ describe("the twelve solutions", () => {
     expect(entry.tracks.fields.filter((field) => field.identity).map((field) => field.name)).toEqual(["competitor"]);
   });
 
+  /** Part 4: a card records no choice. Only a type whose numbers split by a choice declares one. */
+  it("watch-competitors declares no choice on a card", () => {
+    const entry = findSolution("watch-competitors")!;
+    expect(entry.tracks.fields.filter((field) => field.choice)).toEqual([]);
+  });
+
   /** Both lines read "What the person told the team", so both wait until setup is done. */
   it("watch-competitors holds its first work until the person has answered", () => {
     const entry = findSolution("watch-competitors")!;
