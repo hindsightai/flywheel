@@ -398,6 +398,11 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 **Part 2 passes when** a battlecards install, after setup, shows a mission the lead wrote, with a reason, and
 proposed rules on the rules screen. No charter shows `{{`.
 
+
+**Walked on 2026-11-01.** Organization `mission-check`, Battlecards installed, setup answered as the person. The lead
+(Analyst) got "Write the mission and propose rules". It wrote revisions 2 and 3 of the mission, each with a reason that
+names the answers. It proposed four rules, each quoting the person's words as the reason, and they wait in Waiting on
+a person. No charter or document held `{{`.
 ---
 
 # Part 3: One kind of work
