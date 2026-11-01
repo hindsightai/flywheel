@@ -123,6 +123,8 @@ export const ApprovePayload = z.object({
   subject: ApprovalSubject.optional(),
   /** Only on a held tool call. */
   call: HeldCall.optional(),
+  /** True when the task exists only for this request. The decision closes it. */
+  closesTask: z.boolean().optional(),
 });
 export type ApprovePayload = z.infer<typeof ApprovePayload>;
 

@@ -76,13 +76,13 @@ describe("agent MCP server", () => {
       ["POST", "/api/v1/companies/c1/tasks/t9/comments", { body: "FYI" }],
     ]);
   });
-  it("hire_agent posts the hire to the agent door, which opens the approval, with the agent's own key", async () => {
-    const { impl, calls } = recordingFetch({ "POST /api/v1/agents/me/hires": { agent: { id: "a2", name: "Engineer", status: "pending_approval" }, approval: { id: "ap", kind: "hire_agent", status: "pending" } } });
+  it("hire_agent posts the hire to the agent door with the agent's own key, and shows the answer", async () => {
+    const { impl, calls } = recordingFetch({ "POST /api/v1/agents/me/hires": { agent: { id: "a2", name: "Engineer", status: "pending_approval" }, request: { id: "ir", kind: "approve", status: "pending" } } });
     const client = await connect(impl);
     const r = await client.callTool({ name: "hos_hire_agent", arguments: { role: "engineer", rationale: "Ship the thing." } });
     expect(r.isError).toBeFalsy();
     expect(calls[0]).toMatchObject({ method: "POST", url: "http://hos.test/api/v1/agents/me/hires", body: { role: "engineer", rationale: "Ship the thing.", taskId: "t1" }, headers: { authorization: "Bearer hos_ak_x" } });
-    expect(JSON.parse((r.content as { text: string }[])[0]!.text)).toMatchObject({ agent: { status: "pending_approval" }, approval: { status: "pending" } });
+    expect(JSON.parse((r.content as { text: string }[])[0]!.text)).toMatchObject({ agent: { status: "pending_approval" }, request: { kind: "approve", status: "pending" } });
   });
   it("an API error comes back as a tool result with isError, not a protocol failure", async () => {
     const client = await connect(recordingFetch({}).impl);

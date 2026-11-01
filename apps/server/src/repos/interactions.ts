@@ -185,3 +185,21 @@ export async function findRequestOfToolAction(db: Executor, companyId: string, t
     .limit(1);
   return row ?? null;
 }
+
+/** The open request that holds the hire of this agent. */
+export async function findOpenHireRequest(db: Executor, companyId: string, agentId: string): Promise<InteractionRow | null> {
+  const [row] = await db
+    .select()
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        eq(taskInteractions.status, "pending"),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = 'hire_agent'`,
+        sql`${taskInteractions.payload}->'effect'->>'agentId' = ${agentId}`,
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}

@@ -28,6 +28,7 @@ import {
   type EnvironmentTest,
   type OrgChart,
   type OrgChartNode,
+  type TaskInteraction,
   type WakeupCreate,
   type WakeupResult,
 } from "@hindsight-os/shared";
@@ -46,6 +47,7 @@ import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
 import type { ApprovalSeam } from "./approvals";
+import type { HireHold } from "./rule-holds";
 import type { BlockerService } from "./blockers";
 import { charterDocumentWithin, reviseCharterWithin } from "./charter";
 import { bankIdFor, bankUrl } from "./companies";
@@ -76,6 +78,21 @@ export interface AgentServiceDeps {
    * a supervisor hire is given the supervising skill. Failures are logged, never thrown — a hire without its skill beats no hire.
    */
   afterHire?: { current: ((companyId: string, agent: { id: string; role: AgentRole }, actor: Actor) => Promise<void>) | null } | undefined;
+  /**
+   * Task 3.16: a hire waits only when a rule holds it. The rule service and the request store are built after this
+   * one, so `app.ts` fills the holder in late. Empty, no rule holds a hire.
+   */
+  hireHolds?: { current: HireHoldSeam | null } | undefined;
+}
+
+/** What a hire by an agent asks before it starts, and where a held hire waits. */
+export interface HireHoldSeam {
+  /** The rule that holds a hire by this agent, or null when none does. */
+  ruleFor(tx: Executor, companyId: string, requester: { agentId: string; taskId: string | null }): Promise<HireHold | null>;
+  /** The task "Approve hiring <name>", with the `approve` request whose yes starts the hire. */
+  openWithin(tx: Executor, companyId: string, input: { agent: Agent; rule: HireHold; rationale: string; requesterId: string }): Promise<TaskInteraction>;
+  /** A person decided the hire on the agent's page. The request records the same answer. */
+  settleHireWithin(tx: Executor, companyId: string, agentId: string, outcome: "approved" | "rejected", by: Actor): Promise<void>;
 }
 
 /** True when walking up from `managerId` reaches `agentId`. Pure over the loaded rows; the org chart is small. */
@@ -222,7 +239,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * An agent's hire waits for the operator: it lands `pending_approval`, records who asked, and takes no wakes and
    * appears in no org chart until Approve. The operator's own hires are `active` the moment they are made.
    */
-  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string }, actor: Actor): Promise<AgentHired> {
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string }, actor: Actor, options: { waits?: boolean } = {}): Promise<AgentHired> {
     await lockCompany(tx, companyId);
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
@@ -269,7 +286,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         role: input.role,
         title: input.title ?? AGENT_ROLE_TITLES[input.role],
         charter: input.charter ?? AGENT_ROLE_CHARTERS[input.role],
-        status: actor.kind === "agent" ? "pending_approval" : input.status,
+        // Task 3.16: an agent's hire waits only when the caller says a rule holds it.
+        status: actor.kind === "agent" && options.waits !== false ? "pending_approval" : input.status,
         reportsToAgentId: managerId,
         hiredByAgentId: actor.kind === "agent" ? actor.id : null,
         harness,
@@ -387,39 +405,51 @@ export function createAgentService(deps: AgentServiceDeps) {
    * record of what was asked for, and it gives up its reporting line and its key the way a retirement does.
    */
   async function transition(companyId: string, id: string, to: "active" | "retired", actor: Actor): Promise<Agent> {
-    const row = await db.transaction(async (tx) => {
-      await lockCompany(tx, companyId);
-      const current = await repo.findAgent(tx, companyId, id);
-      if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
-      if (current.status !== "pending_approval") {
-        throw new ConflictError("Only an agent waiting for approval can be approved or declined", { status: repo.toApiStatus(current.status) });
-      }
-      const updated = await repo.updateAgent(tx, companyId, id, to === "active" ? { status: "active" } : { status: "retired", reportsToAgentId: null });
-      if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
-      if (to === "retired") {
-        await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
-        await revokeAllAgentApiKeys(tx, companyId, id);
-      }
-      // P3: the hire is an approval, so the two buttons P1 gave the operator decide that one row too. There is one
-      // record of what was asked and what was answered, and approving wakes whoever asked.
-      await deps.approvals.resolveHireApproval(tx, companyId, id, to === "active" ? "approved" : "rejected", actor);
-      /*
-       * An approved hire starts working, now.
-       *
-       * The approval woke whoever asked for the hire, and left the hire itself where it was: its tasks kept the
-       * sentence "Scope Researcher is waiting for your approval before it can start" and nothing woke it. On
-       * Fernwood three tasks sat that way for seven minutes after the Boss approved all three hires, and the only
-       * way out was its own timer. The Boss answered the question the product asked him; the work has to move.
-       */
-      if (to === "active") await askAdmissionAgain(tx, companyId, updated);
-      log.info(to === "active" ? "agent hire approved" : "agent hire declined", { companyId, agentId: id, hiredByAgentId: current.hiredByAgentId });
-      return updated;
-    });
+    const row = await db.transaction((tx) => transitionWithin(tx, companyId, id, to, actor));
     return present(db, row);
+  }
+
+  /**
+   * The same, on the caller's transaction. `fromRequest` is the request's own yes or no: the request records the
+   * decision itself, so this does not settle it a second time.
+   */
+  async function transitionWithin(tx: Executor, companyId: string, id: string, to: "active" | "retired", actor: Actor, options: { fromRequest?: boolean } = {}): Promise<repo.AgentRow> {
+    await lockCompany(tx, companyId);
+    const current = await repo.findAgent(tx, companyId, id);
+    if (!current) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+    if (current.status !== "pending_approval") {
+      throw new ConflictError("Only an agent waiting for approval can be approved or declined", { status: repo.toApiStatus(current.status) });
+    }
+    const updated = await repo.updateAgent(tx, companyId, id, to === "active" ? { status: "active" } : { status: "retired", reportsToAgentId: null });
+    if (!updated) throw new NotFoundError("Agent not found", { companyId, agentId: id });
+    if (to === "retired") {
+      await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
+      await revokeAllAgentApiKeys(tx, companyId, id);
+    }
+    // P3: a hire opened before Task 3.16 is an approval, so the two buttons decide that row too. Task 3.18 drops it.
+    await deps.approvals.resolveHireApproval(tx, companyId, id, to === "active" ? "approved" : "rejected", actor);
+    // Task 3.16: a held hire waits on a request. A decision on the agent's page answers it as well.
+    if (!options.fromRequest && deps.hireHolds?.current) await deps.hireHolds.current.settleHireWithin(tx, companyId, id, to === "active" ? "approved" : "rejected", actor);
+    /*
+     * An approved hire starts working, now.
+     *
+     * The approval woke whoever asked for the hire, and left the hire itself where it was: its tasks kept the
+     * sentence "Scope Researcher is waiting for your approval before it can start" and nothing woke it. On
+     * Fernwood three tasks sat that way for seven minutes after the Boss approved all three hires, and the only
+     * way out was its own timer. The Boss answered the question the product asked him; the work has to move.
+     */
+    if (to === "active") await askAdmissionAgain(tx, companyId, updated);
+    log.info(to === "active" ? "agent hire approved" : "agent hire declined", { companyId, agentId: id, hiredByAgentId: current.hiredByAgentId });
+    return updated;
   }
 
   return {
     hireWithin,
+
+    /** Task 3.16: the yes or no of a held hire's request, on the request's transaction. */
+    async decideHireWithin(tx: Executor, companyId: string, agentId: string, outcome: "approved" | "rejected", by: Actor): Promise<void> {
+      await transitionWithin(tx, companyId, agentId, outcome === "approved" ? "active" : "retired", by, { fromRequest: true });
+    },
 
     async list(companyId: string): Promise<Agent[]> {
       await requireCompany(companyId);
@@ -607,30 +637,32 @@ export function createAgentService(deps: AgentServiceDeps) {
     },
 
     /**
-     * P3: an agent hires. P1's `hire` already forces `pending_approval` for an agent actor; this adds the approval that
-     * gates it and strips the key, because the requester never sees another agent's credential.
+     * An agent hires.
+     *
+     * Task 3.16: agents may hire unless a rule forbids it. With no active rule of act `hire_agent` in the hiring
+     * agent's scope, the hire is active at once. With one, the agent waits as `pending_approval`, and the task
+     * "Approve hiring <name>" carries the request whose yes starts it. The key is stripped either way, because the
+     * requester never sees another agent's credential.
      */
     async hireByAgent(companyId: string, requester: { kind: "agent"; id: string }, input: AgentHireByAgent): Promise<AgentHireRequested> {
       return db.transaction(async (tx) => {
+        const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;
         // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
-        const hired = await hireWithin(tx, companyId, { role: input.role, ...(input.name ? { name: input.name } : {}), status: "active", ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}) }, requester);
-        const { apiKey: _apiKey, ...agent } = hired;
-        const asked = await deps.approvals.createWithin(
+        const hired = await hireWithin(
           tx,
           companyId,
-          {
-            kind: "hire_agent",
-            title: `Hire ${agent.name}`,
-            rationale: input.rationale,
-            // The subject is what the hire already decided — no new input, and the card shows who would start.
-            subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter },
-            payload: { agentId: agent.id, role: agent.role, ...(input.taskId ? { taskId: input.taskId } : {}) },
-            taskIds: input.taskId ? [input.taskId] : [],
-          },
+          { role: input.role, ...(input.name ? { name: input.name } : {}), status: "active", ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}) },
           requester,
+          { waits: rule !== null },
         );
-        log.info("agent hire requested by an agent", { companyId, agentId: agent.id, requesterId: requester.id, approvalId: asked.id });
-        return { agent, approval: asked };
+        const { apiKey: _apiKey, ...agent } = hired;
+        if (!rule || !deps.hireHolds?.current) {
+          log.info("agent hired by an agent", { companyId, agentId: agent.id, requesterId: requester.id });
+          return { agent, request: null };
+        }
+        const request = await deps.hireHolds.current.openWithin(tx, companyId, { agent, rule, rationale: input.rationale, requesterId: requester.id });
+        log.info("an agent's hire waits on a rule", { companyId, agentId: agent.id, requesterId: requester.id, ruleId: rule.ruleId, requestId: request.id });
+        return { agent, request };
       });
     },
 

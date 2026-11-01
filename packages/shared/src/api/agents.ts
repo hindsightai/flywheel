@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Id, Slug } from "../domain/slug";
-import { Approval } from "./approvals";
+import { TaskInteraction } from "./interactions";
 import { AgentApiKeyIssued, AgentHarnessPatch, AgentRuntimeState, HeartbeatPolicy, HeartbeatPolicyPatch } from "./runtime";
 
 /**
@@ -185,6 +185,12 @@ export const AgentHireByAgent = z
 export type AgentHireByAgent = z.infer<typeof AgentHireByAgent>;
 export type AgentHireByAgentInput = z.input<typeof AgentHireByAgent>;
 
-/** The 201 of an agent's hire: the pending agent (no key: the requester never sees another agent's key) and the approval that gates it. */
-export const AgentHireRequested = z.object({ agent: Agent, approval: z.lazy(() => Approval) }).meta({ id: "AgentHireRequested" });
+/**
+ * The 201 of an agent's hire: the agent (no key: the requester never sees another agent's key), and the request
+ * that holds it.
+ *
+ * Task 3.16: an agent may hire unless a rule holds the hire. With no such rule the agent is active and `request`
+ * is null. With one, the agent waits and `request` is the `approve` request on the hire's own task.
+ */
+export const AgentHireRequested = z.object({ agent: Agent, request: z.lazy(() => TaskInteraction).nullable() }).meta({ id: "AgentHireRequested" });
 export type AgentHireRequested = z.infer<typeof AgentHireRequested>;

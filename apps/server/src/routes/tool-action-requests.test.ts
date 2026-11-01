@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, toolActionRequests, toolInvocations } from "@hindsight-os/db";
+import { agents, taskInteractions, tasks, toolActionRequests, toolInvocations } from "@hindsight-os/db";
 import { STANDARD_GUARDRAILS, isNeedsYou, type BlockedReason } from "@hindsight-os/shared";
 import { RUN_RESOLVED_CODES } from "../services/governance-blockers";
 import { aGrantedCatalog, aPolicy, aProfile, boundAgent, createBusinessFunction, createTask, createTeam, onlyActionRequest, onlyInvocation, startRun, wakesFor } from "../test/fixtures";
@@ -26,6 +26,15 @@ function expectNothingOwed(reason: BlockedReason | null): void {
   expect(reason === null || !isNeedsYou(reason)).toBe(true);
 }
 
+/** Task 3.16: the one `approve` request a held call made, with the task made for it. */
+async function theHeldRequest(companyId: string) {
+  const rows = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
+  const held = rows.filter((row) => row.kind === "approve");
+  if (held.length !== 1) throw new Error(`theHeldRequest: expected 1 approve request, found ${held.length}`);
+  const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, held[0]!.taskId));
+  return { request: held[0]!, task: task! };
+}
+
 const trustRules = async (companyId: string) =>
   (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-policies/trust-rules`)).json()) as { items: Array<{ id: string; policyType: string; selector: Record<string, unknown> }> };
 
@@ -36,24 +45,27 @@ describe("a call that needs the operator", () => {
     const res = await call(company.id, key, { title: "Q4 plan", parent: "roadmap" });
     expect(await res.json()).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining("operator") });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
-    const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as {
-      decisions: Array<{ kind: string; sentence: string; actions: string[]; approval: { kind: string; subject: Record<string, unknown> } }>;
-    };
-    const row = inbox.decisions.find((d) => d.kind === "tool_approval")!;
-    expect(row.sentence).toBe("tool_approval");
-    expect(row.actions).toEqual(["approve", "decline"]);
-    expect(row.approval.kind).toBe("tool_action");
-    // The card shows the call, not an identifier: the whole point of allowed enhancement 2.
-    expect(row.approval.subject).toMatchObject({
-      kind: "tool_call",
-      toolName: "notion__create_page",
-      connectionName: connection.name,
-      riskLevel: "write",
-      argumentsPreview: [
-        { key: "title", value: "Q4 plan" },
-        { key: "parent", value: "roadmap" },
-      ],
+    // Task 3.16: the call waits on an `approve` request, on a task of its own, and the request shows the call itself.
+    const { request, task: own } = await theHeldRequest(company.id);
+    expect(own.title).toMatch(/^Approve notion__create_page for /);
+    expect(own.id).not.toBe(task!.id);
+    expect(request).toMatchObject({ status: "pending", taskId: own.id });
+    expect(request.payload).toMatchObject({
+      effect: { kind: "run_tool_call" },
+      closesTask: true,
+      subject: {
+        kind: "tool_call",
+        toolName: "notion__create_page",
+        connectionName: connection.name,
+        riskLevel: "write",
+        argumentsPreview: [
+          { key: "title", value: "Q4 plan" },
+          { key: "parent", value: "roadmap" },
+        ],
+      },
     });
+    // The old store gets nothing.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals?status=all`)).json()).items).toEqual([]);
     const read = await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task!.id}`)).json();
     expect(read.blockedReason).toMatchObject({ code: "tool_approval_pending", params: { tool: "notion__create_page" } });
   });
@@ -108,17 +120,54 @@ describe("a call that needs the operator", () => {
     expect((await wakesFor(ctx, company.id, agent.id)).length).toBeGreaterThan(0);
   });
 
-  it("either door reaches the same place: deciding the approval itself runs the call", async () => {
+  it("either door reaches the same place: approving the request runs the call once and closes its task", async () => {
     const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
     await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
-    await call(company.id, key, { title: "from the approvals page" });
-    const request = await onlyActionRequest(ctx, company.id);
+    await call(company.id, key, { title: "from the request" });
+    const { request, task: own } = await theHeldRequest(company.id);
     ctx.fakeMcp.answer("create_page", { ok: true });
-    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/approvals/${request.approvalId}/approve`, { decisionNote: "" });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ kind: "tool_action", status: "approved" });
-    expect(ctx.fakeMcp.calls.at(-1)).toMatchObject({ name: "create_page", args: { title: "from the approvals page" } });
+    const res = await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/accept`, {});
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toMatchObject({ kind: "approve", status: "accepted", result: { effectState: "done" } });
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+    expect(ctx.fakeMcp.calls.at(-1)).toMatchObject({ name: "create_page", args: { title: "from the request" } });
     expect(await onlyInvocation(ctx, company.id)).toMatchObject({ status: "succeeded" });
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, own.id)))[0]?.status).toBe("done");
+    // A second yes runs nothing.
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/accept`, {})).status).toBe(409);
+    expect(ctx.fakeMcp.calls).toHaveLength(1);
+  });
+
+  it("approving through the tool door marks the request too", async () => {
+    const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
+    await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
+    await call(company.id, key, { title: "from the tool door" });
+    const pending = await onlyActionRequest(ctx, company.id);
+    ctx.fakeMcp.answer("create_page", { ok: true });
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tool-action-requests/${pending.id}/approve`, {})).status).toBe(200);
+    const { request, task: own } = await theHeldRequest(company.id);
+    expect(request).toMatchObject({ status: "accepted", result: { effectState: "done" } });
+    expect(own.status).toBe("done");
+  });
+
+  it("refusing the request sends nothing, cancels its task, and tells the agent", async () => {
+    const { company, key, agent } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
+    await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
+    await call(company.id, key, { title: "no" });
+    const { request, task: own } = await theHeldRequest(company.id);
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/reject`, { reason: "Not that page." })).status).toBe(200);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, own.id)))[0]?.status).toBe("cancelled");
+    expect((await ctx.db.select().from(toolActionRequests).where(eq(toolActionRequests.companyId, company.id)))[0]?.status).toBe("rejected");
+    expect((await wakesFor(ctx, company.id, agent.id)).map((w) => w.reason)).toContain("question_answered");
+  });
+
+  it("refuses a change asked on a held call", async () => {
+    const { company, key } = await aGrantedCatalog(ctx, ["create_page"], { include: "create_page", withRun: true });
+    await aPolicy(ctx, company.id, { name: "Ask", policyType: "require_approval", selector: { riskLevel: "write" } });
+    await call(company.id, key, { title: "maybe" });
+    const { request } = await theHeldRequest(company.id);
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${request.id}/request-change`, { note: "Another title." })).status).toBe(409);
   });
 
   it("ticking Allow without asking next time leaves a rule, and the next identical call goes straight through", async () => {
@@ -241,9 +290,9 @@ describe("a rule holds an outside act", () => {
     const first = await tool(key, "create_page", { title: "one" });
     expect(await first.json()).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining(NEW_KIND.text) });
     expect(ctx.fakeMcp.calls).toHaveLength(0);
-    const request = await onlyActionRequest(ctx, company.id);
-    const approval = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals/${request.approvalId}`)).json()) as { rationale: string };
-    expect(approval.rationale).toBe(`The rule says: ${NEW_KIND.text}`);
+    const { request: held, task: own } = await theHeldRequest(company.id);
+    expect(held.payload).toMatchObject({ detail: `The rule says: ${NEW_KIND.text}`, call: { ruleAct: "new_kind_of_act", ruleChangedDecision: true } });
+    expect(own.businessFunctionId).not.toBeNull();
 
     expect((await approveOnly(company.id)).status).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);
@@ -323,9 +372,8 @@ describe("a rule holds an outside act", () => {
     const { company, key } = await aTeamWithGuardrails();
     ctx.fakeMcp.answer("delete_page", { ok: true });
     expect(await (await tool(key, "delete_page", { id: "a" })).json()).toMatchObject({ status: "awaiting_approval", message: expect.stringContaining(DELETE_OUTSIDE.text) });
-    const request = await onlyActionRequest(ctx, company.id);
-    const approval = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals/${request.approvalId}`)).json()) as { rationale: string };
-    expect(approval.rationale).toBe(`The rule says: ${DELETE_OUTSIDE.text}`);
+    const { request: held } = await theHeldRequest(company.id);
+    expect(held.payload).toMatchObject({ detail: `The rule says: ${DELETE_OUTSIDE.text}`, call: { ruleAct: "delete_outside" } });
     // Even a person who ticks "Allow without asking next time" earns no trust for this tool.
     expect((await approveOnly(company.id, { rememberForThisTool: true })).status).toBe(200);
     expect(ctx.fakeMcp.calls).toHaveLength(1);

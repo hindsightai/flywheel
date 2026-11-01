@@ -122,7 +122,7 @@ import { createWaitingService } from "./services/waiting";
 import { createSolutionService } from "./services/solutions";
 import { createFactService } from "./services/facts";
 import { createKpiService } from "./services/kpis";
-import { createRuleHoldService } from "./services/rule-holds";
+import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService } from "./services/rules";
 import { createApprovalEffects, type ApprovalEffectsSeam, type RequestEffectsSeam } from "./services/approval-effects";
 import { createRoutineService } from "./services/routines";
@@ -134,7 +134,7 @@ import { createAuditService } from "./services/audit";
 import { createAttentionService } from "./services/attention";
 import { createInstanceService } from "./services/instance";
 import { createAgentKeyService } from "./services/agent-keys";
-import { createAgentService } from "./services/agents";
+import { createAgentService, type HireHoldSeam } from "./services/agents";
 import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
 import { createChatChannelsService } from "./services/chat-channels";
@@ -156,7 +156,7 @@ import { createEnvironmentService } from "./services/environments";
 import { createAccessRequestService } from "./services/access-requests";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
-import { createInteractionService, type SetupAnswerSeam } from "./services/interactions";
+import { createInteractionService, type HeldCallSeam, type SetupAnswerSeam } from "./services/interactions";
 import { createSetupService } from "./services/setup";
 import { createMemoryService } from "./services/memory";
 import { createOverviewService } from "./services/overview";
@@ -339,6 +339,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // built after the case service and the rule hold service, and both of those are built after the approval service.
   const approvalEffectsRef: ApprovalEffectsSeam = { settleWithin: notBuiltYet };
   const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: Actor) => Promise<void>) | null } = { current: null };
+  // Task 3.16: a hire waits only when a rule holds it. The rules and the request store are built below.
+  const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,
@@ -352,6 +354,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
     approvals: approvalRef,
     afterHire: afterHireRef,
+    hireHolds: hireHoldsRef,
   });
   // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
   // task's single open blocker; each service registers its provider when it is built.
@@ -384,7 +387,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
   // Task 3.14: a decision on an `approve` request runs its act through services built further down.
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef });
+  // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
+  const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, onOrganizationMission: (companyId) => companies.syncBankMission(companyId) });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
@@ -522,10 +527,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     instanceKey,
     wakes,
     governance,
-    approvals,
+    requests: interactions,
     toolPolicies,
     toolInvocations,
   });
+  heldCallsRef.decide = toolActionRequests.decide;
   // P5b: the outbound door. It owns a token, a session and a refusal, and not one access rule — every call it
   // makes goes through `toolInvocations`, as the agent the gateway speaks as. See the comment at the top of
   // `services/tool-gateways.ts` for why that mapping is the only one that does not fork the rulebook.
@@ -587,12 +593,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, approvals, requests: interactions });
   holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;
+  hireHoldsRef.current = createHireHolds({ requests: interactions });
   /**
    * P5.2: saying yes does the act. A person approving a held act closes the work item it named, through the
    * same close the act path performs, and the decision counts on the rule. The approval service holds the
    * reference this fills in, because the decision and the act are one transaction.
    */
-  const approvalEffects = createApprovalEffects({ log: deps.log, pipelines, ruleHolds, tasks });
+  const approvalEffects = createApprovalEffects({ log: deps.log, pipelines, ruleHolds, tasks, agents });
   approvalEffectsRef.settleWithin = approvalEffects.settleWithin;
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   /**

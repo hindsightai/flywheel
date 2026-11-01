@@ -1,14 +1,15 @@
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
-import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, type Database, type Executor } from "@hindsight-os/db";
+import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, taskInteractions, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type Approval, type ApprovalEffect, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
-import type { CallScope } from "../repos/function-of-task";
+import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import type { ApprovalService } from "./approvals";
 import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
+import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 
 export interface RuleHoldServiceDeps {
@@ -93,14 +94,14 @@ export interface ToolCallHold {
  *
  * Guardrail 6 (`new_kind_of_act`) holds the first write call of each tool for a team. A destructive tool is a write
  * too. The team has done the act once when a person approved a guardrail 6 hold of this tool under the same scope
- * key. The approval is the record. An approved call that fails upstream later still counts as done once: the person
+ * key. The approved request is the record. An approved call that fails upstream later still counts as done once: the person
  * said yes to the kind of act. A person who wrote an explicit allow or earned trust for the tool has already said
  * yes, so guardrail 6 does not ask again.
  *
  * A scope with more than one function holds the call when any of its functions holds it.
  *
- * The record query has no expression index on `payload->>'catalogEntryId'`. The index on organization, status and
- * kind already narrows the rows to one organization's approved tool approvals. Add the expression index when that
+ * The record query has no expression index on `payload->'call'->>'catalogEntryId'`. The index on organization and
+ * status already narrows the rows to one organization's answered requests. Add the expression index when that
  * count grows large.
  */
 export async function holdsToolCall(
@@ -117,21 +118,65 @@ export async function holdsToolCall(
   if (input.personAllowed) return null;
   const [newKind] = await repo.listHoldingRules(db, companyId, scope.functionIds, "new_kind_of_act");
   if (!newKind) return null;
+  // Task 3.16: the record is an approved `approve` request of a held call, in the request store.
   const [done] = await db
-    .select({ id: approvals.id })
-    .from(approvals)
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
     .where(
       and(
-        eq(approvals.companyId, companyId),
-        eq(approvals.status, "approved"),
-        eq(approvals.kind, "tool_action"),
-        sql`${approvals.payload}->>'ruleAct' = 'new_kind_of_act'`,
-        sql`${approvals.payload}->>'catalogEntryId' = ${tool.catalogEntryId}`,
-        sql`${approvals.payload}->>'scopeKey' = ${scope.key}`,
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        eq(taskInteractions.status, "accepted"),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = 'run_tool_call'`,
+        sql`${taskInteractions.payload}->'call'->>'ruleAct' = 'new_kind_of_act'`,
+        sql`${taskInteractions.payload}->'call'->>'catalogEntryId' = ${tool.catalogEntryId}`,
+        sql`${taskInteractions.payload}->'call'->>'scopeKey' = ${scope.key}`,
       ),
     )
     .limit(1);
   return done ? null : holdOf(newKind, "new_kind_of_act");
+}
+
+/** The rule that holds a hire, as the request and the hiring agent read it. */
+export interface HireHold {
+  ruleId: string;
+  text: string;
+  /** The one function, when the server knows it. */
+  businessFunctionId: string | null;
+}
+
+/**
+ * Task 3.16: which rule holds a hire by this agent, or null when none does.
+ *
+ * Agents may hire unless a rule forbids it. Only a rule from the person holds `hire_agent`; no guardrail does. The
+ * scope is the hiring agent's, read the way a tool call's is: its task's function, then its team's functions.
+ */
+export async function holdsHire(db: Executor, input: { companyId: string; agentId: string; taskId: string | null }): Promise<HireHold | null> {
+  const scope = await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId });
+  const [rule] = await repo.listHoldingRules(db, input.companyId, scope.functionIds, "hire_agent");
+  return rule ? { ruleId: rule.id, text: rule.text, businessFunctionId: scope.businessFunctionId } : null;
+}
+
+/**
+ * Task 3.16: where a held hire waits. The agent service asks through this seam, because the rules and the
+ * request store are built after it.
+ */
+export function createHireHolds(deps: { requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHireWithin"> }): HireHoldSeam {
+  return {
+    ruleFor: (tx, companyId, requester) => holdsHire(tx, { companyId, agentId: requester.agentId, taskId: requester.taskId }),
+    openWithin: (tx, companyId, { agent, rule, rationale, requesterId }) => {
+      const title = `Approve hiring ${agent.name}`.slice(0, 200);
+      const detail = rationale ? `${rationale}\n\nThe rule says: ${rule.text}` : `The rule says: ${rule.text}`;
+      return deps.requests.requestOnNewTaskWithin(
+        tx,
+        companyId,
+        { title, description: detail, businessFunctionId: rule.businessFunctionId },
+        { title, detail, effect: { kind: "hire_agent", agentId: agent.id }, ruleId: rule.ruleId, subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter } },
+        { kind: "agent", id: requesterId },
+      );
+    },
+    settleHireWithin: (tx, companyId, agentId, outcome, by) => deps.requests.settleHireWithin(tx, companyId, agentId, outcome, by),
+  };
 }
 
 /** The row as the API shape, with the offer worked out. Every rule the server answers goes through here. */

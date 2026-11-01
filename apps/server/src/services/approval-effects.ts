@@ -1,6 +1,7 @@
 import type { Tx } from "@hindsight-os/db";
 import type { Actor, Approval, ApprovalEffectState, ApprovalStatus, RequestEffect } from "@hindsight-os/shared";
 import type { Logger } from "../log";
+import type { AgentService } from "./agents";
 import type { PipelineService } from "./pipelines";
 import type { RuleHoldService } from "./rule-holds";
 import type { TaskService } from "./tasks";
@@ -45,6 +46,8 @@ export interface ApprovalEffectsDeps {
   ruleHolds: Pick<RuleHoldService, "recordDecisionWithin">;
   /** Part 3: `send_out` marks the deliverable task done. Its done is what sends it out. `complete_task` closes a reviewed task. */
   tasks: Pick<TaskService, "sendOutWithin" | "doneWithin">;
+  /** Task 3.16: `hire_agent` starts a held hire on a yes and retires it on a no. */
+  agents: Pick<AgentService, "decideHireWithin">;
 }
 
 /**
@@ -140,7 +143,18 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
     await count(tx, companyId, request.ruleId, next, by);
     const effect = request.effect;
     if (effect === null || next === "revision_requested") return { effectState: "pending", effectError: null };
-    if (next === "rejected") return { effectState: "failed", effectError: "A person refused it, so the act did not happen." };
+    const refused = { effectState: "failed" as const, effectError: "A person refused it, so the act did not happen." };
+    if (next === "rejected") {
+      // A refused hire is declined, so the waiting agent is retired and gives up its key. Nothing else runs on a no.
+      if (effect.kind === "hire_agent") {
+        try {
+          await tx.transaction((inner) => deps.agents.decideHireWithin(inner, companyId, effect.agentId, "rejected", by));
+        } catch (err) {
+          deps.log.warn("a refused hire was not declined", { companyId, interactionId: request.id, agentId: effect.agentId, reason: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return refused;
+    }
     try {
       await tx.transaction(async (inner) => {
         switch (effect.kind) {
@@ -150,10 +164,13 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
           case "complete_task":
             if (!(await deps.tasks.doneWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by))) throw new Error("That task is already closed, so it was not marked done.");
             break;
-          // Task 3.16 runs these two. Until then nothing makes a request that carries one.
-          case "run_tool_call":
           case "hire_agent":
-            throw new Error("This request cannot run its act here.");
+            await deps.agents.decideHireWithin(inner, companyId, effect.agentId, "approved", by);
+            break;
+          // The tool layer makes a held call outside this transaction, because the call goes upstream. The
+          // interaction service hands it over before it gets here.
+          case "run_tool_call":
+            throw new Error("A held tool call is made by the tool layer, not here.");
         }
       });
       deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...effect });

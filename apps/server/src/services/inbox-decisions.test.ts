@@ -126,15 +126,14 @@ describe("the decisions inbox", () => {
     expect((after.decisions as { kind: string }[]).filter((d) => d.kind === "access_request")).toEqual([]);
   });
 
-  it("uses the hire sentence for a hire approval and offers approve and decline", async () => {
+  /** Task 3.16: a held hire waits on an `approve` request. The inbox lists the request once. Task 3.18 shapes its row. */
+  it("lists a held hire once, as its request", async () => {
     const company = (await createCompany(ctx)) as { id: string };
+    await ctx.services.rules.create(company.id, { businessFunctionId: null, text: "Ask me before any agent hires.", act: "hire_agent" }, { kind: "user", id: ctx.operator.id });
     const ceo = (await hireAgent(ctx, company.id, { role: "ceo" })) as { apiKey: { token: string } };
     await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern" }, asAgent(ceo.apiKey.token));
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
-    // Exactly one row: the hire is an approval, and P1's own hires group is gone, so it is never asked about twice.
     expect(inbox.decisions).toHaveLength(1);
-    expect(inbox.decisions[0]).toMatchObject({ kind: "approval", sentence: "hire_approval", params: { requester: "CEO", name: "Intern" }, actions: ["approve", "decline"] });
-    const overview = await (await ctx.request("GET", `/api/v1/companies/${company.id}/overview`)).json();
-    expect(overview.awaitingYou).toBe(1);
+    expect(inbox.decisions[0]).toMatchObject({ kind: "question", params: { title: "Approve hiring Intern" } });
   });
 });

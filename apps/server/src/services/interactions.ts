@@ -9,9 +9,11 @@ import type {
   InteractionRespond,
   InteractionVerdicts,
   SuggestedTasksPayload,
+  TaskCreateArgs,
   TaskInteraction,
   TaskInteractionList,
 } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -29,8 +31,11 @@ export interface InteractionServiceDeps {
   db: Database;
   log: Logger;
   wakes: Pick<WakeService, "enqueue">;
-  /** `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. */
-  tasks: Pick<TaskService, "createWithin">;
+  /**
+   * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
+   * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
+   */
+  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin">;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -237,6 +242,73 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   }
 
   /**
+   * Task 3.16: a task that exists only for its request closes with the decision.
+   *
+   * A yes whose act was done marks it done. A refusal cancels it. A yes whose act failed leaves it open, so the
+   * person sees the reason on the task.
+   */
+  async function closeOwnTaskWithin(tx: Executor, row: repo.InteractionRow, outcome: "done" | "failed" | "pending" | "refused", by: Actor): Promise<void> {
+    if ((row.payload as unknown as ApprovePayload).closesTask !== true) return;
+    if (outcome === "refused") await deps.tasks.cancelWithin(tx, row.companyId, row.taskId, by);
+    else if (outcome !== "failed") await deps.tasks.doneWithin(tx, row.companyId, row.taskId, "A person approved it.", by);
+  }
+
+  /**
+   * Task 3.16: a request with no task of its own (a held tool call, a held hire) gets one, on the caller's
+   * transaction. The task names the act. The decision closes it.
+   */
+  async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor): Promise<TaskInteraction> {
+    const args: TaskCreateArgs = { title: task.title, description: task.description, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: task.businessFunctionId };
+    const made = await deps.tasks.createWithin(tx, companyId, args, requestedBy);
+    return requestApprovalWithin(tx, companyId, made.id, { ...input, closesTask: true }, requestedBy);
+  }
+
+  /**
+   * Task 3.16: the tool layer made or refused a held call. It marks the request, on its own transaction.
+   *
+   * `executed` and `failed` are a yes: the act was done or it failed upstream. `rejected` is a no. `expired` is
+   * nobody answering in a day, so the request is withdrawn by nobody.
+   */
+  async function settleHeldCallWithin(tx: Executor, companyId: string, toolActionRequestId: string, outcome: "executed" | "failed" | "rejected" | "expired", by: Actor | null, effectError: string | null): Promise<void> {
+    const found = await repo.findRequestOfToolAction(tx, companyId, toolActionRequestId);
+    if (!found) return;
+    const row = await repo.lockInteraction(tx, companyId, found.id);
+    if (!row || row.status !== "pending") return;
+    const status = outcome === "rejected" ? "rejected" : outcome === "expired" ? "withdrawn" : "accepted";
+    const result =
+      outcome === "executed"
+        ? { effectState: "done", effectError: null }
+        : outcome === "failed"
+          ? { effectState: "failed", effectError: effectError ?? "The call failed." }
+          : outcome === "rejected"
+            ? { effectState: "failed", effectError: "A person refused it, so the call was not made." }
+            : { effectState: "failed", effectError: "Nobody answered in a day, so the call was not made." };
+    await repo.updateInteraction(tx, row.id, { status, result, resolvedByKind: by?.kind ?? null, resolvedById: by?.id ?? null, resolvedAt: new Date(), delivery: "not_applicable" });
+    await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by?.kind ?? null, actorId: by?.id ?? null, kind: "approval_decided", data: { interactionId: row.id, status } });
+    await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: outcome === "expired" ? "superseded" : "operator" });
+    const closer = by ?? SYSTEM_ACTOR;
+    await closeOwnTaskWithin(tx, row, outcome === "executed" ? "done" : outcome === "failed" ? "failed" : "refused", closer);
+  }
+
+  /**
+   * Task 3.16: a person decided a held hire on the agent's own page, not on the request. The request records the
+   * same answer and its task closes. The hire itself is already done by the caller.
+   */
+  async function settleHireWithin(tx: Executor, companyId: string, agentId: string, outcome: "approved" | "rejected", by: Actor): Promise<void> {
+    const found = await repo.findOpenHireRequest(tx, companyId, agentId);
+    if (!found) return;
+    const row = await repo.lockInteraction(tx, companyId, found.id);
+    if (!row || row.status !== "pending") return;
+    const status = outcome === "approved" ? "accepted" : "rejected";
+    const result = outcome === "approved" ? { effectState: "done", effectError: null } : { effectState: "failed", effectError: "A person refused it, so the act did not happen." };
+    const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
+    await repo.updateInteraction(tx, row.id, { status, result, resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), delivery, deliveryAttempts: delivery === "not_applicable" ? 0 : 1, ...(delivery === "pending" ? { deliveredAt: new Date() } : {}) });
+    await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: row.id, status } });
+    await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+    await closeOwnTaskWithin(tx, row, outcome === "approved" ? "done" : "refused", by);
+  }
+
+  /**
    * A person decides an `approve` request: approve, refuse, or ask for a change.
    *
    * The row is locked first. `onlyIfPending` decides only a row that is still pending under the lock, so the
@@ -285,6 +357,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status } });
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+      if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by);
       /*
        * A request sent back wakes the agent that asked, with the person's note.
        *
@@ -314,6 +387,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   return {
     requestApprovalWithin,
     reopenWithin,
+    requestOnNewTaskWithin,
+    settleHeldCallWithin,
+    settleHireWithin,
 
     /**
      * Task 3.15: an agent asks the person to approve, with `request_approval` or `request_review`.

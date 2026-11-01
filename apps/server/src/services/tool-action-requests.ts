@@ -1,18 +1,22 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Actor, ToolActionApprove, ToolActionRequest, ToolSelector } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import { agents, newId, teams, type Database, type Executor } from "@hindsight-os/db";
+import type { Actor, ApprovePayload, ToolActionApprove, ToolActionRequest, ToolSelector } from "@hindsight-os/shared";
 import { createSecretBox, type SecretBox } from "../crypto/secret-box";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findApproval, updateApproval } from "../repos/approvals";
+import { findCompanyById } from "../repos/companies";
+import { scopeOfCall } from "../repos/function-of-task";
+import { findRequestOfToolAction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import * as repo from "../repos/tool-action-requests";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import { findInvocation, updateInvocation } from "../repos/tool-invocations";
-import type { ApprovalSeam } from "./approvals";
 import type { GovernanceBlockers } from "./governance-blockers";
+import type { InteractionService } from "./interactions";
 import { sentences } from "./sentences";
 import type { OpenApprovalInput, ToolInvocationsService } from "./tool-invocations";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -29,8 +33,11 @@ export interface ToolActionRequestDeps {
   wakes: Pick<WakeService, "enqueue">;
   /** `register` for the provider, `release` for the sentence once the question is answered. */
   governance: Pick<GovernanceBlockers, "register" | "release">;
-  /** The P3 seam, so one approval machinery serves a tool call too and the inbox reads one table. */
-  approvals: Pick<ApprovalSeam, "createWithin">;
+  /**
+   * Task 3.16: a held call waits on an `approve` request, on a task of its own. The request records the decision
+   * this service makes, so the person reads one store.
+   */
+  requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHeldCallWithin">;
   /** Where a remembered permission goes, and the only place a `trust_rule` is ever written. */
   toolPolicies: Pick<ToolPoliciesService, "remember">;
   /** Steps 4–6 of the call, the same ones an allowed call runs through. */
@@ -113,11 +120,15 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     status: "executed" | "failed" | "rejected" | "expired",
     by: Actor | null,
     approvalStatus: "approved" | "rejected" | "cancelled",
+    failure: string | null = null,
   ): Promise<void> {
     await db.transaction(async (tx) => {
+      // Task 3.16: the request that holds the call records the same decision, and its task closes.
+      await deps.requests.settleHeldCallWithin(tx, companyId, row.id, status, by, failure);
       // The sealed arguments go the moment the request stops being open: an approved call's arguments do not
       // outlive the call, and a rejected one's were never going anywhere.
       await repo.updateActionRequest(tx, row.id, { status, sealedArguments: null, decidedAt: new Date(), ...(status === "executed" || status === "failed" ? { executedAt: new Date() } : {}) });
+      // A request opened before Task 3.16 has an approval. Task 3.18 drops this branch with the table.
       if (row.approvalId && (await findApproval(tx, companyId, row.approvalId))) {
         await updateApproval(tx, row.approvalId, { status: approvalStatus, decisionNote: null, decidedByKind: by?.kind ?? null, decidedById: by?.id ?? null, decidedAt: new Date() });
       }
@@ -178,34 +189,33 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           sealedArguments: box.seal(JSON.stringify(input.arguments), aad(id)),
           expiresAt: new Date(Date.now() + TTL_MS),
         });
-        // The approval is created after the request, so the task's recompute already sees the pending row and the
-        // sentence the task shows is the tool one, which names the tool.
-        const approval = await deps.approvals.createWithin(
-          tx,
-          input.companyId,
-          {
-            kind: "tool_action",
-            title: input.name,
-            // The person reads which rule held the call, in its own words.
-            rationale: input.rule ? `The rule says: ${input.rule.text}` : "",
-            payload: {
-              toolActionRequestId: id,
-              invocationId: input.invocationId,
-              connectionId: input.connectionId,
-              catalogEntryId: input.catalogEntryId,
-              versionHash: input.versionHash,
-              agentId: input.agentId,
-              // A guardrail 6 approval is the record that the team has done this act. `holdsToolCall` reads it.
-              ...(input.rule
-                ? { ruleId: input.rule.ruleId, ruleAct: input.rule.act, businessFunctionId: input.rule.businessFunctionId, scopeKey: input.rule.scopeKey, ruleChangedDecision: input.rule.changedDecision }
-                : {}),
-            },
-            subject: { kind: "tool_call", toolName: input.name, connectionName: input.connectionName, argumentsPreview: preview, riskLevel: input.riskLevel },
-            taskIds: input.taskId ? [input.taskId] : [],
+        /*
+         * Task 3.16: the call waits on an `approve` request, on a task of its own: "Approve <tool> for <team>".
+         *
+         * The task works for the call's function when the server knows it. The request is made after the action
+         * request, so the agent's task already shows the tool sentence, which names the tool. A guardrail 6 request
+         * that a person approves is the record that the team has done this act. `holdsToolCall` reads it.
+         */
+        const scope = input.rule ? { businessFunctionId: input.rule.businessFunctionId } : await scopeOfCall(tx, input.companyId, { agentId: input.agentId, taskId: input.taskId });
+        const team = await teamNameOf(tx, input.companyId, input.agentId);
+        const payload: ApprovePayload = {
+          title: `Approve ${input.name} for ${team}`.slice(0, 200),
+          detail: input.rule ? `The rule says: ${input.rule.text}` : `${input.name} needs your approval before it runs.`,
+          effect: { kind: "run_tool_call", toolActionRequestId: id },
+          ...(input.rule ? { ruleId: input.rule.ruleId } : {}),
+          subject: { kind: "tool_call", toolName: input.name, connectionName: input.connectionName, argumentsPreview: preview, riskLevel: input.riskLevel },
+          call: {
+            catalogEntryId: input.catalogEntryId,
+            versionHash: input.versionHash,
+            connectionId: input.connectionId,
+            invocationId: input.invocationId,
+            agentId: input.agentId,
+            ruleAct: input.rule?.act ?? null,
+            scopeKey: input.rule?.scopeKey ?? null,
+            ruleChangedDecision: input.rule?.changedDecision ?? false,
           },
-          { kind: "agent", id: input.agentId },
-        );
-        await repo.updateActionRequest(tx, id, { approvalId: approval.id });
+        };
+        await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
       });
       deps.log.info("tool call waiting on the operator", { companyId: input.companyId, invocationId: input.invocationId, toolName: input.name });
       return { ok: true };
@@ -249,7 +259,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
 
       const v = (await repo.findActionRequest(db, companyId, id))!;
       const result = await deps.toolInvocations.executeApproved(companyId, prepared.row.invocationId, prepared.args);
-      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, "approved");
+      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, "approved", result.status === "ok" ? null : result.message);
       await audit({ companyId, type: "approval_resolved", outcome: "success", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: prepared.row.invocationId, details: { toolActionRequestId: id, result: result.status } });
 
       // "Don't ask me again" is a rule, not an exception: it is this agent, this connection and this tool name,
@@ -305,6 +315,15 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     },
 
     /**
+     * Task 3.16: the request door. A person approved or refused the `approve` request a held call made. It
+     * reaches the same two methods, so the signature check, the call and the trust rule are the same.
+     */
+    async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove): Promise<void> {
+      if (next === "approved") await service.approve(companyId, toolActionRequestId, by, body);
+      else await service.reject(companyId, toolActionRequestId, by);
+    },
+
+    /**
      * The `tool-request-expiry` phase. A call nobody approved within a day is not a question anyone still owes an
      * answer to, so the sentence goes with it and the sealed arguments are destroyed unopened.
      */
@@ -328,18 +347,40 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     },
   };
 
-  /** The rule that held the call, as `open` above recorded it on the approval. `act` is null when no rule held it. */
-  async function ruleOf(companyId: string, v: repo.ToolActionRequestView): Promise<{ act: string | null; changedDecision: boolean }> {
+  /**
+   * What `open` above recorded about the call: on the request since Task 3.16, on the approval before it.
+   * Task 3.18 drops the approval branch with the table.
+   */
+  async function recordOf(companyId: string, v: repo.ToolActionRequestView): Promise<Record<string, unknown> | null> {
+    const request = await findRequestOfToolAction(db, companyId, v.row.id);
+    if (request) return ((request.payload as unknown as ApprovePayload).call as unknown as Record<string, unknown> | undefined) ?? null;
     const approval = v.row.approvalId ? await findApproval(db, companyId, v.row.approvalId) : null;
-    const act = approval?.payload.ruleAct;
-    return { act: typeof act === "string" ? act : null, changedDecision: approval?.payload.ruleChangedDecision === true };
+    return approval?.payload ?? null;
   }
 
-  /** The tool's shape as it was when the operator was asked, recorded on the approval by `open` above. */
+  /** The rule that held the call, as `open` above recorded it. `act` is null when no rule held it. */
+  async function ruleOf(companyId: string, v: repo.ToolActionRequestView): Promise<{ act: string | null; changedDecision: boolean }> {
+    const record = await recordOf(companyId, v);
+    const act = record?.ruleAct;
+    return { act: typeof act === "string" ? act : null, changedDecision: record?.ruleChangedDecision === true };
+  }
+
+  /** The tool's shape as it was when the operator was asked, recorded by `open` above. */
   async function pinnedVersionHash(companyId: string, v: repo.ToolActionRequestView): Promise<string> {
-    const approval = v.row.approvalId ? await findApproval(db, companyId, v.row.approvalId) : null;
-    const pinned = approval?.payload.versionHash;
+    const pinned = (await recordOf(companyId, v))?.versionHash;
     return typeof pinned === "string" ? pinned : "";
+  }
+
+  /** The team the calling agent works in, by name. An agent on no team works for the organization. */
+  async function teamNameOf(tx: Executor, companyId: string, agentId: string): Promise<string> {
+    const [row] = await tx
+      .select({ name: teams.name })
+      .from(agents)
+      .innerJoin(teams, eq(teams.id, agents.teamId))
+      .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)))
+      .limit(1);
+    if (row) return row.name;
+    return (await findCompanyById(tx, companyId))?.name ?? "the organization";
   }
 
   return service;

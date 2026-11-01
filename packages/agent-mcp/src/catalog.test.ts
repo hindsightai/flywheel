@@ -386,6 +386,12 @@ describe("deliverables as tasks", () => {
     expect(tool("request_review").description).toContain("Their yes marks the task done.");
   });
 
+  /** Task 3.16: agents may hire unless a rule forbids it. */
+  it("says a hire starts at once unless a rule holds hires", () => {
+    expect(tool("hire_agent").description).toContain("The hire starts at once, unless a rule from the person holds hires.");
+    expect(tool("hire_agent").description).not.toContain("inbox");
+  });
+
   it("block_task takes needsPerson and sends it to the server, false by default", async () => {
     const block = tool("block_task");
     expect(block.description).toContain("Set needsPerson to true only when the person must answer before you can go on.");

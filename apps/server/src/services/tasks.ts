@@ -334,6 +334,21 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * Task 3.16: the task is cancelled, on the caller's transaction. A refused request closes the task made for it.
+   *
+   * A task already done or cancelled is left as it is, and the answer is false.
+   */
+  async function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<boolean> {
+    const current = await repo.findTask(tx, companyId, taskId);
+    if (!current || isClosed(current.status)) return false;
+    const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null });
+    if (!updated) return false;
+    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "cancelled" } });
+    await onClosed(tx, companyId, updated, by);
+    return true;
+  }
+
+  /**
    * backlog -> todo for an agent's task, with one wake. A finished setup calls this for the work it held.
    *
    * The task was created with `silentAssign`, so this wake is its first. Any other status is left alone.
@@ -817,6 +832,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     unblockStatus,
     sendOutWithin,
     doneWithin,
+    cancelWithin,
     releaseFromBacklogWithin,
     reassignWithin,
 

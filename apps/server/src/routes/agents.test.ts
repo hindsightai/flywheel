@@ -231,8 +231,9 @@ describe("POST .../agents/{id}/retire", () => {
 });
 
 describe("hires by an agent", () => {
-  // P3: an agent hires through its own door, where the claim is checked and an approval is opened. The operator's
-  // hire route takes no agent key at all, so there is no way to land a hire the operator never gets asked about.
+  // An agent hires through its own door, where the claim is checked. Task 3.16: the hire waits only when a rule
+  // holds it. The operator's hire route takes no agent key at all.
+  const holdHires = () => ctx.services.rules.create(companyId, { businessFunctionId: null, text: "Ask me before any agent hires.", act: "hire_agent" }, { kind: "user", id: ctx.operator.id });
   const asAgent = (agent: { apiKey: { token: string } }) => ({ authorization: `Bearer ${agent.apiKey.token}` });
   const hireAsAgent = async (agent: { apiKey: { token: string } }, body: Record<string, unknown>) => {
     const res = await ctx.request("POST", "/api/v1/agents/me/hires", body, asAgent(agent));
@@ -247,7 +248,15 @@ describe("hires by an agent", () => {
     expect((await (await ctx.request("GET", base(companyId))).json()).items).toHaveLength(1);
   });
 
-  it("land pending_approval, record who asked, and stay out of the org chart", async () => {
+  it("is active at once with no rule that holds hires, and records who asked", async () => {
+    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
+    const { res, body } = await hireAsAgent(ceo, { role: "engineer" });
+    expect(res.status).toBe(201);
+    expect(body).toMatchObject({ status: "active", role: "engineer", hiredByAgentId: ceo.id });
+  });
+
+  it("with a rule that holds hires, lands pending_approval, records who asked, and stays out of the org chart", async () => {
+    await holdHires();
     const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
     const { res, body } = await hireAsAgent(ceo, { role: "engineer" });
     expect(res.status).toBe(201);
@@ -258,6 +267,7 @@ describe("hires by an agent", () => {
   });
 
   it("approve makes the agent active and shows it in the org chart; decline retires it", async () => {
+    await holdHires();
     const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
     const a = (await hireAsAgent(ceo, { role: "engineer", name: "Ada" })).body;
     const b = (await hireAsAgent(ceo, { role: "engineer", name: "Bea" })).body;
