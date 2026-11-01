@@ -37,7 +37,7 @@ export interface InteractionServiceDeps {
    * `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. A held
    * tool call or hire gets a task of its own, and its decision closes that task with `doneWithin` or `cancelWithin`.
    */
-  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf">;
+  tasks: Pick<TaskService, "createWithin" | "doneWithin" | "cancelWithin" | "unblockStatus" | "reworkWithin" | "reworkerOf" | "sendBackWithin">;
   governance: GovernanceBlockers;
   /**
    * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
@@ -477,7 +477,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const task = next === "revision_requested" ? await findTask(tx, companyId, row.taskId) : null;
       const open = task !== null && task.status !== "done" && task.status !== "cancelled";
       const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : "request_approval";
-      const reworker = task && open && again === null ? (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId) : row.requestedByAgentId;
+      const asked = task && open && again === null ? (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId) : row.requestedByAgentId;
+      // A deliverable sent back leaves its stage for the reworker's earlier one, so review runs again (run six).
+      const reworker = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note) : asked;
       if (next === "revision_requested" && reworker) {
         if (open) await deps.tasks.reworkWithin(tx, companyId, row.taskId, reworker, by);
         await deps.wakes.enqueue(tx, {

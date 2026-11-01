@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { pipelineStages } from "@hindsight-os/db";
 import type { Pipeline, Task } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -263,5 +265,55 @@ describe("a child task for work a stage owns", () => {
     const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the facts", forStage: "fact-check" }, key);
     expect(res.status).toBe(400);
     expect(await messageOf(res)).toBe("This function has no stage fact-check. Its stages are Watched, Drafted, Review, Published.");
+  });
+});
+
+/**
+ * Run six, fault 4: the person sent the Zep card back from Published. It stayed in Published, and the Writer sent
+ * the rework to the person with no review. A send-back now puts the card in the reworker's earlier stage, and an
+ * agent sends a staged card out only from a stage the card finishes in.
+ */
+describe("a card sent back goes through review again", () => {
+  const holdEveryCard = () => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
+
+  /** A card the Writer holds in Published, as the catalog's Published stage gives it to the Writer. */
+  async function cardInPublished(): Promise<Task> {
+    await ctx.db.update(pipelineStages).set({ ownerAgentId: writer.id }).where(eq(pipelineStages.id, stage("published").id));
+    const card = (await createTask(ctx, companyId, { title: "Battlecard: Zep", deliverableTypeId: cardTypeId, fields: { competitor: "Zep" } })) as Task;
+    for (const key of ["drafted", "review", "published"]) expect((await move(card.id, { stageKey: key, note: "On." })).status).toBe(200);
+    expect((await taskOf(card.id)).assignee).toEqual({ kind: "agent", id: writer.id });
+    return card;
+  }
+  const done = async (taskId: string, agent: Agent) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done" }, boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id));
+
+  it("puts the card in the Writer's earlier stage, so it goes out again only after review", async () => {
+    await holdEveryCard();
+    const card = await cardInPublished();
+    const held = await done(card.id, writer);
+    expect(held.status).toBe(409);
+    const requestId = String(((await held.json()) as { error: { details: { requestId: string } } }).error.details.requestId);
+
+    const back = await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name one capability Zep does not offer." });
+    expect(back.status, await back.clone().text()).toBe(200);
+    const after = await taskOf(card.id);
+    expect(after.stageId).toBe(stage("drafted").id);
+    expect(after.assignee).toEqual({ kind: "agent", id: writer.id });
+    expect(after.status).toBe("todo");
+
+    const early = await done(card.id, writer);
+    expect(early.status).toBe(409);
+    expect(await messageOf(early)).toBe("This task is in Drafted. It goes out from Published only. Move it on through the stages first.");
+
+    expect((await move(card.id, { stageKey: "review", note: "Reworked." }, boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id))).status).toBe(200);
+    expect((await move(card.id, { stageKey: "published", note: "Signed off." }, boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, card.id)).id))).status).toBe(200);
+    const again = await done(card.id, writer);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: { details: { code: string } } }).error.details.code).toBe("held");
+  });
+
+  it("lets a person mark a card done in any stage", async () => {
+    const card = (await createTask(ctx, companyId, { title: "Battlecard: Letta", deliverableTypeId: cardTypeId, fields: { competitor: "Letta" } })) as Task;
+    const res = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" });
+    expect(res.status).toBe(200);
   });
 });

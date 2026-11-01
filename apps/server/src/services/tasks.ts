@@ -427,6 +427,43 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (changes.status) await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: changes.status } });
   }
 
+  /**
+   * Run six, fault 4: a person sent the Zep card back from Published. It stayed in Published, so the rework went to
+   * the person again with no review. A deliverable the person sends back now leaves its stage for the latest earlier
+   * stage the reworker owns, else the stage just before. The stages after it run again, review among them. Answers
+   * the agent that reworks it: the owner of that stage, else the reworker. A task in no stage, or in its first, stays.
+   */
+  async function sendBackWithin(tx: Executor, companyId: string, taskId: string, reworker: string, actor: RequestActor | null, note: string): Promise<string> {
+    const current = await load(tx, companyId, taskId);
+    if (!current.stageId || !current.businessFunctionId || isClosed(current.status)) return reworker;
+    const fn = await findFunction(tx, companyId, current.businessFunctionId);
+    if (!fn?.pipelineId) return reworker;
+    const stages = await stagesOf(tx, fn.pipelineId);
+    const from = stages.find((stage) => stage.id === current.stageId);
+    if (!from) return reworker;
+    const earlier = stages.filter((stage) => stage.position < from.position);
+    const to = [...earlier].reverse().find((stage) => stage.ownerAgentId === reworker) ?? earlier.at(-1);
+    if (!to) return reworker;
+    await repo.updateTask(tx, companyId, taskId, { stageId: to.id, enteredStageAt: new Date() });
+    await record(tx, companyId, taskId, actor, { kind: "transitioned", data: { fromStageId: from.id, toStageId: to.id, fromStage: from.name, toStage: to.name, note: note.trim(), sentBack: true } });
+    return to.ownerAgentId ?? reworker;
+  }
+
+  /**
+   * Run six, fault 4: an agent sends a deliverable out only from a stage it finishes in. A Writer that marks a card
+   * done in Drafted skips the review. A pipeline that marks no stage terminal holds no such stage, and is not checked.
+   */
+  async function assertFinishingStage(tx: Executor, companyId: string, task: repo.TaskRow): Promise<void> {
+    if (!task.stageId || !task.businessFunctionId) return;
+    const fn = await findFunction(tx, companyId, task.businessFunctionId);
+    if (!fn?.pipelineId) return;
+    const stages = await stagesOf(tx, fn.pipelineId);
+    const finishing = stages.filter((stage) => stage.isTerminal);
+    const here = stages.find((stage) => stage.id === task.stageId);
+    if (!here || finishing.length === 0 || here.isTerminal) return;
+    throw new ConflictError(`This task is in ${here.name}. It goes out from ${finishing.map((stage) => stage.name).join(" or ")} only. Move it on through the stages first.`, { code: "not_a_finishing_stage", stage: here.name });
+  }
+
   /** The agent that reworks a deliverable that came back: the agent that holds it, else the agent that filed it. */
   function reworkerOf(task: Pick<repo.TaskRow, "assigneeKind" | "assigneeId" | "createdByKind" | "createdById">, not: string | null = null): string | null {
     if (task.assigneeKind === "agent" && task.assigneeId && task.assigneeId !== not) return task.assigneeId;
@@ -904,6 +941,7 @@ export function createTaskService(deps: TaskServiceDeps) {
          * A held task stays in review, where a task that waits on a person shows. The rest of the patch still lands.
          * The refusal comes after the commit, because a throw inside the transaction would undo the approval.
          */
+        if (actor.kind === "agent" && patch.status === "done" && asked.status !== "done") await assertFinishingStage(tx, companyId, asked);
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
           if (held) patch = { ...patch, status: "in_review" };
@@ -1148,6 +1186,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     releaseFromBacklogWithin,
     reassignWithin,
     reworkWithin,
+    sendBackWithin,
     reworkerOf,
 
     /** Why the task stopped, newest first (P7 slice one). */
