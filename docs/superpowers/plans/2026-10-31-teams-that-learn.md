@@ -577,30 +577,30 @@ Task 3.19 drops the case routes, after every screen that called them is gone.
 
 **Files:** `packages/db/src/schema.ts` (`interactionKind`, `task_interactions`), migration `0026_approve_request.sql`, `packages/shared/src/api/interactions.ts`, `apps/server/src/services/interactions.ts`, `apps/server/src/services/approval-effects.ts`, `apps/server/src/services/rules.ts`; tests in `routes/` for interactions, `services/rule-holds.test.ts`
 
-- [ ] **Step 1: Failing tests.** A rule hold makes a pending `approve` request on the deliverable task. Approving runs
+- [x] **Step 1: Failing tests.** A rule hold makes a pending `approve` request on the deliverable task. Approving runs
   the effect. Asking for a change records the note and wakes the agent, as approvals do today.
-- [ ] **Step 2:** Add `approve` with an optional `effect`. Move `runEffect` to run on an accepted `approve` request.
+- [x] **Step 2:** Add `approve` with an optional `effect`. Move `runEffect` to run on an accepted `approve` request.
   Run the tests. Expect PASS. Commit `feat: the approve request`.
 
 ### Task 3.15: The agent's own requests
 
 **Files:** `apps/server/src/services/agent-api.ts` (`requestReview`, `blockTask`), the `request_approval` route in `routes/agent-governance.ts`, `apps/server/src/services/waiting.ts`; tests `routes/agent-me.test.ts`, `routes/waiting.test.ts`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - `request_approval` and `request_review` make a pending `approve` request.
   - `block_task` with the reason "needs the person" makes a pending `answer` request. Other blocks do not reach
     Waiting on you.
   - `GET /waiting` returns pending requests only, each with its task, its verb and its age.
-- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: an agent's requests are approve or answer`.
+- [x] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: an agent's requests are approve or answer`.
 
 ### Task 3.16: A held tool call or hire waits on a task
 
 **Files:** `apps/server/src/services/tool-invocations.ts`, the hire path (`grep -rn "hire_agent" apps/server/src/services | grep -v test`), `apps/server/src/services/rules.ts`; their tests
 
-- [ ] **Step 1: Failing tests.** A held tool call makes a task "Approve <tool> for <team>" with an `approve` request.
+- [x] **Step 1: Failing tests.** A held tool call makes a task "Approve <tool> for <team>" with an `approve` request.
   A hire waits only when a rule with act `hire_agent` holds it, and then the same way. With no such rule, the hire
   happens at once.
-- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: a held call or hire waits on a task`.
+- [x] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: a held call or hire waits on a task`.
 
 ### Task 3.17: Waiting on you
 
