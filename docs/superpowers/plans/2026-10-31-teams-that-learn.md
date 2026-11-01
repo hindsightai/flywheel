@@ -829,6 +829,17 @@ The bank belongs to the organization. A team's install must never overwrite what
 **Part 5 passes when** a battlecards run with two send-backs shows, within an hour, a "What works" that names the
 send-back reasons, and the next card's prompt carries it.
 
+
+**Walked on 2026-11-01.** Organization `memory-check`, Battlecards installed. The Writer filed three cards; the rule held
+all three. The person sent Mem0 and Zep back with the same reason (no one-sentence buyer verdict at the top, no read
+date on pricing lines) and approved Letta. About 5 minutes later "What works" named both reasons, 2 events each, with a
+checklist: "Lead with buyer fit", "Timestamp pricing". The reworked Mem0 and Zep cards both opened with a buyer verdict
+and dated every pricing line. On approval, the look-back woke the Writer on each card.
+
+The walk found three faults, all fixed: a send-back woke the reviewer on an unassigned card, so nobody reworked it; a
+refused wake on a closed task was re-created every minute by the delivery sweep; and an agent could not update the
+fields of the deliverable it reworks. Open: one transient 500 on a person's comment, during an agent run on the same
+task.
 ---
 
 # Part 6: Start from nothing
