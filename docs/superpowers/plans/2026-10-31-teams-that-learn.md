@@ -513,33 +513,33 @@ The six ways a person must act, and where each lives:
 
 **Files:** `apps/server/src/services/solutions.ts` (`startingWork`, `instantiateWithin`), `packages/shared/src/api/solutions.ts` (`SolutionAsk`, `SolutionStartingWork`, `SolutionInstantiated`), tests `apps/server/src/services/solutions.test.ts` (51 lines name case), `apps/server/src/routes/solutions.test.ts` (4 lines)
 
-- [ ] **Step 1:** Change the tests. An install makes one task per setup question, each with a request to answer.
+- [x] **Step 1:** Change the tests. An install makes one task per setup question, each with a request to answer.
   It makes one task per connection, with its sign-in request. It makes one task per BEGINS line, on the owner, held
   in the backlog until setup ends. `SolutionInstantiated` returns `taskIds` and no `caseIds`.
-- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat(catalog): install makes tasks`.
+- [x] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat(catalog): install makes tasks`.
 
 ### Task 3.8: Agent tools and skills
 
 **Files:** `packages/agent-mcp/src/catalog.ts`, `packages/agent-mcp/src/catalog.test.ts`, `apps/server/src/auth/agent-surface.ts`, `apps/server/src/auth/capability-table.ts`, `packages/shared/src/domain/claims.ts`, `apps/server/src/services/sentences.ts`, `packages/skills-catalog/skills/working-a-case/` (rename), `accounts-and-vault/SKILL.md`, `memory-protocol/SKILL.md`, `packages/skills-catalog/src/catalog.test.ts`, the fourteen entries that list `working-a-case`
 
-- [ ] **Step 1: Failing test** in `catalog.test.ts`: no tool name contains `case`. `create_task` takes
+- [x] **Step 1: Failing test** in `catalog.test.ts`: no tool name contains `case`. `create_task` takes
   `deliverableTypeId` and `fields`. `update_task` with status `done` on a deliverable says, in its description, that
   it sends the deliverable out and that a rule may hold it.
-- [ ] **Step 2:** Remove the six case tools. `get_task_context` covers `read_case_context`. Remove `cases:read` and
+- [x] **Step 2:** Remove the six case tools. `get_task_context` covers `read_case_context`. Remove `cases:read` and
   `cases:write` from `claims.ts`, the capability table and the sentences.
-- [ ] **Step 3:** Rename the skill to `working-a-deliverable`. Rewrite it for tasks: one lasting task per deliverable,
+- [x] **Step 3:** Rename the skill to `working-a-deliverable`. Rewrite it for tasks: one lasting task per deliverable,
   a child task per refresh, done sends it out. No example output. Bump its version. Update the fourteen entries.
-- [ ] **Step 4:** Run `pnpm --filter @hindsight-os/agent-mcp test` and the skills catalog test. Commit
+- [x] **Step 4:** Run `pnpm --filter @hindsight-os/agent-mcp test` and the skills catalog test. Commit
   `feat(agent-mcp): agents work deliverables as tasks`.
 
 ### Task 3.9: The prompt
 
 **Files:** `apps/server/src/runtime/prompt.ts` (lines 55 and 252-268), `apps/server/src/runtime/executor.ts` (273, 340), tests `prompt.test.ts`, `executor.test.ts`
 
-- [ ] **Step 1:** Change the tests: the prompt names the task's deliverable type and fields. It tells the agent to
+- [x] **Step 1:** Change the tests: the prompt names the task's deliverable type and fields. It tells the agent to
   file a deliverable with `create_task`, and to mark it done to send it out. It never says "case" or
   `read_case_context`.
-- [ ] **Step 2:** Implement. Run both tests. Expect PASS. Commit `feat(runtime): the prompt speaks of tasks`.
+- [x] **Step 2:** Implement. Run both tests. Expect PASS. Commit `feat(runtime): the prompt speaks of tasks`.
 
 ### Task 3.10: The board shows tasks
 
