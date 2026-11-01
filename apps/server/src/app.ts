@@ -31,7 +31,10 @@ import { agentSurfaceGuard } from "./auth/agent-surface";
 import { agentActionAuditor } from "./auth/agent-audit";
 import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
-import type { CurrentUserResolver } from "./auth/current-user";
+import { localOperator, type CurrentUserResolver } from "./auth/current-user";
+import type { SlotProvides, Slots } from "@hindsight-os/shared";
+import { createOrganizationBanks } from "./slots/banks";
+import { defaultSlots } from "./slots/defaults";
 import type { Config } from "./config";
 import { createSecretBox, loadInstanceKey } from "./crypto/secret-box";
 import type { AppEnv } from "./env";
@@ -192,8 +195,14 @@ export interface RuntimeOptions {
 export type AppDeps = HealthDeps & {
   log: Logger;
   db: Database;
+  /** The client for the configured Hindsight server and key. The MEMORY slot decides which organizations use it. */
   hindsight: HindsightBanks;
+  /** From the IDENTITY slot (`identityResolver`). */
   currentUser: CurrentUserResolver;
+  /** Task 7.1: the five slots as `loadSlots` loaded them. Absent, every slot is its open-source default. */
+  slots?: Slots | undefined;
+  /** What the slots give the web, for `GET /api/v1/instance`. Absent, nothing. */
+  provides?: SlotProvides | undefined;
   /** Built once by index.ts (the harness builds its own with the steerable fake); defaults to a registry with the fake outside production. */
   registry?: AdapterRegistry | undefined;
   /** Same shape, same reason, for sandbox providers: a test hands in its own fake so it can assert what the provider was asked to do. */
@@ -244,6 +253,10 @@ export type AppDeps = HealthDeps & {
 export function createServices({ config, deps }: { config: Config; deps: AppDeps }) {
   // One resolver for the operator and for agents: a bearer key makes the caller an agent, bound to a run when the header names one.
   const principal = createPrincipalResolver(deps.db, deps.currentUser);
+  const slots = deps.slots ?? defaultSlots({ hindsightUrl: config.hindsightUrl, hindsightApiKey: config.hindsightApiKey, operator: localOperator(deps.db) });
+  const provides: SlotProvides = deps.provides ?? { signIn: false, organizationSwitch: false, members: false, billing: false };
+  // Task 7.1: every bank id and every Hindsight client for an organization comes from the MEMORY slot through this.
+  const banks = createOrganizationBanks({ memory: slots.MEMORY, client: deps.hindsight, url: config.hindsightUrl, apiKey: config.hindsightApiKey, fake: config.hindsightMode === "fake" });
   const currentActor = createActorResolver(principal);
   const keys = createAgentKeyService({ db: deps.db });
   // Sign-in, invites, join requests, board keys and device login. Built early because nothing it does depends
@@ -287,7 +300,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const environments = createEnvironmentService({ db: deps.db, log: deps.log, registry, providers, secrets, localBrowserLauncher: browserLocal?.launcher ?? null });
   const companies = createCompanyService({
     db: deps.db,
-    hindsight: deps.hindsight,
+    banks,
+    tenancy: slots.TENANCY,
     log: deps.log,
     hindsightUiUrl: config.hindsightUiUrl,
     environments,
@@ -335,10 +349,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
   // Memory underneath (spec §7a): recall at run start, and each event retained once. Nothing of it is on screen.
   // Built before the agents, so a person's charter edit goes to memory too.
-  const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
+  const memory = createMemoryService({ db: deps.db, banks, log: deps.log });
   const agents = createAgentService({
     db: deps.db,
-    hindsight: deps.hindsight,
+    banks,
     log: deps.log,
     hindsightUiUrl: config.hindsightUiUrl,
     keys,
@@ -621,7 +635,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       // The same default the registry reports to the setup screen.
       return { ids: models.map((m) => m.id), defaultModel: adapter.defaultModel ?? models[0]?.id ?? null };
     },
-    hindsight: deps.hindsight,
+    banks,
     memory,
   });
   /**
@@ -667,7 +681,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const overview = createOverviewService({ db: deps.db, inbox, runs, costs, waiting, budgets });
   const activity = createActivityService({ db: deps.db, costs });
   const autoKick = deps.runtime?.autoKick ?? true;
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments, skills: skillsService }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, memory, trust, budgets, costs, environments, skills: skillsService }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining, usage: slots.USAGE });
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
@@ -732,7 +746,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, progress, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, progress, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -758,7 +772,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, memory, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, memory, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -800,7 +814,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", healthRoutes(config, deps));
   app.route("/", authRoutes({ db: deps.db, auth, principal }));
   app.route("/", accessRoutes({ db: deps.db, auth, principal }));
-  app.route("/", instanceRoutes({ db: deps.db, instance, principal }));
+  app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides }));
   app.route("/", meRoutes({ db: deps.db, principal }));
   app.route("/", harnessRoutes({ harnesses, claudeLogin, secrets }));
   app.route("/", companyRoutes({ companies, principal }));
@@ -873,6 +887,16 @@ export function createApp({ config, deps, services = createServices({ config, de
   // in `public-mcp.ts` and nowhere else. The metadata documents it publishes are at `/.well-known/*`, which has
   // to be the instance root because that is where an OAuth client looks.
   app.route("/", publicMcpRoutes({ publicMcp, extras: publicMcpExtras, currentUser: deps.currentUser }));
+  /**
+   * Task 7.1: the HTTP slot's routes. The slot gets the request with its full path, and does its own auth: a
+   * webhook from the cloud carries no person. Null from the slot is 404, as for any path that is not a route.
+   */
+  app.all("/api/v1/ext/*", async (c) => {
+    const answer = await slots.HTTP.handle(c.req.raw);
+    if (answer === null) return c.json(errorBody("not_found", `No route for ${c.req.method} ${c.req.path}`, c.get("requestId")), 404);
+    if (!(answer instanceof Response)) throw new Error(`The HTTP slot answered ${c.req.method} ${c.req.path} with something that is not a Response`);
+    return answer;
+  });
 
   app.doc("/openapi.json", {
     openapi: "3.1.0",

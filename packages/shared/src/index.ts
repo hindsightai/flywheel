@@ -72,3 +72,4 @@ export * from "./pricing/rate-card";
 export * from "./pricing/price";
 export * from "./tool-labels";
 export * from "./api/agent-actions";
+export * from "./slots";

@@ -1,5 +1,4 @@
 import type { Database, Executor } from "@hindsight-os/db";
-import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { MemoryService } from "./memory";
 import {
   Slug,
@@ -47,7 +46,7 @@ import { findCompanyById, lockCompany } from "../repos/companies";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
-import { bankIdFor } from "./companies";
+import type { OrganizationBanks } from "../slots/banks";
 import type { TeamService } from "./company-teams";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
@@ -102,7 +101,7 @@ export interface SolutionServiceDeps {
    * Part 5, Task 5.4: the team's observation strategy in the organization's bank, scoped to `fn:<function slug>`.
    * Absent, an install sets none.
    */
-  hindsight?: Pick<HindsightBanks, "setObservationStrategy"> | undefined;
+  banks?: OrganizationBanks | undefined;
   /** Part 5, Task 5.5: the team's model "What works". Absent, an install creates none. */
   memory?: Pick<MemoryService, "createWhatWorks"> | undefined;
 }
@@ -708,12 +707,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
    * another team's stays as it was. A Hindsight failure is logged and the install stands.
    */
   async function setTeamObservations(companyId: string, solution: Solution, functionSlug: string): Promise<void> {
-    if (!deps.hindsight || !solution.memory) return;
+    if (!deps.banks || !solution.memory) return;
     try {
       const organization = await findCompanyById(db, companyId);
       if (!organization) return;
-      const bankId = organization.hindsightBankId ?? bankIdFor(organization.slug);
-      await deps.hindsight.setObservationStrategy(bankId, { tags: [`fn:${functionSlug}`], mission: solution.memory.observations });
+      const { hindsight, bankId } = await deps.banks.for(organization);
+      await hindsight.setObservationStrategy(bankId, { tags: [`fn:${functionSlug}`], mission: solution.memory.observations });
     } catch (err) {
       log.warn("the team's observation strategy did not reach the bank", { companyId, solutionKey: solution.key, functionSlug, error: err instanceof Error ? err.message : String(err) });
     }

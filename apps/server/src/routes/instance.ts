@@ -6,6 +6,7 @@ import {
   DatabaseBackupList,
   InstanceExperimentalSettings,
   InstanceGeneralSettings,
+  InstanceInfo,
   InstanceLifecycle,
   InstanceSettings,
   PatchInstanceExperimentalSettings,
@@ -13,6 +14,7 @@ import {
   PatchInstanceSettings,
   StartTaskDrain,
   TaskDrain,
+  type SlotProvides,
 } from "@hindsight-os/shared";
 import { requireInstanceAdmin, type CapabilityDeps } from "../auth/capabilities";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
@@ -24,6 +26,8 @@ export interface InstanceRouteDeps {
   db: Database;
   instance: ReturnType<typeof createInstanceService>;
   principal: PrincipalResolver;
+  /** Task 7.1: what the slots give the web. */
+  provides: SlotProvides;
 }
 
 const tags = ["Instance"];
@@ -32,6 +36,7 @@ const body = <T extends z.ZodType>(schema: T) => ({ body: { content: { "applicat
 const adminOnly = errorResponse("Instance administrators only");
 
 const r = {
+  info: createRoute({ method: "get", path: "/api/v1/instance", tags, summary: "What the slots of this instance give the web", responses: { 200: json("Instance", InstanceInfo), 401: errorResponse("Agent keys cannot read this"), 500: errorResponse("Unexpected failure") } }),
   settings: createRoute({ method: "get", path: "/api/v1/instance/settings", tags, summary: "Everything about this instance", responses: { 200: json("Settings", InstanceSettings), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
   patchSettings: createRoute({ method: "patch", path: "/api/v1/instance/settings", tags, summary: "Change anything about this instance", request: body(PatchInstanceSettings), responses: { 200: json("Settings", InstanceSettings), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
   general: createRoute({ method: "get", path: "/api/v1/instance/settings/general", tags, summary: "How this instance runs", responses: { 200: json("General", InstanceGeneralSettings), 403: adminOnly, 500: errorResponse("Unexpected failure") } }),
@@ -51,6 +56,12 @@ export function instanceRoutes(deps: InstanceRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   const caps: CapabilityDeps = { db: deps.db, principal: deps.principal };
   const { instance } = deps;
+
+  // Any person may read it: the web asks before it draws the shell, to know which screens to show.
+  app.openapi(r.info, async (c) => {
+    await requireUser(deps.principal, c);
+    return c.json({ provides: deps.provides }, 200);
+  });
 
   app.openapi(r.settings, async (c) => {
     await requireInstanceAdmin(caps, c);

@@ -310,6 +310,7 @@
     "budget_hard_stop": "{scope} has spent its budget for the {window} and is paused. Keep it paused, or raise the budget to carry on.",
     "budget_would_exceed": "The next run would take {scope} over its budget for the {window}; raise the budget to carry on.",
     "budget_unpriced": "Some of this {window}'s usage could not be priced, so {scope} is holding until you allow unpriced usage.",
+    "usage_refused": "{agent} did not start, because the usage check refused the run: {message}.",
     "supervisor_retried": "The last run failed, so it was retried automatically; nothing is needed from you.",
     "supervisor_retried_failed": "The run failed again after an automatic retry: {detail}. Change {agent}'s setup, reassign the task, or close it.",
     "supervisor_reconciled": "A run was left behind by a restart; it was tidied up and will be tried again.",
@@ -336,6 +337,7 @@
     "key": "one it does not have"
   },
   "blockedWithout": {
+    "usage_refused": "{agent} did not start, because the usage check refused the run.",
     "daily_cost_cap": "{agent} has spent its daily limit. Work starts again tomorrow, or when you raise the limit on the agent's page.",
     "daily_run_cap": "{agent} has reached its daily run limit. Work starts again tomorrow, or when you raise the limit on the agent's page."
   },

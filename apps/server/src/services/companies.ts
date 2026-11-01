@@ -1,9 +1,9 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { BANK_MEMORY_DEFENSE, BANK_RETAIN_MISSION, BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type User } from "@hindsight-os/shared";
+import type { OrganizationBanks } from "../slots/banks";
+import { BANK_MEMORY_DEFENSE, BANK_RETAIN_MISSION, BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type TenancySlot, type User } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/companies";
 import { findOperator } from "../repos/users";
@@ -11,7 +11,10 @@ import type { EnvironmentService } from "./environments";
 
 export interface CompanyServiceDeps {
   db: Database;
-  hindsight: HindsightBanks;
+  /** Task 7.1: the MEMORY slot. Every bank id and every Hindsight client for an organization comes from here. */
+  banks: OrganizationBanks;
+  /** Task 7.1: the TENANCY slot. It says which organizations a person sees, and whether the person may create one. */
+  tenancy: TenancySlot;
   log: Logger;
   hindsightUiUrl: string | undefined;
   /**
@@ -36,7 +39,7 @@ export interface CompanyServiceDeps {
 /** The reason on a revision of the organization's mission that the person wrote in the settings. */
 export const MISSION_CHANGED_IN_SETTINGS = "The person changed the mission in the organization's settings.";
 
-/** Spec §7: one bank per company, id fixed at creation and stored on the row. */
+/** Spec §7: one bank per company, id fixed at creation and stored on the row. Only the default MEMORY slot reads it. */
 export const bankIdFor = (slug: string): string => `hos-${slug}`;
 
 /** The "open in Hindsight" link. The control-plane UI's bank path is confirmed in phase 6; this is the assumed shape. */
@@ -51,7 +54,7 @@ export const FIRST_ORGANIZATION_NAME = "My organization";
 export const FIRST_ORGANIZATION_SLUG = "my-organization";
 
 export function createCompanyService(deps: CompanyServiceDeps) {
-  const { db, hindsight, log } = deps;
+  const { db, banks, log } = deps;
 
   async function load(id: string): Promise<repo.CompanyRow> {
     const row = await repo.findCompanyById(db, id);
@@ -66,14 +69,17 @@ export function createCompanyService(deps: CompanyServiceDeps) {
    */
   async function syncBankMission(id: string): Promise<void> {
     const current = await load(id);
-    await hindsight.ensureBank({ bankId: current.hindsightBankId ?? bankIdFor(current.slug), reflectMission: current.mission, disposition: current.settings.disposition });
+    const { hindsight, bankId } = await banks.for(current);
+    await hindsight.ensureBank({ bankId, reflectMission: current.mission, disposition: current.settings.disposition });
   }
 
   const slugTaken = (slug: string) => new ConflictError(`Company slug "${slug}" is already in use`, { field: "slug" });
 
   return {
     async list(user: User): Promise<Company[]> {
-      return (await repo.listCompaniesForUser(db, user.id)).map(repo.toCompany);
+      const every = await repo.listCompanies(db);
+      const visible = new Set((await deps.tenancy.organizations(user, every)).map((organization) => organization.id));
+      return every.filter((row) => visible.has(row.id)).map(repo.toCompany);
     },
 
     /**
@@ -101,8 +107,11 @@ export function createCompanyService(deps: CompanyServiceDeps) {
     },
 
     async create(input: CompanyCreate, user: User): Promise<Company> {
+      if (!(await deps.tenancy.mayCreate(user))) throw new ForbiddenError("You may not create an organization", { reason: "tenancy" });
       if (await repo.findCompanyBySlug(db, input.slug)) throw slugTaken(input.slug);
-      const bankId = bankIdFor(input.slug);
+      // The id is made here, so that the MEMORY slot sees the organization it gives a bank to.
+      const id = newId();
+      const { hindsight, bankId } = await banks.for({ id, slug: input.slug, hindsightBankId: null });
       // Spec §7 order: ensure the bank, then insert in a transaction. If Hindsight is unreachable the
       // HindsightError becomes 502 and no row exists. If the insert fails after the bank was created,
       // the bank stays and the next attempt with the same slug is idempotent.
@@ -110,7 +119,6 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       // Part 5, Task 5.4: the organization's bank keeps what a team learns from, and redacts secrets. Same order as above.
       await hindsight.updateBankConfig(bankId, { retainMission: BANK_RETAIN_MISSION, memoryDefense: BANK_MEMORY_DEFENSE });
       const row = await db.transaction(async (tx) => {
-        const id = newId();
         let inserted: repo.CompanyRow;
         try {
           inserted = await repo.insertCompany(tx, {
@@ -162,8 +170,9 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       // The browser cap lives in the same JSON and means nothing to the bank, so a change to it alone stays here.
       const dispositionChanged = changes.settings !== undefined && JSON.stringify(changes.settings.disposition) !== JSON.stringify(current.settings.disposition);
       if (dispositionChanged) {
+        const { hindsight, bankId } = await banks.for(current);
         await hindsight.ensureBank({
-          bankId: current.hindsightBankId ?? bankIdFor(current.slug),
+          bankId,
           reflectMission: mission ?? current.mission,
           disposition: (changes.settings ?? current.settings).disposition,
         });
@@ -192,8 +201,10 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       const current = await load(id);
       // Spec §5: the bank goes only on explicit confirmation, and before the row, so a Hindsight
       // failure leaves the company intact for a retry.
-      const bankId = options.deleteBank ? current.hindsightBankId : null;
-      if (bankId !== null) await hindsight.deleteBank(bankId);
+      // A row with no stored bank never had one made for it, so there is nothing to delete.
+      const bank = options.deleteBank && current.hindsightBankId !== null ? await banks.for(current) : null;
+      const bankId = bank?.bankId ?? null;
+      if (bank) await bank.hindsight.deleteBank(bank.bankId);
       // ON DELETE CASCADE removes members, agents, and every company-scoped row. A concurrent delete
       // may have won the race since load(); report that as 404 rather than a silent success.
       if (!(await repo.deleteCompany(db, id))) throw new NotFoundError("Company not found", { companyId: id });
@@ -202,7 +213,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
 
     async memory(id: string): Promise<CompanyMemory> {
       const current = await load(id);
-      const bankId = current.hindsightBankId ?? bankIdFor(current.slug);
+      const { hindsight, bankId } = await banks.for(current);
       const [stats, mentalModels] = await Promise.all([hindsight.getBankStats(bankId), hindsight.countMentalModels(bankId)]);
       const url = bankUrl(deps.hindsightUiUrl, bankId);
       return {

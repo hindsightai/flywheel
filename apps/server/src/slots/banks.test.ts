@@ -1,0 +1,36 @@
+import { createFakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
+import type { MemorySlot } from "@hindsight-os/shared";
+import { createOrganizationBanks } from "./banks";
+
+const acme = { id: "o1", slug: "acme", hindsightBankId: null };
+const beta = { id: "o2", slug: "beta", hindsightBankId: null };
+
+describe("createOrganizationBanks", () => {
+  it("gives the boot client to an organization on the configured server and key", async () => {
+    const client = createFakeHindsight();
+    const memory: MemorySlot = { forOrganization: async (o) => ({ url: "http://hs.test", apiKey: "k", bankId: `hos-${o.slug}` }) };
+    const banks = createOrganizationBanks({ memory, client, url: "http://hs.test", apiKey: "k", fake: false, connect: () => { throw new Error("no other server"); } });
+    expect(await banks.for(acme)).toEqual({ hindsight: client, bankId: "hos-acme" });
+  });
+
+  it("builds one client for each other server and key, and keeps it", async () => {
+    const built: string[] = [];
+    const memory: MemorySlot = { forOrganization: async (o) => ({ url: "http://cloud.test", apiKey: `key-${o.slug}`, bankId: o.slug }) };
+    const connect = (url: string, apiKey: string | undefined) => {
+      built.push(`${url} ${apiKey}`);
+      return createFakeHindsight() as HindsightBanks;
+    };
+    const banks = createOrganizationBanks({ memory, client: createFakeHindsight(), url: "http://hs.test", apiKey: undefined, fake: false, connect });
+    const first = await banks.for(acme);
+    expect((await banks.for(acme)).hindsight).toBe(first.hindsight);
+    expect((await banks.for(beta)).hindsight).not.toBe(first.hindsight);
+    expect(built).toEqual(["http://cloud.test key-acme", "http://cloud.test key-beta"]);
+  });
+
+  it("gives every organization the one fake client in fake mode", async () => {
+    const client = createFakeHindsight();
+    const memory: MemorySlot = { forOrganization: async () => ({ url: "http://cloud.test", apiKey: "other", bankId: "b" }) };
+    const banks = createOrganizationBanks({ memory, client, url: "http://hs.test", apiKey: undefined, fake: true });
+    expect((await banks.for(acme)).hindsight).toBe(client);
+  });
+});

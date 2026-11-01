@@ -94,6 +94,8 @@ export const BLOCKED_REASON_CODES = [
   "budget_hard_stop",
   "budget_would_exceed",
   "budget_unpriced",
+  /** Task 7.1: the USAGE slot refused the run. `params.status` is its HTTP status and `params.message` its sentence. */
+  "usage_refused",
   "supervisor_retried",
   "supervisor_retried_failed",
   "supervisor_reconciled",
@@ -116,7 +118,7 @@ export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
  */
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
   "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "restart_stopped", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
-  "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "supervisor_retried_failed",
+  "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "usage_refused", "supervisor_retried_failed",
   "tool_approval_pending", "secret_proposal_pending",
   "supervisor_finding",
 ];
@@ -186,6 +188,7 @@ const KIND_FOR_CODE: Partial<Record<BlockedReasonCode, BlockedKind>> = {
   budget_hard_stop: "budget",
   budget_would_exceed: "budget",
   budget_unpriced: "budget",
+  usage_refused: "budget",
   daily_run_cap: "budget",
   daily_cost_cap: "budget",
   no_harness: "setup",

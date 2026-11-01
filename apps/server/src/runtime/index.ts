@@ -1,4 +1,5 @@
 import type { Database } from "@hindsight-os/db";
+import type { UsageSlot } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
 import type { Logger } from "../log";
@@ -37,6 +38,8 @@ export interface RuntimeDeps {
   claimLockTimeoutMs?: number | undefined;
   /** P6b W2: whether the instance is draining. A function, because it changes while this is running. */
   instanceDraining?: (() => Promise<boolean>) | undefined;
+  /** Task 7.1: the USAGE slot. It answers before a run starts, and hears the cost when the run ends. Absent, every run may start. */
+  usage?: UsageSlot | undefined;
 }
 
 /** Assembles the runtime; the one place the scheduler ↔ executor cycle is tied (the executor's finalizer kicks the scheduler; the scheduler launches through the executor). */
@@ -47,8 +50,27 @@ export function createRuntime(deps: RuntimeDeps) {
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
   const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, memory: services.memory, skills: services.skills, kick: () => kicker.kick() });
-  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining });
+  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
   if (deps.autoKick) kicker.kick = scheduler.kick;
+  // Task 7.1: the end of each run goes to the USAGE slot, with what the ledger booked. After the commit, so the
+  // ledger row exists. A throw is logged by the run service and does not change the run.
+  const usage = deps.usage;
+  if (usage) {
+    runs.afterFinished(async (run) => {
+      const billed = (await services.costs.billedFor([run.id])).get(run.id) ?? null;
+      await usage.afterRun({
+        runId: run.id,
+        organizationId: run.companyId,
+        agentId: run.agentId,
+        taskId: run.taskId,
+        status: run.status,
+        billedCents: billed,
+        inputTokens: run.usage?.inputTokens ?? 0,
+        outputTokens: run.usage?.outputTokens ?? 0,
+        model: run.usage?.model ?? run.model ?? null,
+      });
+    });
+  }
   const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
   // Late binding, the second kind (Task 9): the supervisor needs recovery, the executor, runs, and agentApi, so `app.ts`
   // builds it after this function returns and attaches it here. A getter that throws rather than an optional field, so

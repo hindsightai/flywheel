@@ -57,6 +57,11 @@ export async function listCompaniesForUser(db: Executor, userId: string): Promis
   return rows.map((r) => r.company);
 }
 
+/** Every company on the instance, by name. The TENANCY slot says which of them a person sees. */
+export async function listCompanies(db: Executor): Promise<CompanyRow[]> {
+  return db.select().from(companies).orderBy(asc(companies.name));
+}
+
 /** Every company on the instance, ids only: what a one-off boot sweep over existing rows iterates. */
 export async function listCompanyIds(db: Executor): Promise<string[]> {
   return (await db.select({ id: companies.id }).from(companies).orderBy(asc(companies.id))).map((r) => r.id);

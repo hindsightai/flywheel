@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database, Executor } from "@hindsight-os/db";
-import type { AgentHarness, WakeReason } from "@hindsight-os/shared";
+import type { AgentHarness, UsageSlot, WakeReason } from "@hindsight-os/shared";
 import { utcDayWindow } from "../db/dates";
 import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
@@ -16,7 +16,7 @@ import type { CostService } from "../services/costs";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { TaskService } from "../services/tasks";
 import type { WakeService } from "../services/wakes";
-import { decideAdmission } from "./admission";
+import { decideAdmission, usageRefusal } from "./admission";
 import type { Executor as RunExecutor } from "./executor";
 import { isTimerDue, parseHeartbeatPolicy } from "./policy";
 import type { RunService } from "./runs";
@@ -46,6 +46,8 @@ export interface SchedulerDeps {
   claimLimit?: number;
   /** `SET LOCAL lock_timeout` for the claim transaction; a held row errors (55P03) instead of stalling the tick. Tests shorten it. */
   claimLockTimeoutMs?: number | undefined;
+  /** Task 7.1: the USAGE slot, asked after every other gate admits. Absent, every run may start. */
+  usage?: UsageSlot | undefined;
 }
 
 /** Periodic work that is not wake admission: the interaction delivery retry (Task 5) and the supervisor sweep (Task 9). */
@@ -162,6 +164,16 @@ export function createScheduler(deps: SchedulerDeps) {
     };
   }
 
+  /** A slot that throws refuses the run with 503 and its error. A run that nobody may pay for does not start. */
+  async function askUsage(usage: UsageSlot, wake: WakeRow) {
+    try {
+      return await usage.beforeRun({ organizationId: wake.companyId, agentId: wake.agentId, taskId: wake.taskId, reason: wake.reason });
+    } catch (err) {
+      log.warn("the usage check failed", { wakeId: wake.id, error: err instanceof Error ? err.message : String(err) });
+      return { allow: false as const, status: 503, message: `The usage check failed: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
   /** Everything one admitted or refused wake writes; runs inside the per-wake savepoint. */
   async function admitOne(tx: Executor, wake: WakeRow, now: Date): Promise<{ counter: "admitted" | "refused" | "dropped"; runId: string | null }> {
     const agent = await findAgent(tx, wake.companyId, wake.agentId);
@@ -174,7 +186,10 @@ export function createScheduler(deps: SchedulerDeps) {
     const snap = await snapshot(tx, wake, agent, now);
     // Asked once per wake rather than once per tick: a drain started mid-tick stops the next wake, not the
     // one after. One indexed row, and only while there are wakes to admit at all.
-    const decision = decideAdmission({ ...snap, instanceDraining: (await deps.instanceDraining?.()) ?? false });
+    const gates = decideAdmission({ ...snap, instanceDraining: (await deps.instanceDraining?.()) ?? false });
+    // Task 7.1: the USAGE slot is asked last, only for a wake that every other gate admits, so a refused wake costs
+    // the deployment no call. A refusal goes the same way as any other refusal below.
+    const decision = gates.kind === "admit" && deps.usage ? usageRefusal(await askUsage(deps.usage, wake), agent.name) ?? gates : gates;
     if (decision.kind === "drop") {
       await refuseWake(tx, wake.id, decision.why, now);
       return { counter: "dropped", runId: null };

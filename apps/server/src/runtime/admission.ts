@@ -1,4 +1,4 @@
-import { utcWindow, type AgentHarness, type BlockedReasonCode, type BlockedReasonParams, type HeartbeatPolicy, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { utcWindow, type UsageVerdict, type AgentHarness, type BlockedReasonCode, type BlockedReasonParams, type HeartbeatPolicy, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 export interface AdmissionSnapshot {
   /**
@@ -146,4 +146,15 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
 
   if (policy.maxConcurrentRuns - s.runningRuns <= 0) return { kind: "refuse", code: "slot_full", params: agentParams, keep: true };
   return { kind: "admit" };
+}
+
+/**
+ * Task 7.1: the USAGE slot's answer as an admission decision. Null means the run may start.
+ *
+ * A refusal stops the agent and puts the slot's sentence on the task, as a budget stop does. The wake is not
+ * kept: a kept wake would ask the slot again on every tick. The person's next comment or wake asks again.
+ */
+export function usageRefusal(verdict: UsageVerdict, agentName: string): AdmissionDecision | null {
+  if (verdict.allow) return null;
+  return { kind: "refuse", code: "usage_refused", params: { agent: agentName, status: verdict.status, message: verdict.message }, keep: false, agentLevel: true };
 }

@@ -1,5 +1,4 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import { parseHeartbeatPolicy } from "../runtime/policy";
 import {
   AGENT_ROLE_CHARTERS,
@@ -50,13 +49,15 @@ import type { HireHold } from "./rule-holds";
 import type { BlockerService } from "./blockers";
 import { charterDocumentWithin, reviseCharterWithin } from "./charter";
 import type { MemoryService } from "./memory";
-import { bankIdFor, bankUrl } from "./companies";
+import { bankUrl } from "./companies";
+import type { OrganizationBanks } from "../slots/banks";
 import { sentences } from "./sentences";
 import type { WakeService } from "./wakes";
 
 export interface AgentServiceDeps {
   db: Database;
-  hindsight: HindsightBanks;
+  /** Task 7.1: the MEMORY slot gives each organization its client and bank. */
+  banks: OrganizationBanks;
   log: Logger;
   hindsightUiUrl: string | undefined;
   keys: AgentKeyService;
@@ -694,8 +695,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         status: repo.toApiStatus(row.status),
       }));
       const scope = deriveAgentScope(agent.id, chart);
-      const bankId = company.hindsightBankId ?? bankIdFor(company.slug);
-      const documents = await deps.hindsight.countDocuments(bankId, [scope.defaultWriteTag]);
+      const { hindsight, bankId } = await deps.banks.for(company);
+      const documents = await hindsight.countDocuments(bankId, [scope.defaultWriteTag]);
       const url = bankUrl(deps.hindsightUiUrl, bankId);
       return { bankId, scope, documents, ...(url ? { hindsightUrl: url } : {}) };
     },

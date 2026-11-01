@@ -905,12 +905,12 @@ Done 2026-11-01. Before: 1,578 s. After, with seven workers: 92 s, 93 s and 88 s
 **Files:** create `packages/shared/src/slots.ts`, `apps/server/src/slots/` (loader and the defaults); modify
 `apps/server/src/index.ts`, `apps/server/src/app.ts`, `apps/server/src/config.ts`, `apps/server/src/test/harness.ts`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - With no variable set, every slot is its default, and the product works as it does today.
   - `HOS_IDENTITY_EXTENSION=<module>#<export>` loads that export. A test module returns a second person, and a
     person's request runs as that person. Every other `HOS_IDENTITY_*` variable reaches the export as config.
   - A module that does not exist, or an export that is not a slot, stops the server at boot with a sentence.
-- [ ] **Step 2:** Write the five interfaces and their defaults:
+- [x] **Step 2:** Write the five interfaces and their defaults:
   - `IDENTITY`: the caller's person, or 401. Default: the Boss. It wraps `localOperatorResolver`.
   - `TENANCY`: the organizations a person may see, the person's role in one, and whether the person may create one.
     Default: every organization, as owner; create is open.
@@ -920,10 +920,15 @@ Done 2026-11-01. Before: 1,578 s. After, with seven workers: 92 s, 93 s and 88 s
     `HOS_HINDSIGHT_API_KEY` and `hos-<slug>`. Every place that derives a bank id or builds a Hindsight client asks
     this slot.
   - `HTTP`: extra routes. Default: none.
-- [ ] **Step 3:** Wire them. Run admission asks `USAGE` before a run, and the run's end reports its cost.
+- [x] **Step 3:** Wire them. Run admission asks `USAGE` before a run, and the run's end reports its cost.
   `GET /api/v1/instance` lists what the slots provide (sign-in, organization switch, members, billing). The open-source
   defaults provide none.
-- [ ] **Step 4:** Run the tests. Commit `feat: slots for identity, organizations, usage, memory and routes`.
+- [x] **Step 4:** Run the tests. Commit `feat: slots for identity, organizations, usage, memory and routes`.
+
+Done 2026-11-01. The five interfaces are in `packages/shared/src/slots.ts`. The loader and the defaults are in
+`apps/server/src/slots/`. `GET /api/v1/instance` did not exist before this task, so the task added it. The test
+harness keeps the session resolver until Task 7.2, unless a test names an IDENTITY slot. TENANCY is wired to the
+organization list and create only. Server suite: 2,330 tests pass, 10 skip.
 
 ### Task 7.2: Delete the people code from Paperclip
 

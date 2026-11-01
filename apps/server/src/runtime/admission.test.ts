@@ -1,5 +1,5 @@
 import { DEFAULT_HEARTBEAT_POLICY } from "@hindsight-os/shared";
-import { decideAdmission, type AdmissionSnapshot } from "./admission";
+import { decideAdmission, usageRefusal, type AdmissionSnapshot } from "./admission";
 
 const base: AdmissionSnapshot = {
   agent: { id: "a", name: "Writer", status: "active", pausedAt: null, pauseReason: null, lastError: null, harness: { kind: "fake", config: {} }, heartbeat: { ...DEFAULT_HEARTBEAT_POLICY } },
@@ -166,3 +166,19 @@ describe("an answer on a task a person owns", () => {
   });
 });
 
+
+describe("usageRefusal", () => {
+  it("admits when the USAGE slot allows", () => {
+    expect(usageRefusal({ allow: true }, "Writer")).toBeNull();
+  });
+
+  it("refuses with the slot's status and sentence, does not keep the wake, and stops the agent", () => {
+    expect(usageRefusal({ allow: false, status: 402, message: "No credits left." }, "Writer")).toEqual({
+      kind: "refuse",
+      code: "usage_refused",
+      params: { agent: "Writer", status: 402, message: "No credits left." },
+      keep: false,
+      agentLevel: true,
+    });
+  });
+});

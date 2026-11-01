@@ -5,11 +5,13 @@ import { createDatabase } from "@hindsight-os/db";
 import { createFakeHindsight, createRealHindsight, health as hindsightHealth } from "@hindsight-os/hindsight-client";
 import { createAdapterRegistry } from "./adapters/registry";
 import { createApp, createServices } from "./app";
-import { localOperatorResolver } from "./auth/current-user";
+import { identityResolver, localOperator } from "./auth/current-user";
 import { loadConfig, ConfigError } from "./config";
 import { createDb } from "./db/client";
 import { migrateOnBoot } from "./db/migrate-on-boot";
 import { createLogger } from "./log";
+import { defaultSlots } from "./slots/defaults";
+import { loadSlots, SlotLoadError } from "./slots/loader";
 
 export async function main() {
   let config;
@@ -26,6 +28,22 @@ export async function main() {
   const log = createLogger(config.logLevel);
   const db = createDb(config.databaseUrl);
   const database = createDatabase(db.sql);
+  // Task 7.1: the slots load before anything touches the database, so a wrong variable stops boot at once.
+  let loadedSlots;
+  try {
+    loadedSlots = await loadSlots({
+      env: process.env,
+      context: { db: database, log },
+      defaults: defaultSlots({ hindsightUrl: config.hindsightUrl, hindsightApiKey: config.hindsightApiKey, operator: localOperator(database) }),
+    });
+  } catch (err) {
+    if (err instanceof SlotLoadError) {
+      console.error(err.message);
+      process.exit(1);
+    }
+    throw err;
+  }
+  for (const slot of loadedSlots.loaded) log.info(`the ${slot} slot comes from HOS_${slot}_EXTENSION=${process.env[`HOS_${slot}_EXTENSION`]}`);
   // The code and the database agree before the first query; see migrate-on-boot.ts for the day they did not.
   try {
     await migrateOnBoot({ database, sql: db.sql, log, dir: process.env.HOS_MIGRATIONS_DIR });
@@ -55,13 +73,15 @@ export async function main() {
     sql: db.sql,
     hindsight,
     /*
-     * The seeded operator, always, with no credential.
+     * The IDENTITY slot. Its default is the seeded operator, always, with no credential.
      *
      * The Boss installs this and uses it. There is no registration and no sign-in: `sessionResolver` switched
      * the product to sessions the moment anybody set a password, which turned a working install into a login
-     * wall. `localOperatorResolver` is the one the one-command install was built on.
+     * wall. The local operator is the one the one-command install was built on.
      */
-    currentUser: localOperatorResolver(database),
+    currentUser: identityResolver(loadedSlots.slots.IDENTITY),
+    slots: loadedSlots.slots,
+    provides: loadedSlots.provides,
     registry,
     pingPostgres: () => db.ping(),
     pingHindsight: () => hindsightHealth(config.hindsightUrl, { timeoutMs: 2000 }),

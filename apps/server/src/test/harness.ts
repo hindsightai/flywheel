@@ -16,7 +16,9 @@ import { createFakeAdapter } from "../adapters/fake";
 import { createAdapterRegistry } from "../adapters/registry";
 import { createProviderRegistry } from "../environments/registry";
 import { createApp, createServices, type AppDeps, type App, type Services } from "../app";
-import { sessionResolver } from "../auth/current-user";
+import { identityResolver, sessionResolver } from "../auth/current-user";
+import { defaultSlots } from "../slots/defaults";
+import { loadSlots } from "../slots/loader";
 import type { Config } from "../config";
 import type { Logger } from "../log";
 import { findOperator } from "../repos/users";
@@ -190,6 +192,11 @@ export interface TestContextOptions {
    */
   skillGit?: SkillGit;
   skillCatalog?: () => CatalogSkill[];
+  /**
+   * Task 7.1: the `HOS_<SLOT>_*` variables the slots load from, as `process.env` gives them to the server. Never
+   * read from `process.env` here, so that one suite's slot cannot reach another suite.
+   */
+  slotEnv?: Record<string, string>;
 }
 
 export async function createTestContext(configOverrides: Partial<Config> = {}, options: TestContextOptions = {}): Promise<TestContext> {
@@ -265,6 +272,13 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   const fakeTelegram = createFakeTelegram();
   const fakeTeams = createFakeTeams();
   const fakeGithub = createFakeGithub();
+  // The slots load as they do at boot. The default IDENTITY slot is not used here: the session resolver stays
+  // until Task 7.2 deletes sign-in, and with no password it answers with the same seeded operator.
+  const { slots, loaded, provides } = await loadSlots({
+    env: options.slotEnv ?? {},
+    context: { db: t.db, log: silentLog },
+    defaults: defaultSlots({ hindsightUrl: config.hindsightUrl, hindsightApiKey: config.hindsightApiKey, operator }),
+  });
   const deps = {
     log: silentLog,
     db: t.db,
@@ -272,7 +286,9 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     hindsight: options.hindsight ?? hindsight,
     // The production resolver, not the local-only one: it falls back to the seeded operator while the instance
     // is unclaimed, which every suite that creates no password is, so the path under test is the shipped path.
-    currentUser: sessionResolver(t.db),
+    currentUser: loaded.has("IDENTITY") ? identityResolver(slots.IDENTITY) : sessionResolver(t.db),
+    slots,
+    provides,
     registry,
     providers,
     harnessProbes: probeDeps,

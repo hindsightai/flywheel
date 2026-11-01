@@ -1,5 +1,5 @@
 import { businessFunctions, newId, taskActivity, tasks, type Database, type Executor } from "@hindsight-os/db";
-import { HindsightError, type HindsightBanks, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
+import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
 import { CHARTER_DOCUMENT, MISSION_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, desc, eq } from "drizzle-orm";
 import { ForbiddenError, NotFoundError } from "../errors";
@@ -12,12 +12,13 @@ import { agentRanOnTask } from "../repos/runs";
 import { countActivityMarked } from "../repos/task-activity";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
-import { bankIdFor } from "./companies";
+import type { OrganizationBanks } from "../slots/banks";
 import { identityFieldOf } from "./deliverable-fields";
 
 export interface MemoryServiceDeps {
   db: Database;
-  hindsight: HindsightBanks;
+  /** Task 7.1: the MEMORY slot gives each organization its client and bank. */
+  banks: OrganizationBanks;
   log: Logger;
 }
 
@@ -124,13 +125,12 @@ const cut = (text: string, max = BODY_IN_MEMORY) => (text.length > max ? `${text
  * agent's run. Nothing here retains a status change alone, a secret or raw tool output.
  */
 export function createMemoryService(deps: MemoryServiceDeps) {
-  const { db, hindsight, log } = deps;
+  const { db, banks, log } = deps;
 
   async function scopeFor(companyId: string, agentId: string) {
     const chart = (await listAgents(db, companyId)).map((a) => ({ id: a.id, slug: a.slug, reportsToAgentId: a.reportsToAgentId, status: toApiStatus(a.status) }));
     return deriveAgentScope(agentId, chart);
   }
-  const bank = (company: CompanyRow) => company.hindsightBankId ?? bankIdFor(company.slug);
   const errorOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
   /** The one retain path. Never throws. */
@@ -148,7 +148,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       ...(input.timestamp ? { timestamp: input.timestamp } : {}),
     };
     try {
-      await hindsight.retain(bank(input.company), [item]);
+      const target = await banks.for(input.company);
+      await target.hindsight.retain(target.bankId, [item]);
     } catch (err) {
       log.warn("retain event failed", { companyId: input.company.id, documentId: input.documentId, kind: input.kind, error: errorOf(err) });
     }
@@ -184,13 +185,15 @@ export function createMemoryService(deps: MemoryServiceDeps) {
   /** Creates the model when the bank has none with this id. True when this call created it. Throws on a Hindsight failure. */
   async function ensureModel(company: CompanyRow, input: MentalModelInput & { id: string }): Promise<boolean> {
     try {
-      await hindsight.getMentalModel(bank(company), input.id);
+      const target = await banks.for(company);
+      await target.hindsight.getMentalModel(target.bankId, input.id);
       return false;
     } catch (err) {
       if (!isNotFound(err)) throw err;
     }
     try {
-      await hindsight.createMentalModel(bank(company), input);
+      const target = await banks.for(company);
+      await target.hindsight.createMentalModel(target.bankId, input);
     } catch (err) {
       // Another caller created the model between the read and the create. The model exists.
       if (err instanceof HindsightError && err.status === 409) return false;
@@ -205,7 +208,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
    */
   async function modelOrNull(company: CompanyRow, id: string, timeoutMs?: number): Promise<MentalModel | null> {
     try {
-      return await hindsight.getMentalModel(bank(company), id, timeoutMs === undefined ? {} : { timeoutMs });
+      const target = await banks.for(company);
+      return await target.hindsight.getMentalModel(target.bankId, id, timeoutMs === undefined ? {} : { timeoutMs });
     } catch (err) {
       if (isNotFound(err)) return null;
       throw err;
@@ -367,7 +371,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: functionId });
       const whatWorks = whatWorksModelId(fn.id);
       const entityPrefix = `entity-${idPart(fn.id)}-`;
-      const ofTeam = await hindsight.listMentalModels(bank(company), { tags: [`fn:${fn.slug}`] });
+      const target = await banks.for(company);
+      const ofTeam = await target.hindsight.listMentalModels(target.bankId, { tags: [`fn:${fn.slug}`] });
       const entities = ofTeam.filter((m) => m.id.startsWith(entityPrefix)).sort((a, b) => a.name.localeCompare(b.name));
       const person = await modelOrNull(company, personModelId(userId));
       const ordered = [...ofTeam.filter((m) => m.id === whatWorks), ...entities, ...(person ? [person] : [])];
@@ -391,8 +396,9 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const documentId = `correction:${newId()}`;
       const team = `fn:${fn.slug}`;
       const tags = [...new Set([team, ...model.tags.filter((t) => !t.startsWith("kind:")), `person:${userId}`, "kind:correction"])];
-      await hindsight.retain(bank(company), [{ content: input.text.trim(), tags, scopes: [[team]], context: `a person's correction of ${JSON.stringify(model.name)}`, documentId }]);
-      await hindsight.refreshMentalModel(bank(company), model.id);
+      const target = await banks.for(company);
+      await target.hindsight.retain(target.bankId, [{ content: input.text.trim(), tags, scopes: [[team]], context: `a person's correction of ${JSON.stringify(model.name)}`, documentId }]);
+      await target.hindsight.refreshMentalModel(target.bankId, model.id);
       return { documentId, modelId: model.id };
     },
 
@@ -401,7 +407,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       const groups = [{ tags: scope.readTags, match: "any_strict" as const }];
       const query = [input.task?.title, input.task?.description.slice(0, 500)].filter(Boolean).join("\n");
       if (!query) return [];
-      const hits = await hindsight.recall(bank(input.company), { query, tagGroups: groups, maxTokens: 1500 });
+      const target = await banks.for(input.company);
+      const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: groups, maxTokens: 1500 });
       return hits.map((h) => h.text);
     },
 
@@ -534,7 +541,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     async recallForSupervision(input: { company: CompanyRow; supervisor: AgentRow; stalls: Array<{ taskIdentifier: string; cause: string }> }): Promise<string[]> {
       const scope = await scopeFor(input.company.id, input.supervisor.id);
       const query = ["what the supervisor found and fixed before", ...input.stalls.map((s) => `${s.taskIdentifier} ${s.cause}`)].join("\n");
-      const hits = await hindsight.recall(bank(input.company), { query, tagGroups: [{ tags: ["kind:supervisor"], match: "all_strict" }, { tags: scope.readTags, match: "any_strict" }], maxTokens: 1500 });
+      const target = await banks.for(input.company);
+      const hits = await target.hindsight.recall(target.bankId, { query, tagGroups: [{ tags: ["kind:supervisor"], match: "all_strict" }, { tags: scope.readTags, match: "any_strict" }], maxTokens: 1500 });
       return hits.map((h) => h.text);
     },
   };
