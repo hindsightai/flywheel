@@ -41,7 +41,7 @@ export {
  * Typed constants and not a table. Authoring and storage are later work, and instantiation reads this.
  *
  * Fifteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
- * twelve P6.1 added, grouped by category, then "Start from nothing" last, as the catalog mock draws it. One
+ * twelve P6.1 added, grouped by category, then "Build your own" last, as the catalog mock draws it. One
  * company can run several of them side by side in one rail.
  *
  * They do not behave alike. Six publish something a person watches before it goes out. Seven run one work item

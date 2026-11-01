@@ -497,7 +497,7 @@ describe("the entry that starts from nothing", () => {
   it("is in the catalog, last, and parses against the schema", () => {
     expect(Object.keys(SOLUTIONS).at(-1)).toBe("start-from-nothing");
     expect(Solution.safeParse(entry()).success).toBe(true);
-    expect(entry().identity.name).toBe("Start from nothing");
+    expect(entry().identity.name).toBe("Build your own");
     expect(entry().identity.category).toBe("general");
   });
 

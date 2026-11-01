@@ -3671,11 +3671,7 @@
     "teamLinePlain": "{agents, plural, one {# agent} other {# agents}} ready to hire.",
     "runningCount": "{count, plural, one {# team} other {# teams}}",
     "goToExisting": "{count, plural, one {Go to the team you already built} other {Go to the teams you already built}}",
-    "reportsHeading": "What this team will improve",
-    "asksYouFirst": "It asks you first",
-    "standardGuardrails": "Standard guardrails",
-    "fromNothingStarts": "{agents, plural, one {1 agent} other {# agents}}, an empty mission, the {guardrails} standard guardrails",
-    "fromNothingNoWork": "No routine and no deliverable until you give it work"
+    "reportsHeading": "What this team will improve"
   },
   "taskBoard": {
     "title": "Task Board",

@@ -63,7 +63,7 @@ export const SolutionVariable = z.string().regex(/^[a-z][a-z0-9_]*$/, "Use lower
 export const SOLUTION_CATEGORIES = ["marketing", "sales", "support", "finance", "people", "research"] as const;
 
 /**
- * Part 6: the category of an entry that suits any work, such as "Start from nothing".
+ * Part 6: the category of an entry that suits any work, such as "Build your own".
  *
  * It has no pill. The catalog shows its card under every pill, as `specs/mocks/catalog.html` does.
  */
@@ -551,7 +551,7 @@ export const Solution = z
     /**
      * The thing the function follows from start to finish.
      *
-     * Null for an entry that starts with no deliverable type, such as "Start from nothing". Its lead declares
+     * Null for an entry that starts with no deliverable type, such as "Build your own". Its lead declares
      * a type when the work needs one.
      */
     tracks: SolutionType.nullable().default(null),

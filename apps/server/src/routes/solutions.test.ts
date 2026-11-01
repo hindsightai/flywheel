@@ -42,7 +42,7 @@ describe("GET /api/v1/solutions", () => {
     expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
     // The six chips the catalog draws. Every card sits behind one of them, except the card for any work.
     expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research", "general"]));
-    expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Start from nothing", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0 });
+    expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0 });
   });
 
   it("reads one entry with all seventeen parts, and answers 404 for a key nothing declares", async () => {

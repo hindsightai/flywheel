@@ -29,7 +29,7 @@ const DENIED = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookEdit", "
 const definition: SolutionInput = {
   key: "start-from-nothing",
   identity: {
-    name: "Start from nothing",
+    name: "Build your own",
     oneLine: "One agent and an empty mission. Give it a first task. It writes the mission and adds agents when the work needs them.",
     forWho: "Somebody whose work is not in the catalog, or who wants to shape the team from the first task.",
     category: ANY_WORK_CATEGORY,
