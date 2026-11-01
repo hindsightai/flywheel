@@ -1,5 +1,5 @@
 import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
-import { ApprovalCreate, type Approval, type Run, type RunOutcome, type RunUsage, type WakeReason, type WakeupRequest } from "@hindsight-os/shared";
+import type { Run, RunOutcome, RunUsage, WakeReason, WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
 
@@ -361,7 +361,8 @@ export interface AnActionRequest {
   invocationId: string;
   argumentsPreview: Array<{ key: string; value: string }>;
   status: string;
-  approvalId: string | null;
+  /** The `approve` request the held call waits on. */
+  requestId: string | null;
 }
 
 /**
@@ -487,9 +488,3 @@ export async function lastRun(ctx: TestContext, companyId: string): Promise<Run>
   return run;
 }
 
-/**
- * An approval in the old store, opened as the agent door opened it before Task 3.15. The inbox still reads the
- * store until Task 3.18 drops it, so its tests open one this way.
- */
-export const legacyAsk = (ctx: TestContext, companyId: string, agentId: string, body: Record<string, unknown>): Promise<Approval> =>
-  ctx.services.approvals.create(companyId, ApprovalCreate.parse(body), { kind: "agent", id: agentId });

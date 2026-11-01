@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { announcements, newId, routineTriggers, tasks, taskInboxArchives } from "@hindsight-os/db";
-import { asAgent, createCompany, createTask, hireAgent, legacyAsk } from "../test/fixtures";
+import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -47,7 +47,9 @@ describe("the five inbox views", () => {
    */
   it("drops the decisions from `unread` and `blocked`, and keeps them everywhere else", async () => {
     const agent = (await hireAgent(ctx, companyId, { role: "cfo", name: "Fin" })) as { id: string; apiKey: { token: string } };
-    const asked = await legacyAsk(ctx, companyId, agent.id, { title: "Spend $200", taskIds: [] });
+    // Task 3.18: a request on a task is the one kind of decision row a person answers.
+    const task = (await createTask(ctx, companyId, { title: "Ads", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const asked = await ctx.services.interactions.ask(companyId, agent.id, task.id, null, { kind: "confirmation", title: "Spend $200", payload: { prompt: "Spend $200 on ads?", details: "", acceptLabel: "Approve", rejectLabel: "Decline", rejectRequiresReason: false } });
     expect(asked.status).toBe("pending");
     for (const view of ["all", "mine", "recent"]) expect((await get(`/inbox?view=${view}`)).decisions, view).toHaveLength(1);
     expect((await get("/inbox?view=unread")).decisions).toEqual([]);
@@ -117,6 +119,15 @@ describe("badges and the attention feed", () => {
 
   it("gives every count in one request", async () => {
     expect(Object.keys(await get("/sidebar-badges")).sort()).toEqual(["approvals", "blocked", "decisions", "failedRuns", "inbox", "joinRequests"]);
+  });
+
+  /** Task 3.18: the approvals badge counts the pending `approve` requests on tasks. */
+  it("counts each pending request to approve in the approvals badge", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" })) as { id: string };
+    const task = (await createTask(ctx, companyId, { title: "Post", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    expect((await get("/sidebar-badges")).approvals).toBe(0);
+    await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, { title: "Post the card" });
+    expect((await get("/sidebar-badges")).approvals).toBe(1);
   });
 
   it("puts everything wanting a person in one feed, longest-waiting first", async () => {

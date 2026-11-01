@@ -180,7 +180,7 @@ export const ToolAuditEvent = z.object({ id: Id, companyId: Id, type: ToolAuditE
 export type ToolAuditEvent = z.infer<typeof ToolAuditEvent>;
 export const ToolAuditEventList = z.object({ items: z.array(ToolAuditEvent) }).meta({ id: "ToolAuditEventList" });
 
-export const ToolActionRequest = z.object({ id: Id, companyId: Id, invocationId: Id, approvalId: Id.nullable(), taskId: Id.nullable(), status: z.enum(["pending", "approved", "rejected", "expired", "executed", "failed"]), toolName: z.string(), connectionName: z.string(), argumentsPreview: z.array(z.object({ key: z.string(), value: z.string() })), riskLevel: ToolRiskLevelSchema, expiresAt: z.iso.datetime(), decidedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolActionRequest" });
+export const ToolActionRequest = z.object({ id: Id, companyId: Id, invocationId: Id, requestId: Id.nullable(), taskId: Id.nullable(), status: z.enum(["pending", "approved", "rejected", "expired", "executed", "failed"]), toolName: z.string(), connectionName: z.string(), argumentsPreview: z.array(z.object({ key: z.string(), value: z.string() })), riskLevel: ToolRiskLevelSchema, expiresAt: z.iso.datetime(), decidedAt: z.iso.datetime().nullable(), createdAt: z.iso.datetime() }).meta({ id: "ToolActionRequest" });
 export type ToolActionRequest = z.infer<typeof ToolActionRequest>;
 export const ToolActionRequestList = z.object({ items: z.array(ToolActionRequest) }).meta({ id: "ToolActionRequestList" });
 /** The one checkbox on the approve button: a remembered permission that removes the next ask. */

@@ -5,7 +5,6 @@ import { toActor } from "../db/actors";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { listOpenApprovalsForTask } from "../repos/approvals";
 import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -378,7 +377,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           payload: { questions: [{ id: "answer", prompt: clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }] },
         });
       }
-      const heldByRequest = (await findPendingForTask(db, p.companyId, taskId)) !== null || (await listOpenApprovalsForTask(db, p.companyId, taskId)).some((row) => row.kind !== "tool_action");
+      const heldByRequest = (await findPendingForTask(db, p.companyId, taskId)) !== null;
       await db.transaction(async (tx) => {
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);

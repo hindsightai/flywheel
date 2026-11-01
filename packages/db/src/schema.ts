@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, ApprovalEffect, ApprovalSubject, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -111,8 +111,6 @@ export const blockerResolution = hos.enum("blocker_resolution", ["wake_admitted"
 
 // ---- P3 governance and money ----
 /** `tool_action` is an approval-gated tool call, first written by application code. */
-export const approvalKind = hos.enum("approval_kind", ["hire_agent", "generic", "tool_action"]);
-export const approvalStatus = hos.enum("approval_status", ["pending", "revision_requested", "approved", "rejected", "cancelled"]);
 export const interactionKind = hos.enum("interaction_kind", ["questions", "confirmation", "checkbox_confirmation", "item_verdicts", "suggested_tasks", "approve"]);
 export const interactionStatus = hos.enum("interaction_status", ["pending", "answered", "accepted", "rejected", "withdrawn", "change_requested"]);
 export const deliveryStatus = hos.enum("delivery_status", ["not_applicable", "pending", "delivered", "failed"]);
@@ -215,10 +213,6 @@ export const routineRunOutcome = hos.enum("routine_run_outcome", ["materialised"
 export const routineOnOverlap = hos.enum("routine_on_overlap", ["skip", "queue_one", "queue_all"]);
 /** What a routine does with the times it missed while it was off. */
 export const routineOnMissed = hos.enum("routine_on_missed", ["skip", "catch_up"]);
-
-// ---- P6b W9 decisions ----
-export const decisionStatus = hos.enum("decision_status", ["open", "decided", "dismissed", "cancelled"]);
-export const decisionUrgency = hos.enum("decision_urgency", ["whenever", "soon", "now"]);
 
 // ---- P10b: OKRs that hold ----
 /** An assumption stays `open` until a finding confirms or refutes it; the row keeps which, so a refuted one is not quietly forgotten. */
@@ -913,95 +907,6 @@ export const agentTaskSessions = hos.table(
 );
 
 // ---- P3 governance and money tables ----
-
-export const approvals = hos.table(
-  "approvals",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    kind: approvalKind("kind").notNull(),
-    status: approvalStatus("status").notNull().default("pending"),
-    title: text("title").notNull(),
-    rationale: text("rationale").notNull().default(""),
-    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
-    /** What is being approved, rendered as the thing itself by the web (roadmap allowed enhancement 2). A row written
-     * before 0007, or by a requester that sent nothing renderable, reads as `unrenderable` and the card says so. */
-    subject: jsonb("subject").$type<ApprovalSubject>().notNull().default(sql`'{"kind":"unrenderable"}'::jsonb`),
-    requestedByKind: actorKind("requested_by_kind"),
-    requestedById: uuid("requested_by_id"),
-    decisionNote: text("decision_note"),
-    decidedByKind: actorKind("decided_by_kind"),
-    decidedById: uuid("decided_by_id"),
-    decidedAt: tz("decided_at"),
-    /**
-     * P2: what saying yes does. `{ kind: "publish_deliverable", caseId }` is the only shape so far. Null is an
-     * approval that materialises nothing, which is every approval written before this column.
-     */
-    effect: jsonb("effect").$type<ApprovalEffect>(),
-    /**
-     * Where the effect got to: `pending`, `done` or `failed`.
-     *
-     * Separate from `status` because publishing can fail after the row says approved. A `tool_action` approval
-     * already settles with `failed` and tells the agent why; a `generic` approval had no way to say it, so the
-     * row read as approved while nothing went out.
-     */
-    effectState: text("effect_state"),
-    /** Why the effect failed, in the sentence the person reads. Null while it has not. */
-    effectError: text("effect_error"),
-    /**
-     * Task 6.2: how many times a person sent this approval back for a change.
-     *
-     * A resubmit sets `status` back to `pending` and clears the decision, so the row alone forgets the request.
-     * This count stays. The share "approved with no change" reads it.
-     */
-    revisionsRequested: integer("revisions_requested").notNull().default(0),
-    /**
-     * When the approval last became `pending`: on create, and again when a change asked is made.
-     * A rule's `publishAfterHours` counts from here, so a resubmitted card waits the full time again.
-     */
-    pendingSince: tz("pending_since").notNull().defaultNow(),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    index("approvals_company_status_idx").on(t.companyId, t.status, t.kind),
-    actorPair("approvals_requested_by_pair", t.requestedByKind, t.requestedById),
-    actorPair("approvals_decided_by_pair", t.decidedByKind, t.decidedById),
-    /** Three states and nothing else. An approval with no effect has no state either. */
-    check("approvals_effect_state", sql`${t.effectState} is null or ${t.effectState} in ('pending', 'done', 'failed')`),
-  ],
-);
-
-export const taskApprovals = hos.table(
-  "task_approvals",
-  {
-    companyId: companyId(),
-    taskId: uuid("task_id")
-      .notNull()
-      .references(() => tasks.id, { onDelete: "cascade" }),
-    approvalId: uuid("approval_id")
-      .notNull()
-      .references(() => approvals.id, { onDelete: "cascade" }),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.taskId, t.approvalId] }), index("task_approvals_approval_idx").on(t.approvalId)],
-);
-
-export const approvalComments = hos.table(
-  "approval_comments",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    approvalId: uuid("approval_id")
-      .notNull()
-      .references(() => approvals.id, { onDelete: "cascade" }),
-    authorKind: actorKind("author_kind"),
-    authorId: uuid("author_id"),
-    body: text("body").notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [index("approval_comments_approval_idx").on(t.approvalId, t.createdAt), actorPair("approval_comments_author_pair", t.authorKind, t.authorId)],
-);
 
 export const taskInteractions = hos.table(
   "task_interactions",
@@ -1721,7 +1626,6 @@ export const toolActionRequests = hos.table(
     invocationId: uuid("invocation_id")
       .notNull()
       .references(() => toolInvocations.id, { onDelete: "cascade" }),
-    approvalId: uuid("approval_id").references(() => approvals.id, { onDelete: "set null" }),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
     status: text("status").notNull().default("pending"),
     canonicalArgumentsHash: text("canonical_arguments_hash").notNull(),
@@ -4460,191 +4364,6 @@ export const documentAnnotationComments = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [index("document_annotation_comments_annotation_idx").on(t.annotationId, t.createdAt), actorPair("document_annotation_comments_author_pair", t.authorKind, t.authorId)],
-);
-
-// ---- P6b W9: a decision as a durable record, not only a computed row ----
-
-/**
- * Something that needs one answer from a person, written down.
- *
- * The inbox already computes decisions from approvals, questions, incidents and proposals — those stay
- * computed, because the thing waiting *is* the approval and a copy of it would be a second truth. This table
- * is for the ones nothing else owns: an agent or an operator raising a choice that has no other home, and the
- * durable record of how it was answered, which is what P7's "decided the same way as last time" will read.
- *
- * `options` is the set of answers offered. A decision with no options is a yes/no, and the product renders
- * two buttons rather than inventing a list.
- */
-export const decisions = hos.table(
-  "decisions",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    /** The question, phrased as one. Paperclip's cards title themselves this way and it reads far better. */
-    title: text("title").notNull(),
-    detail: text("detail").notNull().default(""),
-    options: jsonb("options").$type<{ id: string; label: string }[]>().notNull().default([]),
-    status: decisionStatus("status").notNull().default("open"),
-    urgency: decisionUrgency("urgency").notNull().default("soon"),
-    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    raisedByKind: actorKind("raised_by_kind"),
-    raisedById: uuid("raised_by_id"),
-    /** Which option was chosen, and the sentence the decider left. Both null while it is open. */
-    chosenOptionId: text("chosen_option_id"),
-    reason: text("reason"),
-    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
-    decidedAt: tz("decided_at"),
-    archivedAt: tz("archived_at"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    index("decisions_company_status_idx").on(t.companyId, t.status),
-    index("decisions_company_archived_idx").on(t.companyId, t.archivedAt),
-    actorPair("decisions_raised_by_pair", t.raisedByKind, t.raisedById),
-    /**
-     * A decided decision names its answer; an open one does not. Stated here because the two halves are
-     * written by different code paths and a decided row with no answer is a record of nothing.
-     */
-    check("decisions_decided_has_answer", sql`(${t.status} = 'decided') = (${t.decidedAt} is not null)`),
-  ],
-);
-
-/**
- * A named place decisions go, addressed by a key rather than an id.
- *
- * The key is in the URL — `/decisions/queues/release-readiness` — because a queue is a thing people link to
- * and talk about, and a uuid in that sentence is unusable. Unique per company for the same reason.
- */
-export const decisionQueues = hos.table(
-  "decision_queues",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    key: text("key").notNull(),
-    name: text("name").notNull(),
-    description: text("description").notNull().default(""),
-    /**
-     * What lands here automatically: a filter over the decisions a queue claims. Null is a queue somebody
-     * fills by hand, which is a legitimate way to use one.
-     */
-    seedRule: jsonb("seed_rule").$type<Record<string, unknown>>(),
-    position: integer("position").notNull().default(0),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [uniqueIndex("decision_queues_company_key_uq").on(t.companyId, t.key), index("decision_queues_company_position_idx").on(t.companyId, t.position)],
-);
-
-/** Which decisions are in which queue. A decision can sit in more than one: queues are views, not folders. */
-export const decisionQueueItems = hos.table(
-  "decision_queue_items",
-  {
-    queueId: uuid("queue_id")
-      .notNull()
-      .references(() => decisionQueues.id, { onDelete: "cascade" }),
-    decisionId: uuid("decision_id")
-      .notNull()
-      .references(() => decisions.id, { onDelete: "cascade" }),
-    position: integer("position").notNull().default(0),
-    addedAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.queueId, t.decisionId] }), index("decision_queue_items_decision_idx").on(t.decisionId)],
-);
-
-/**
- * What somebody did with a decision short of answering it: looked at it, put it off, handed it on.
- *
- * Separate from the decision because triage is per person and a decision is not: two people can each have
- * their own view of the same question, and a `snoozed_until` on the decision itself would be one person's
- * choice imposed on everybody.
- */
-export const decisionTriage = hos.table(
-  "decision_triage",
-  {
-    decisionId: uuid("decision_id")
-      .notNull()
-      .references(() => decisions.id, { onDelete: "cascade" }),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    snoozedUntil: tz("snoozed_until"),
-    note: text("note").notNull().default(""),
-    updatedAt: updatedAt(),
-  },
-  (t) => [primaryKey({ columns: [t.decisionId, t.userId] })],
-);
-
-/**
- * How long a company keeps answered decisions before they stop filling the list.
- *
- * One row per company, and the horizon is the only knob: a decision answered longer ago than this is past
- * the horizon and can be archived. What it is *not* is a delete — archiving hides a decision from the
- * list and keeps the record, because the record is what the next identical question is answered from.
- *
- * `autoArchive` false is the default on purpose. Hiding somebody's work for them, unasked, on a timer
- * nobody set, is the kind of helpfulness that loses things; off means the product proposes and a person
- * agrees. Turning it on is one switch, for the companies that want it.
- */
-export const decisionRetention = hos.table("decision_retention", {
-  companyId: uuid("company_id")
-    .primaryKey()
-    .references(() => companies.id, { onDelete: "cascade" }),
-  /** Days after an answer before it is past the horizon. */
-  keepDecidedDays: integer("keep_decided_days").notNull().default(90),
-  autoArchive: boolean("auto_archive").notNull().default(false),
-  updatedAt: updatedAt(),
-});
-
-/**
- * Which harness writes the one-line summary on a decision, and the record of every choice before it.
- *
- * Paperclip configures an LLM here by provider, model and key. Hindsight does not: the instance already has
- * a configured harness, with its credential entered once on the harnesses page, and asking for a second one
- * to summarise a sentence would be a step that buys nothing. So a row names a harness kind this instance
- * already has and, optionally, a model string to pass it.
- *
- * Every change inserts a row rather than updating one, so the newest row is the current setting and the
- * table *is* the history — one query answers both, and no change is lost to the next one.
- *
- * With no row at all the summary is absent and every endpoint still answers (D5). Nothing here is required
- * for a decision to be raised, read or answered.
- */
-export const decisionModelSettings = hos.table(
-  "decision_model_settings",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    /** A harness kind from the registry; validated there rather than by a Postgres enum, which would need a migration per harness. */
-    harnessKind: text("harness_kind").notNull(),
-    model: text("model"),
-    note: text("note").notNull().default(""),
-    chosenByUserId: uuid("chosen_by_user_id").references(() => users.id, { onDelete: "set null" }),
-    createdAt: createdAt(),
-  },
-  (t) => [index("decision_model_settings_company_idx").on(t.companyId, t.createdAt)],
-);
-
-/**
- * How a decision was answered, kept so the same question can be answered the same way next time.
- *
- * This is the row P7's "Remember" reads: not a transcript, and not a model's weights — the question, the
- * answer, and the sentence the person gave for it. A training example outlives the decision it came from,
- * which is why it copies the text rather than pointing at the row.
- */
-export const decisionTrainingExamples = hos.table(
-  "decision_training_examples",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    decisionId: uuid("decision_id").references(() => decisions.id, { onDelete: "set null" }),
-    question: text("question").notNull(),
-    detail: text("detail").notNull().default(""),
-    chosenLabel: text("chosen_label").notNull(),
-    reason: text("reason").notNull().default(""),
-    createdAt: createdAt(),
-  },
-  (t) => [index("decision_training_company_idx").on(t.companyId, t.createdAt)],
 );
 
 // ---- P6b W14: portability — a company as a bundle that carries no secret ----

@@ -2,12 +2,12 @@ import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   announcementDismissals,
   announcements,
-  approvals,
   joinRequests,
   resourceMemberships,
   routineTriggers,
   routines,
   runs,
+  taskInteractions,
   tasks,
   userInboxAgentPolicies,
   type Database,
@@ -85,10 +85,11 @@ export function createAttentionService(deps: AttentionServiceDeps) {
     async badges(companyId: string, userId: string): Promise<SidebarBadges> {
       await requireCompany(companyId);
       const inbox = await deps.inbox.listForCompany(companyId, { id: userId });
+      // Task 3.18: a request to approve is an `approve` request on a task.
       const pendingApprovals = await db
-        .select({ id: approvals.id })
-        .from(approvals)
-        .where(and(eq(approvals.companyId, companyId), eq(approvals.status, "pending")));
+        .select({ id: taskInteractions.id })
+        .from(taskInteractions)
+        .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending")));
       const pendingJoins = await db
         .select({ id: joinRequests.id })
         .from(joinRequests)
@@ -252,7 +253,7 @@ function formatDue(at: Date, timeZone: string): string {
 
 /** A decision has no id of its own: it is whichever row behind it is waiting. */
 function decisionId(decision: { kind: string } & Record<string, unknown>): string {
-  for (const key of ["approval", "interaction", "incident", "promotion", "proposal"]) {
+  for (const key of ["interaction", "incident", "promotion", "proposal", "request"]) {
     const value = decision[key];
     if (value && typeof value === "object" && "id" in value && typeof (value as { id: unknown }).id === "string") return (value as { id: string }).id;
   }

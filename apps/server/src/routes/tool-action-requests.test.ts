@@ -64,8 +64,6 @@ describe("a call that needs the operator", () => {
         ],
       },
     });
-    // The old store gets nothing.
-    expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/approvals?status=all`)).json()).items).toEqual([]);
     const read = await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task!.id}`)).json();
     expect(read.blockedReason).toMatchObject({ code: "tool_approval_pending", params: { tool: "notion__create_page" } });
   });
@@ -226,8 +224,9 @@ describe("a call that needs the operator", () => {
     await ctx.db.update(toolActionRequests).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(toolActionRequests.companyId, company.id));
     await ctx.services.toolActionRequests.expireDue(new Date());
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/tasks/${task!.id}`)).json()).blockedReason).toBeNull();
-    const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { decisions: Array<{ kind: string }> };
-    expect(inbox.decisions.filter((d) => d.kind === "tool_approval")).toHaveLength(0);
+    // The request it waited on is settled, so the inbox lists no request on the call's task.
+    const inbox = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()) as { decisions: Array<{ kind: string; interaction?: { payload: { effect?: { kind: string } } } }> };
+    expect(inbox.decisions.filter((d) => d.kind === "question" && d.interaction?.payload.effect?.kind === "run_tool_call")).toHaveLength(0);
   });
 });
 

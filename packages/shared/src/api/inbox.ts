@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { AccessRequest } from "./access-requests";
-import { Approval } from "./approvals";
 import { BlockedReasonParams } from "./blockers";
 import { BudgetIncident } from "./budgets";
 import { TaskInteraction } from "./interactions";
@@ -44,20 +43,23 @@ export const InboxAction = z.enum(["approve", "decline", "request_revision", "an
 export type InboxAction = z.infer<typeof InboxAction>;
 
 /** The `en.json` key under `decisions.sentence.*` the web renders with `params`. */
-export const InboxSentenceKey = z.enum(["hire_approval", "generic_approval", "question", "confirmation", "suggested_tasks", "budget_incident", "budget_warning", "promotion", "tool_approval", "secret_proposal", "access_request"]);
+export const InboxSentenceKey = z.enum(["generic_approval", "question", "confirmation", "suggested_tasks", "budget_incident", "budget_warning", "promotion", "secret_proposal", "access_request"]);
 export type InboxSentenceKey = z.infer<typeof InboxSentenceKey>;
 
 const decision = { sentence: InboxSentenceKey, params: BlockedReasonParams, since: z.iso.datetime(), actions: z.array(InboxAction).max(3) };
 
-/** P3: everything that needs one answer from the operator, one row each, no read state (it leaves when answered). */
+/**
+ * P3: everything that needs one answer from the operator, one row each, no read state (it leaves when answered).
+ *
+ * Task 3.18: every request on a task is one `question` row, an `approve` request too. The person answers it on the
+ * task.
+ */
 export const InboxDecision = z
   .discriminatedUnion("kind", [
-    z.object({ kind: z.literal("approval"), ...decision, approval: Approval, tasks: z.array(TaskSummary) }),
     z.object({ kind: z.literal("question"), ...decision, interaction: TaskInteraction, task: TaskSummary }),
     z.object({ kind: z.literal("budget_incident"), ...decision, incident: BudgetIncident }),
     z.object({ kind: z.literal("promotion"), ...decision, promotion: Promotion, task: TaskSummary.nullable() }),
-    // P5a: a call waiting on the operator, and an agent asking for a credential it does not have.
-    z.object({ kind: z.literal("tool_approval"), ...decision, approval: Approval, tasks: z.array(TaskSummary) }),
+    // P5a: an agent asking for a credential it does not have.
     z.object({ kind: z.literal("secret_proposal"), ...decision, proposal: CompanySecretProposal }),
     /**
      * P10b D7: an agent asking for an *account* the work needs, which is not a value and not a task.

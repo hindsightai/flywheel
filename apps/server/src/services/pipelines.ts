@@ -1,7 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import {
   agents,
-  approvals,
   caseBlockers,
   caseEvents,
   caseLabels,
@@ -635,13 +634,6 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     if (input.parentCaseId) await loadCaseRow(companyId, input.parentCaseId, tx);
     const open = await openOfSameIdentity(tx, companyId, deliverableTypeId, declared, kept);
     if (open) {
-      // The person is deciding on this version. A new one now would change what they approve.
-      const [held] = await tx
-        .select({ id: approvals.id })
-        .from(approvals)
-        .where(and(eq(approvals.companyId, companyId), eq(approvals.status, "pending"), sql`${approvals.effect}->>'kind' = 'publish_deliverable'`, sql`${approvals.effect}->>'caseId' = ${open.id}`))
-        .limit(1);
-      if (held) throw new ConflictError(`${open.identifier} waits for the person's approval. File a change after they decide.`, { code: "waits_for_approval", caseId: open.id, approvalId: held.id });
       // The open one takes the new version. Its identity value stays as it was first written.
       const fields = { ...(open.fields as Record<string, unknown>), ...kept, [open.identity]: (open.fields as Record<string, unknown>)[open.identity] };
       await tx.update(cases).set({ description: input.description, fields, updatedAt: now() }).where(eq(cases.id, open.id));

@@ -49,7 +49,6 @@ import { agentMeRoutes } from "./routes/agent-me";
 import { agentProjectRoutes } from "./routes/agent-projects";
 import { agentRoutes } from "./routes/agents";
 import { agentToolRoutes } from "./routes/agent-tools";
-import { approvalRoutes } from "./routes/approvals";
 import { budgetRoutes } from "./routes/budgets";
 import { businessFunctionRoutes } from "./routes/business-functions";
 import { companyRoutes } from "./routes/companies";
@@ -65,7 +64,6 @@ import { interactionRoutes } from "./routes/interactions";
 import { accessRoutes } from "./routes/access";
 import { artifactRoutes } from "./routes/artifacts";
 import { conversationRoutes } from "./routes/conversations";
-import { decisionRoutes } from "./routes/decisions";
 import { annotationRoutes } from "./routes/annotations";
 import { pipelineRoutes } from "./routes/pipelines";
 import { waitingRoutes } from "./routes/waiting";
@@ -112,7 +110,6 @@ import { createAuthService } from "./services/auth";
 import { createAttachmentService } from "./services/attachments";
 import { createArtifactService } from "./services/artifacts";
 import { createConversationService } from "./services/conversations";
-import { createDecisionService } from "./services/decisions";
 import { createAnnotationService } from "./services/annotations";
 import { createFireLimiter } from "./services/fire-limit";
 import { createBusinessFunctionService } from "./services/business-functions";
@@ -124,7 +121,7 @@ import { createFactService } from "./services/facts";
 import { createKpiService } from "./services/kpis";
 import { createHireHolds, createRuleHoldService } from "./services/rule-holds";
 import { createRuleService } from "./services/rules";
-import { createApprovalEffects, type ApprovalEffectsSeam, type RequestEffectsSeam } from "./services/approval-effects";
+import { createApprovalEffects, type RequestEffectsSeam } from "./services/approval-effects";
 import { createRoutineService } from "./services/routines";
 import { createGitRunner, createSkillGit, type SkillGit } from "./services/skill-git";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
@@ -135,7 +132,6 @@ import { createAttentionService } from "./services/attention";
 import { createInstanceService } from "./services/instance";
 import { createAgentKeyService } from "./services/agent-keys";
 import { createAgentService, type HireHoldSeam } from "./services/agents";
-import { createApprovalService, type ApprovalSeam, type ToolActionsSeam } from "./services/approvals";
 import { createBlockerService } from "./services/blockers";
 import { createChatChannelsService } from "./services/chat-channels";
 import { createSlackClient, type SlackClient } from "./services/slack";
@@ -318,26 +314,18 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Built right after the run service, so its finish and usage listeners are attached before any run can finish: the
   // ledger books a run's cost on the finish's own transaction and can never drift from the runs it bills.
   const costs = createCostService({ db: deps.db, log: deps.log, runs });
-  // Late binding, the second kind: the agent service needs the approval service, which needs wakes and the governance
-  // recompute, which are built after it. A throwing default rather than null, so the dep is a function type and
-  // `hireByAgent` needs no guard; `createServices` fills it below, before any route can be mounted.
+  // Late binding: a throwing default rather than null, so each dep is a function type and needs no guard.
+  // `createServices` fills each one below, before any route can be mounted.
   const notBuiltYet = (): never => {
-    throw new Error("the approval service is not built yet");
+    throw new Error("a late-bound service is not built yet");
   };
-  const approvalRef: ApprovalSeam = { createWithin: notBuiltYet, resolveHireApproval: notBuiltYet };
-  // The third late binding, and the same shape as the two above: a `tool_action` approval decided from the
-  // Approvals page is handed to the tool layer, which is built further down because it needs `createWithin`.
-  const toolActionsRef: ToolActionsSeam = { decideFromApproval: notBuiltYet };
-  // And the fourth: the invocation path opens an approval through the action-request service, which executes an
+  // The invocation path opens a held call's request through the action-request service, which executes an
   // approved call back through the invocation path. One of the two references has to be filled in after both exist.
   const toolApprovalRef: ToolApprovalSeam = { open: notBuiltYet };
   // And the fifth (P5b): a comment on a task reaches the Slack thread it belongs to, and the channel service that
   // puts it there needs the task service to turn an arriving message into a task. One of the two is filled in late.
   // A no-op rather than a thrower: a comment on a task that is not a conversation is the ordinary case.
   const channelsRef: ChannelPublishSeam = { publishComment: async () => undefined };
-  // And the sixth (P5.2): approving an act does the act. It closes a work item and counts on a rule, so it is
-  // built after the case service and the rule hold service, and both of those are built after the approval service.
-  const approvalEffectsRef: ApprovalEffectsSeam = { settleWithin: notBuiltYet };
   const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: Actor) => Promise<void>) | null } = { current: null };
   // Task 3.16: a hire waits only when a rule holds it. The rules and the request store are built below.
   const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
@@ -352,17 +340,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     runs,
     registry,
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
-    approvals: approvalRef,
     afterHire: afterHireRef,
     hireHolds: hireHoldsRef,
   });
-  // One place decides which governance cause a task shows, so approvals, questions, and budgets never fight over the
-  // task's single open blocker; each service registers its provider when it is built.
+  // One place decides which governance cause a task shows, so requests and budgets never fight over the task's
+  // single open blocker; each service registers its provider when it is built.
   const governance = createGovernanceBlockers({ blockers });
-  const approvals = createApprovalService({ db: deps.db, log: deps.log, wakes, governance, toolActions: toolActionsRef, effects: approvalEffectsRef });
-  // The dep holds this very object, so replacing its fields is enough; nothing re-reads a service reference.
-  approvalRef.createWithin = approvals.createWithin;
-  approvalRef.resolveHireApproval = approvals.resolveHireApproval;
   // Memory underneath (spec §7a): recall at run start, feedback and verdict retains. Nothing of it is on screen.
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
@@ -374,14 +357,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Recurring work, and the clock or the webhook that starts it.
    *
    * Built on the task service's own transactional create, so a task a routine materialised is
-   * indistinguishable from one anybody asked for by hand — same thread, same approvals, same audit trail.
+   * indistinguishable from one anybody asked for by hand — same thread, same requests, same audit trail.
    */
   const routines = createRoutineService({ db: deps.db, log: deps.log, tasks, publicBaseUrl: config.publicUrl });
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, agents, tasks });
-  // P10b D11: the approval also opens each hire's first project and task, so the projects and the tasks are both
-  // built above this line — no holder needed, only the order.
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
@@ -408,7 +389,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     setProjectPause: async (companyId, projectId, reason) => void (await setProjectPauseReason(deps.db, companyId, projectId, reason)),
     setCompanyPause: async (companyId, reason) => void (await setCompanyPauseReason(deps.db, companyId, reason)),
   });
-  // Budgets answer last, after approvals and interactions, so the recompute's oldest-cause order is the only thing
+  // Budgets answer last, after the requests, so the recompute's oldest-cause order is the only thing
   // that decides which sentence a task shows.
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
@@ -544,7 +525,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const publicMcpExtras = createPublicMcpExtras({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, secrets, attachments, fetch: deps.publicMcpFetch });
   const publicMcp = createPublicMcpService({ db: deps.db, log: deps.log, publicUrl: config.publicUrl, extras: publicMcpExtras });
   toolApprovalRef.open = toolActionRequests.open;
-  toolActionsRef.decideFromApproval = toolActionRequests.decideFromApproval;
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
@@ -553,8 +533,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // item, and the answer that connects the account closes that work item on the same transaction.
   const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks, documents, setup });
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines, setup });
-  // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
-  const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
+  // Built after budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
+  const inbox = createInboxService({ db: deps.db, budgets, trust, secretProposals, accessRequests });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
   // answer, and a second query would let the sidebar's count disagree with the page under it.
   const attention = createAttentionService({ db: deps.db, inbox, browsers });
@@ -565,8 +545,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // A conversation is a task that happens to be one, so this is built on the task service rather than beside it.
   const conversations = createConversationService({ db: deps.db, tasks, instance });
   const statusCards = createStatusCardService({ db: deps.db });
-  // Decisions, their queues, per-person triage, retention, and what was learned from each answer.
-  const decisions = createDecisionService({ db: deps.db, registry });
   /** 60 fires a minute per public address, in this process. The door is unauthenticated; see `routines.ts`. */
   const routineFireLimit = createFireLimiter({ limit: 60, windowMs: 60_000 });
   /** Comment threads on passages of a document — a property of documents, which routines are the first owner to need. */
@@ -587,20 +565,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const kpis = createKpiService({ db: deps.db, log: deps.log });
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   const rules = createRuleService({ db: deps.db, log: deps.log });
-  /**
-   * The hold a rule puts on a deliverable. Built on the approval service, because a held act opens the approval
-   * that carries it. The resolve route reads it before it acts.
-   */
-  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, approvals, requests: interactions });
+  /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
+  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions });
   holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;
   hireHoldsRef.current = createHireHolds({ requests: interactions });
   /**
-   * P5.2: saying yes does the act. A person approving a held act closes the work item it named, through the
-   * same close the act path performs, and the decision counts on the rule. The approval service holds the
+   * P5.2: saying yes does the act, and the decision counts on the rule. The interaction service holds the
    * reference this fills in, because the decision and the act are one transaction.
    */
-  const approvalEffects = createApprovalEffects({ log: deps.log, pipelines, ruleHolds, tasks, agents });
-  approvalEffectsRef.settleWithin = approvalEffects.settleWithin;
+  const approvalEffects = createApprovalEffects({ log: deps.log, ruleHolds, tasks, agents });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   /**
    * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
@@ -748,7 +721,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -774,7 +747,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, approvals, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -823,9 +796,8 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", agentRoutes({ agents, keys, runs, currentActor, principal }));
   app.route("/", agentMeRoutes({ principal, agentApi, trust, db: deps.db }));
   app.route("/", supervisionRoutes({ supervision, trust, principal }));
-  app.route("/", agentGovernanceRoutes({ principal, approvals, decisions, interactions, agents, trust, secretProposals, secrets }));
+  app.route("/", agentGovernanceRoutes({ principal, interactions, agents, trust, secretProposals, secrets }));
   app.route("/", agentProjectRoutes({ principal, trust, projects }));
-  app.route("/", approvalRoutes({ approvals, principal, currentActor }));
   app.route("/", interactionRoutes({ interactions, currentActor }));
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", projectRoutes({ projects }));
@@ -846,10 +818,9 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", artifactRoutes({ artifacts, currentActor }));
   app.route("/", conversationRoutes({ conversations, principal }));
   app.route("/", statusCardRoutes({ statusCards, currentActor }));
-  app.route("/", decisionRoutes({ decisions, currentActor, principal }));
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
   app.route("/", annotationRoutes({ annotations, currentActor, principal }));
-  app.route("/", pipelineRoutes({ pipelines, ruleHolds, currentActor, principal }));
+  app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
   app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
   app.route("/", pluginRoutes({ db: deps.db, plugins: pluginsService, principal }));

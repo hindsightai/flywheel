@@ -7,7 +7,6 @@ import { canonicalArgumentsHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findApproval, updateApproval } from "../repos/approvals";
 import { findCompanyById } from "../repos/companies";
 import { scopeOfCall } from "../repos/function-of-task";
 import { findRequestOfToolAction } from "../repos/interactions";
@@ -110,7 +109,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     });
 
   /**
-   * Mark the row, close the approval, stop asking, and tell the agent — the four things every decision does,
+   * Mark the row, settle the request, stop asking, and tell the agent — the four things every decision does,
    * whichever way it went and whichever door it came through.
    */
   async function settle(
@@ -119,7 +118,6 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     v: repo.ToolActionRequestView,
     status: "executed" | "failed" | "rejected" | "expired",
     by: Actor | null,
-    approvalStatus: "approved" | "rejected" | "cancelled",
     failure: string | null = null,
   ): Promise<void> {
     await db.transaction(async (tx) => {
@@ -128,10 +126,6 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       // The sealed arguments go the moment the request stops being open: an approved call's arguments do not
       // outlive the call, and a rejected one's were never going anywhere.
       await repo.updateActionRequest(tx, row.id, { status, sealedArguments: null, decidedAt: new Date(), ...(status === "executed" || status === "failed" ? { executedAt: new Date() } : {}) });
-      // A request opened before Task 3.16 has an approval. Task 3.18 drops this branch with the table.
-      if (row.approvalId && (await findApproval(tx, companyId, row.approvalId))) {
-        await updateApproval(tx, row.approvalId, { status: approvalStatus, decisionNote: null, decidedByKind: by?.kind ?? null, decidedById: by?.id ?? null, decidedAt: new Date() });
-      }
       if (row.taskId) {
         await insertActivity(tx, {
           id: newId(),
@@ -140,7 +134,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
           actorKind: by?.kind ?? null,
           actorId: by?.id ?? null,
           kind: "approval_decided",
-          data: { ...(row.approvalId ? { approvalId: row.approvalId } : {}), toolName: v.toolName, status },
+          data: { ...(v.requestId ? { interactionId: v.requestId } : {}), toolName: v.toolName, status },
         });
         // `superseded` rather than `operator` when the deadline decided: nobody answered, the clock did.
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: ["tool_approval_pending"], resolvedBy: status === "expired" ? "superseded" : "operator" });
@@ -167,8 +161,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     /**
      * Called by the invocation path when the decision is `require_approval`. In one transaction: the invocation
      * stops at `awaiting_approval`, the request records the hash the operator's yes will be worth and the preview
-     * they will read, the arguments are sealed, and an approval of kind `tool_action` carries the call itself into
-     * the inbox. The task's sentence follows from the provider above through the recompute `createWithin` does.
+     * they will read, the arguments are sealed, and an `approve` request carries the call itself to Waiting on you.
      */
     async open(input: OpenApprovalInput): Promise<{ ok: true } | { ok: false; message: string }> {
       if (!box) {
@@ -259,7 +252,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
 
       const v = (await repo.findActionRequest(db, companyId, id))!;
       const result = await deps.toolInvocations.executeApproved(companyId, prepared.row.invocationId, prepared.args);
-      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, "approved", result.status === "ok" ? null : result.message);
+      await settle(companyId, prepared.row, v, result.status === "ok" ? "executed" : "failed", by, result.status === "ok" ? null : result.message);
       await audit({ companyId, type: "approval_resolved", outcome: "success", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: prepared.row.invocationId, details: { toolActionRequestId: id, result: result.status } });
 
       // "Don't ask me again" is a rule, not an exception: it is this agent, this connection and this tool name,
@@ -297,21 +290,10 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         return locked;
       });
       const v = (await repo.findActionRequest(db, companyId, id))!;
-      await settle(companyId, row, v, "rejected", by, "rejected");
+      await settle(companyId, row, v, "rejected", by);
       await audit({ companyId, type: "approval_resolved", outcome: "denied", by, connectionId: v.connectionId, toolName: v.toolName, invocationId: row.invocationId, details: { toolActionRequestId: id, result: "rejected" } });
       await updateInvocation(db, companyId, row.invocationId, { status: "denied", errorCode: "approval_rejected", completedAt: new Date() });
       return view((await repo.findActionRequest(db, companyId, id))!);
-    },
-
-    /**
-     * The other door: the operator decided from the Approvals page rather than the inbox row. It has to reach
-     * exactly the same place, so it finds the request behind the approval and goes through the same two methods.
-     */
-    async decideFromApproval(companyId: string, approvalId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove): Promise<void> {
-      const v = await repo.findActionRequestByApproval(db, companyId, approvalId);
-      if (!v) throw new NotFoundError("No call is waiting on this approval", { approvalId });
-      if (next === "approved") await service.approve(companyId, v.row.id, by, body);
-      else await service.reject(companyId, v.row.id, by);
     },
 
     /**
@@ -339,7 +321,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         });
         if (!locked) continue;
         const v = (await repo.findActionRequest(db, row.companyId, row.id))!;
-        await settle(row.companyId, locked, v, "expired", null, "cancelled");
+        await settle(row.companyId, locked, v, "expired", null);
         await updateInvocation(db, row.companyId, locked.invocationId, { status: "denied", errorCode: "approval_expired", completedAt: now });
       }
       if (due.length > 0) deps.log.info("expired tool approval questions", { expired: due.length });
@@ -347,15 +329,10 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
     },
   };
 
-  /**
-   * What `open` above recorded about the call: on the request since Task 3.16, on the approval before it.
-   * Task 3.18 drops the approval branch with the table.
-   */
+  /** What `open` above recorded about the call, on the request it waits on. */
   async function recordOf(companyId: string, v: repo.ToolActionRequestView): Promise<Record<string, unknown> | null> {
     const request = await findRequestOfToolAction(db, companyId, v.row.id);
-    if (request) return ((request.payload as unknown as ApprovePayload).call as unknown as Record<string, unknown> | undefined) ?? null;
-    const approval = v.row.approvalId ? await findApproval(db, companyId, v.row.approvalId) : null;
-    return approval?.payload ?? null;
+    return ((request?.payload as unknown as ApprovePayload | undefined)?.call as unknown as Record<string, unknown> | undefined) ?? null;
   }
 
   /** The rule that held the call, as `open` above recorded it. `act` is null when no rule held it. */

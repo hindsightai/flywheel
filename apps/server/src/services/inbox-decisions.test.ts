@@ -1,7 +1,14 @@
-import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun, legacyAsk } from "../test/fixtures";
+import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
+
+/** Task 3.18: an agent asks the person to approve on a task. The request is an `approve` request. */
+const askToApprove = async (companyId: string, agentId: string, taskId?: string) => {
+  const on = taskId ?? ((await createTask(ctx, companyId, { title: "Spend", assignee: { kind: "agent", id: agentId } })) as { id: string }).id;
+  return ctx.services.interactions.requestFromAgent(companyId, agentId, on, null, { title: "Spend $200" });
+};
+
 beforeAll(async () => {
   ctx = await createTestContext();
 });
@@ -9,11 +16,12 @@ afterAll(() => ctx.close());
 beforeEach(() => ctx.reset());
 
 describe("the decisions inbox", () => {
-  it("lists one row per open approval, pending interaction, quarantined artifact, and budget incident, oldest first", async () => {
+  it("lists one row per request to approve, pending interaction, quarantined artifact, and budget incident, oldest first", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string; identifier: string };
-    await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200", taskIds: [task.id] });
+    // One request at a time on a task, so the request to approve waits on a task of its own.
+    await askToApprove(company.id, agent.id);
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "confirmation", title: "Go?", payload: { prompt: "Go?" } }, asAgent(agent.apiKey.token));
     // Under review, so its next comment is quarantined and asks its own one question. The boundary has to name the task
     // it may still speak on: an empty boundary is a fence, and the comment would be refused before it could be stamped.
@@ -25,11 +33,12 @@ describe("the decisions inbox", () => {
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     const kinds = (inbox.decisions as { kind: string }[]).map((d) => d.kind);
     // Four kinds, one list: the order is the order they arrived in, not a ranking by kind.
-    expect(kinds).toEqual(["approval", "question", "promotion", "budget_incident"]);
+    expect(kinds).toEqual(["question", "question", "promotion", "budget_incident"]);
     // Oldest first, and every row carries a code and params, never a sentence the server wrote.
     const since = (inbox.decisions as { since: string }[]).map((d) => Date.parse(d.since));
     expect(since).toEqual([...since].sort((a, b) => a - b));
-    expect(inbox.decisions[0]).toMatchObject({ sentence: "generic_approval", params: { requester: "Writer", title: "Spend $200" }, actions: ["approve", "decline", "request_revision"] });
+    // The person answers a request to approve on its task.
+    expect(inbox.decisions[0]).toMatchObject({ sentence: "generic_approval", params: { requester: "Writer", title: "Spend $200" }, actions: ["answer"] });
     expect(inbox.decisions[1]).toMatchObject({ sentence: "confirmation", params: { agent: "Writer", title: "Go?", identifier: task.identifier }, actions: ["answer"] });
     expect(inbox.decisions[2]).toMatchObject({ sentence: "promotion", params: { agent: "Writer", title: "Findings" }, actions: ["publish", "keep_hidden"] });
     expect(inbox.decisions[3]).toMatchObject({ sentence: "budget_incident", actions: ["keep_paused", "raise_budget"] });
@@ -41,7 +50,7 @@ describe("the decisions inbox", () => {
   it("marks a row older than a day with its age in days", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
-    const approval = await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200" });
+    const approval = await askToApprove(company.id, agent.id);
     /**
      * Three days and an hour, not three days exactly.
      *
@@ -50,7 +59,7 @@ describe("the decisions inbox", () => {
      * to two. Testing a floor at its own boundary tests the clocks, not the code: this failed once under
      * load for exactly that reason.
      */
-    await ctx.db.execute(`update hindsight_os.approvals set created_at = now() - interval '3 days 1 hour' where id = '${approval.id}'`);
+    await ctx.db.execute(`update hindsight_os.task_interactions set created_at = now() - interval '3 days 1 hour' where id = '${approval.id}'`);
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     expect(inbox.decisions[0].params.days).toBe(3);
   });
@@ -66,7 +75,7 @@ describe("the decisions inbox", () => {
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const mine = (await createTask(ctx, company.id, { title: "Mine", assignee: { kind: "user", id: ctx.operator.id } })) as { id: string };
     const theirs = (await createTask(ctx, company.id, { title: "Theirs", assignee: { kind: "agent", id: agent.id } })) as { id: string };
-    await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200", taskIds: [theirs.id] });
+    await askToApprove(company.id, agent.id, theirs.id);
 
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     // The operator's own task is still theirs to see; the approval-blocked one is in the decision above.
@@ -86,7 +95,7 @@ describe("the decisions inbox", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const theirs = (await createTask(ctx, company.id, { title: "Theirs", assignee: { kind: "agent", id: agent.id } })) as { id: string };
-    await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200", taskIds: [theirs.id] });
+    await askToApprove(company.id, agent.id, theirs.id);
     // Pausing the agent puts its own sentence on the task, which no decision says anything about.
     await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/pause`);
 
@@ -98,8 +107,8 @@ describe("the decisions inbox", () => {
   it("drops a decision as soon as it is answered", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
-    const approval = await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200" });
-    await ctx.request("POST", `/api/v1/companies/${company.id}/approvals/${approval.id}/approve`, {});
+    const approval = await askToApprove(company.id, agent.id);
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/interactions/${approval.id}/accept`, {})).status).toBe(200);
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()).decisions as unknown[]).toHaveLength(0);
   });
 

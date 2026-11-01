@@ -1760,9 +1760,7 @@
       "discovery:projects:read": "See the projects",
       "discovery:tasks:read": "See the tasks",
       "evidence:write": "Record facts",
-      "governance:approvals:comment": "Comment on approvals",
       "governance:approvals:decide": "Decide approvals",
-      "governance:approvals:read": "See approvals",
       "governance:approvals:request": "Ask for approval",
       "portability:export": "Export the organization’s work",
       "routines:read": "See routines",
@@ -2450,10 +2448,6 @@
       "requestApproval": {
         "done": "{agent} asked for your approval",
         "tried": "{agent} tried to ask for your approval"
-      },
-      "raiseDecision": {
-        "done": "{agent} raised a decision",
-        "tried": "{agent} tried to raise a decision"
       },
       "proposeRule": {
         "done": "{agent} proposed a rule",

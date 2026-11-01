@@ -3,7 +3,6 @@ import {
   asksToReadTheWeb,
   isNeedsYou,
   type Actor,
-  type BlockedReasonParams,
   type Inbox,
   type InboxDecision,
   type InboxItem,
@@ -22,7 +21,6 @@ import { listPendingInteractions, toTaskInteraction } from "../repos/interaction
 import { findTask, toTask, toTaskSummary } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import type { AccessRequestService } from "./access-requests";
-import type { ApprovalService } from "./approvals";
 import type { BudgetService } from "./budgets";
 import type { SecretProposalService } from "./secret-proposals";
 import type { TrustService } from "./trust";
@@ -36,7 +34,6 @@ function isoOrNull(at: Date | string | null): string | null {
 export interface InboxServiceDeps {
   db: Database;
   /** Read-only views the decisions are built from; each already orders its own rows oldest first. */
-  approvals: Pick<ApprovalService, "list" | "get">;
   budgets: Pick<BudgetService, "overview">;
   trust: Pick<TrustService, "promotions">;
   /** P5a: an agent asking for a credential it has not got, one row with one sentence and two buttons. */
@@ -80,64 +77,30 @@ export const daysWaiting = (since: string, now: Date): number => Math.floor((now
  * The key under `decisions.sentence.*` and the one or two verbs each kind offers. Codes and params only: no
  * sentence is composed here.
  *
- * P5 kept this union. A stop that waits opens an approval, and the first loop below already lists every
- * pending approval, so a stopped act reaches this screen with no new source. The other five sources are
- * things no stop can answer: a question an agent asked, a budget a scope has spent, a comment or document
- * written under review, a credential an agent needs, and an account somebody has to connect. None of them is
- * an act on a business function, and none has an act key to read a stop by.
+ * Task 3.18: every request on a task is one row, an `approve` request too. The other sources are things no
+ * request holds: a budget a scope has spent, a comment or document written under review, a credential an agent
+ * needs, and an account somebody has to connect.
  *
- * `GET .../waiting` answers a narrower question beside it: which work items a person owes, under which
- * function. This answers what needs the operator across the whole company.
+ * `GET .../waiting` answers a narrower question beside it: which requests a person owes, under which function.
+ * This answers what needs the operator across the whole organization.
  */
 export async function buildDecisions(deps: InboxServiceDeps, companyId: string, now = new Date()): Promise<InboxDecision[]> {
   const { db } = deps;
   const decisions: InboxDecision[] = [];
-
-  for (const approval of (await deps.approvals.list(companyId, "pending")).items) {
-    const detail = await deps.approvals.get(companyId, approval.id);
-    const requester = await actorLabel(db, companyId, approval.requestedBy);
-    // P5a: a tool call waiting on the operator is its own row, built from the approval rather than from the action
-    // request, so the P3 approval machinery stays the single source and the card renders the typed subject.
-    if (approval.kind === "tool_action") {
-      const subject = approval.subject?.kind === "tool_call" ? approval.subject : null;
-      decisions.push({
-        kind: "tool_approval",
-        sentence: "tool_approval",
-        params: { agent: requester, tool: subject?.toolName ?? approval.title, connection: subject?.connectionName ?? "" },
-        since: approval.createdAt,
-        actions: ["approve", "decline"],
-        approval,
-        tasks: detail.tasks,
-      });
-      continue;
-    }
-    // A hire's subject is the agent it would start, so the name comes from that agent rather than out of the title.
-    // No agent, no name: the row falls back to the generic sentence instead of saying "hire" and leaving a blank.
-    const hired = approval.kind === "hire_agent" && typeof approval.payload.agentId === "string" ? await findAgent(db, companyId, approval.payload.agentId) : null;
-    const params: BlockedReasonParams = hired ? { requester, name: hired.name } : { requester, title: approval.title };
-    // A hire is approve or decline and nothing else: sending one back would leave the `pending_approval` agent with
-    // nobody able to resubmit it. Everything else can go back to whoever asked, with the operator's words.
-    decisions.push({
-      kind: "approval",
-      sentence: hired ? "hire_approval" : "generic_approval",
-      params,
-      since: approval.createdAt,
-      actions: hired ? ["approve", "decline"] : ["approve", "decline", "request_revision"],
-      approval,
-      tasks: detail.tasks,
-    });
-  }
 
   for (const row of await listPendingInteractions(db, companyId)) {
     const task = await findTask(db, companyId, row.taskId);
     if (!task) continue;
     const interaction = toTaskInteraction(row);
     const agent = row.requestedByAgentId ? await findAgent(db, companyId, row.requestedByAgentId) : null;
-    const sentence: InboxSentenceKey = row.kind === "suggested_tasks" ? "suggested_tasks" : row.kind === "confirmation" || row.kind === "checkbox_confirmation" ? "confirmation" : "question";
+    const sentence: InboxSentenceKey =
+      row.kind === "approve" ? "generic_approval" : row.kind === "suggested_tasks" ? "suggested_tasks" : row.kind === "confirmation" || row.kind === "checkbox_confirmation" ? "confirmation" : "question";
+    const asker = agent?.name ?? "An agent";
     decisions.push({
       kind: "question",
       sentence,
-      params: { agent: agent?.name ?? "An agent", title: row.title, identifier: task.identifier },
+      // The approve sentence names a requester. The other sentences name an agent.
+      params: row.kind === "approve" ? { requester: asker, title: row.title, identifier: task.identifier } : { agent: asker, title: row.title, identifier: task.identifier },
       since: interaction.createdAt,
       actions: ["answer"],
       interaction,
@@ -240,7 +203,7 @@ export function createInboxService(deps: InboxServiceDeps) {
  * hires list; this is the rest of it.
  *
  * Matched on the code and not just the task, because a task can be in a decision *and* stalled for something else
- * entirely — an approval pending on a task whose agent is paused is two real things, and both belong on the screen.
+ * entirely — a request pending on a task whose agent is paused is two real things, and both belong on the screen.
  * A question decision claims both question codes: a task carries only one of them, so naming both costs nothing and
  * saves this from having to know which interaction kinds map to which code.
  */
@@ -248,9 +211,8 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
   const keys = new Set<string>();
   const add = (taskId: string, ...codes: BlockedReasonCode[]) => codes.forEach((code) => keys.add(`${taskId}|${code}`));
   for (const decision of decisions) {
-    if (decision.kind === "question") add(decision.task.id, "question_pending", "confirmation_pending");
-    else if (decision.kind === "approval") for (const task of decision.tasks) add(task.id, "approval_pending");
-    else if (decision.kind === "tool_approval") for (const task of decision.tasks) add(task.id, "tool_approval_pending");
+    // A request blocks its task with one of these codes. The row above already says it.
+    if (decision.kind === "question") add(decision.task.id, "question_pending", "confirmation_pending", "approval_pending", "tool_approval_pending");
   }
   return keys;
 }
@@ -280,7 +242,7 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
       items.push({ task, reason, unread: row.unread, stoppedBehind: row.stoppedBehind, waitingSince: isoOrNull(row.waitingSince) });
     }
     items.sort(compareInboxItems);
-    // A hire is one of the approvals `buildDecisions` builds, so P1's own hires query is gone and a hire is asked about once.
+    // A held hire is one of the requests `buildDecisions` lists, so a hire is asked about once.
     return { items, unreadCount: items.filter((item) => item.unread).length, decisions };
   }
 

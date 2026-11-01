@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, approvalComments, approvals as approvalsTable, caseEvents, taskInteractions } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { agentWakeupRequests, taskInteractions } from "@hindsight-os/db";
 import type { Case, Rule, RuleSetting, Task } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
 import { CLEAN_APPROVALS_BEFORE_AN_OFFER_20, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, offerFor, positionOf } from "./rule-holds";
@@ -80,7 +80,15 @@ const pickTheChannel = () =>
     person(),
   );
 
-const approvalsOfCompany = () => ctx.db.select().from(approvalsTable).where(eq(approvalsTable.companyId, companyId));
+/** One video task, filed under the function's type. */
+const aVideoTask = async (typeId: string, title = "Why bridges stand up") => {
+  const res = await ctx.request("POST", `${base()}/tasks`, { title, deliverableTypeId: typeId });
+  if (res.status !== 201) throw new Error(`creating a video task failed with ${res.status}: ${await res.text()}`);
+  return (await res.json()) as Task;
+};
+
+/** The agent marks the task done, which sends a deliverable out. */
+const done = (taskId: string, key: Record<string, string>, body: Record<string, unknown> = {}) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done", ...body }, key);
 
 describe("where a deliverable sits", () => {
   it("reads a work item's position in the sequence from its identifier", () => {
@@ -232,12 +240,12 @@ describe("answering the offer", () => {
     expect(changed.status, await changed.clone().text()).toBe(200);
     expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: 20, offer: null });
 
-    // The first video of the function is one of the four in five that go. The agent sends it out.
-    const video = await aVideo(functionId, typeId, "The first one after the change");
-    expect(positionOf(video.identifier)).toBe(1);
-    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, await aPublisher());
+    // The first video task is one of the four in five that go. The agent sends it out.
+    const video = await aVideoTask(typeId, "The first one after the change");
+    expect(positionOf(video.identifier)! % 5).not.toBe(0);
+    const res = await done(video.id, await aPublisher());
     expect(res.status, await res.clone().text()).toBe(200);
-    expect((await res.json()).status).toBe("resolved");
+    expect((await res.json()).status).toBe("done");
   });
 
   it("leaves the rule and the count on a decline, and stops asking for 30 days", async () => {
@@ -267,432 +275,6 @@ describe("answering the offer", () => {
   });
 });
 
-describe("an agent sending out a deliverable a rule holds", () => {
-  const eventsOf = (caseId: string) => ctx.db.select().from(caseEvents).where(eq(caseEvents.caseId, caseId));
-
-  it("refuses the act with a 409, opens the approval that carries it, and writes the refusal on the work item", async () => {
-    const { functionId, typeId } = await theChannel();
-    const rule = await writeHold(functionId);
-    const video = await aVideo(functionId, typeId);
-    const key = await aPublisher();
-
-    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key);
-    expect(res.status).toBe(409);
-    const body = await res.json();
-    expect(body.error.code).toBe("held");
-    expect(body.error.message).toContain(`${SEND_OUT} waits for a person. The rule says: ${HOLD_EVERY_ONE}`);
-
-    const [approval] = await approvalsOfCompany();
-    expect(approval).toMatchObject({ status: "pending", effect: { kind: "publish_deliverable", caseId: video.id }, effectState: "pending" });
-    expect(approval?.payload).toMatchObject({ ruleId: rule.id, caseId: video.id });
-    expect(approval?.title).toBe(`${SEND_OUT}: ${video.identifier}`);
-    expect(body.error.details).toMatchObject({ approvalId: approval?.id, ruleId: rule.id });
-
-    // The refusal is a sentence on the work item, naming the rule and the approval it waits for.
-    const refusal = (await eventsOf(video.id)).find((event) => event.data.refused === true);
-    expect(refusal?.data).toMatchObject({ ruleId: rule.id, approvalId: approval?.id });
-    expect(String(refusal?.data.body)).toContain(`${SEND_OUT} waits for a person`);
-
-    // The work item is still open: the act did not happen.
-    const after = (await (await ctx.request("GET", `${base()}/cases/${video.id}`)).json()) as Case;
-    expect(after.status).toBe("open");
-  });
-
-  /** The battlecards run on 2026-10-30: the Writer resolved CASE-10 twice, and the person saw two approvals for one card. */
-  it("refuses a second try with the approval the first opened, and opens no second one", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const video = await aVideo(functionId, typeId);
-    const key = await aPublisher();
-
-    const first = await (await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).json();
-    const again = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it, again." }, key);
-    expect(again.status).toBe(409);
-    expect((await again.json()).error.details.approvalId).toBe(first.error.details.approvalId);
-    expect(await approvalsOfCompany()).toHaveLength(1);
-  });
-
-  it("sends it out with no rule, and opens no approval", async () => {
-    const { functionId, typeId } = await theChannel();
-    const video = await aVideo(functionId, typeId);
-    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, await aPublisher());
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect((await res.json()).status).toBe("resolved");
-    expect(await approvalsOfCompany()).toHaveLength(0);
-  });
-
-  it("sends out four of five on a sample of one in five, and waits on the fifth", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId, { sampleOneIn: 5 });
-    const key = await aPublisher();
-    const codes: number[] = [];
-    for (let i = 1; i <= 5; i += 1) {
-      const video = await aVideo(functionId, typeId, `Video ${i}`);
-      codes.push((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).status);
-    }
-    expect(codes).toEqual([200, 200, 200, 200, 409]);
-    expect(await approvalsOfCompany()).toHaveLength(1);
-  });
-
-  /** Only a deliverable goes out, so a rule holds nothing else. */
-  it("does not hold a work item that is not a deliverable", async () => {
-    const { functionId } = await theChannel();
-    await writeHold(functionId);
-    const res = await ctx.request("POST", `${base()}/cases`, { title: "Tidy the notes", businessFunctionId: functionId });
-    const work = (await res.json()) as Case;
-    const done = await ctx.request("POST", `${base()}/cases/${work.id}/resolve`, { resolution: "Tidied them." }, await aPublisher());
-    expect(done.status, await done.clone().text()).toBe(200);
-  });
-
-  /** A rule waits for a person, and the person is already here. A person sending out the video is not held. */
-  it("lets the operator finish the work item the agent was refused", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const video = await aVideo(functionId, typeId);
-    const key = await aPublisher();
-    expect((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).status).toBe(409);
-    expect((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "I published it." })).status).toBe(200);
-  });
-
-  /** An agent can never decide the approval a rule opened. The claim is granted to nobody. */
-  it("refuses an agent that tries to approve the act it was refused", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const video = await aVideo(functionId, typeId);
-    const key = await aPublisher();
-    expect((await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key)).status).toBe(409);
-    const [approval] = await approvalsOfCompany();
-    const refused = await ctx.request("POST", `${base()}/approvals/${approval!.id}/approve`, { decisionNote: "" }, key);
-    expect(refused.status).toBe(403);
-    expect((await refused.json()).error.code).toBe("operator_only");
-
-    // The act did not happen either: the effect waits, and the work item is still open.
-    const [after] = await approvalsOfCompany();
-    expect(after).toMatchObject({ status: "pending", effectState: "pending", effectError: null });
-    expect(((await (await ctx.request("GET", `${base()}/cases/${video.id}`)).json()) as Case).status).toBe("open");
-  });
-});
-
-/**
- * Saying yes does the act, and counts.
- *
- * A decision runs the act, says where the act got to, and counts the decision on the rule the offer rests on.
- */
-describe("a person deciding the act an agent was refused", () => {
-  /** The agent is refused, which is the only way an approval carrying the act is opened. */
-  async function refusedVideo(functionId: string, typeId: string, key: Record<string, string>, title: string) {
-    const video = await aVideo(functionId, typeId, title);
-    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, key);
-    expect(res.status).toBe(409);
-    const approvalId = String((await res.json()).error.details.approvalId);
-    return { video, approvalId };
-  }
-
-  const caseOf = async (caseId: string) => (await (await ctx.request("GET", `${base()}/cases/${caseId}`)).json()) as Case;
-  const approvalOf = async (approvalId: string) => (await approvalsOfCompany()).find((row) => row.id === approvalId);
-
-  it("sends out the video, says the act is done, and counts one clean approval", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const key = await aPublisher();
-    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Why bridges stand up");
-
-    const decided = await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, { decisionNote: "Good one." });
-    expect(decided.status, await decided.clone().text()).toBe(200);
-    expect(await decided.json()).toMatchObject({ status: "approved", effectState: "done", effectError: null });
-
-    const after = await caseOf(video.id);
-    expect(after.status).toBe("resolved");
-    expect(after.resolution).toBe(`${SEND_OUT}. A person approved it.`);
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
-  });
-
-  it("counts three clean approvals, then a change asked, then two more: two in a row and one change", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const key = await aPublisher();
-    const decide = async (verb: "approve" | "request-revision", title: string) => {
-      const { approvalId } = await refusedVideo(functionId, typeId, key, title);
-      const res = await ctx.request("POST", `${base()}/approvals/${approvalId}/${verb}`, { decisionNote: verb === "approve" ? "" : "Cut the first ten seconds." });
-      expect(res.status, await res.clone().text()).toBe(200);
-    };
-    for (const title of ["One", "Two", "Three"]) await decide("approve", title);
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 3, changesAsked: 0 });
-    await decide("request-revision", "Four");
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
-    for (const title of ["Five", "Six"]) await decide("approve", title);
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 2, changesAsked: 1 });
-  });
-
-  /** A person changed the rule while the approval waited. The count goes on the rule as it is now. */
-  it("counts the decision on the current row when the person changed the rule after the approval opened", async () => {
-    const { functionId, typeId } = await theChannel();
-    const rule = await writeHold(functionId);
-    const key = await aPublisher();
-    const { approvalId } = await refusedVideo(functionId, typeId, key, "One");
-    const changed = await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for me before it goes out." }, person());
-    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, {})).status).toBe(200);
-    expect(await currentRule(functionId)).toMatchObject({ id: changed.id, cleanInARow: 1 });
-  });
-
-  /** A change retires the row at the same moment a decision counts. The count never lands on the retired row. */
-  it("writes no count on a replaced row, and the decision goes on the current row", async () => {
-    const { functionId } = await theChannel();
-    const rule = await writeHold(functionId);
-    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
-    const changed = await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for me before it goes out." }, person());
-    expect(changed).toMatchObject({ cleanInARow: 1 });
-    expect(await rulesRepo.countOneClean(ctx.db, rule.id)).toBeNull();
-    expect(await rulesRepo.countOneChange(ctx.db, rule.id)).toBeNull();
-    expect(await rulesRepo.markOffered(ctx.db, rule.id, new Date())).toBeNull();
-    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
-    expect(await currentRule(functionId)).toMatchObject({ id: changed.id, cleanInARow: 2, changesAsked: 0 });
-  });
-
-  /** A card sent back with a note. The agent that asked must read the note, or the card waits for ever. */
-  it("wakes the agent that asked, with the person's note, when the person sends the act back", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const key = await aPublisher();
-    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Too long");
-    const [approval] = await approvalsOfCompany();
-
-    const res = await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Cut the first ten seconds." });
-    expect(res.status, await res.clone().text()).toBe(200);
-
-    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, approval!.requestedById!));
-    expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toMatchObject({ reason: "commented" });
-    expect(wakes[0]?.payload).toMatchObject({ sentBack: { approvalId, caseId: video.id, identifier: video.identifier, note: "Cut the first ten seconds." } });
-  });
-
-  /**
-   * The battlecards run on 2026-10-31. The Writer was held while it worked on MEMORY-2, and the card had no task of
-   * its own. The approval linked to no task, so MEMORY-2 named no approval, and the approval woke the Writer on no task.
-   */
-  it("links the approval to the task the agent's run works on, says so on that task, and wakes the agent on it", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const writer = (await hireAgent(ctx, companyId, { role: "designer", name: "Writer" })) as { id: string; apiKey: { token: string } };
-    const task = await createTask(ctx, companyId, { title: "Write the first card", assignee: { kind: "agent", id: writer.id } });
-    const run = await startRun(ctx, companyId, writer.id, task.id);
-    const video = await aVideo(functionId, typeId);
-
-    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, boundAgent(writer.apiKey.token, run.id));
-    expect(res.status).toBe(409);
-    const refused = await res.json();
-    const approvalId = String(refused.error.details.approvalId);
-    expect(refused.error.message).not.toContain(approvalId);
-
-    const waiting = await (await ctx.request("GET", `${base()}/tasks/${task.id}`)).json();
-    expect(waiting.blockedReason).toMatchObject({ code: "approval_pending", params: { agent: "Writer", title: `${SEND_OUT}: ${video.identifier}` } });
-
-    // The Writer blocked MEMORY-2 anyway, with the approval id as its reason. The approval keeps the task's sentence.
-    const blocked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: `The operator must clear approval ${approvalId}.` }, boundAgent(writer.apiKey.token, run.id));
-    expect(blocked.status).toBe(200);
-    const stillWaiting = await (await ctx.request("GET", `${base()}/tasks/${task.id}`)).json();
-    expect(stillWaiting.blockedReason).toMatchObject({ code: "approval_pending" });
-
-    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, {})).status).toBe(200);
-    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, writer.id));
-    expect(wakes.find((wake) => wake.reason === "approval_approved")).toMatchObject({ taskId: task.id });
-    const after = await (await ctx.request("GET", `${base()}/tasks/${task.id}`)).json();
-    // The test's run is still open, so the wake waits for it to end. Neither the approval nor the agent's words hold the task.
-    expect(after.blockedReason).toMatchObject({ code: "deferred", params: { agent: "Writer" } });
-  });
-
-  /** The second try after a change asked. The person must see the card again, on the same approval. */
-  it("puts a sent-back act in front of the person again on the next try, on the same approval", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const key = await aPublisher();
-    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Too long");
-    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Cut it." })).status).toBe(200);
-
-    const again = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Cut it." }, key);
-    expect(again.status).toBe(409);
-    expect((await again.json()).error.details.approvalId).toBe(approvalId);
-    const rows = await approvalsOfCompany();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: "pending", decisionNote: null });
-  });
-
-  /** A rejection counts as a change asked, and the act never happens. */
-  it("leaves the work item open on a rejection, and says the act did not happen", async () => {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId);
-    const key = await aPublisher();
-    const { video, approvalId } = await refusedVideo(functionId, typeId, key, "Not this one");
-
-    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/reject`, { decisionNote: "Wrong subject." })).status).toBe(200);
-    expect(await approvalOf(approvalId)).toMatchObject({ status: "rejected", effectState: "failed", effectError: "A person refused it, so the act did not happen." });
-    expect((await caseOf(video.id)).status).toBe("open");
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 1 });
-  });
-
-  /**
-   * An act that fails after the person said yes.
-   *
-   * The row keeps the decision and reads `failed` with the reason, and the work item is untouched. Here the act
-   * fails because the work item it names belongs to another organization, so this organization's close cannot find it.
-   */
-  it("says why the act failed, leaves the work item open, and still counts the approval", async () => {
-    const { functionId } = await theChannel();
-    const rule = await writeHold(functionId);
-    const elsewhere = await createCompany(ctx, { name: "Another organization", slug: "another-organization" });
-    const elsewhereTeam = await createTeam(ctx, elsewhere.id, { name: "Another team", slug: "another-team" });
-    const theirFunction = await createBusinessFunction(ctx, elsewhere.id, {
-      teamId: elsewhereTeam.id,
-      name: "Their channel",
-      slug: "their-channel",
-      traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
-      deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
-    });
-    const theirVideo = (await (
-      await ctx.request("POST", `/api/v1/companies/${elsewhere.id}/cases`, { title: "Theirs", businessFunctionId: theirFunction.id, deliverableTypeId: theirFunction.deliverableTypes[0]!.id })
-    ).json()) as Case;
-
-    const approval = await ctx.services.approvals.create(
-      companyId,
-      {
-        title: `${SEND_OUT}: theirs`,
-        rationale: `${SEND_OUT} waits for a person.`,
-        payload: { ruleId: rule.id, caseId: theirVideo.id },
-        subject: { kind: "task_action", action: SEND_OUT, taskIdentifier: theirVideo.identifier, taskTitle: "Theirs", taskId: null },
-        taskIds: [],
-        effect: { kind: "publish_deliverable", caseId: theirVideo.id },
-      },
-      person(),
-    );
-
-    const decided = await ctx.request("POST", `${base()}/approvals/${approval.id}/approve`, { decisionNote: "" });
-    expect(decided.status).toBe(200);
-    const body = await decided.json();
-    expect(body.status).toBe("approved");
-    expect(body.effectState).toBe("failed");
-    expect(String(body.effectError)).toContain("not found");
-
-    const theirs = (await (await ctx.request("GET", `/api/v1/companies/${elsewhere.id}/cases/${theirVideo.id}`)).json()) as Case;
-    expect(theirs.status).toBe("open");
-    // The count records what the person decided. An act that failed afterwards is not a change they asked for.
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
-  });
-});
-
-/**
- * Nobody answers.
- *
- * A rule with `publishAfterHours` sends the deliverable out when its approval waits that long. The approval
- * says why, so the person reads what happened and who did it.
- */
-describe("a rule that sends it out when nobody answers", () => {
-  const HOURS_24 = 24;
-  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
-
-  async function waitingVideo(setting: RuleSetting) {
-    const { functionId, typeId } = await theChannel();
-    await writeHold(functionId, setting, "Hold every short video for a day before it goes out.");
-    const video = await aVideo(functionId, typeId);
-    const res = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Published it." }, await aPublisher());
-    expect(res.status).toBe(409);
-    const approvalId = String((await res.json()).error.details.approvalId);
-    return { functionId, video, approvalId };
-  }
-
-  const age = (approvalId: string, hours: number) => ctx.db.update(approvalsTable).set({ createdAt: hoursAgo(hours), pendingSince: hoursAgo(hours) }).where(eq(approvalsTable.id, approvalId));
-  const commentsOf = (approvalId: string) => ctx.db.select().from(approvalComments).where(and(eq(approvalComments.companyId, companyId), eq(approvalComments.approvalId, approvalId)));
-
-  it("approves an approval that waited longer than the rule allows, sends the video out, and says why", async () => {
-    const { functionId, video, approvalId } = await waitingVideo({ publishAfterHours: HOURS_24 });
-    await age(approvalId, HOURS_24 + 1);
-
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(1);
-
-    const [approval] = await approvalsOfCompany();
-    expect(approval).toMatchObject({ id: approvalId, status: "approved", effectState: "done", decidedByKind: "system" });
-    const sentence = `Nobody answered in ${HOURS_24} hours, so it went out as the rule says.`;
-    expect((await commentsOf(approvalId)).map((row) => row.body)).toEqual([sentence]);
-    const after = (await (await ctx.request("GET", `${base()}/cases/${video.id}`)).json()) as Case;
-    expect(after).toMatchObject({ status: "resolved", resolution: `${SEND_OUT}. ${sentence}` });
-    // Nobody decided, so the count the offer rests on does not move.
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 0, changesAsked: 0 });
-  });
-
-  it("leaves an approval that has not waited long enough", async () => {
-    const { approvalId } = await waitingVideo({ publishAfterHours: HOURS_24 });
-    await age(approvalId, HOURS_24 - 1);
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
-    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "pending" });
-  });
-
-  it("never sends out a video the person sent back", async () => {
-    const sentBack = await waitingVideo({ publishAfterHours: HOURS_24 });
-    expect((await ctx.request("POST", `${base()}/approvals/${sentBack.approvalId}/request-revision`, { decisionNote: "Cut it." })).status).toBe(200);
-    await age(sentBack.approvalId, HOURS_24 + 1);
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
-    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "revision_requested" });
-  });
-
-  it("does not send out on a rule with no hours", async () => {
-    const { approvalId } = await waitingVideo({});
-    await age(approvalId, 1000);
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
-    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "pending" });
-  });
-
-  /** The person changes the hours while the approval waits. The rule as it is now decides. */
-  it("reads the hours from the rule as it is now", async () => {
-    const { functionId, approvalId } = await waitingVideo({ publishAfterHours: 1000 });
-    await age(approvalId, HOURS_24 + 1);
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
-    const rule = await currentRule(functionId);
-    await ctx.services.rules.change(companyId, rule.id, { setting: { publishAfterHours: HOURS_24 } }, person());
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(1);
-  });
-  /**
-   * A person asks for a change after the sweep read the approval and before it approves.
-   * The sweep approves only a row that is still pending under its lock, so the person's answer stands.
-   */
-  it("never overrides a change a person asked between the read and the approve", async () => {
-    const { video, approvalId } = await waitingVideo({ publishAfterHours: HOURS_24 });
-    await age(approvalId, HOURS_24 + 1);
-    const real = ctx.services.approvals;
-    const racing = createRuleHoldService({
-      db: ctx.db,
-      log: silentLog,
-      approvals: {
-        createWithin: real.createWithin,
-        reopenWithin: real.reopenWithin,
-        comment: real.comment,
-        approveIfStillPending: async (...args) => {
-          await real.requestRevision(companyId, approvalId, "Cut the first ten seconds.", person());
-          return real.approveIfStillPending(...args);
-        },
-      },
-      requests: ctx.services.interactions,
-    });
-
-    expect(await racing.sendOutOverdue(new Date())).toBe(0);
-    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "revision_requested", decisionNote: "Cut the first ten seconds.", effectState: "pending" });
-    expect(await commentsOf(approvalId)).toHaveLength(0);
-    expect(((await (await ctx.request("GET", `${base()}/cases/${video.id}`)).json()) as Case).status).toBe("open");
-  });
-
-  /** The agent makes the change and tries again. The card waits the full time again from that moment. */
-  it("counts the wait again from the moment a sent-back card is made again", async () => {
-    const { video, approvalId } = await waitingVideo({ publishAfterHours: HOURS_24 });
-    await age(approvalId, HOURS_24 + 1);
-    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Cut it." })).status).toBe(200);
-    const again = await ctx.request("POST", `${base()}/cases/${video.id}/resolve`, { resolution: "Cut it." }, await aPublisher());
-    expect(again.status).toBe(409);
-    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "pending" });
-
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
-    expect((await approvalsOfCompany())[0]).toMatchObject({ status: "pending" });
-    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date(Date.now() + (HOURS_24 + 1) * 60 * 60 * 1000))).toBe(1);
-  });
-});
-
 /**
  * Part 3, Tasks 3.3 and 3.14: done on a deliverable task sends it out.
  *
@@ -700,13 +282,7 @@ describe("a rule that sends it out when nobody answers", () => {
  * `approve` request appears on the task. The person approves, and the task is done.
  */
 describe("an agent marking a deliverable task done", () => {
-  const aVideoTask = async (typeId: string, title = "Why bridges stand up") => {
-    const res = await ctx.request("POST", `${base()}/tasks`, { title, deliverableTypeId: typeId });
-    if (res.status !== 201) throw new Error(`creating a video task failed with ${res.status}: ${await res.text()}`);
-    return (await res.json()) as Task;
-  };
   const taskOf = async (taskId: string) => (await (await ctx.request("GET", `${base()}/tasks/${taskId}`)).json()) as Task;
-  const done = (taskId: string, key: Record<string, string>, body: Record<string, unknown> = {}) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done", ...body }, key);
   const requestsOfCompany = () => ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
   const requestOf = async (id: string) => (await requestsOfCompany()).find((row) => row.id === id);
   const decide = (id: string, verb: "accept" | "reject" | "request-change", body: Record<string, unknown> = {}) => ctx.request("POST", `${base()}/interactions/${id}/${verb}`, body);
@@ -738,8 +314,61 @@ describe("an agent marking a deliverable task done", () => {
     expect(request).toMatchObject({ id: body.error.details.requestId, taskId: video.id, kind: "approve", status: "pending", title: `${SEND_OUT}: ${video.identifier}` });
     expect(request?.payload).toMatchObject({ effect: { kind: "send_out", taskId: video.id }, ruleId: rule.id, subject: { kind: "task_action", action: SEND_OUT, taskId: video.id } });
     expect(request?.pendingSince).toBeInstanceOf(Date);
-    // The old store gets nothing.
-    expect(await approvalsOfCompany()).toEqual([]);
+  });
+
+  /** Task 3.18: moved from the case hold. A sample places the task by its identifier. */
+  it("sends out four of five on a sample of one in five, and waits on the fifth", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId, { sampleOneIn: 5 });
+    const key = await aPublisher();
+    const videos: Task[] = [];
+    const codes: number[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      const video = await aVideoTask(typeId, `Video ${i}`);
+      videos.push(video);
+      codes.push((await done(video.id, key)).status);
+    }
+    // Five tasks in a row hold one position that five divides.
+    expect(codes).toEqual(videos.map((video) => (positionOf(video.identifier)! % 5 === 0 ? 409 : 200)));
+    expect(codes.filter((code) => code === 409)).toHaveLength(1);
+    expect(await requestsOfCompany()).toHaveLength(1);
+  });
+
+  /** Task 3.18: moved from the case hold. An agent can never decide the request a rule opened. */
+  it("refuses an agent that tries to approve the act it was refused", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId);
+    const key = await aPublisher();
+    const { video, requestId } = await refused(typeId, key);
+    const answer = await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {}, key);
+    expect(answer.status).toBe(403);
+    expect((await answer.json()).error.code).toBe("operator_only");
+    expect(await requestOf(requestId)).toMatchObject({ status: "pending" });
+    expect((await taskOf(video.id)).status).toBe("in_review");
+  });
+
+  /** Task 3.18: moved from the case hold. A person changed the rule while the request waited. */
+  it("counts the decision on the current row when the person changed the rule after the request opened", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const { requestId } = await refused(typeId, await aPublisher(), "One");
+    const changed = await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for me before it goes out." }, person());
+    expect((await decide(requestId, "accept")).status).toBe(200);
+    expect(await currentRule(functionId)).toMatchObject({ id: changed.id, cleanInARow: 1 });
+  });
+
+  /** Task 3.18: moved from the case hold. A change retires the row at the same moment a decision counts. */
+  it("writes no count on a replaced row, and the decision goes on the current row", async () => {
+    const { functionId } = await theChannel();
+    const rule = await writeHold(functionId);
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    const changed = await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for me before it goes out." }, person());
+    expect(changed).toMatchObject({ cleanInARow: 1 });
+    expect(await rulesRepo.countOneClean(ctx.db, rule.id)).toBeNull();
+    expect(await rulesRepo.countOneChange(ctx.db, rule.id)).toBeNull();
+    expect(await rulesRepo.markOffered(ctx.db, rule.id, new Date())).toBeNull();
+    await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await currentRule(functionId)).toMatchObject({ id: changed.id, cleanInARow: 2, changesAsked: 0 });
   });
 
   it("a second try waits on the request the first opened, and opens no second one", async () => {
@@ -960,7 +589,6 @@ describe("an agent marking a deliverable task done", () => {
       const racing = createRuleHoldService({
         db: ctx.db,
         log: silentLog,
-        approvals: ctx.services.approvals,
         requests: {
           requestApprovalWithin: real.requestApprovalWithin,
           reopenWithin: real.reopenWithin,

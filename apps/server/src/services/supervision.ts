@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { agentWakeupRequests, agents, decisions, newId, projects, runEvents, runs, supervisorActions, supervisorFindings, supervisorLimits, taskActivity, taskBlockers, taskComments, taskInteractions, tasks, type Database } from "@hindsight-os/db";
+import { agentWakeupRequests, agents, newId, projects, runEvents, runs, supervisorActions, supervisorFindings, supervisorLimits, taskActivity, taskBlockers, taskComments, taskInteractions, tasks, type Database } from "@hindsight-os/db";
 import { NEEDS_YOU_CODES, type AgentRole, type BlockedReason, type CompanySupervisionView, type LearningEvent, type LearningEventList, type PlanNode, type PlanTree, type RecordFinding, type RunOutcome, type RunStatus, type RunTranscript, type SupervisionLog, type SupervisorAction, type SupervisorActionKind, type SupervisorFinding, type SupervisorLimits, type TaskHistory, type TaskMonitor, type TaskStatus, type WakeAgentBody } from "@hindsight-os/shared";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
@@ -178,7 +178,8 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
         taskIds.length ? db.select({ parentId: tasks.parentTaskId, n: sql<number>`count(*)` }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.parentTaskId, taskIds), inArray(tasks.status, OPEN_STATUSES))).groupBy(tasks.parentTaskId) : Promise.resolve([]),
         tailsFor(companyId, taskIds),
         db.select({ agentId: runs.agentId, n: sql<number>`count(*)`, cents: sql<number>`coalesce(sum(${runs.costCents}), 0)`, lastOutcome: sql<string | null>`(array_agg(${runs.outcome} order by ${runs.createdAt} desc))[1]` }).from(runs).where(and(eq(runs.companyId, companyId), gte(runs.createdAt, dayStart))).groupBy(runs.agentId),
-        db.select({ n: sql<number>`count(*)` }).from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.status, "open"), isNull(decisions.archivedAt))),
+        // Task 3.18: what waits on the person is a pending request on a task.
+        db.select({ n: sql<number>`count(*)` }).from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.status, "pending"))),
       ]);
       const lastRunByTask = new Map<string, RunRow>();
       for (const r of lastRuns) if (Number(r.rank) === 1 && r.taskId) lastRunByTask.set(r.taskId, r as unknown as RunRow);
@@ -535,7 +536,13 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
       const [findingRows, actionRows, decisionRows, workRows, taskRows] = await Promise.all([
         db.select().from(supervisorFindings).where(and(eq(supervisorFindings.companyId, companyId), olderThan(supervisorFindings.createdAt))).orderBy(desc(supervisorFindings.createdAt)).limit(take),
         db.select().from(supervisorActions).where(and(eq(supervisorActions.companyId, companyId), sql`${supervisorActions.action} not in ('finding', 'paged')`, olderThan(supervisorActions.createdAt))).orderBy(desc(supervisorActions.createdAt)).limit(take),
-        db.select().from(decisions).where(and(eq(decisions.companyId, companyId), eq(decisions.status, "decided"), olderThan(decisions.decidedAt))).orderBy(desc(decisions.decidedAt)).limit(take),
+        // Task 3.18: a person answered a request on a task.
+        db
+          .select()
+          .from(taskInteractions)
+          .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.resolvedByKind, "user"), isNotNull(taskInteractions.resolvedAt), olderThan(taskInteractions.resolvedAt)))
+          .orderBy(desc(taskInteractions.resolvedAt))
+          .limit(take),
         // A person moved a task to a stage, or marked a deliverable task done.
         db
           .select({ id: taskActivity.id, taskId: taskActivity.taskId, kind: taskActivity.kind, data: taskActivity.data, createdAt: taskActivity.createdAt })
@@ -559,7 +566,7 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
       const items: LearningEvent[] = [
         ...findingRows.map((f) => ({ id: f.id, at: f.createdAt.toISOString(), kind: "finding" as const, params: { agent: supervisorNamed(f.supervisorAgentId), severity: f.severity, ...(f.taskId && identifiers.get(f.taskId) ? { task: identifiers.get(f.taskId)! } : {}), ...(f.resolution ? { resolution: f.resolution } : {}) }, text: f.summary, taskId: f.taskId, agentId: f.subjectAgentId, href: taskHref(f.taskId) })),
         ...actionRows.map((a) => ({ id: a.id, at: a.createdAt.toISOString(), kind: a.cause === "supervisor_judgement" ? ("supervisor_action" as const) : ("system_action" as const), params: { supervisor: supervisorNamed(a.cause === "supervisor_judgement" ? String(a.params.supervisorId ?? a.agentId ?? "") || null : null), action: a.action, cause: a.cause, ...(a.taskId && identifiers.get(a.taskId) ? { task: identifiers.get(a.taskId)! } : {}), ...a.params }, text: null, taskId: a.taskId, agentId: a.agentId, href: taskHref(a.taskId) })),
-        ...decisionRows.map((d) => ({ id: d.id, at: (d.decidedAt ?? d.createdAt).toISOString(), kind: "decision_answered" as const, params: { raisedBy: d.raisedByKind === "agent" ? supervisorNamed(d.raisedById) : "operator", ...(d.taskId && identifiers.get(d.taskId) ? { task: identifiers.get(d.taskId)! } : {}) }, text: d.title, taskId: d.taskId, agentId: d.raisedByKind === "agent" ? d.raisedById : null, href: `decisions` })),
+        ...decisionRows.map((d) => ({ id: d.id, at: (d.resolvedAt ?? d.createdAt).toISOString(), kind: "decision_answered" as const, params: { raisedBy: d.requestedByAgentId ? supervisorNamed(d.requestedByAgentId) : "operator", ...(identifiers.get(d.taskId) ? { task: identifiers.get(d.taskId)! } : {}) }, text: d.title, taskId: d.taskId, agentId: d.requestedByAgentId, href: taskHref(d.taskId) })),
         ...workRows.map((w) => ({ id: w.id, at: w.createdAt.toISOString(), kind: w.kind === "transitioned" ? ("task_transition" as const) : ("deliverable_done" as const), params: { ...(typeof w.data.toStage === "string" ? { to: w.data.toStage } : {}), ...(typeof w.data.fromStage === "string" ? { from: w.data.fromStage } : {}), ...(identifiers.get(w.taskId) ? { task: identifiers.get(w.taskId)! } : {}) }, text: typeof w.data.note === "string" && w.data.note !== "" ? w.data.note : null, taskId: w.taskId, agentId: null, href: taskHref(w.taskId) })),
       ].sort((a, b) => b.at.localeCompare(a.at));
       const page = items.slice(0, take);

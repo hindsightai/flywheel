@@ -34,7 +34,6 @@ describe("an agent hiring an agent", () => {
     expect(body).not.toHaveProperty("agent.apiKey");
     expect(JSON.stringify(body)).not.toContain("hos_");
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, c.id))).filter((row) => row.kind === "approve")).toEqual([]);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/approvals?status=all`)).json()).items).toEqual([]);
   });
 
   it("with a rule that holds hires, the agent waits on a task \"Approve hiring <name>\" with an approve request", async () => {

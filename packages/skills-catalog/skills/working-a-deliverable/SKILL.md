@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to file a deliverable as a task of the type you were told to make, keep one lasting task for it, refresh it with a child task, move it through its stages, say who outside the organization holds it, and mark it done to send it out."
-version: 6
+version: 7
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -51,6 +51,8 @@ Name the party with `waitingOn` on the move that hands the work over. Use the wo
 ## When it is stuck
 
 Say what is in the way with `block_task`. Give one sentence a person can act on. Say what would clear the block.
+
+Set `needsPerson` only when the person must answer before the work can go on. Then write the reason as the question for them. The person sees it in Waiting on you. Any other block stays on the task.
 
 ## Sending it out
 

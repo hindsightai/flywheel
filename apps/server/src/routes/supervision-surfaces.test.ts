@@ -72,13 +72,18 @@ describe("the learnings feed", () => {
     const bound = boundAgent(supervisor.apiKey.token, run.id);
     await ctx.request("POST", "/api/v1/agents/me/supervision/agents/" + writer.id + "/pause", { reason: "Looping." }, bound);
     await ctx.request("POST", "/api/v1/agents/me/supervision/findings", { taskId: task.id, summary: "Writer looped on the render step.", severity: "stuck", resolution: "paused" }, bound);
-    const decision = await (await ctx.request("POST", "/api/v1/agents/me/decisions", { title: "Abandon the trailer?", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }], taskId: task.id }, bound)).json();
-    await ctx.request("POST", `/api/v1/companies/${c.id}/decisions/${decision.id}/decide`, { optionId: "no", rationale: "Keep going." });
+    // Task 3.18: the supervisor asks on the task. A person answers the request.
+    const asked = await ctx.services.interactions.ask(c.id, supervisor.id, task.id, run.id, {
+      kind: "questions",
+      title: "Abandon the trailer?",
+      payload: { questions: [{ id: "abandon", prompt: "Abandon the trailer?", selectionMode: "single", required: true, allowOther: false, options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] }] },
+    });
+    expect((await ctx.request("POST", `/api/v1/companies/${c.id}/interactions/${asked.id}/respond`, { answers: [{ questionId: "abandon", optionIds: ["no"] }] })).status).toBe(200);
     const res = await ctx.request("GET", `/api/v1/companies/${c.id}/learnings`);
     expect(res.status, await res.clone().text()).toBe(200);
     const feed = await res.json();
     expect(feed.items.map((e: { kind: string }) => e.kind)).toEqual(["decision_answered", "finding", "supervisor_action"]);
-    expect(feed.items[0]).toMatchObject({ text: "Abandon the trailer?", params: { raisedBy: "Supervisor", task: task.identifier }, href: "decisions" });
+    expect(feed.items[0]).toMatchObject({ text: "Abandon the trailer?", params: { raisedBy: "Supervisor", task: task.identifier }, href: `tasks/${task.identifier}` });
     expect(feed.items[1]).toMatchObject({ text: "Writer looped on the render step.", params: { agent: "Supervisor", severity: "stuck", resolution: "paused", task: task.identifier }, href: `tasks/${task.identifier}`, agentId: writer.id });
     expect(feed.items[2]).toMatchObject({ text: null, params: { action: "paused", supervisor: "Supervisor", agent: "Writer" }, agentId: writer.id });
     expect(feed.nextBefore).toBeNull();

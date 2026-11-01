@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
-import { agentActionAudit, agentPermissionChanges, agents, approvals, companyNotes, newId, runs, taskActivity, tasks, users, type Database } from "@hindsight-os/db";
+import { agentActionAudit, agentPermissionChanges, agents, companyNotes, newId, runs, taskActivity, taskInteractions, tasks, users, type Database } from "@hindsight-os/db";
 import { onBehalfOfRun, type AgentAction, type AgentActionOnBehalfOf, type AgentActionResultFilter, type RunTaskIds, type RunTaskTouchKind, type TimelineEntry, type WakeReason } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -109,7 +109,7 @@ export function createAuditService(deps: AuditServiceDeps) {
     },
 
     /**
-     * One chronological feed across tasks, runs, approvals and agents.
+     * One chronological feed across tasks, runs, requests to approve and agents.
      *
      * Four queries unioned in memory rather than one SQL union, and that is a deliberate trade: the shapes
      * have nothing in common but a timestamp, and a SQL union over four unrelated tables is a query nobody
@@ -137,11 +137,13 @@ export function createAuditService(deps: AuditServiceDeps) {
         .orderBy(desc(runs.createdAt))
         .limit(cap);
 
+      // Task 3.18: a request to approve is an `approve` request on a task.
       const approvalRows = await db
-        .select({ approval: approvals })
-        .from(approvals)
-        .where(and(eq(approvals.companyId, companyId), ...(before ? [lt(approvals.createdAt, before)] : [])))
-        .orderBy(desc(approvals.createdAt))
+        .select({ request: taskInteractions, identifier: tasks.identifier })
+        .from(taskInteractions)
+        .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+        .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), ...(before ? [lt(taskInteractions.createdAt, before)] : [])))
+        .orderBy(desc(taskInteractions.createdAt))
         .limit(cap);
 
       const agentRows = await db
@@ -185,13 +187,13 @@ export function createAuditService(deps: AuditServiceDeps) {
           actorName: agentName,
           href: identifier ? `tasks/${identifier}` : "activity",
         })),
-        ...approvalRows.map(({ approval }) => ({
+        ...approvalRows.map(({ request, identifier }) => ({
           kind: "approval" as const,
-          id: approval.id,
-          at: approval.createdAt.toISOString(),
-          summary: `${approval.status}: ${approval.title}`,
+          id: request.id,
+          at: request.createdAt.toISOString(),
+          summary: `${request.status}: ${request.title}`,
           actorName: null,
-          href: `approvals/${approval.id}`,
+          href: `tasks/${identifier}`,
         })),
         ...agentRows.map(({ agent }) => ({
           kind: "agent" as const,

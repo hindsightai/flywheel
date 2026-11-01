@@ -46,7 +46,6 @@ import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
-import type { ApprovalSeam } from "./approvals";
 import type { HireHold } from "./rule-holds";
 import type { BlockerService } from "./blockers";
 import { charterDocumentWithin, reviseCharterWithin } from "./charter";
@@ -69,12 +68,7 @@ export interface AgentServiceDeps {
   /** What a hire without `harness` gets: the registry's recommendation (the test harness pins the fake). */
   defaultHarness: () => AgentHarness | Promise<AgentHarness>;
   /**
-   * The two approval calls a hire makes. Late-bound in `app.ts`: the approval service is built after this one
-   * (it needs wakes and the governance recompute), and fills the holder passed here.
-   */
-  approvals: ApprovalSeam;
-  /**
-   * P7: what happens after a hire commits, late-bound like the approvals (the skills service is built after this one):
+   * P7: what happens after a hire commits, late-bound (the skills service is built after this one):
    * a supervisor hire is given the supervising skill. Failures are logged, never thrown — a hire without its skill beats no hire.
    */
   afterHire?: { current: ((companyId: string, agent: { id: string; role: AgentRole }, actor: Actor) => Promise<void>) | null } | undefined;
@@ -426,8 +420,6 @@ export function createAgentService(deps: AgentServiceDeps) {
       await repo.reparentReports(tx, companyId, id, current.reportsToAgentId);
       await revokeAllAgentApiKeys(tx, companyId, id);
     }
-    // P3: a hire opened before Task 3.16 is an approval, so the two buttons decide that row too. Task 3.18 drops it.
-    await deps.approvals.resolveHireApproval(tx, companyId, id, to === "active" ? "approved" : "rejected", actor);
     // Task 3.16: a held hire waits on a request. A decision on the agent's page answers it as well.
     if (!options.fromRequest && deps.hireHolds?.current) await deps.hireHolds.current.settleHireWithin(tx, companyId, id, to === "active" ? "approved" : "rejected", actor);
     /*

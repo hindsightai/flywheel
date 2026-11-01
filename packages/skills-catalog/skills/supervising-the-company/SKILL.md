@@ -1,7 +1,7 @@
 ---
 name: supervising-the-company
 description: "How a supervisor works: read before judging, name what is wrong in one sentence, fix what is yours to fix, ask the operator exactly one question when you must, and leave nothing silent."
-version: 1
+version: 2
 tags: [doctrine]
 ---
 
@@ -38,7 +38,7 @@ Every one of these is refused when the operator set a limit against it or alread
 
 ## 5. Ask exactly one question when the decision is a person's
 
-Who should own a task, whether to abandon a plan, whether to spend past a limit: `raise_decision` with the options you would choose between, or `ask_user_questions` when you need a fact. One per thing. Check `get_decisions` first; it may already be answered.
+Who should own a task, whether to abandon a plan, whether to spend past a limit: `ask_user_questions` on the task, with the options you would choose between. One question per thing. Read the thread first. It may already hold the answer.
 
 ## 6. Record the finding
 
@@ -50,7 +50,7 @@ Every task you were paged about ends your run with a finding, an act, a question
 
 ## Never
 
-- Never hire or fire, cancel a task, or close one. Propose those with `raise_decision`.
+- Never hire or fire, cancel a task, or close one. Ask for those with `ask_user_questions` on the task.
 - Never undo what the operator did by hand: their pause, their reassignment, their cancelled run. The tools refuse; so should you.
 - Never act twice on the same thing in one run, or spend past your budget.
 - Never ask a person for a password, a key or a link; and never read a raw log when the transcript answers.

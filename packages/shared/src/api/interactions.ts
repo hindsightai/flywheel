@@ -128,6 +128,23 @@ export const ApprovePayload = z.object({
 });
 export type ApprovePayload = z.infer<typeof ApprovePayload>;
 
+/**
+ * What an agent posts to `request_approval`. The server makes an `approve` request on the named task, or on the
+ * run's task. `kind` and `payload` are read and dropped, so an older agent's body still parses.
+ */
+export const ApproveRequestCreate = z
+  .object({
+    kind: z.literal("generic").optional(),
+    title: Label,
+    rationale: z.string().trim().max(2000).default(""),
+    payload: z.record(z.string(), z.unknown()).optional(),
+    /** Omitted means `unrenderable`: the card then says so plainly instead of showing an identifier. */
+    subject: ApprovalSubject.default({ kind: "unrenderable" }),
+    taskIds: z.array(Id).max(20).default([]),
+  })
+  .meta({ id: "ApproveRequestCreate" });
+export type ApproveRequestCreate = z.infer<typeof ApproveRequestCreate>;
+
 /** One create body for every kind; the payload is validated against the kind. */
 export const InteractionCreate = z
   .discriminatedUnion("kind", [

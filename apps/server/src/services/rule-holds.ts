@@ -1,13 +1,12 @@
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
-import { approvals, caseEvents, caseTaskLinks, cases, deliverableTypes, newId, taskInteractions, type Database, type Executor } from "@hindsight-os/db";
-import { SYSTEM_ACTOR, type Approval, type ApprovalEffect, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { cases, deliverableTypes, taskInteractions, type Database, type Executor } from "@hindsight-os/db";
+import { SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { findTaskOfRun, type TaskRow } from "../repos/tasks";
-import type { ApprovalService } from "./approvals";
 import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
@@ -15,15 +14,7 @@ import type { InteractionService } from "./interactions";
 export interface RuleHoldServiceDeps {
   db: Database;
   log: Logger;
-  /**
-   * Where a held act goes: an approval that carries the act, for a person to decide.
-   * The sweep also approves and comments through it when nobody answered in time.
-   */
-  approvals: Pick<ApprovalService, "createWithin" | "reopenWithin" | "approveIfStillPending" | "comment">;
-  /**
-   * Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too.
-   * The case hold above keeps the approval until Task 3.19 drops cases.
-   */
+  /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
   requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending">;
 }
 
@@ -282,88 +273,6 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   }
 
   /**
-   * The tasks doing this work item's work, and the task the agent's run works on. The approval links to them, so the
-   * review queue shows the step, the run's task says what it waits for, and the approval wakes the agent on it.
-   *
-   * No organization in the link query: `case_task_links` has no organization column, and the caller has already read
-   * the work item under its organization.
-   */
-  async function taskIdsOf(tx: Executor, caseId: string, companyId: string, runId: string | undefined): Promise<string[]> {
-    const rows = await tx.select({ taskId: caseTaskLinks.taskId }).from(caseTaskLinks).where(eq(caseTaskLinks.caseId, caseId));
-    const runTaskId = runId ? await findTaskOfRun(tx, companyId, runId) : null;
-    const linked = rows.map((row) => row.taskId);
-    return (runTaskId && !linked.includes(runTaskId) ? [runTaskId, ...linked] : linked).slice(0, 20);
-  }
-
-  /**
-   * The hold on the resolve of a deliverable. The resolve route calls it before it acts.
-   *
-   * A person's act is never held. A rule waits for a person, and the person is already here.
-   *
-   * On `wait` it opens the approval that carries the act, writes the refusal on the work item's timeline, and throws
-   * the 409. The approval and the timeline entry are written together. The throw comes after the transaction
-   * commits, because a throw inside it would undo them.
-   */
-  async function guard(companyId: string, caseId: string, actor: RequestActor | null): Promise<HoldDecision> {
-    if (actor?.kind !== "agent") return "allow";
-    const [row] = await db
-      .select({ businessFunctionId: cases.businessFunctionId, identifier: cases.identifier, title: cases.title, isDeliverable: deliverableTypes.isDeliverable, label: deliverableTypes.label })
-      .from(cases)
-      .leftJoin(deliverableTypes, eq(deliverableTypes.id, cases.deliverableTypeId))
-      .where(and(eq(cases.companyId, companyId), eq(cases.id, caseId)))
-      .limit(1);
-    // Only a deliverable goes out. Other work stays inside the organization, so no rule holds it here.
-    if (!row?.businessFunctionId || row.isDeliverable !== true) return "allow";
-    const businessFunctionId = row.businessFunctionId;
-    const rule = await holdOf(db, companyId, businessFunctionId);
-    const decision = await decide(db, companyId, rule, caseId);
-    if (decision !== "wait" || !rule) return decision;
-
-    const act = actWords(row.label);
-    const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
-    // What the agent reads. It names no approval id: an agent copied the id into its task, and a person cannot use one.
-    const refusal = `${sentence} Your task shows the person this approval, and you are woken when they approve. Do not block your task for it. Go on with your other work items.`;
-    // A second try waits for the approval the first opened. Two approvals for one act ask the person twice.
-    const [open] = await db
-      .select({ id: approvals.id, status: approvals.status })
-      .from(approvals)
-      .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"]), sql`${approvals.effect}->>'caseId' = ${caseId}`))
-      .limit(1);
-    // A try after a change asked is the change made. The same approval goes back to the person.
-    if (open?.status === "revision_requested") await db.transaction((tx) => deps.approvals.reopenWithin(tx, companyId, open.id));
-    if (open) throw new ConflictError(refusal, { code: "held", ruleId: rule.id, approvalId: open.id, caseId });
-    const effect: ApprovalEffect = { kind: "publish_deliverable", caseId };
-    const approval = await db.transaction(async (tx) => {
-      const opened = await deps.approvals.createWithin(
-        tx,
-        companyId,
-        {
-          title: `${act}: ${row.identifier}`,
-          rationale: sentence,
-          payload: { ruleId: rule.id, caseId },
-          subject: { kind: "task_action", action: act, taskIdentifier: row.identifier, taskTitle: row.title, taskId: null },
-          taskIds: await taskIdsOf(tx, caseId, companyId, actor.runId),
-          effect,
-        },
-        { kind: "agent", id: actor.id },
-      );
-      // The refusal, as a sentence on the work item. The timeline shows a note's words, so a note is enough.
-      await tx.insert(caseEvents).values({
-        id: newId(),
-        companyId,
-        caseId,
-        kind: "note",
-        data: { body: sentence, ruleId: rule.id, approvalId: opened.id, refused: true },
-        actorKind: "agent",
-        actorId: actor.id,
-      });
-      return opened;
-    });
-    log.info("a rule held a deliverable", { companyId, caseId, businessFunctionId, ruleId: rule.id, approvalId: approval.id });
-    throw new ConflictError(refusal, { code: "held", ruleId: rule.id, approvalId: approval.id, caseId });
-  }
-
-  /**
    * Part 3, Task 3.3: the hold on done for a deliverable task, on the caller's transaction.
    *
    * A deliverable task marked done goes out. An active `send_out_deliverable` rule of its function holds that. A
@@ -435,8 +344,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * The rule's `publishAfterHours` sets the wait. The rule as it is now decides, so a person who changes the hours
    * changes when the approval goes. Only a pending approval goes: a person who asked for a change has answered.
    *
-   * The system approves it, so the decision does not count as a clean approval. A request keeps the sentence that
-   * says why it went as its note. A case approval gets the sentence as a comment. Returns how many went out.
+   * The system approves it, so the decision does not count as a clean approval. The request keeps the sentence that
+   * says why it went as its note. Returns how many went out.
    */
   async function sendOutOverdue(now: Date): Promise<number> {
     // The shortest wait a rule can set is one hour, so a younger approval cannot be due.
@@ -469,52 +378,17 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       log.info("a deliverable went out because nobody answered", { companyId: request.companyId, requestId: request.id, ruleId: due.ruleId, hours: due.hours });
     }
 
-    // The case hold still opens approvals until Task 3.19 drops cases.
-    const waiting = await db
-      .select({ id: approvals.id, companyId: approvals.companyId, payload: approvals.payload, pendingSince: approvals.pendingSince })
-      .from(approvals)
-      .where(
-        and(
-          eq(approvals.status, "pending"),
-          lte(approvals.pendingSince, before),
-          sql`${approvals.effect}->>'kind' in ('publish_deliverable', 'send_out')`,
-          sql`${approvals.payload}->>'ruleId' is not null`,
-        ),
-      )
-      .orderBy(asc(approvals.pendingSince))
-      .limit(SWEEP_BATCH_200);
-    for (const approval of waiting) {
-      const due = await hoursOf(approval.companyId, approval.payload.ruleId);
-      if (!due || now.getTime() - approval.pendingSince.getTime() < due.hours * AN_HOUR_IN_MS) continue;
-      const sentence = sentenceOf(due.hours);
-      let decided: Approval | null = null;
-      try {
-        decided = await deps.approvals.approveIfStillPending(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
-      } catch (err) {
-        log.warn("an overdue deliverable did not go out", { companyId: approval.companyId, approvalId: approval.id, error: err instanceof Error ? err.message : String(err) });
-        continue;
-      }
-      if (decided === null) continue;
-      sent += 1;
-      log.info("a deliverable went out because nobody answered", { companyId: approval.companyId, approvalId: approval.id, ruleId: due.ruleId, hours: due.hours });
-      try {
-        await deps.approvals.comment(approval.companyId, approval.id, sentence, SYSTEM_ACTOR);
-      } catch (err) {
-        log.warn("a deliverable went out, and the comment that says why was not written", { companyId: approval.companyId, approvalId: approval.id, error: err instanceof Error ? err.message : String(err) });
-      }
-    }
     return sent;
   }
 
   return {
     checkWithin,
     recordDecisionWithin,
-    guard,
     guardTaskWithin,
     declineOffer,
     sendOutOverdue,
 
-    /** The same answer as `checkWithin`, on its own read. The resolve route calls `guard`, which reads it too. */
+    /** The same answer as `checkWithin`, on its own read. */
     check(companyId: string, businessFunctionId: string, caseId: string | null): Promise<HoldDecision> {
       return checkWithin(db, companyId, businessFunctionId, caseId);
     },

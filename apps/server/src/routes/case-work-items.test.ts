@@ -202,22 +202,6 @@ describe("one open version per identity", () => {
     expect(notes.at(-1)?.data).toMatchObject({ runId: run.id });
   });
 
-  /** The person is reading the card. A new version under their eyes would change what they approve. */
-  it("refuses a new version while the card waits for the person's approval", async () => {
-    const { functionId, typeId } = await theCards();
-    const body = { title: "Mem0 battlecard", businessFunctionId: functionId, deliverableTypeId: typeId, fields: { competitor: "Mem0" } };
-    const first = await json<Case>("POST", "/cases", body);
-    await ctx.services.approvals.create(
-      companyId,
-      { title: `Publish: ${first.identifier}`, rationale: "", payload: {}, subject: { kind: "task_action", action: "Publish", taskIdentifier: first.identifier, taskTitle: first.title, taskId: null }, taskIds: [], effect: { kind: "publish_deliverable", caseId: first.id } },
-      { kind: "user", id: ctx.operator.id },
-    );
-    const again = await ctx.request("POST", `${base()}/cases`, { ...body, description: "A change." });
-    expect(again.status).toBe(409);
-    expect((await again.json()).error.message).toBe(`${first.identifier} waits for the person's approval. File a change after they decide.`);
-    expect((await row(first.id)).description).toBe("");
-  });
-
   /** A function built before the identity flag stores the competitor field without it. The catalog entry has it. */
   it("keeps one card per competitor on a function whose stored type has no identity flag", async () => {
     const made = await createBusinessFunction(ctx, companyId, {

@@ -7,7 +7,7 @@ describe("claims", () => {
         "api:call", "api:discover", "company:admin",
         "delegation:agents:create", "delegation:tasks:assign", "delegation:tasks:create", "dependencies:write",
         "discovery:agents:read", "discovery:projects:read", "discovery:tasks:read",
-        "governance:approvals:comment", "governance:approvals:decide", "governance:approvals:read", "governance:approvals:request",
+        "governance:approvals:decide", "governance:approvals:request",
         "portability:export", "routines:read", "routines:write", "secrets:metadata:read", "secrets:values:read",
         "supervision:act", "supervision:read",
         "tools:read", "tools:request", "tools:use",
@@ -16,7 +16,7 @@ describe("claims", () => {
     );
   });
 
-  it("gives standard agents discovery, delegation, dependencies, approval request/read/comment, and workspace read; never decide", () => {
+  it("gives standard agents discovery, delegation, dependencies, approval request, and workspace read; never decide", () => {
     expect(PRESET_CLAIMS.standard).toContain("delegation:agents:create");
     expect(PRESET_CLAIMS.standard).not.toContain("governance:approvals:decide");
     expect(PRESET_CLAIMS.low_trust_review).toEqual([]);

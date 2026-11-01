@@ -32,14 +32,11 @@ import {
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { PipelineService } from "../services/pipelines";
-import type { RuleHoldService } from "../services/rule-holds";
 import { CaseIdentifier, CompanyIdParam, CompanyScopedCaseParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface PipelineRouteDeps {
   pipelines: PipelineService;
-  /** P5.1: the acts that wait for a person. `guard` answers before the act, and refuses it with a 409. */
-  ruleHolds: Pick<RuleHoldService, "guard">;
   currentActor: CurrentActorResolver;
   principal: PrincipalResolver;
 }
@@ -240,16 +237,14 @@ export function pipelineRoutes(deps: PipelineRouteDeps) {
     return c.json({ items: await pipelines.suggestTransitions(companyId, id) }, 200);
   });
   /**
-   * Finishing a work item: the act path a rule holds.
+   * Finishing a work item.
    *
-   * Finishing a deliverable sends it out of the organization. A rule with the act `send_out_deliverable` holds it.
-   * An agent that runs into the rule gets a 409 and an approval a person decides. A person who finishes their own
-   * work item is never held.
+   * Task 3.18: no rule holds a case. A rule holds a deliverable task, through its `approve` request. Task 3.19 drops
+   * cases.
    */
   app.openapi(r.resolve, async (c) => {
     const { companyId, id } = await caseParam(c.req.valid("param"));
     const actor = await deps.currentActor(c);
-    await deps.ruleHolds.guard(companyId, id, actor);
     return c.json(await pipelines.resolve(companyId, id, c.req.valid("json").resolution, actor), 200);
   });
   /**

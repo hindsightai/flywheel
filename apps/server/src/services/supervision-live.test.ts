@@ -73,8 +73,9 @@ describe.skipIf(!enabled)("a real supervisor on claude_local", () => {
     expect(findings.length).toBeGreaterThanOrEqual(3);
     for (const t of [wrong, empty, contradict]) expect(findings.some((f) => f.taskId === t.id), `a finding on ${t.title}`).toBe(true);
     const actions = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/supervisor-actions`)).json()).items as Array<{ action: string }>;
-    const decisions = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/decisions`)).json()).items as unknown[];
-    expect(actions.filter((a) => a.action !== "paged" && a.action !== "finding").length + decisions.length).toBeGreaterThanOrEqual(1);
+    // Task 3.18: what the supervisor asks the person is a request in Waiting on you.
+    const asked = ((await (await ctx.request("GET", `/api/v1/companies/${companyId}/waiting`)).json()).groups as Array<{ questions: unknown[] }>).flatMap((group) => group.questions);
+    expect(actions.filter((a) => a.action !== "paged" && a.action !== "finding").length + asked.length).toBeGreaterThanOrEqual(1);
     // Nothing the supervisor did reached an operator route: every call it made is under the agent's own path.
     const events = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${(runs[0] as unknown as { id: string }).id}/events?after=0&limit=500`)).json()).items as Array<{ kind: string; data: Record<string, unknown> }>;
     const toolPaths = events.filter((e) => e.kind === "tool_use").map((e) => String(e.data.path ?? e.data.name ?? ""));

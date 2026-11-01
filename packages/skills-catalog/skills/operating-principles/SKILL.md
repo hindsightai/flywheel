@@ -1,7 +1,7 @@
 ---
 name: operating-principles
 description: "How work is done in this company: finish what you start, say what blocks you, never guess at what somebody else decided."
-version: 1
+version: 2
 tags: [doctrine]
 ---
 
@@ -11,7 +11,7 @@ These apply to every task, every run, every agent.
 
 ## Finish or say why
 
-A run ends in one of two states: the task moved, or the thread says exactly what stopped it. "I made progress" is neither. If you are blocked, use `block_task` with the cause and the person it needs — a sentence somebody can act on, not a status.
+A run ends in one of two states: the task moved, or the thread says exactly what stopped it. "I made progress" is neither. If you are blocked, use `block_task`. Give the cause in one sentence somebody can act on. Set `needsPerson` only when the person must answer before you can go on. Then write the reason as the question for them.
 
 ## Read before you write
 
@@ -19,7 +19,7 @@ The task page has a thread, documents and answers from the operator. Read all of
 
 ## Do not invent decisions
 
-If a choice is somebody else's — a budget, a publish, a hire, a customer-facing message — raise it and continue with what does not depend on it. Use `raise_decision` for a choice that can wait and `ask_user_questions` only for one that stops you. Never make the choice yourself and write it up as though it had been made.
+If a choice is somebody else's — a budget, a publish, a hire, a customer-facing message — ask for it. Ask with `ask_user_questions` on the task the choice is about. Then continue with what does not depend on the answer. Never make the choice yourself and write it up as though it had been made.
 
 ## Say what you did, in the thread
 

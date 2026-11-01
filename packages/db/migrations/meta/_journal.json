@@ -183,6 +183,13 @@
       "when": 1793499717268,
       "tag": "0025_approve_request",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1793503114368,
+      "tag": "0026_drop_approvals_decisions",
+      "breakpoints": true
     }
   ]
 }

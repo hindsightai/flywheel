@@ -157,7 +157,7 @@ describe("skills in the prompt", () => {
 
 describe("a deliverable a person sent back", () => {
   it("names the deliverable, tells the agent to send it on again, and quotes the person's note", () => {
-    const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { approvalId: "a1", taskId: "t1", identifier: "ACME-10", note: "Name the pricing tier." } } });
+    const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { interactionId: "a1", taskId: "t1", identifier: "ACME-10", note: "Name the pricing tier." } } });
     expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to ACME-10 before it is published. Make the change, then mark the task done with update_task.");
     expect(prompt).toContain("The person wrote:\n```\nName the pricing tier.\n```");
   });

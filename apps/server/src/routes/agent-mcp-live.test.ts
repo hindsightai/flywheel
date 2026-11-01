@@ -78,13 +78,10 @@ describe("the stdio MCP server against a served app", () => {
       const progress = await client.callTool({ name: "hos_report_progress", arguments: { body: "Half done." } });
       expect(progress.isError).toBeFalsy();
       expect(JSON.parse(text(progress))).toMatchObject({ author: { kind: "agent", id: writer.id } });
-      // The hiring tool is live and goes through the governance door: the hire waits for the operator, as one approval.
+      // The hiring tool is live and goes through the governance door. Task 3.16: with no rule that holds hires, it hires at once.
       const hired = await client.callTool({ name: "hos_hire_agent", arguments: { role: "designer", rationale: "Make the brand guide." } });
       expect(hired.isError).toBeFalsy();
-      expect(JSON.parse(text(hired))).toMatchObject({
-        agent: { role: "designer", status: "pending_approval", hiredByAgentId: writer.id },
-        approval: { kind: "hire_agent", status: "pending" },
-      });
+      expect(JSON.parse(text(hired))).toMatchObject({ agent: { role: "designer", status: "active", hiredByAgentId: writer.id }, request: null });
       expect(text(hired)).not.toContain("hos_");
       const asked = await client.callTool({ name: "hos_ask_user_questions", arguments: { title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }] }] } });
       expect(asked.isError).toBeFalsy();
@@ -98,15 +95,12 @@ describe("the stdio MCP server against a served app", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0].comment).toMatchObject({ body: "Half done.", author: { kind: "agent", id: writer.id } });
     expect((await ctx.runtime.runs.get(companyId, runId)).status).toBe("running");
-    // The question is a card in the thread, and the task shows the oldest cause the operator still owes — the hire it
-    // asked about first, not the question it asked second; one task, one sentence.
+    // The question is a card in the thread, and the task shows that it waits on the person's answer.
     expect(thread.items.filter((i: { type: string }) => i.type === "interaction")).toMatchObject([{ interaction: { title: "Which name?", status: "pending" } }]);
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Hire Designer", agent: "Writer" } });
-    // The hire is parked for the operator, and the one record of it is the approval the inbox shows.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "question_pending" });
+    // No rule holds the hire, so nothing waits on the person for it.
     const agents = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json()).items;
-    expect(agents.filter((a: { status: string }) => a.status === "pending_approval")).toMatchObject([{ name: "Designer", hiredByAgentId: writer.id }]);
-    const approvals = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/approvals`)).json()).items;
-    expect(approvals).toMatchObject([{ kind: "hire_agent", status: "pending", title: "Hire Designer", requestedBy: { kind: "agent", id: writer.id } }]);
+    expect(agents.filter((a: { status: string }) => a.status === "pending_approval")).toEqual([]);
   }, 30_000);
 
   it("a connector tool is listed and callable from the stdio server with nothing but the run's own key", async () => {
@@ -169,11 +163,11 @@ describe("the stdio MCP server against a served app", () => {
       await client.close();
     }
 
-    // The card stays open until a person approves. The approval's yes sends it out.
+    // The card stays open until a person approves. The `approve` request's yes sends it out.
     const after = (await (await ctx.request("GET", `${base}/tasks/${cardId!}`)).json()) as { status: string };
     expect(after.status).not.toBe("done");
-    const approvals = (await (await ctx.request("GET", `${base}/approvals`)).json()).items as Array<{ status: string; effect: { kind: string; taskId: string } | null }>;
-    expect(approvals.filter((a) => a.status === "pending").map((a) => a.effect)).toEqual([{ kind: "send_out", taskId: cardId! }]);
+    const requests = (await (await ctx.request("GET", `${base}/tasks/${cardId!}/interactions`)).json()).items as Array<{ kind: string; status: string; payload: { effect?: { kind: string; taskId: string } } }>;
+    expect(requests.filter((r) => r.kind === "approve" && r.status === "pending").map((r) => r.payload.effect)).toEqual([{ kind: "send_out", taskId: cardId! }]);
   }, 30_000);
 
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {

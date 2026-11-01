@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
-import { toolActionRequests, toolCatalogEntries, toolConnections, toolInvocations, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { taskInteractions, toolActionRequests, toolCatalogEntries, toolConnections, toolInvocations, type Executor } from "@hindsight-os/db";
 import type { ToolActionRequest, ToolRiskLevel } from "@hindsight-os/shared";
 
 export type ToolActionRequestRow = typeof toolActionRequests.$inferSelect;
@@ -25,6 +25,8 @@ export interface ToolActionRequestView {
   riskLevel: ToolRiskLevel | null;
   agentId: string | null;
   runId: string | null;
+  /** The `approve` request the held call waits on. Null for a call that never asked. */
+  requestId: string | null;
 }
 
 export function toToolActionRequest(view: ToolActionRequestView): ToolActionRequest {
@@ -33,7 +35,7 @@ export function toToolActionRequest(view: ToolActionRequestView): ToolActionRequ
     id: row.id,
     companyId: row.companyId,
     invocationId: row.invocationId,
-    approvalId: row.approvalId,
+    requestId: view.requestId,
     taskId: row.taskId,
     status: row.status as ToolActionRequest["status"],
     toolName: view.toolName,
@@ -58,11 +60,22 @@ const joined = (db: Executor) =>
       riskLevel: toolCatalogEntries.riskLevel,
       agentId: toolInvocations.agentId,
       runId: toolInvocations.runId,
+      requestId: taskInteractions.id,
     })
     .from(toolActionRequests)
     .innerJoin(toolInvocations, eq(toolInvocations.id, toolActionRequests.invocationId))
     .leftJoin(toolConnections, eq(toolConnections.id, toolInvocations.connectionId))
-    .leftJoin(toolCatalogEntries, eq(toolCatalogEntries.id, toolInvocations.catalogEntryId));
+    .leftJoin(toolCatalogEntries, eq(toolCatalogEntries.id, toolInvocations.catalogEntryId))
+    // Task 3.16: a held call waits on one `approve` request. Its effect names the call.
+    .leftJoin(
+      taskInteractions,
+      and(
+        eq(taskInteractions.companyId, toolActionRequests.companyId),
+        eq(taskInteractions.kind, "approve"),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = 'run_tool_call'`,
+        sql`${taskInteractions.payload}->'effect'->>'toolActionRequestId' = ${toolActionRequests.id}::text`,
+      ),
+    );
 
 const asView = (r: Awaited<ReturnType<ReturnType<typeof joined>["where"]>>[number]): ToolActionRequestView => ({
   row: r.row,
@@ -74,6 +87,7 @@ const asView = (r: Awaited<ReturnType<ReturnType<typeof joined>["where"]>>[numbe
   riskLevel: (r.riskLevel as ToolRiskLevel | null) ?? null,
   agentId: r.agentId,
   runId: r.runId,
+  requestId: r.requestId ?? null,
 });
 
 export async function insertActionRequest(tx: Executor, row: NewToolActionRequestRow): Promise<ToolActionRequestRow> {
@@ -108,14 +122,7 @@ export async function findActionRequest(db: Executor, companyId: string, id: str
   return r ? asView(r) : null;
 }
 
-export async function findActionRequestByApproval(db: Executor, companyId: string, approvalId: string): Promise<ToolActionRequestView | null> {
-  const [r] = await joined(db)
-    .where(and(eq(toolActionRequests.companyId, companyId), eq(toolActionRequests.approvalId, approvalId)))
-    .limit(1);
-  return r ? asView(r) : null;
-}
-
-/** `for update`, because an approve from the inbox and one from the Approvals page must not both make the call. */
+/** `for update`, because two decisions on the same call must not both make the call. */
 export async function lockActionRequest(tx: Executor, companyId: string, id: string): Promise<ToolActionRequestRow | null> {
   const [row] = await tx
     .select()
