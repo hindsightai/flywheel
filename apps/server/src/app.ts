@@ -165,7 +165,7 @@ import { createConnectorAppsService } from "./services/connector-apps";
 import { createConnectorsService } from "./services/connectors";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
-import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService } from "./services/tasks";
+import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolGatewaysService } from "./services/tool-gateways";
@@ -351,7 +351,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
   // The rule hold service is built after the tasks, so the seam holds nothing until it is filled in below.
   const holdsRef: TaskHoldSeam = { guardTaskWithin: async () => null };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef });
+  // The setup service is built after the tasks. Until then a cancelled task starts no function.
+  const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -377,6 +379,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const setup = createSetupService({ log: deps.log, tasks, documents, interactions });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
   setupSeam.answeredWithin = setup.answeredWithin;
+  taskSetupRef.startFunctionIfNothingOwed = setup.startFunctionIfNothingOwed;
   // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
   // project and company services, where an operator patch could reach them.
   const budgets = createBudgetService({
@@ -528,11 +531,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // An agent asking for a credential it has not got. Its provider registers last, which is cosmetic: `recompute`
   // sorts every provider's answer by age, so the oldest cause still wins whatever the order here.
   const secretProposals = createSecretProposalService({ db: deps.db, log: deps.log, wakes, governance, secrets, trust });
-  // Cases, and the pipelines they move through. A case's work is an ordinary task, so this is built on the
-  // task service the same way routines are. Built before the account asks: an ask can carry a connect work
-  // item, and the answer that connects the account closes that work item on the same transaction.
-  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks, documents, setup });
-  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines, setup });
+  // A function's stages and the moves between them. A task holds its stage.
+  const pipelines = createPipelineService({ db: deps.db });
+  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, setup });
   // Built after budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, budgets, trust, secretProposals, accessRequests });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same

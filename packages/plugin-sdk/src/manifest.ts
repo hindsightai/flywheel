@@ -97,7 +97,7 @@ export const UiContribution = z.object({
   /** The HTML file under the `ui` entrypoint. */
   entry: z.string().min(1).max(200).regex(/^[^/][^\0]*\.html$/, "an html file under the ui directory"),
   /** For `tab`: which entity pages. */
-  entityTypes: z.array(z.enum(["task", "agent", "project", "goal", "case", "routine"])).default([]),
+  entityTypes: z.array(z.enum(["task", "agent", "project", "goal", "routine"])).default([]),
   /** For `page`: where the sidebar shows it. Absent is a page reachable only by its URL. */
   nav: z.enum(["company", "system"]).optional(),
   order: z.number().int().min(0).max(1000).default(100),

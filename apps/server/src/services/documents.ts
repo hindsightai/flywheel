@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { cases, newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
+import { newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
 import {
   CHARTER_MAX_CHARS,
   MISSION_DOCUMENT,
@@ -65,18 +65,14 @@ async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentO
       return (await findAgent(db, companyId, ownerId)) !== null;
     case "task":
       return (await findTask(db, companyId, ownerId)) !== null;
-    // P6b W10 and W11: a routine, a pipeline and a case each own documents like anything else, which is why
-    // none of them needs a document table of its own.
+    // P6b W10 and W11: a routine and a pipeline each own documents like anything else, so neither needs a
+    // document table of its own.
     case "routine": {
       const [row] = await db.select({ id: routines.id }).from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, ownerId))).limit(1);
       return row !== undefined;
     }
     case "pipeline": {
       const [row] = await db.select({ id: pipelines.id }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, ownerId))).limit(1);
-      return row !== undefined;
-    }
-    case "case": {
-      const [row] = await db.select({ id: cases.id }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, ownerId))).limit(1);
       return row !== undefined;
     }
     default: {

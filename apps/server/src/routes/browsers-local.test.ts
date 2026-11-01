@@ -702,32 +702,36 @@ describe("the Boss signs in to an account the team asked for", () => {
   });
 
   /**
-   * P2.5: saving the login closes the connect work item.
+   * P2.5, Task 3.19: saving the login closes the connect task.
    *
-   * A solution's connector slot writes a work item and this ask together. The person signs in once; asking
-   * them to then confirm a connection the product has already seen is asking the same question twice.
+   * The install writes a connect task and this ask together. The person signs in once. A confirm after that
+   * asks the same question twice.
    */
-  it("closes the connect work item the ask carries, and leaves one the person declined open", async () => {
-    const openWorkItem = async (title: string) =>
-      ctx.services.pipelines.createCase(companyId, { title, description: "", fields: {}, priority: 3, pipelineId: null, parentCaseId: null, labelIds: [], asks: { verb: "do", instruction: `Sign in to ${title}.`, confirmLabel: "I connected it" } }, null);
-    const askWithItem = async (account: string, origins: string[], caseId: string) =>
-      ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account, purpose: `The team needs ${account}`, origins }, null, { caseId }));
+  it("closes the connect task the ask names, and closes a declined one as skipped", async () => {
+    const connectTask = async (title: string) => {
+      const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: `Connect ${title}` });
+      expect(res.status, await res.clone().text()).toBe(201);
+      return (await res.json()) as { id: string };
+    };
+    const askWithTask = async (account: string, origins: string[], taskId: string) =>
+      ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account, purpose: `The team needs ${account}`, origins }, null, { taskId }));
+    const taskOf = async (taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()) as { status: string; resolution: string | null };
 
-    const connectIt = await openWorkItem("Figma");
-    const ask = (await askWithItem("Figma", ["https://www.figma.com/login"], connectIt.id))!;
-    expect(ask.caseId).toBe(connectIt.id);
+    const connectIt = await connectTask("Figma");
+    const ask = (await askWithTask("Figma", ["https://www.figma.com/login"], connectIt.id))!;
+    expect(ask.taskId).toBe(connectIt.id);
 
     const where = await (await signIn(companyId, ask.id)).json();
     chromium.state.cookies = [{ name: "figma.st", value: "figma-secret", domain: ".figma.com", path: "/" }];
     const saved = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/save-login`, { identityId: where.identityId });
     expect(saved.status, await saved.clone().text()).toBe(200);
-    expect(await ctx.services.pipelines.getCase(companyId, connectIt.id)).toMatchObject({ status: "resolved", resolution: "Connected Figma." });
+    expect(await taskOf(connectIt.id)).toMatchObject({ status: "done", resolution: "Connected Figma." });
 
-    // A decline closes the work item too: the team carries on without the account, and the item says so.
-    const declined = await openWorkItem("Linear");
-    const second = (await askWithItem("Linear", ["https://linear.app/login"], declined.id))!;
+    // A decline closes the task too: the team carries on without the account, and the task says so.
+    const declined = await connectTask("Linear");
+    const second = (await askWithTask("Linear", ["https://linear.app/login"], declined.id))!;
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${second.id}/decide`, { status: "declined" })).status).toBe(200);
-    expect(await ctx.services.pipelines.getCase(companyId, declined.id)).toMatchObject({ status: "resolved", resolution: "Skipped. Linear is not connected." });
+    expect(await taskOf(declined.id)).toMatchObject({ status: "done", resolution: "Skipped. Linear is not connected." });
   });
 });
 

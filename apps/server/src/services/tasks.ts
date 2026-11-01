@@ -76,6 +76,13 @@ export interface TaskServiceDeps {
   channels?: ChannelPublishSeam | undefined;
   /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
   holds?: TaskHoldSeam | undefined;
+  /** Setup: a cancelled or deleted setup task owes the person nothing, so the function may start. app.ts fills this in. */
+  setup?: TaskSetupSeam | undefined;
+}
+
+/** The one thing the task service asks of the setup service: start the function if nothing is owed. */
+export interface TaskSetupSeam {
+  startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean>;
 }
 
 /** The one thing the task service asks of the rule hold service: may this deliverable task go out now. */
@@ -209,6 +216,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Task 3.3: a done task no longer resolves a case. A deliverable is a task, so its own done sends it out.
    */
   async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+    // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
+    if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
     if (closed.parentTaskId) {
       const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
       if (parent && parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
@@ -693,6 +702,11 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.waitingOn = patch.waitingOn;
           changes.waitingSince = patch.waitingOn === null ? null : new Date();
         }
+        // Finished work waits on nobody. A close clears the party, as `doneWithin` and `cancelWithin` do.
+        if (changes.status !== undefined && isClosed(changes.status) && current.waitingOn !== null && patch.waitingOn === undefined) {
+          changes.waitingOn = null;
+          changes.waitingSince = null;
+        }
         if (patch.resolution !== undefined && patch.resolution !== asked.resolution) changes.resolution = patch.resolution;
         if (patch.parentTaskId !== undefined && patch.parentTaskId !== current.parentTaskId) {
           if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);
@@ -973,7 +987,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     async remove(companyId: string, id: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
-        await load(tx, companyId, id);
+        const gone = await load(tx, companyId, id);
         for (const relation of await relations.listRelationsForTask(tx, companyId, id)) {
           const survivor = relation.taskId === id ? relation.relatedTaskId : relation.taskId;
           await record(tx, companyId, survivor, actor, {
@@ -987,6 +1001,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         await deleteLinks(tx, companyId, "comment", commentIds);
         await deleteLinks(tx, companyId, "document", documentIds);
         if (!(await repo.deleteTask(tx, companyId, id))) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        // A deleted setup task owes nothing. Its request went with it, so the function may start.
+        if (deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, gone.businessFunctionId);
       });
       log.info("task deleted", { companyId, taskId: id });
     },

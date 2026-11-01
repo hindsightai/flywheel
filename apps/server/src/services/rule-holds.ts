@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { cases, deliverableTypes, taskInteractions, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -225,11 +225,11 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     return row;
   }
 
-  /** What one rule answers for one work item. A sample places the work item by its identifier. */
-  async function decide(tx: Executor, companyId: string, rule: repo.RuleRow | null, caseId: string | null): Promise<HoldDecision> {
+  /** What one rule answers for one task. A sample places the task by its identifier. */
+  async function decide(tx: Executor, companyId: string, rule: repo.RuleRow | null, taskId: string | null): Promise<HoldDecision> {
     if (!rule) return "allow";
     if (rule.setting?.sampleOneIn === undefined) return "wait";
-    const identifier = caseId === null ? null : ((await tx.select({ identifier: cases.identifier }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1))[0]?.identifier ?? null);
+    const identifier = taskId === null ? null : ((await tx.select({ identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1))[0]?.identifier ?? null);
     return decideFor(rule, identifier);
   }
 
@@ -248,10 +248,10 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * May a deliverable of this function go out?
    *
    * `allow` when no active rule holds it. `wait` for a rule that holds every one. A rule on a sample of one in N
-   * waits on every Nth work item and lets the rest go.
+   * waits on every Nth task and lets the rest go.
    */
-  async function checkWithin(tx: Executor, companyId: string, businessFunctionId: string, caseId: string | null): Promise<HoldDecision> {
-    return decide(tx, companyId, await holdOf(tx, companyId, businessFunctionId), caseId);
+  async function checkWithin(tx: Executor, companyId: string, businessFunctionId: string, taskId: string | null): Promise<HoldDecision> {
+    return decide(tx, companyId, await holdOf(tx, companyId, businessFunctionId), taskId);
   }
 
   /**
@@ -389,8 +389,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     sendOutOverdue,
 
     /** The same answer as `checkWithin`, on its own read. */
-    check(companyId: string, businessFunctionId: string, caseId: string | null): Promise<HoldDecision> {
-      return checkWithin(db, companyId, businessFunctionId, caseId);
+    check(companyId: string, businessFunctionId: string, taskId: string | null): Promise<HoldDecision> {
+      return checkWithin(db, companyId, businessFunctionId, taskId);
     },
   };
 }

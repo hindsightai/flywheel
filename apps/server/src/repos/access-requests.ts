@@ -16,7 +16,6 @@ export function toAccessRequest(row: AccessRequestRow): AccessRequest {
     requestedBy: toActor(row.requestedByKind, row.requestedById),
     status: row.status,
     connectionId: row.connectionId,
-    caseId: row.caseId,
     taskId: row.taskId,
     decidedBy: toActor(row.decidedByKind, row.decidedById),
     decidedAt: row.decidedAt?.toISOString() ?? null,
@@ -63,22 +62,6 @@ export async function findPendingByAccount(db: Executor, companyId: string, acco
     .from(accessRequests)
     .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.account, account), eq(accessRequests.status, "pending")))
     .limit(1);
-  return row ?? null;
-}
-
-/**
- * The pending ask a connect work item carries, locked, so a decline on the work item can close it.
- *
- * `for update`, and taken before the case lock. The decide route locks the ask first and then the case, so a
- * decline on the work item takes the two in the same order, and the two paths cannot deadlock.
- */
-export async function lockPendingByCase(db: Executor, companyId: string, caseId: string): Promise<AccessRequestRow | null> {
-  const [row] = await db
-    .select()
-    .from(accessRequests)
-    .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.caseId, caseId), eq(accessRequests.status, "pending")))
-    .limit(1)
-    .for("update");
   return row ?? null;
 }
 

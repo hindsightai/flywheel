@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, CaseAsk, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -39,7 +39,7 @@ export const memberRole = hos.enum("member_role", ["owner", "admin", "operator",
 export const agentRole = hos.enum("agent_role", ["ceo", "cto", "cmo", "cfo", "security", "engineer", "designer", "pm", "qa", "devops", "researcher", "general", "supervisor"]);
 // `draft` stays: dropping a Postgres enum value needs a type rebuild. Migration 0001 cleared the rows and nothing writes it.
 export const agentStatus = hos.enum("agent_status", ["draft", "active", "paused", "retired", "pending_approval"]);
-export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline", "case"]);
+export const documentOwnerKind = hos.enum("document_owner_kind", ["company", "agent", "task", "routine", "pipeline"]);
 export const documentFormat = hos.enum("document_format", ["markdown"]);
 export const projectStatus = hos.enum("project_status", ["planned", "active", "completed", "cancelled"]);
 /** D5: how a project is scheduled. `asap` is the default; `by_date` holds a day the world fixed; `recurring` repeats. */
@@ -154,7 +154,7 @@ export const inboxAgentMode = hos.enum("inbox_agent_mode", ["open", "allowlist",
 export const resourceKind = hos.enum("resource_kind", ["project", "agent"]);
 
 // ---- P6b W4 labels, attachments, folders, assets ----
-export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts", "routines", "cases", "skills"]);
+export const folderKind = hos.enum("folder_kind", ["tasks", "documents", "artifacts", "routines", "skills"]);
 
 // ---- P6b W6 artifacts ----
 export const artifactKind = hos.enum("artifact_kind", ["image", "video", "document", "text", "file"]);
@@ -181,20 +181,6 @@ export const importJobStatus = hos.enum("import_job_status", ["previewed", "appl
 export const skillOrigin = hos.enum("skill_origin", ["authored", "catalog", "source"]);
 /** How a test run of a skill ended. */
 export const skillTestStatus = hos.enum("skill_test_status", ["queued", "running", "passed", "failed", "cancelled"]);
-
-// ---- P6b W11 cases and pipelines ----
-/**
- * Where a case is in its life, separately from which stage it sits in.
- *
- * A stage says what is being done; this says whether anything is. A case can be `open` in the last stage of a
- * pipeline and `resolved` in the first, and conflating the two would make "how many are we working on" a
- * question about the pipeline's shape rather than about the work.
- */
-export const caseStatus = hos.enum("case_status", ["open", "resolved", "cancelled"]);
-/** What happened to a case, as its timeline records it. */
-export const caseEventKind = hos.enum("case_event_kind", ["created", "transitioned", "claimed", "released", "blocked", "unblocked", "resolved", "reopened", "note", "automation", "linked", "unlinked"]);
-/** How one stage automation attempt ended. */
-export const automationOutcome = hos.enum("automation_outcome", ["ran", "skipped", "failed"]);
 
 // ---- P6b W10 routines ----
 /** How a routine starts: on a clock this instance keeps, or on a request from outside it. */
@@ -325,14 +311,6 @@ export const companies = hos.table(
     settings: jsonb("settings").$type<CompanySettingsInput>().notNull(),
     taskKey: text("task_key").notNull(),
     nextTaskNumber: integer("next_task_number").notNull().default(1),
-    /**
-     * P6b W11: the next number for a case that belongs to no pipeline.
-     *
-     * Its own counter rather than sharing the task one, because the two produce different identifiers —
-     * `ACME-7` is a task and `CASE-7` is a case — and a shared counter would leave gaps in both sequences
-     * that read as deleted work.
-     */
-    nextCaseNumber: integer("next_case_number").notNull().default(1),
     hindsightBankId: text("hindsight_bank_id"),
     pauseReason: pauseReason("pause_reason"),
     createdAt: createdAt(),
@@ -3804,7 +3782,7 @@ export const skillPolicies = hos.table("skill_policies", {
   updatedAt: updatedAt(),
 });
 
-// ---- P6b W11: cases, and the pipelines they move through ----
+// ---- P6b W11: pipelines, the stages a function's tasks move through ----
 
 /**
  * A pipeline: a named sequence of stages that work moves through.
@@ -3812,7 +3790,7 @@ export const skillPolicies = hos.table("skill_policies", {
  * Addressed by a key rather than an id, for the same reason a decision queue is — `/pipelines/support` is a
  * URL people paste to each other, and a uuid in that sentence is unusable.
  *
- * `intakeForm` is the set of fields a case arriving here must answer. Stored as a definition rather than as
+ * `intakeForm` is a set of fields. No task reads it since Task 3.19. Stored as a definition rather than as
  * columns because every pipeline wants different ones, and a column per field would mean a migration per
  * pipeline somebody invents.
  */
@@ -3834,13 +3812,6 @@ export const pipelines = hos.table(
     businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
     /** `[{ key, label, kind: "text" | "number" | "choice", required, options }]`. Empty is a pipeline with no intake form. */
     intakeForm: jsonb("intake_form").$type<Record<string, unknown>[]>().notNull().default([]),
-    /**
-     * The next case number in this pipeline, so a case has a human address (`SUP-14`).
-     *
-     * A counter rather than `count(*) + 1`, exactly as tasks do it: a count reuses the number of a deleted
-     * case, and two people filing at once get the same one. Allocated under the pipeline's row lock.
-     */
-    nextCaseNumber: integer("next_case_number").notNull().default(1),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
@@ -3852,12 +3823,9 @@ export const pipelines = hos.table(
 /**
  * One stage of a pipeline.
  *
- * `ownerAgentId` is who works this stage, and `automation` is what happens when a case arrives in it. The
- * automation this product has is the one it can keep honestly: create a task, assigned to the stage's owner,
- * through the same code path that materialises a routine's task. Everything else Paperclip's pipeline
- * automation can do needs its LLM pipeline, which D5 keeps out.
+ * `ownerAgentId` is who works this stage. A task moved to the stage is assigned to that agent.
  *
- * `isTerminal` marks a stage a case can finish in. A pipeline with no terminal stage is one nothing ever
+ * `isTerminal` marks a stage a task can finish in. A pipeline with no terminal stage is one nothing ever
  * leaves, so the service refuses to let the last one be deleted.
  */
 export const pipelineStages = hos.table(
@@ -3873,10 +3841,8 @@ export const pipelineStages = hos.table(
     description: text("description").notNull().default(""),
     position: integer("position").notNull().default(0),
     ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),
-    /** `{ kind: "none" }` or `{ kind: "create_task", taskTitle, instructions, assignTo }`. */
-    automation: jsonb("automation").$type<Record<string, unknown>>(),
     isTerminal: boolean("is_terminal").notNull().default(false),
-    /** A case that has sat here longer than this needs somebody. Null is a stage with no expectation. */
+    /** A task that has sat here longer than this needs somebody. Null is a stage with no expectation. */
     slaMinutes: integer("sla_minutes"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -3890,7 +3856,7 @@ export const pipelineStages = hos.table(
 /**
  * Which stage may follow which.
  *
- * The whole point of a pipeline: a case moves along edges somebody drew, not anywhere at all. A transition
+ * The whole point of a pipeline: a task moves along edges somebody drew, not anywhere at all. A transition
  * that is not a row here is refused, and the refusal names the stages rather than their ids — "Triage cannot
  * go straight to Done" is actionable and "no transition 4f3c… → 91ab…" is not.
  */
@@ -3912,221 +3878,9 @@ export const pipelineTransitions = hos.table(
   (t) => [
     primaryKey({ columns: [t.fromStageId, t.toStageId] }),
     index("pipeline_transitions_pipeline_idx").on(t.pipelineId),
-    /** A stage that follows itself is not a transition; it is a case that has not moved. */
+    /** A stage that follows itself is not a transition. The task has not moved. */
     check("pipeline_transitions_not_self", sql`${t.fromStageId} <> ${t.toStageId}`),
   ],
-);
-
-/**
- * A case: one piece of work that moves through stages, or stands on its own.
- *
- * **One table, where Paperclip has two.** Its `cases` and `pipeline_cases` are the same object with and
- * without a pipeline, each with its own parallel documents, events, blockers and links — eight tables for
- * one idea. A nullable `pipeline_id` says the same thing, and means a case can be put into a pipeline later
- * without being copied into a different table first.
- *
- * `identifier` is the human address (`SUP-14`), allocated per pipeline key, or per company for a case with
- * no pipeline.
- */
-export const cases = hos.table(
-  "cases",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    pipelineId: uuid("pipeline_id").references(() => pipelines.id, { onDelete: "set null" }),
-    stageId: uuid("stage_id").references(() => pipelineStages.id, { onDelete: "set null" }),
-    identifier: text("identifier").notNull(),
-    title: text("title").notNull(),
-    description: text("description").notNull().default(""),
-    /**
-     * P2: the business function this piece of work belongs to. Null for a case nobody filed under one.
-     *
-     * A work item is a case, so the link is here rather than in a table of its own. The function carries the
-     * seven traits every screen reads, which is why a case needs to name it.
-     */
-    businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
-    /**
-     * P2: which declared type this piece of work is. Null for a case the function did not type.
-     *
-     * A case whose type is a deliverable type is a deliverable. Everything else the function makes is a work
-     * product. The solution decided which before the function started, so no agent judges it.
-     */
-    deliverableTypeId: uuid("deliverable_type_id").references((): AnyPgColumn => deliverableTypes.id, { onDelete: "set null" }),
-    /**
-     * P2: what this work item asks a person for. Null for work that asks nothing.
-     *
-     * Two verbs: `decide` carries the options, `do` carries the instruction. Setup is work items in the normal
-     * queue, so the question lives on the work item rather than in a wizard of its own.
-     */
-    asks: jsonb("asks").$type<CaseAsk>(),
-    /** The intake form's answers. Shaped by the pipeline's `intakeForm` and by the type's field list, validated on the way in. */
-    fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default({}),
-    status: caseStatus("status").notNull().default("open"),
-    priority: integer("priority").notNull().default(0),
-    /** A case somebody is working. Claiming is how two agents do not both pick it up. */
-    claimedByAgentId: uuid("claimed_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
-    claimedAt: tz("claimed_at"),
-    /** A case can be a child of another: a complaint that turns out to be three complaints. */
-    parentCaseId: uuid("parent_case_id").references((): AnyPgColumn => cases.id, { onDelete: "set null" }),
-    /**
-     * P4.3: the party outside the company this work waits on, and when the wait began.
-     *
-     * A blocker is our word for something we did. A customer holding an invoice is not that, so the outside
-     * party gets its own pair of columns. The queue of a function that waits outside sorts by `waiting_since`,
-     * which is a date the server wrote, rather than by a date a screen derived from a blocker.
-     *
-     * Named in the words of whoever handed the work over: `Trellis Foods accounts payable`. The party is
-     * outside the company, so there is no row here to point at.
-     */
-    waitingOn: text("waiting_on"),
-    waitingSince: tz("waiting_since"),
-    enteredStageAt: tz("entered_stage_at"),
-    resolvedAt: tz("resolved_at"),
-    resolution: text("resolution"),
-    createdByKind: actorKind("created_by_kind"),
-    createdById: uuid("created_by_id"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    unique("cases_company_identifier_unique").on(t.companyId, t.identifier),
-    index("cases_company_status_idx").on(t.companyId, t.status),
-    index("cases_company_function_idx").on(t.companyId, t.businessFunctionId),
-    index("cases_pipeline_stage_idx").on(t.pipelineId, t.stageId),
-    index("cases_parent_idx").on(t.parentCaseId),
-    /** The queue of a function that waits outside, longest wait first. */
-    index("cases_company_waiting_idx").on(t.companyId, t.waitingSince),
-    actorPair("cases_created_by_pair", t.createdByKind, t.createdById),
-    check("cases_priority_range", sql`${t.priority} BETWEEN 0 AND 4`),
-    /** A party and a time, or neither. A party with no clock cannot be sorted by how long it has waited. */
-    check("cases_waiting_shape", sql`(${t.waitingOn} is null) = (${t.waitingSince} is null)`),
-    /** Claimed by somebody, at some time, or neither. A claim with no clock cannot be aged out. */
-    check("cases_claim_shape", sql`(${t.claimedByAgentId} is null) = (${t.claimedAt} is null)`),
-    /** Resolved means there is a time; an open case has none. The resolution sentence is optional either way. */
-    check("cases_resolved_shape", sql`(${t.status} = 'resolved') = (${t.resolvedAt} is not null)`),
-    /** A stage belongs to a pipeline, so a case in a stage is in a pipeline. */
-    check("cases_stage_needs_pipeline", sql`${t.stageId} is null or ${t.pipelineId} is not null`),
-  ],
-);
-
-/**
- * What happened to a case, in order.
- *
- * One table for every kind of event rather than a column per thing that can happen: the timeline is read in
- * one query and rendered as sentences, and a reader wants them interleaved, not joined.
- */
-export const caseEvents = hos.table(
-  "case_events",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    caseId: uuid("case_id")
-      .notNull()
-      .references(() => cases.id, { onDelete: "cascade" }),
-    kind: caseEventKind("kind").notNull(),
-    /** What the sentence needs: the stages a transition joined, the agent who claimed, the note's body. */
-    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
-    actorKind: actorKind("actor_kind"),
-    actorId: uuid("actor_id"),
-    createdAt: createdAt(),
-  },
-  (t) => [index("case_events_case_idx").on(t.caseId, t.createdAt), actorPair("case_events_actor_pair", t.actorKind, t.actorId)],
-);
-
-/** Why a case is not moving. The same shape as a task's blockers, for the same reason: a sentence, not a flag. */
-export const caseBlockers = hos.table(
-  "case_blockers",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    caseId: uuid("case_id")
-      .notNull()
-      .references(() => cases.id, { onDelete: "cascade" }),
-    cause: text("cause").notNull(),
-    detail: text("detail").notNull().default(""),
-    since: tz("since").notNull().defaultNow(),
-    resolvedAt: tz("resolved_at"),
-    createdByKind: actorKind("created_by_kind"),
-    createdById: uuid("created_by_id"),
-  },
-  (t) => [index("case_blockers_case_idx").on(t.caseId, t.since), index("case_blockers_open_idx").on(t.companyId, t.resolvedAt), actorPair("case_blockers_created_by_pair", t.createdByKind, t.createdById)],
-);
-
-/** The tasks doing a case's work. A case is the request; the tasks are what anybody actually does about it. */
-export const caseTaskLinks = hos.table(
-  "case_task_links",
-  {
-    caseId: uuid("case_id")
-      .notNull()
-      .references(() => cases.id, { onDelete: "cascade" }),
-    taskId: uuid("task_id")
-      .notNull()
-      .references(() => tasks.id, { onDelete: "cascade" }),
-    /** `work` is a task doing the case; `output` is one whose result is the answer. */
-    role: text("role").notNull().default("work"),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.caseId, t.taskId] }), index("case_task_links_task_idx").on(t.taskId)],
-);
-
-/** Labels on a case, from the same company-wide set tasks use. */
-export const caseLabels = hos.table(
-  "case_labels",
-  {
-    caseId: uuid("case_id")
-      .notNull()
-      .references(() => cases.id, { onDelete: "cascade" }),
-    labelId: uuid("label_id")
-      .notNull()
-      .references(() => labels.id, { onDelete: "cascade" }),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.caseId, t.labelId] }), index("case_labels_label_idx").on(t.labelId)],
-);
-
-/** Files on a case. The same assets table and the same one-asset-one-attachment rule as a task's. */
-export const caseAttachments = hos.table(
-  "case_attachments",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    caseId: uuid("case_id")
-      .notNull()
-      .references(() => cases.id, { onDelete: "cascade" }),
-    assetId: uuid("asset_id")
-      .notNull()
-      .references(() => assets.id, { onDelete: "cascade" })
-      .unique(),
-    createdAt: createdAt(),
-  },
-  (t) => [index("case_attachments_case_idx").on(t.companyId, t.caseId)],
-);
-
-/**
- * One attempt at a stage's automation.
- *
- * Written for every attempt, including the ones that did nothing, for the same reason a routine's firings are:
- * "the stage has no automation", "it ran and made SUP-3" and "it failed because the owner was retired" are
- * three different answers to *why has nothing happened*, and an empty table answers none of them. A failed
- * attempt is retryable, which is why it is a row rather than a log line.
- */
-export const pipelineAutomationExecutions = hos.table(
-  "pipeline_automation_executions",
-  {
-    id: uuid("id").primaryKey(),
-    companyId: companyId(),
-    caseId: uuid("case_id")
-      .notNull()
-      .references(() => cases.id, { onDelete: "cascade" }),
-    stageId: uuid("stage_id").references(() => pipelineStages.id, { onDelete: "set null" }),
-    outcome: automationOutcome("outcome").notNull(),
-    detail: text("detail").notNull().default(""),
-    /** The task it made, when it made one. */
-    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
-    attempt: integer("attempt").notNull().default(1),
-    createdAt: createdAt(),
-  },
-  (t) => [index("pipeline_automation_case_idx").on(t.caseId, t.createdAt), index("pipeline_automation_stage_idx").on(t.stageId)],
 );
 
 // ---- P6b W10: recurring work, and the clock or the webhook that starts it ----
@@ -4789,14 +4543,6 @@ export const accessRequests = hos.table(
      * second visit derived it again. A person who renamed the sites of that login got a second one.
      */
     identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
-    /**
-     * P2.5: the connect work item this ask answers. Null for an ask an agent raised on its own.
-     *
-     * A solution's connector slot becomes a work item and this ask together. Saving the login decides the ask,
-     * and the ask names the work item to close, so the person does not confirm what already happened.
-     * Task 3.19 drops it with cases.
-     */
-    caseId: uuid("case_id").references(() => cases.id, { onDelete: "set null" }),
     /** Part 3: the task this ask answers. Saving the login marks it done. Null for an ask with no task. */
     taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     decidedByKind: actorKind("decided_by_kind"),

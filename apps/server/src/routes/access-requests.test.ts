@@ -53,30 +53,6 @@ async function aConnectionNamed(companyId: string, name: string, url: string): P
 }
 
 /**
- * The connect work item the ask carries closes with the answer, either way.
- *
- * A decline that left the work item open kept the function setting up for ever. The team carries on without
- * the account, and the work item says so.
- */
-describe("deciding an ask that a connect work item carries", () => {
-  it("closes the work item as skipped on a decline", async () => {
-    const company = await createCompany(ctx);
-    const item = (await (
-      await ctx.request("POST", `/api/v1/companies/${company.id}/cases`, { title: "Connect YouTube Studio", asks: { verb: "do", instruction: "Sign in to Studio.", confirmLabel: "I connected it" } })
-    ).json()) as { id: string };
-    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, STUDIO, { kind: "user", id: ctx.operator.id }, { caseId: item.id });
-    expect(request?.status).toBe("pending");
-
-    const declined = await decide(company.id, request!.id, { status: "declined" });
-    expect(declined.status).toBe(200);
-    expect(await declined.json()).toMatchObject({ status: "declined", decidedBy: { kind: "user", id: ctx.operator.id } });
-    const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/cases/${item.id}`)).json()) as { status: string; resolution: string | null };
-    expect(after).toMatchObject({ status: "resolved", resolution: "Skipped. YouTube Studio is not connected." });
-  });
-
-});
-
-/**
  * Part 3, Task 3.6: the ask names the connect task it answers. The answer marks that task done.
  *
  * The task carries the connect request after Task 3.7. Until then the ask names the task.
@@ -91,7 +67,8 @@ describe("deciding an ask that names a connect task", () => {
     const company = await createCompany(ctx);
     const task = await aConnectTask(company.id);
     const request = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, STUDIO, { kind: "user", id: ctx.operator.id }, { taskId: task.id });
-    expect(request).toMatchObject({ status: "pending", taskId: task.id, caseId: null });
+    expect(request).toMatchObject({ status: "pending", taskId: task.id });
+    expect(request).not.toHaveProperty("caseId");
 
     const connectionId = await aConnectionNamed(company.id, "YouTube Studio", "https://studio.youtube.com");
     const connected = await decide(company.id, request!.id, { status: "connected", connectionId });

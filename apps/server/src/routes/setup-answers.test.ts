@@ -187,6 +187,28 @@ describe("answering a setup task", () => {
     expect(await taskRow(loose.task.id)).toMatchObject({ status: "done", resolution: "Signed" });
   });
 
+  /** Task 3.19: moved from the case tests. A setup task the person cancels owes nothing, so the function starts. */
+  it("starts the function when the person cancels the last setup task", async () => {
+    const first = await question();
+    const second = await chore();
+    expect((await respond(first.request.id, { optionIds: ["ai-news"] })).status).toBe(200);
+    expect((await theFunction()).status).toBe("setting_up");
+
+    expect((await ctx.request("PATCH", `${base()}/tasks/${second.task.id}`, { status: "cancelled" })).status).toBe(200);
+    expect((await theFunction()).status).toBe("running");
+  });
+
+  /** Task 3.19: moved from the case tests. A deleted setup task takes its request with it, so the function starts. */
+  it("starts the function when the person deletes the last setup task", async () => {
+    const first = await question();
+    const second = await chore();
+    expect((await respond(first.request.id, { optionIds: ["ai-news"] })).status).toBe(200);
+    expect((await theFunction()).status).toBe("setting_up");
+
+    expect((await ctx.request("DELETE", `${base()}/tasks/${second.task.id}`)).status).toBe(204);
+    expect((await theFunction()).status).toBe("running");
+  });
+
   it("is not found for a request in another company", async () => {
     const { request } = await chore();
     const other = await createCompany(ctx, { name: "Other", slug: "other" });

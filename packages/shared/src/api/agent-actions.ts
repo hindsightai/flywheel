@@ -7,7 +7,7 @@
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A work item named by its identifier, `CASE-7`. The server's `routes/params.ts` uses the same pattern. */
+/** A case named by its identifier, `CASE-7`. Cases are gone. Old audit rows still store paths that name one. */
 const CASE_IDENTIFIER = /^[A-Z0-9]+(?:-[A-Z0-9]+)*-[1-9][0-9]*$/;
 
 /**
@@ -52,6 +52,7 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/supervision/tasks/{id}/force-release": "forceRelease",
   "POST /agents/me/supervision/budget-incidents/{id}/raise": "raiseBudget",
   "POST /agents/me/supervision/findings": "recordFinding",
+  // Task 3.19 dropped cases and their routes. These five keys stay, so old audit rows still read as a sentence.
   "POST /companies/{id}/cases": "fileCase",
   "POST /companies/{id}/cases/{id}/claim": "claimCase",
   "POST /companies/{id}/cases/{id}/transition": "moveCase",

@@ -145,13 +145,6 @@ describe("waiting on you", () => {
     expect(groups[1]?.questions[0]).toMatchObject({ taskId: loose.task.id, businessFunctionId: null });
   });
 
-  it("lists no case with an ask: work items are not a source", async () => {
-    const fn = await makeFunction("Watch competitors", "watch-competitors");
-    const filed = await ctx.request("POST", `${base()}/cases`, { title: "Invoice 2041", businessFunctionId: fn.id, asks: { verb: "do", instruction: "Do it.", confirmLabel: "Done" } });
-    expect(filed.status).toBe(201);
-    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
-  });
-
   /** Task 2.5: the lead proposes a rule from the setup answers. Only the person makes it a rule, so it waits on them. */
   it("lists a proposed rule as its own kind, with its text and the agent's reason, until a person accepts or drops it", async () => {
     const channel = await makeFunction("Generated Genius AI", "generated-genius-ai");

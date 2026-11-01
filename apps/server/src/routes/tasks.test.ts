@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { taskActivity, tasks as tasksTable } from "@hindsight-os/db";
+import { businessFunctions, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
 import { boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -608,6 +608,50 @@ describe("a task that holds its type and fields", () => {
     expect(waiting.body.waitingSince).not.toBeNull();
     const back = await patch(body.id, { waitingOn: null });
     expect(back.body).toMatchObject({ waitingOn: null, waitingSince: null });
+  });
+
+  /** Task 3.19: moved from the case tests. Finished work waits on nobody. */
+  it("a close clears who outside holds the work", async () => {
+    const done = await post({ title: "Invoice 14" });
+    await patch(done.body.id, { waitingOn: "Trellis Foods accounts payable" });
+    expect((await patch(done.body.id, { status: "done" })).body).toMatchObject({ status: "done", waitingOn: null, waitingSince: null });
+    const cancelled = await post({ title: "Invoice 15" });
+    await patch(cancelled.body.id, { waitingOn: "Trellis Foods accounts payable" });
+    expect((await patch(cancelled.body.id, { status: "cancelled" })).body).toMatchObject({ status: "cancelled", waitingOn: null, waitingSince: null });
+  });
+
+  /** Task 3.19: moved from the case tests. Two runs file the same competitor at the same moment. One task comes out. */
+  it("five creates of the same value at once make one task", async () => {
+    const body = (n: number) => ({ title: "Mem0 battlecard", description: `Version ${n}.`, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    const codes = (await Promise.all([1, 2, 3, 4, 5].map((n) => ctx.request("POST", base(), body(n))))).map((res) => res.status).sort();
+    expect(codes).toEqual([200, 200, 200, 200, 201]);
+    expect(await taskRows()).toHaveLength(1);
+  });
+
+  /** Task 3.19: moved from the case tests. A function built before the identity flag stores the field without it. */
+  it("a stored type with no identity flag still has one home per value, from the catalog entry", async () => {
+    const teamId = (await createTeam(ctx, companyId, { name: "Market", slug: "market" })).id;
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Watch competitors",
+      slug: "watch-competitors",
+      traits: { reviewableOutput: true },
+      deliverableTypes: [{ key: "battlecard", label: "Battlecard", fields: [{ name: "competitor", kind: "text", required: true }] }],
+    });
+    await ctx.db.update(businessFunctions).set({ solutionKey: "watch-competitors" }).where(eq(businessFunctions.id, made.id));
+    const card = { title: "Mem0 battlecard", deliverableTypeId: made.deliverableTypes[0]!.id, fields: { competitor: "Mem0" } };
+    const first = await post(card);
+    expect(first.res.status).toBe(201);
+    const again = await post(card);
+    expect(again.res.status).toBe(200);
+    expect(again.body.id).toBe(first.body.id);
+  });
+
+  /** Task 3.19: moved from the case tests. A function or a type of another organization names nothing here. */
+  it("a function or a type of another organization gets 404", async () => {
+    const other = (await createCompany(ctx, { name: "Other", slug: "other-co" })).id;
+    expect((await post({ title: "A battlecard", businessFunctionId: functionId }, other)).res.status).toBe(404);
+    expect((await post({ title: "A battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, other)).res.status).toBe(404);
   });
 
   it("the list with inFunction answers only the tasks of a function", async () => {

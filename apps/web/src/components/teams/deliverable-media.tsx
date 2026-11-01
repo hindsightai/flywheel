@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Artifact, Case, Task } from "@hindsight-os/shared";
+import type { Artifact, Task } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { Markdown } from "@/components/markdown";
@@ -24,17 +24,8 @@ export function useDeliverableMedia(companyId: string) {
   }, [gallery.data]);
   return {
     isPending: gallery.isPending,
-    /** What this task produced, or null when nothing is attached to it yet. A queued item looks through the tasks it lists. */
-    of: (item: Task | Case): Artifact | null => {
-      if ("tasks" in item) {
-        for (const link of item.tasks) {
-          const artifact = byTask.get(link.taskId);
-          if (artifact) return artifact;
-        }
-        return null;
-      }
-      return byTask.get(item.id) ?? null;
-    },
+    /** What this task produced, or null when nothing is attached to it yet. */
+    of: (item: Task): Artifact | null => byTask.get(item.id) ?? null,
   };
 }
 

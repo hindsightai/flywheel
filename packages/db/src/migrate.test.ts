@@ -364,11 +364,13 @@ describe("0001 teams, business functions, their types and their promises", () =>
     expect(await columnNames("deliverable_types")).toEqual(expect.arrayContaining(["key", "label", "fields", "completed_by", "max_bytes", "is_deliverable"]));
   });
 
-  it("links a work item to its function, its type and its ask, and gives an approval an effect that can fail", async () => {
-    expect(await columnNames("cases")).toEqual(expect.arrayContaining(["business_function_id", "deliverable_type_id", "asks"]));
+  it("links a task to its function, its type and its stage", async () => {
+    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["business_function_id", "deliverable_type_id", "stage_id"]));
     expect(await columnNames("pipelines")).toEqual(expect.arrayContaining(["business_function_id"]));
+    expect(await columnNames("pipelines")).not.toContain("next_case_number");
+    expect(await columnNames("companies")).not.toContain("next_case_number");
+    expect(await columnNames("access_requests")).not.toContain("case_id");
     expect(await columnNames("agents")).toEqual(expect.arrayContaining(["team_id"]));
-    expect(await columnNames("approvals")).toEqual(expect.arrayContaining(["effect", "effect_state", "effect_error"]));
   });
 
   it("refuses a skipped slot with no reason, and a second record of the same slot", async () => {

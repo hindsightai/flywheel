@@ -26,13 +26,11 @@ import { findCompanyById } from "../repos/companies";
 import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
 import type { ConnectorDirectService } from "./connector-direct";
-import type { PipelineService } from "./pipelines";
 import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
 
-/** What an ask answers. The case goes in Task 3.19. Until then the install still files connect cases. */
+/** What an ask answers: the connect task the install made, or nothing for an ask an agent raised. */
 export interface AnswersOf {
-  caseId?: string | null;
   taskId?: string | null;
 }
 
@@ -50,8 +48,6 @@ export interface AccessRequestDeps {
     BrowserService,
     "listIdentities" | "createIdentity" | "signIn"
   >;
-  /** P2.5: the connect work item an ask carries, closed by the answer that connects the account. */
-  pipelines: Pick<PipelineService, "resolveCaseWithin">;
   /** Part 3: the connect task an ask names closes with the answer, and the function may start. */
   setup: Pick<SetupService, "signInDecidedWithin">;
 }
@@ -134,7 +130,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       requestedByKind: requester.kind,
       requestedById: requester.id,
       status: "pending",
-      caseId: answers.caseId ?? null,
       taskId: answers.taskId ?? null,
     });
     return repo.toAccessRequest(row);
@@ -416,26 +411,14 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           : null;
       const updated = await repo.decideAccessRequest(tx, id, input.status, by, connection?.id ?? null);
       /*
-       * The connect work item the ask carries closes with the answer, on this transaction.
+       * The connect task the ask names closes with the answer, on this transaction.
        *
        * Both answers close it. A connection closes it because the account is connected. A decline closes it
-       * because the team carries on without the account: a work item left open keeps the function setting up
-       * for ever, and the function starts when nothing is owed. A work item somebody closed by hand is left
-       * as it is: the ConflictError says it is already resolved, which is the answer we want.
-       *
-       * The ask is locked above and the case is locked here, in that order. A decline on the work item locks
-       * the two in the same order, so the two paths cannot deadlock.
+       * because the team carries on without the account, and the function starts when nothing is owed. A task
+       * somebody closed by hand is left as it is.
        */
       const resolution = input.status === "connected" ? `Connected ${row.account}.` : skippedResolution(`${row.account} is not connected.`);
-      // Part 3: the connect task closes the same way. A task somebody closed by hand is left as it is.
       if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, resolution, input.status === "connected", by);
-      if (row.caseId) {
-        try {
-          await deps.pipelines.resolveCaseWithin(tx, companyId, row.caseId, resolution, by);
-        } catch (err) {
-          if (!(err instanceof ConflictError) && !(err instanceof NotFoundError)) throw err;
-        }
-      }
       // Nothing to say it on: the row is decided, and the asker reads it back through
       // `GET /api/v1/agents/me/access-requests`.
       return repo.toAccessRequest(updated!);

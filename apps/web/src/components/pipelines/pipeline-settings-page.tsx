@@ -8,6 +8,8 @@ import { Badge, Button, Card, CardContent, Checkbox, Input, Label, Select, Selec
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useAddStage, useDeletePipeline, usePatchStage, usePipeline, usePipelineHealth, usePutTransitions, useRemoveStage } from "@/lib/api/pipelines";
+import { useBusinessFunctions } from "@/lib/api/teams";
+import { functionHref } from "@/components/nav-items";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { Disclosure } from "@/components/disclosure";
@@ -25,7 +27,9 @@ const slugOf = (name: string) =>
     .slice(0, 40);
 
 /**
- * A pipeline's settings: its stages, what each does when a case arrives, and the graph of legal moves.
+ * A function's stage settings: its stages, who works each one, and the graph of legal moves.
+ *
+ * A task moved to a stage is assigned to the stage's owner. The health card counts the function's tasks per stage.
  *
  * The graph is a grid of checkboxes rather than a list of edges, because the question somebody has is "can
  * this go to that", and a grid answers it for every pair at once.
@@ -36,6 +40,9 @@ export function PipelineSettingsPage({ pipelineId }: { pipelineId: string }) {
   const pipeline = usePipeline(company.id, pipelineId);
   const health = usePipelineHealth(company.id, pipelineId);
   const remove = useDeletePipeline(company.id);
+  // Back goes to the function whose stages these are. A pipeline with no function goes to the organization.
+  const owner = useBusinessFunctions(company.id).data?.items.find((fn) => fn.pipelineId === pipelineId);
+  const back = owner ? functionHref(company.slug, owner.slug) : `/c/${company.slug}`;
 
   if (pipeline.isError) return <ErrorState error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
   if (pipeline.isPending || !pipeline.data) return <CardSkeleton />;
@@ -49,7 +56,7 @@ export function PipelineSettingsPage({ pipelineId }: { pipelineId: string }) {
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}`}>{t("back")}</Link>
+              <Link href={back}>{t("back")}</Link>
             </Button>
             <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(pipelineId, { onSuccess: () => toast.success(t("removed")) })}>
               {t("remove")}
@@ -150,7 +157,6 @@ function Stages({ pipeline }: { pipeline: Pipeline }) {
                   {t("terminal")}
                 </label>
               </div>
-              <StageAutomationControls pipelineId={pipeline.id} stageId={stage.id} automation={stage.automation} />
             </li>
           ))}
         </ul>
@@ -168,7 +174,7 @@ function Stages({ pipeline }: { pipeline: Pipeline }) {
                 add.mutate(
                   {
                     pipelineId: pipeline.id,
-                    input: { key: slugOf(name), name: name.trim(), description: "", position: pipeline.stages.length, ownerAgentId: null, automation: { kind: "none" }, isTerminal: false, slaMinutes: null },
+                    input: { key: slugOf(name), name: name.trim(), description: "", position: pipeline.stages.length, ownerAgentId: null, isTerminal: false, slaMinutes: null },
                   },
                   { onSuccess: () => setName("") },
                 )
@@ -180,54 +186,6 @@ function Stages({ pipeline }: { pipeline: Pipeline }) {
         </Disclosure>
       </CardContent>
     </Card>
-  );
-}
-
-function StageAutomationControls({ pipelineId, stageId, automation }: { pipelineId: string; stageId: string; automation: Pipeline["stages"][number]["automation"] }) {
-  const company = useCompany();
-  const t = useTranslations("pipelines");
-  const patch = usePatchStage(company.id);
-  const [title, setTitle] = useState(automation.kind === "create_task" ? automation.taskTitle : "");
-  const [instructions, setInstructions] = useState(automation.kind === "create_task" ? automation.instructions : "");
-  const makesTask = automation.kind === "create_task";
-
-  return (
-    <div className="flex flex-col gap-2">
-      <label className="flex items-center gap-2 text-[12px] text-foreground">
-        <Checkbox
-          checked={makesTask}
-          aria-label={t("automationTask")}
-          onCheckedChange={(checked) =>
-            patch.mutate({
-              pipelineId,
-              stageId,
-              patch: { automation: checked === true ? { kind: "create_task", taskTitle: title.trim() || "Work {case}", instructions, assignTo: "stage_owner" } : { kind: "none" } },
-            })
-          }
-        />
-        {makesTask ? t("automationTask") : t("automationNone")}
-      </label>
-      {makesTask ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex min-w-[180px] flex-col gap-1.5">
-            <Label htmlFor={`automation-title-${stageId}`}>{t("automationTitle")}</Label>
-            <Input id={`automation-title-${stageId}`} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} />
-            <p className="text-[12px] text-muted-foreground">{t("automationTitleHint")}</p>
-          </div>
-          <div className="flex min-w-[200px] flex-1 flex-col gap-1.5">
-            <Label htmlFor={`automation-instructions-${stageId}`}>{t("automationInstructions")}</Label>
-            <Input id={`automation-instructions-${stageId}`} value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={2000} />
-          </div>
-          <Button
-            variant="outline"
-            disabled={patch.isPending || title.trim() === ""}
-            onClick={() => patch.mutate({ pipelineId, stageId, patch: { automation: { kind: "create_task", taskTitle: title.trim(), instructions, assignTo: "stage_owner" } } }, { onSuccess: () => toast.success(t("saved")) })}
-          >
-            {t("saved")}
-          </Button>
-        </div>
-      ) : null}
-    </div>
   );
 }
 

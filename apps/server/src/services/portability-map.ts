@@ -36,12 +36,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** How the company arranged itself: a function it set up, its traits and its stages. The same hand as a pipeline. */
   business_functions: "exported",
   /** The case tables. Work is a task now, and Task 3.19 drops these. Nothing exports or counts them. */
-  case_attachments: "runtime",
-  case_blockers: "runtime",
-  case_events: "runtime",
-  case_labels: "runtime",
-  case_task_links: "runtime",
-  cases: "runtime",
   chat_conversations: "runtime",
   chat_deliveries: "runtime",
   chat_endpoints: "secret",
@@ -90,7 +84,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   labels: "exported",
   /** What the function reports and what reads it. A declaration, like a deliverable type. */
   measures: "exported",
-  pipeline_automation_executions: "runtime",
   pipeline_stages: "exported",
   pipeline_transitions: "exported",
   pipelines: "exported",

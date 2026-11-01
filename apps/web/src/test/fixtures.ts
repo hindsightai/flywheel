@@ -990,7 +990,7 @@ export function accessRequest(overrides: Partial<AccessRequest> = {}): AccessReq
     requestedBy: { kind: "agent", id: ids.writer },
     status: "pending",
     connectionId: null,
-    caseId: null,
+    taskId: null,
     decidedBy: null,
     decidedAt: null,
     createdAt: at,

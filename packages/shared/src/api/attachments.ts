@@ -51,7 +51,7 @@ export type TaskAttachment = z.infer<typeof TaskAttachment>;
 export const TaskAttachmentList = z.object({ items: z.array(TaskAttachment) }).meta({ id: "TaskAttachmentList" });
 export type TaskAttachmentList = z.infer<typeof TaskAttachmentList>;
 
-export const FOLDER_KINDS = ["tasks", "documents", "artifacts", "routines", "cases", "skills"] as const;
+export const FOLDER_KINDS = ["tasks", "documents", "artifacts", "routines", "skills"] as const;
 export const FolderKind = z.enum(FOLDER_KINDS);
 export type FolderKind = z.infer<typeof FolderKind>;
 

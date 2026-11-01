@@ -67,7 +67,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    *
    * The same hand that hires. Making a team, putting agents in it, and standing up a function with its traits,
    * its types and its promise are the acts of picking a solution, and picking a solution hires a roster. The
-   * work inside a function is still `tasks:write`, because a work item is a case.
+   * work inside a function is still `tasks:write`, because it is a task.
    */
   /**
    * P3: writing one reading is `tasks:write`.
@@ -194,12 +194,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "documents/{id}/annotations/{annotationId}", "tasks:write"],
   ["POST", "documents/{id}/annotations/{annotationId}/comments", "tasks:write"],
   /**
-   * Cases and pipelines: filing and working a case is work; the pipeline's shape is configuration.
-   *
-   * A pipeline's stages, its transition graph and its intake form decide how every case routes, so they are
-   * `company:configure` — changing them changes what happens to work nobody has looked at yet. Everything
-   * about an individual case is `tasks:write`, because a case is a piece of work: filing one, claiming it,
-   * moving it along an edge somebody already drew, and resolving it.
+   * A function's stages: the stages, the transition graph and the intake form decide how every task routes,
+   * so they are `company:configure`. Moving one task along an edge is a task write.
    */
   ["POST", "pipelines", "company:configure"],
   ["PATCH", "pipelines/{id}", "company:configure"],
@@ -208,34 +204,6 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "pipelines/{id}/stages/{stageId}", "company:configure"],
   ["DELETE", "pipelines/{id}/stages/{stageId}", "company:configure"],
   ["PUT", "pipelines/{id}/transitions", "company:configure"],
-  ["POST", "pipelines/{id}/cases", "tasks:write"],
-  ["POST", "pipelines/{id}/cases/batch", "tasks:write"],
-  ["POST", "cases", "tasks:write"],
-  ["PATCH", "cases/{id}", "tasks:write"],
-  ["DELETE", "cases/{id}", "tasks:write"],
-  ["POST", "cases/{id}/claim", "tasks:write"],
-  ["POST", "cases/{id}/release", "tasks:write"],
-  ["POST", "cases/{id}/transition", "tasks:write"],
-  ["POST", "cases/{id}/resolve", "tasks:write"],
-  /**
-   * P2: answering a work item needs `decisions:answer`.
-   *
-   * Every other write on a case is `tasks:write`, because a case is a piece of work. This write is the answer
-   * to a question the team put to a person. The table already gives that act `decisions:answer`, for an
-   * interaction's answer and for a decision's. The answer also decides what the function does next, which is
-   * the authority `decisions:answer` names: "I run this queue."
-   */
-  ["POST", "cases/{id}/answer", "decisions:answer"],
-  ["POST", "cases/{id}/reopen", "tasks:write"],
-  ["POST", "cases/{id}/notes", "tasks:write"],
-  ["POST", "cases/{id}/blockers", "tasks:write"],
-  ["DELETE", "cases/{id}/blockers/{blockerId}", "tasks:write"],
-  ["PUT", "cases/{id}/labels", "tasks:write"],
-  ["PUT", "cases/{id}/tasks", "tasks:write"],
-  ["DELETE", "cases/{id}/tasks/{taskId}", "tasks:write"],
-  /** Re-running an automation makes a task, which is the same authority as making one by hand. */
-  ["POST", "cases/{id}/automation/rerun", "tasks:write"],
-  ["POST", "cases/{id}/automation/{executionId}/retry", "tasks:write"],
   /**
    * Skills: the company's doctrine. Writing, installing and giving a skill to agents is `agents:configure`
    * — it changes what every agent that has it will do, which is the same decision as changing an agent's

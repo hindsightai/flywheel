@@ -54,7 +54,7 @@ describe("AccessRequestView", () => {
       requestedBy: { kind: "agent", id: ID },
       status: "pending",
       connectionId: null,
-      caseId: null,
+      taskId: null,
       decidedBy: null,
       decidedAt: null,
       createdAt: NOW,

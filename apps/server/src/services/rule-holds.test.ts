@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, taskInteractions } from "@hindsight-os/db";
-import type { Case, Rule, RuleSetting, Task } from "@hindsight-os/shared";
+import type { Rule, RuleSetting, Task } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
@@ -49,11 +49,11 @@ async function theChannel() {
   return { functionId: made.id, typeId: made.deliverableTypes[0]!.id };
 }
 
-/** One video, filed under the function and its type. No pipeline, so the identifier is `CASE-n`. */
-async function aVideo(functionId: string, typeId: string, title = "Why bridges stand up"): Promise<Case> {
-  const res = await ctx.request("POST", `${base()}/cases`, { title, businessFunctionId: functionId, deliverableTypeId: typeId });
+/** One video task, filed under the function and its type. The identifier is the company's next task number. */
+async function aVideo(functionId: string, typeId: string, title = "Why bridges stand up"): Promise<Task> {
+  const res = await ctx.request("POST", `${base()}/tasks`, { title, businessFunctionId: functionId, deliverableTypeId: typeId });
   if (res.status !== 201) throw new Error(`filing a video failed with ${res.status}: ${await res.text()}`);
-  return (await res.json()) as Case;
+  return (await res.json()) as Task;
 }
 
 /** An agent with a key, which is the only caller a rule holds. */
@@ -91,9 +91,9 @@ const aVideoTask = async (typeId: string, title = "Why bridges stand up") => {
 const done = (taskId: string, key: Record<string, string>, body: Record<string, unknown> = {}) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done", ...body }, key);
 
 describe("where a deliverable sits", () => {
-  it("reads a work item's position in the sequence from its identifier", () => {
+  it("reads a task's position in the sequence from its identifier", () => {
     expect(positionOf("GGA-14")).toBe(14);
-    expect(positionOf("CASE-1")).toBe(1);
+    expect(positionOf("SUP-1")).toBe(1);
     expect(positionOf("GGA")).toBeNull();
   });
 });
@@ -130,8 +130,8 @@ describe("what the rule answers", () => {
     expect(answers).toEqual(["sample_allow", "sample_allow", "sample_allow", "sample_allow", "wait"]);
   });
 
-  /** A sample that cannot place the work item has to ask. The alternative lets every act through. */
-  it("waits on a sample with no work item to place", async () => {
+  /** A sample that cannot place the task has to ask. The alternative lets every act through. */
+  it("waits on a sample with no task to place", async () => {
     const { functionId } = await theChannel();
     await writeHold(functionId, { sampleOneIn: 5 });
     expect(await ctx.services.ruleHolds.check(companyId, functionId, null)).toBe("wait");

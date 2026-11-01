@@ -25,9 +25,6 @@ function documentHref(slug: string, result: SearchResult): string {
   switch (owner.kind) {
     case "task":
       return `/c/${slug}/tasks/${owner.identifier ?? owner.id}?document=${result.id}`;
-    case "case":
-      // No screen shows a case any more. Task 3.19 drops the owner kind.
-      return `/c/${slug}`;
     case "agent":
       return `/c/${slug}/agents/${owner.id}/documents`;
     case "pipeline":

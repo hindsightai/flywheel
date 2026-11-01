@@ -335,7 +335,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       description: fillVariables(step.description, values),
       position: index,
       ownerAgentId: agentOfRole.get(step.ownerRole) ?? null,
-      automation: { kind: "none" as const },
       isTerminal: step.next.length === 0,
       slaMinutes: null,
     }));

@@ -1,7 +1,3 @@
-import { eq } from "drizzle-orm";
-import { cases as casesTable } from "@hindsight-os/db";
-import { boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
 import type { ActivityRow } from "../repos/task-activity";
 import type { CommentRow } from "../repos/task-comments";
 import { mergeThread, normalizeRelation } from "./tasks";
@@ -59,42 +55,3 @@ describe("normalizeRelation", () => {
   });
 });
 
-/**
- * Task 3.3: a done task no longer resolves a case, and no longer wakes the filer of a case.
- *
- * A deliverable is a task now. Its own done sends it out, and a rule may hold that. Cases stay until Task 3.19.
- */
-describe("closing a task leaves cases alone", () => {
-  let ctx: TestContext;
-  let companyId: string;
-  let base: string;
-  let functionId: string;
-  let writer: { id: string; apiKey: { token: string } };
-  let analyst: { id: string; apiKey: { token: string } };
-  let analystKey: Record<string, string>;
-  beforeAll(async () => {
-    ctx = await createTestContext({}, { runtime: "manual" });
-  });
-  beforeEach(async () => {
-    await ctx.reset();
-    companyId = (await createCompany(ctx)).id;
-    base = `/api/v1/companies/${companyId}`;
-    const teamId = (await createTeam(ctx, companyId)).id;
-    functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Battlecards", slug: "battlecards", traits: { reviewableOutput: true } })).id;
-    writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as typeof writer;
-    analyst = (await hireAgent(ctx, companyId, { role: "engineer", name: "Analyst" })) as typeof analyst;
-    const analystTask = (await createTask(ctx, companyId, { title: "Review the cards", assignee: { kind: "agent", id: analyst.id } })) as { id: string };
-    analystKey = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, analystTask.id)).id);
-  });
-  afterAll(() => ctx.close());
-
-  const caseRow = async (caseId: string) => (await ctx.db.select().from(casesTable).where(eq(casesTable.id, caseId)))[0]!;
-
-  it("a done task leaves the work item it does open", async () => {
-    const task = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id } })) as { id: string };
-    const work = (await (await ctx.request("POST", `${base}/cases`, { title: "Write the first cards", businessFunctionId: functionId })).json()) as { id: string };
-    expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
-    expect((await ctx.request("PATCH", `${base}/tasks/${task.id}`, { status: "done" }, analystKey)).status).toBe(200);
-    expect((await caseRow(work.id)).status).toBe("open");
-  });
-});

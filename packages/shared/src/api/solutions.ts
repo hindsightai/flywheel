@@ -2,7 +2,6 @@ import { z } from "zod";
 import { AgentRole, HOW_YOU_WORK } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
 import { ClockTime, CommitmentUpsert, DeliverableFields, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
-import { CaseAsk } from "./cases";
 import { ActKind, RuleSetting } from "../domain/guardrails";
 import { DetectedHarnessKind } from "./instance";
 
@@ -401,6 +400,26 @@ export function startingMission(achieve: string[], strategy: string[]): string {
 
 // ---- STARTING WORK ----
 
+/**
+ * What a setup question asks the person for.
+ *
+ * Two verbs. `decide` carries the options a person picks from. `do` carries a job only a person can do, such
+ * as signing in to an account. The install makes a request on a task from it.
+ */
+export const SetupAsk = z
+  .discriminatedUnion("verb", [
+    z.object({
+      verb: z.literal("decide"),
+      options: z
+        .array(z.object({ key: Slug, label: z.string().min(1).max(200), detail: z.string().max(2000).default("") }))
+        .min(1)
+        .max(20),
+    }),
+    z.object({ verb: z.literal("do"), instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60) }),
+  ])
+  .meta({ id: "SetupAsk" });
+export type SetupAsk = z.infer<typeof SetupAsk>;
+
 /** A question only a person can answer. It becomes a task owed to a person, with a request to answer. */
 export const SolutionAsk = z
   .object({
@@ -408,7 +427,7 @@ export const SolutionAsk = z
     title: z.string().min(1).max(200),
     detail: z.string().max(5000).default(""),
     /** The verb and what it carries. */
-    ask: CaseAsk,
+    ask: SetupAsk,
     /** True when the function can do nothing until this is answered. */
     blocks: z.boolean().default(false),
   })

@@ -147,16 +147,16 @@ describe("picking a solution", () => {
   });
 
   /**
-   * P2.5: a connector slot with a sign-in page gets an access request beside its work item.
+   * P2.5: a connector slot with a sign-in page gets an access request beside its connect task.
    *
-   * The ask is what opens the browser at that page, and it names the work item, so saving the login closes
-   * the work item. A slot with no page is a choice first, so it gets the work item and no ask.
+   * The ask is what opens the browser at that page, and it names the task, so saving the login closes the
+   * task. A slot with no page is a choice first, so it gets the task and no ask.
    */
   it("raises one access request per connector slot that names a sign-in page, each naming its task", async () => {
     const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const titleOf = (taskId: string | null) => rows.find((row) => row.id === taskId)?.title ?? null;
-    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.taskId), ask.caseId])).toEqual([["Google", ["https://accounts.google.com"], "Connect Google", null]]);
+    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.taskId)])).toEqual([["Google", ["https://accounts.google.com"], "Connect Google"]]);
     for (const ask of asks) expect(ask.status).toBe("pending");
   });
 

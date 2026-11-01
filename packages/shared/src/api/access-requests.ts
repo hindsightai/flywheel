@@ -32,13 +32,6 @@ export const AccessRequest = z
     requestedBy: Actor.nullable(),
     status: AccessRequestStatus,
     connectionId: Id.nullable(),
-    /**
-     * The connect work item this ask answers. Null for an ask an agent raised on its own.
-     *
-     * A solution's connector slot makes a work item and this ask together, so the work item can offer the
-     * sign-in button the ask carries. Saving the login closes both.
-     */
-    caseId: Id.nullable(),
     /** Part 3: the task this ask answers. Saving the login marks it done. Null for an ask with no task. */
     taskId: Id.nullable(),
     decidedBy: Actor.nullable(),

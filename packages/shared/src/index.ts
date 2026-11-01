@@ -14,7 +14,7 @@ export * from "./api/search";
 export * from "./api/attachments";
 export * from "./api/artifacts";
 export * from "./api/status-cards";
-export * from "./api/cases";
+export * from "./api/stages";
 export * from "./api/teams";
 export * from "./api/business-functions";
 export * from "./api/facts";
