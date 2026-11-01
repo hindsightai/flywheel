@@ -108,7 +108,7 @@ export function createWakeService(deps: WakeServiceDeps) {
         }
         // Part 5: a look-back is never folded into another wake. That wake's reason would drop it on the closed task.
         // No other wake is folded into a look-back. Its payload would reach the look-back run, and its reason would be lost.
-        const pending = input.reason === "look_back" ? null : await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { notReason: "look_back" });
+        const pending = input.reason === "look_back" ? null : await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId, { notReason: "look_back", lock: true });
         if (pending) {
           const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
           if (!row) return { kind: "duplicate" };

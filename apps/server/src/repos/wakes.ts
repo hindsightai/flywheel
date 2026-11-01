@@ -53,9 +53,15 @@ export async function findWake(db: Executor, id: string): Promise<WakeRow | null
   return row ?? null;
 }
 
-/** The oldest pending wake of the agent on the task. `notReason` skips the wakes with that reason. */
-export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { notReason?: WakeRow["reason"] } = {}): Promise<WakeRow | null> {
-  const [row] = await db
+/**
+ * The oldest pending wake of the agent on the task. `notReason` skips the wakes with that reason.
+ *
+ * `lock` takes the row for this transaction and skips a row another transaction holds. Run six: a comment held its
+ * task's key-share lock and waited for the pending wake. The scheduler held that wake and waited for the task. A
+ * caller that folds a wake into the row passes `lock`, and files its own wake when the row is held.
+ */
+export async function findPendingWakeForTask(db: Executor, companyId: string, agentId: string, taskId: string, options: { notReason?: WakeRow["reason"]; lock?: boolean } = {}): Promise<WakeRow | null> {
+  const query = db
     .select()
     .from(agentWakeupRequests)
     .where(
@@ -69,6 +75,7 @@ export async function findPendingWakeForTask(db: Executor, companyId: string, ag
     )
     .orderBy(asc(agentWakeupRequests.createdAt))
     .limit(1);
+  const [row] = options.lock ? await query.for("update", { skipLocked: true }) : await query;
   return row ?? null;
 }
 
