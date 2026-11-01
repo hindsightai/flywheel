@@ -57,7 +57,7 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     outputs: [],
     firstOutputWithin: "",
     startingWork: {
-      asks: [{ key: "what-it-is-about", title: "What is the channel about, and in what format?", detail: "", ask: { verb: "do", instruction: "Say what it is about.", confirmLabel: "Save it" }, blocks: true }],
+      asks: [{ key: "what-it-is-about", title: "What is the channel about, and in what format?", detail: "", ask: { verb: "do", instruction: "Say what it is about.", confirmLabel: "Save it", inWords: true }, blocks: true }],
       // A slot is a capability with candidate tools. The person picks one during setup.
       connections: [
         { key: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", needs: null, options: [{ provider: "airtable", label: "Airtable", signInUrl: "" }] },

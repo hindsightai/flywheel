@@ -401,13 +401,13 @@ const definition: SolutionInput = {
         key: "which-channel",
         title: "Which channel, under which handle?",
         detail: "The channel's name and its handle. If the channel does not exist yet, give the handle you want for it.",
-        ask: { verb: "do", instruction: "Say the channel's name and its handle.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say the channel's name and its handle.", confirmLabel: "Save the answer", inWords: true },
       },
       {
         key: "what-the-channel-should-reach",
         title: "What do you want the channel to reach?",
         detail: "The result you want, and by when. The Producer plans the videos against it.",
-        ask: { verb: "do", instruction: "Say what the channel should reach, and by when.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say what the channel should reach, and by when.", confirmLabel: "Save the answer", inWords: true },
       },
     ],
     connections: [

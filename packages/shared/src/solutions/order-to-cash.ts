@@ -264,7 +264,7 @@ const definition: SolutionInput = {
         key: "our-payment-terms",
         title: "What payment terms do we give customers?",
         detail: "The days a customer has to pay. The Collector chases against these terms, and only a person can say what the organization agreed.",
-        ask: { verb: "do", instruction: "Say the payment terms we give customers.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say the payment terms we give customers.", confirmLabel: "Save the answer", inWords: true },
       },
       {
         key: "vendor-portal-sign-in",

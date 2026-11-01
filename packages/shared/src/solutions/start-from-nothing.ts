@@ -115,7 +115,7 @@ const definition: SolutionInput = {
         key: "first-task",
         title: "What do you want this team to do first?",
         detail: "The lead does this first. It writes the team's mission from your answer, and hires when the work needs more agents.",
-        ask: { verb: "do", instruction: "Say what you want the team to do first, and any limit the team must keep.", confirmLabel: "Give the team this task" },
+        ask: { verb: "do", instruction: "Say what you want the team to do first, and any limit the team must keep.", confirmLabel: "Give the team this task", inWords: true },
         blocks: true,
       },
     ],

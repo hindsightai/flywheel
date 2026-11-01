@@ -272,7 +272,7 @@ const definition: SolutionInput = {
         key: "what-we-want-to-be-found-for",
         title: "What should people find this site for?",
         detail: "The subjects, who the reader is, and what the site sells them. Every term the Researcher ranks comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say what people should find this site for: the subjects, who the reader is, and what we want them to do next.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say what people should find this site for: the subjects, who the reader is, and what we want them to do next.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

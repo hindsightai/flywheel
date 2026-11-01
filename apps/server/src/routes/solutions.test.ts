@@ -296,6 +296,29 @@ describe("an answered setup", () => {
     expect(standing.status).toBe("backlog");
   };
 
+  /** Run five: the answers document held "Save the answer". The person's words are what it holds. */
+  it("writes the person's words for each question into the answers document the agents read", async () => {
+    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const base = `/api/v1/companies/${companyId}`;
+    const questions = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).filter(({ request }) => !isConnectRequest(request));
+    expect(questions.map(({ request }) => [request.title, request.kind, request.payload.inWords])).toEqual([
+      ["Who do we compete with, and who do sellers hear about?", "confirmation", true],
+      ["What may a seller say about a competitor?", "confirmation", true],
+    ]);
+    const words = ["Mem0, Zep and Letta. Sellers hear about Mem0 most.", "Public sources only. Never name a customer."];
+    for (const [index, { request }] of questions.entries()) {
+      expect((await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: words[index] })).status).toBe(200);
+    }
+    const [answers] = await ctx.db
+      .select({ body: documentRevisions.body })
+      .from(documents)
+      .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+      .innerJoin(businessFunctions, eq(businessFunctions.pipelineId, documents.ownerId))
+      .where(and(eq(businessFunctions.id, made.businessFunctionId), eq(documents.ownerKind, "pipeline"), eq(documents.key, "answers")));
+    for (const said of words) expect(answers?.body).toContain(said);
+    expect(answers?.body).not.toContain("Save the answer");
+  });
+
   /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */
   it("starts the function's held tasks when the last answer starts the function", () => setUpAndClose("declined"));
   /** A sign-in closes the last connect task. The function starts on that close, so its tasks start on it too. */

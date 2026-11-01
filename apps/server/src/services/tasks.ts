@@ -1,5 +1,5 @@
-import { newId, pipelineStages, pipelineTransitions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { newId, pipelineStages, pipelineTransitions, runs, teams, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type {
   Actor,
   SourceTrust,
@@ -570,23 +570,27 @@ export function createTaskService(deps: TaskServiceDeps) {
     const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id } });
-    const onConversation = false;
     // Wake triggers. The assignee agent's own comments wake nobody (Paperclip's self-comment rule).
     const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
     const selfComment = actor?.kind === "agent" && actor.id === assigneeAgent;
     /**
-     * A closed task wakes nobody, except the one task that is the Boss's channel to his Chief.
+     * A person's comment on a closed task opens it again, and wakes the agent with the comment.
      *
-     * She reported a delivery and moved her own conversation to `done` in the same run, thirty milliseconds apart.
-     * Every message the Boss sent after that was accepted, stored, and shown in the thread looking delivered, and
-     * reached nobody. She ran five more times without answering, one of those runs summarising itself as "Check-in
-     * complete. No Boss update was required."
-     *
-     * The closed-task rule is right everywhere else: a finished task is finished. This is not an ordinary task, it
-     * is the only way in, and the agent on the other end of it can close it herself.
+     * Run five: the person commented on a done task. The comment box says "say what you want done", and nobody
+     * was woken. Paperclip opens the task again on such a comment (`issue_reopened_via_comment`). The task goes
+     * back to todo. The wake goes to the assignee agent. With no assignee agent, it goes to the agent that asked
+     * for a person's task, or else to the agent that last ran on it. With no agent to wake, the task stays closed,
+     * because nobody would do the work. A comment by an agent, or one with no author, opens nothing.
      */
-    const reachable = !isClosed(task.status) || onConversation;
-    if (!silent && !selfComment && reachable) {
+    if (isClosed(task.status)) {
+      const reopener = !silent && actor?.kind === "user" ? await agentToReopenFor(tx, companyId, task) : null;
+      if (!reopener) return comments.toTaskComment(inserted);
+      await repo.updateTask(tx, companyId, taskId, { status: "todo", completedAt: null });
+      const activityId = await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: task.status, after: "todo", reopenedBy: "comment", commentId: inserted.id } });
+      await deps.wakes.enqueue(tx, { companyId, agentId: reopener, taskId, reason: "reopened", detail: activityId, requestedBy: actor, payload: { commentIds: [inserted.id] } });
+      return comments.toTaskComment(inserted);
+    }
+    if (!silent && !selfComment) {
       if (assigneeAgent) {
         await deps.wakes.enqueue(tx, { companyId, agentId: assigneeAgent, taskId, reason: "commented", detail: inserted.id, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       } else if (actor?.kind === "user" && task.createdByKind === "agent" && task.createdById) {
@@ -611,6 +615,19 @@ export function createTaskService(deps: TaskServiceDeps) {
       }
     }
     return comments.toTaskComment(inserted);
+  }
+
+  /** The agent a person's comment on a closed task wakes, or null when no agent ever worked it. */
+  async function agentToReopenFor(tx: Executor, companyId: string, task: repo.TaskRow): Promise<string | null> {
+    if (task.assigneeKind === "agent" && task.assigneeId) return task.assigneeId;
+    if (task.assigneeKind === "user" && task.createdByKind === "agent" && task.createdById) return task.createdById;
+    const [last] = await tx
+      .select({ agentId: runs.agentId })
+      .from(runs)
+      .where(and(eq(runs.companyId, companyId), eq(runs.taskId, task.id)))
+      .orderBy(desc(runs.createdAt), desc(runs.id))
+      .limit(1);
+    return last?.agentId ?? null;
   }
 
   /**

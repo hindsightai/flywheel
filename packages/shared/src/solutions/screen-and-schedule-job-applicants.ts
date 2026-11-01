@@ -271,14 +271,14 @@ const definition: SolutionInput = {
         key: "what-the-bar-is",
         title: "What does each open role need?",
         detail: "The roles open, what each one needs, and what counts as evidence. No application may be screened until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say which roles are open, what each one needs, and what counts as evidence that an applicant has it.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say which roles are open, what each one needs, and what counts as evidence that an applicant has it.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
       {
         key: "who-is-on-the-panel",
         title: "Who interviews, and when are they free?",
         detail: "The Coordinator cannot offer a time until it can read the panel's calendar, and only a person can say who the panel is.",
-        ask: { verb: "do", instruction: "Say who interviews for each open role, and give the Coordinator access to their calendars.", confirmLabel: "I named the panel" },
+        ask: { verb: "do", instruction: "Say who interviews for each open role, and give the Coordinator access to their calendars.", confirmLabel: "I named the panel", inWords: true },
       },
     ],
     connections: [

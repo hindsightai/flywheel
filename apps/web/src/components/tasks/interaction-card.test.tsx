@@ -96,6 +96,29 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("reject"))?.body).toEqual({ reason: "We still need them." }));
   });
 
+  /** Run five: a setup question had no text field, so the answer saved was the button label. */
+  it("takes the words for a question the person answers in words, and sends them as the answer", async () => {
+    const calls = open(
+      interaction({
+        kind: "confirmation",
+        title: "Who do we compete with?",
+        payload: { prompt: "Say which competitors to track.", details: "", acceptLabel: "Save the answer", rejectLabel: "Decline", rejectRequiresReason: false, inWords: true, setup: true },
+      }),
+    );
+    const save = screen.getByRole("button", { name: "Save the answer" });
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), "Mem0, Zep and Letta.");
+    await userEvent.click(save);
+    await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))?.body).toEqual({ note: "Mem0, Zep and Letta." }));
+  });
+
+  it("keeps a plain confirmation a yes or no, with no text field", async () => {
+    const calls = open(interaction({ kind: "confirmation", title: "Verify your phone", payload: { prompt: "Verify a phone number.", acceptLabel: "I verified it" } }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "I verified it" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))?.body).toEqual({}));
+  });
+
   it("pre-ticks the options a checkbox confirmation suggests and accepts what is left ticked", async () => {
     const calls = open(
       interaction({

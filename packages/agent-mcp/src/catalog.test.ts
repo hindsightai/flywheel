@@ -684,3 +684,61 @@ describe("tool labels", () => {
     expect(unnamed).toEqual([]);
   });
 });
+
+/**
+ * Run five: Codex sends null for each optional field it does not set. A tool refused that call, so the agent
+ * could not file the work. On the task tools, null means the field is not set.
+ */
+describe("the task tools take null for a field that is not set", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+  const record = () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+    return { calls, api };
+  };
+  const required: Record<string, string[]> = { create_task: ["title"], update_task: [], move_task: [], request_review: ["summary"] };
+
+  it.each(Object.keys(required))("%s takes null for each field it does not require", (name) => {
+    const t = tool(name);
+    const given: Record<string, unknown> = { title: "Check the pricing page", summary: "The card is ready." };
+    const args = Object.fromEntries(Object.keys(t.input).map((key) => [key, required[name]!.includes(key) ? given[key] : null]));
+    const parsed = z.object(t.input).safeParse(args);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+  });
+
+  it("create_task sends no null forStage, and keeps the null parent of top-level work", async () => {
+    const { calls, api } = record();
+    const create = tool("create_task");
+    await create.call(z.object(create.input).parse({ title: "Check the pricing page", forStage: null, assigneeAgentId: null, moves: null, description: null }), api, env);
+    expect(calls[0]?.body).toEqual({ title: "Check the pricing page", priority: 0, blockedByTaskIds: [], fields: {}, parentTaskId: "t1" });
+    const root = record();
+    await create.call(z.object(create.input).parse({ title: "Try a new format", parentTaskId: null, moves: "video-views", forStage: null }), root.api, env);
+    expect(root.calls[0]?.body).toMatchObject({ parentTaskId: null, moves: "video-views" });
+    expect(root.calls[0]?.body).not.toHaveProperty("forStage");
+  });
+
+  it("update_task sends only the fields that are set", async () => {
+    const { calls, api } = record();
+    const update = tool("update_task");
+    await update.call(z.object(update.input).parse({ taskId: null, title: null, description: null, status: "done", priority: null, resolution: "The card is out.", fields: null }), api, env);
+    expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/companies/c1/tasks/t1", body: { status: "done", resolution: "The card is out." } }]);
+  });
+
+  it("move_task sends no null stage, and keeps a null waitingOn, which takes the work back", async () => {
+    const { calls, api } = record();
+    const move = tool("move_task");
+    await move.call(z.object(move.input).parse({ taskId: null, stageKey: "review", stageId: null, note: null, waitingOn: null }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/tasks/t1/move", body: { stageKey: "review", note: "", waitingOn: null } }]);
+  });
+
+  it("request_review asks on the bound task when taskId is null", async () => {
+    const { calls, api } = record();
+    const review = tool("request_review");
+    await review.call(z.object(review.input).parse({ taskId: null, summary: "The card is ready." }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/request-review", body: { summary: "The card is ready." } }]);
+  });
+});

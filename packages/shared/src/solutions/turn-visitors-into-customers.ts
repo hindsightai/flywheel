@@ -254,7 +254,7 @@ const definition: SolutionInput = {
         key: "what-counts-as-a-customer",
         title: "What step counts as becoming a customer?",
         detail: "The one event a test is decided on: a signup, a trial, a paid plan. Every test reads this number, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say which step counts as becoming a customer, and where on the site it happens.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say which step counts as becoming a customer, and where on the site it happens.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

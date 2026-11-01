@@ -184,6 +184,22 @@ describe("a child task for work a stage owns", () => {
     expect(await messageOf(res)).toBe("Drafted belongs to Writer. Leave the assignee out, or name Writer.");
   });
 
+  /** Run five: Codex sends null for each optional field it does not set. Null means the field is not set. */
+  it("takes null for each optional field as not set", async () => {
+    const { key } = await writerOnSetup();
+    const card = await fileCard(key, "Mem0");
+    const onCard = boundAgent(analyst.apiKey.token, (await startRun(ctx, companyId, analyst.id, card.id)).id);
+    const res = await ctx.request(
+      "POST",
+      "/api/v1/agents/me/tasks",
+      { title: "Check the pricing page", description: null, priority: null, blockedByTaskIds: null, fields: null, forStage: null, assigneeAgentId: null, projectId: null, businessFunctionId: null, deliverableTypeId: null, moves: null, parentTaskId: card.id },
+      onCard,
+    );
+    expect(res.status, await res.clone().text()).toBe(201);
+    const child = (await res.json()) as Task;
+    expect(child.parentTaskId).toBe(card.id);
+  });
+
   it("refuses a stage the function does not have, and names the stages it has", async () => {
     const { key } = await writerOnSetup();
     const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the facts", forStage: "fact-check" }, key);

@@ -277,7 +277,7 @@ const definition: SolutionInput = {
         key: "which-networks-and-what-about",
         title: "Which accounts should this team run, and what about?",
         detail: "The networks, the handles and the subject. Every post comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say which networks and handles this team runs, and what the accounts talk about.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say which networks and handles this team runs, and what the accounts talk about.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

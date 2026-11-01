@@ -295,7 +295,7 @@ const definition: SolutionInput = {
         key: "what-the-rules-are",
         title: "What do we invest in, and what do we always pass on?",
         detail: "The sectors, the stage, the cheque size and the rules. Nothing may be screened until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say what this fund invests in: the sectors, the stage, the cheque size, and what it always passes on.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say what this fund invests in: the sectors, the stage, the cheque size, and what it always passes on.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

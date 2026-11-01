@@ -80,7 +80,7 @@ describe("CatalogPage", () => {
       tracks: null,
       produces: [],
       steps: [],
-      startingWork: { asks: [{ key: "first-task", title: "What do you want this team to do first?", detail: "", ask: { verb: "do", instruction: "Say it.", confirmLabel: "Give the team this task" }, blocks: true }], connections: [], begins: [] },
+      startingWork: { asks: [{ key: "first-task", title: "What do you want this team to do first?", detail: "", ask: { verb: "do", instruction: "Say it.", confirmLabel: "Give the team this task", inWords: true }, blocks: true }], connections: [], begins: [] },
     });
 
   it("draws the card for any work as every other card is drawn", async () => {

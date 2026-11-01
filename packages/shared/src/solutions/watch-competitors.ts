@@ -257,14 +257,14 @@ const definition: SolutionInput = {
         key: "who-we-compete-with",
         title: "Who do we compete with, and who do sellers hear about?",
         detail: "The competitors, and which of them come up in a real call. The Watcher has nothing to read until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say which competitors to track, and which ones customers actually bring up.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say which competitors to track, and which ones customers actually bring up.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
       {
         key: "what-we-may-say",
         title: "What may a seller say about a competitor?",
         detail: "A card is read out loud to a customer. Only a person can say what the organization is willing to claim about somebody else.",
-        ask: { verb: "do", instruction: "Say what a seller may claim about a competitor, and what we never say.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say what a seller may claim about a competitor, and what we never say.", confirmLabel: "Save the answer", inWords: true },
       },
     ],
     connections: [

@@ -247,7 +247,7 @@ const definition: SolutionInput = {
         key: "who-we-sell-to",
         title: "Who should this team write to?",
         detail: "The kind of organization, the person inside it, and what we sell them. Every lead the Researcher files comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say who we sell to: the kind of organization, the person inside it, and what we sell them.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say who we sell to: the kind of organization, the person inside it, and what we sell them.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

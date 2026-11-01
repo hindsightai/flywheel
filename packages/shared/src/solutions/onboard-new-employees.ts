@@ -230,14 +230,14 @@ const definition: SolutionInput = {
         key: "what-a-new-person-needs",
         title: "What does a new person need on day one?",
         detail: "The accounts, the equipment and the first meetings, per role. The Coordinator has no checklist to work until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say what a new person needs on day one: the accounts, the equipment and the first meetings, for each kind of role.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say what a new person needs on day one: the accounts, the equipment and the first meetings, for each kind of role.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
       {
         key: "who-grants-access",
         title: "Who grants each account?",
         detail: "No agent may create an account or grant access. Only a person can say who holds each one.",
-        ask: { verb: "do", instruction: "Say who grants each account a new person needs, by name.", confirmLabel: "I named them" },
+        ask: { verb: "do", instruction: "Say who grants each account a new person needs, by name.", confirmLabel: "I named them", inWords: true },
       },
     ],
     connections: [

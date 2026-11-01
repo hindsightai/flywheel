@@ -269,7 +269,7 @@ const definition: SolutionInput = {
         key: "where-the-documentation-lives",
         title: "Where does the documentation live, and who reads it?",
         detail: "The product the pages describe, the site, the repository the pages are in, and who the reader is. The Watcher cannot flag a page until it knows where the pages are, so nothing starts until this is here.",
-        ask: { verb: "do", instruction: "Say where the documentation lives, which repository holds the pages, and who reads them.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say where the documentation lives, which repository holds the pages, and who reads them.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

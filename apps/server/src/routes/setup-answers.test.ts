@@ -56,7 +56,7 @@ const question = (title = "What should this channel be about?") =>
   });
 
 /** A setup task that asks the person to go and do something no agent can do. */
-const chore = (title = "Verify your phone number on YouTube") => setupTask(title, { verb: "do", instruction: "Open youtube.com/verify_phone_number and verify a phone number.", confirmLabel: "I verified it" });
+const chore = (title = "Verify your phone number on YouTube") => setupTask(title, { verb: "do", instruction: "Open youtube.com/verify_phone_number and verify a phone number.", confirmLabel: "I verified it", inWords: false });
 
 const theFunction = () => json<BusinessFunction>("GET", `/business-functions/${functionId}`);
 const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
@@ -108,6 +108,26 @@ describe("answering a setup task", () => {
     const { task, request } = await chore();
     expect((await accept(request.id, "Track Hindsight, Mem0, Zep and Letta.")).status).toBe(200);
     expect((await taskRow(task.id)).resolution).toBe("Track Hindsight, Mem0, Zep and Letta.");
+  });
+
+  /**
+   * Run five: a question the person answers in words became a yes or no. The card had no text field, so the
+   * answer saved was the button label. An ask marked `inWords` carries that mark, and a yes needs the words.
+   */
+  it("asks for the words on a question answered in words, and refuses a yes with none", async () => {
+    const { task, request } = await setupTask("Who do we compete with?", { verb: "do", instruction: "Say which competitors to track.", confirmLabel: "Save the answer", inWords: true });
+    expect(request).toMatchObject({ kind: "confirmation", payload: { prompt: "Say which competitors to track.", acceptLabel: "Save the answer", inWords: true } });
+    const empty = await accept(request.id);
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).error.details.field).toBe("note");
+    expect((await taskRow(task.id)).status).not.toBe("done");
+    expect((await accept(request.id, "Mem0, Zep and Letta.")).status).toBe(200);
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "Mem0, Zep and Letta." });
+  });
+
+  it("keeps a chore a plain yes or no", async () => {
+    const { request } = await chore();
+    expect(request.payload).toMatchObject({ inWords: false });
   });
 
   /** The team carries on without it. The answer says so, and the function starts. */
@@ -182,7 +202,7 @@ describe("answering a setup task", () => {
     expect((await accept(request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("running");
 
-    const loose = await setupTask("Sign the lease", { verb: "do", instruction: "Sign it.", confirmLabel: "Signed" }, null);
+    const loose = await setupTask("Sign the lease", { verb: "do", instruction: "Sign it.", confirmLabel: "Signed", inWords: false }, null);
     expect((await accept(loose.request.id)).status).toBe(200);
     expect(await taskRow(loose.task.id)).toMatchObject({ status: "done", resolution: "Signed" });
   });

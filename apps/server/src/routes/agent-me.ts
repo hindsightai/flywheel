@@ -48,22 +48,27 @@ const releaseRoute = createRoute({
 
 // ---- The action routes the MCP tools call (Task 12): an agent key, a bound running run, and the tool's claim. ----
 
+/** Codex sends null for an optional field it does not set. On these fields null means "not set". */
+const unset = <T extends z.ZodType>(schema: T) => schema.nullish().transform((value) => value ?? undefined);
+/** The same, for a field with a default: null takes the default. */
+const unsetOr = <T extends z.ZodType>(schema: T, fallback: z.output<T>) => schema.nullish().transform((value): z.output<T> => value ?? fallback);
+
 const CreateTaskBody = z.object({
   title: z.string().trim().min(1).max(200),
-  description: z.string().max(50000).default(""),
-  assigneeAgentId: Id.optional(),
+  description: unsetOr(z.string().max(50000), ""),
+  assigneeAgentId: unset(Id),
   parentTaskId: Id.nullable().optional(),
-  priority: TaskPriority.default(0),
-  projectId: Id.optional(),
-  blockedByTaskIds: z.array(Id).max(200).default([]),
+  priority: unsetOr(TaskPriority, 0),
+  projectId: unset(Id),
+  blockedByTaskIds: unsetOr(z.array(Id).max(200), []),
   /** Part 3: the function, the type and the field values of the work. */
-  businessFunctionId: Id.optional(),
-  deliverableTypeId: Id.optional(),
-  fields: z.record(z.string(), z.unknown()).default({}),
+  businessFunctionId: unset(Id),
+  deliverableTypeId: unset(Id),
+  fields: unsetOr(z.record(z.string(), z.unknown()), {}),
   /** Part 4: the key of the measure this work moves. A root task nobody asked for needs one. */
-  moves: Slug.optional(),
+  moves: unset(Slug),
   /** Part 8: the key of the stage whose work this child does. The child goes to that stage's owner. */
-  forStage: z.string().trim().min(1).max(64).optional(),
+  forStage: unset(z.string().trim().min(1).max(64)),
 });
 const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */

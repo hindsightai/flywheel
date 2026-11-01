@@ -242,14 +242,14 @@ const definition: SolutionInput = {
         key: "what-the-newsletter-is-about",
         title: "What should the newsletter be about, and who is on the list?",
         detail: "The subject, the reader, and what you want them to do. Every issue comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say what the newsletter is about, who is on the list, and what you want a reader to do at the end of an issue.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say what the newsletter is about, who is on the list, and what you want a reader to do at the end of an issue.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
       {
         key: "confirm-the-list",
         title: "Confirm which list the issue goes to",
         detail: "A sending tool usually holds several lists, and an issue sent to the wrong one cannot be recalled. No agent may choose this.",
-        ask: { verb: "do", instruction: "Open the sending tool and say which list this newsletter goes to, by name.", confirmLabel: "I named the list" },
+        ask: { verb: "do", instruction: "Open the sending tool and say which list this newsletter goes to, by name.", confirmLabel: "I named the list", inWords: true },
       },
     ],
     connections: [

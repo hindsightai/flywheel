@@ -381,7 +381,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const request: SolutionAsk["ask"] =
         ask.ask.verb === "decide"
           ? { verb: "decide", options: ask.ask.options.map((option) => ({ ...option, label: fillVariables(option.label, values), detail: fillVariables(option.detail, values) })) }
-          : { verb: "do", instruction: fillVariables(ask.ask.instruction, values), confirmLabel: fillVariables(ask.ask.confirmLabel, values) };
+          : { verb: "do", instruction: fillVariables(ask.ask.instruction, values), confirmLabel: fillVariables(ask.ask.confirmLabel, values), inWords: ask.ask.inWords };
       items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null, ownerRole: null, afterSetup: false });
     }
     for (const connection of connections) {
@@ -394,7 +394,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       items.push({
         title,
         description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
-        ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it" },
+        ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
         ownerRole: null,
         afterSetup: false,

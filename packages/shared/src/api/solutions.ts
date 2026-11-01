@@ -421,6 +421,9 @@ export function startingMission(achieve: string[], strategy: string[]): string {
  *
  * Two verbs. `decide` carries the options a person picks from. `do` carries a job only a person can do, such
  * as signing in to an account. The install makes a request on a task from it.
+ *
+ * A `do` with `inWords` is a question the person answers in their own words. The request shows a text field,
+ * and the words are the answer. A `do` without it is a plain yes or no.
  */
 export const SetupAsk = z
   .discriminatedUnion("verb", [
@@ -431,7 +434,7 @@ export const SetupAsk = z
         .min(1)
         .max(20),
     }),
-    z.object({ verb: z.literal("do"), instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60) }),
+    z.object({ verb: z.literal("do"), instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60), inWords: z.boolean().default(false) }),
   ])
   .meta({ id: "SetupAsk" });
 export type SetupAsk = z.infer<typeof SetupAsk>;

@@ -46,6 +46,8 @@ export const ConfirmationPayload = z.object({
   acceptLabel: Label.default("Approve"),
   rejectLabel: Label.default("Decline"),
   rejectRequiresReason: z.boolean().default(false),
+  /** The person answers in their own words. The card shows a text field, and the yes sends the words as its note. */
+  inWords: z.boolean().default(false),
 });
 
 export const CheckboxPayload = ConfirmationPayload.extend({

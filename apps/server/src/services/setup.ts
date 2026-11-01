@@ -48,7 +48,8 @@ function missionTaskDescription(businessFunctionId: string, pipelineId: string, 
  * The request a setup ask becomes, on its task.
  *
  * A `decide` is one question with the ask's options. The person may also answer in their own words, so the
- * question allows free text. A `do` is a confirmation: the instruction, the confirm label, and a decline.
+ * question allows free text. A `do` is a confirmation: the instruction, the confirm label, and a decline. A `do`
+ * the person answers in words carries `inWords`, so the card shows a text field.
  * The interaction service adds `setup: true` to the payload. That mark is how the answer path and the start find it.
  */
 export function setupRequestOf(title: string, detail: string, ask: SolutionAsk["ask"]): InteractionCreate {
@@ -70,7 +71,7 @@ export function setupRequestOf(title: string, detail: string, ask: SolutionAsk["
       },
     });
   }
-  return InteractionCreate.parse({ kind: "confirmation", title, payload: { prompt: ask.instruction, details: detail, acceptLabel: ask.confirmLabel } });
+  return InteractionCreate.parse({ kind: "confirmation", title, payload: { prompt: ask.instruction, details: detail, acceptLabel: ask.confirmLabel, inWords: ask.inWords } });
 }
 
 /** True for a request an install made of the person. */
@@ -106,9 +107,11 @@ export function setupResolutionOf(row: Pick<interactionRepo.InteractionRow, "kin
     return note ? `${chosen.label}. ${note}` : chosen.label;
   }
   if (row.kind === "confirmation") {
-    const payload = row.payload as { acceptLabel?: string };
+    const payload = row.payload as { acceptLabel?: string; inWords?: boolean };
     if (status === "accepted") {
       const note = typeof result.note === "string" ? result.note.trim() : "";
+      // Run five: a yes with no words saved the button label as the answer. A question answered in words needs them.
+      if (payload.inWords === true && note === "") throw new ValidationError("Write the answer.", { field: "note" });
       // The person's words are the answer. The button label stands in only when they said nothing.
       return note || (payload.acceptLabel ?? "Done");
     }

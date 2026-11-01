@@ -264,7 +264,7 @@ const definition: SolutionInput = {
         key: "what-we-support-and-what-we-promise",
         title: "What does this team support, and what may it promise?",
         detail: "The product, the window for a first reply, and what no agent may offer. Every answer comes from this, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say what this team supports, how fast a first reply is owed, and what no agent may promise a customer.", confirmLabel: "Save the answer" },
+        ask: { verb: "do", instruction: "Say what this team supports, how fast a first reply is owed, and what no agent may promise a customer.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

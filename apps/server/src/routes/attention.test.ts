@@ -49,7 +49,7 @@ describe("the five inbox views", () => {
     const agent = (await hireAgent(ctx, companyId, { role: "cfo", name: "Fin" })) as { id: string; apiKey: { token: string } };
     // Task 3.18: a request on a task is the one kind of decision row a person answers.
     const task = (await createTask(ctx, companyId, { title: "Ads", assignee: { kind: "agent", id: agent.id } })) as { id: string };
-    const asked = await ctx.services.interactions.ask(companyId, agent.id, task.id, null, { kind: "confirmation", title: "Spend $200", payload: { prompt: "Spend $200 on ads?", details: "", acceptLabel: "Approve", rejectLabel: "Decline", rejectRequiresReason: false } });
+    const asked = await ctx.services.interactions.ask(companyId, agent.id, task.id, null, { kind: "confirmation", title: "Spend $200", payload: { prompt: "Spend $200 on ads?", details: "", acceptLabel: "Approve", rejectLabel: "Decline", rejectRequiresReason: false, inWords: false } });
     expect(asked.status).toBe("pending");
     for (const view of ["all", "mine", "recent"]) expect((await get(`/inbox?view=${view}`)).decisions, view).toHaveLength(1);
     expect((await get("/inbox?view=unread")).decisions).toEqual([]);

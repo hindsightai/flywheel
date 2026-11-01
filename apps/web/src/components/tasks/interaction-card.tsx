@@ -249,11 +249,16 @@ function RejectReason({ id, label, value, onChange }: { id: string; label: strin
   );
 }
 
+/**
+ * A yes or a no. A question the person answers in words (`inWords`) also shows a text field, and the yes sends
+ * the words as its note. Run five saved the button label as the answer, because the card had no field.
+ */
 function ConfirmationForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
   const t = useTranslations("interactions");
   const accept = useAcceptInteraction(companyId);
   const reject = useRejectInteraction(companyId);
   const [reason, setReason] = useState<string | null>(null);
+  const [words, setWords] = useState("");
   const parsed = ConfirmationPayload.safeParse(interaction.payload);
   if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
   const payload = parsed.data;
@@ -272,13 +277,27 @@ function ConfirmationForm({ interaction, companyId }: { interaction: TaskInterac
           <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-muted-foreground">{payload.details}</p>
         </Disclosure>
       ) : null}
+      {payload.inWords && reason === null ? (
+        <Textarea
+          aria-label={t("otherAnswer")}
+          rows={4}
+          maxLength={4000}
+          placeholder={t("otherPlaceholder")}
+          value={words}
+          onChange={(event) => setWords(event.target.value)}
+        />
+      ) : null}
       {reason === null ? null : <RejectReason id={`interaction-${interaction.id}-reason`} label={t("reason")} value={reason} onChange={setReason} />}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" size="sm" disabled={busy} onClick={refuse}>
           {payload.rejectLabel}
         </Button>
         {reason === null ? (
-          <Button size="sm" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+          <Button
+            size="sm"
+            disabled={busy || (payload.inWords && words.trim() === "")}
+            onClick={() => accept.mutate({ interactionId: interaction.id, body: payload.inWords ? { note: words.trim() } : {} })}
+          >
             {payload.acceptLabel}
           </Button>
         ) : (
@@ -477,7 +496,9 @@ function ResolvedCard({ interaction }: { interaction: TaskInteraction }) {
   }
   for (const id of [...asStrings(result.selectedOptionIds), ...asStrings(result.selectedClientKeys)]) lines.push({ prompt: null, value: name(id) });
   if (typeof result.reason === "string" && result.reason.trim()) lines.push({ prompt: t("reason"), value: result.reason.trim() });
-  if (typeof result.note === "string" && result.note.trim()) lines.push({ prompt: t("yourNote"), value: result.note.trim() });
+  // A question answered in words holds the answer in the note.
+  const inWords = interaction.kind === "confirmation" && ConfirmationPayload.safeParse(interaction.payload).data?.inWords === true;
+  if (typeof result.note === "string" && result.note.trim()) lines.push({ prompt: inWords ? t("otherAnswer") : t("yourNote"), value: result.note.trim() });
 
   // Still open: the thread shows what was asked and says where it is answered, rather than repeating the form.
   if (interaction.status === "pending") {
