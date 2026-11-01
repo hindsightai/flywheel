@@ -545,30 +545,30 @@ The six ways a person must act, and where each lives:
 
 **Files:** `components/teams/board-lanes.tsx`, `task-board-page.tsx`, `lib/team-work.ts`, `lib/traits.ts`, `lib/api/keys.ts`, `lib/api/teams.ts`; their tests
 
-- [ ] **Step 1:** Change the tests: the lanes are stages, filled with tasks. Run them. Expect FAIL.
-- [ ] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): the board shows tasks`.
+- [x] **Step 1:** Change the tests: the lanes are stages, filled with tasks. Run them. Expect FAIL.
+- [x] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): the board shows tasks`.
 
 ### Task 3.11: Published work and review show tasks
 
 **Files:** `app/[locale]/c/[slug]/review/[caseId]` (move to `[taskId]`), `components/review/review-deliverable-page.tsx`, `components/teams/published-work-page.tsx`, `deliverable-card.tsx`, `deliverable-media.tsx`; their tests
 
-- [ ] **Step 1:** Change the tests: Published work lists deliverable tasks that are done. Review opens a task. Run
+- [x] **Step 1:** Change the tests: Published work lists deliverable tasks that are done. Review opens a task. Run
   them. Expect FAIL.
-- [ ] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): published work and review read tasks`.
+- [x] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): published work and review read tasks`.
 
 ### Task 3.12: Setup and the team pages show tasks
 
 **Files:** `components/teams/team-dashboard.tsx`, `setup-progress.tsx`, `work-table.tsx`, `function-card.tsx`, `business-functions/business-function-page.tsx`, `connectors/requested-connections.tsx`, `documents/documents-panel.tsx`, `portability/export-page.tsx`; their tests
 
-- [ ] **Step 1:** Change the tests: a setup question opens its task, with the request at the top. Run them. Expect
+- [x] **Step 1:** Change the tests: a setup question opens its task, with the request at the top. Run them. Expect
   FAIL.
-- [ ] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): setup reads tasks`.
+- [x] **Step 2:** Implement. Run them. Expect PASS. Commit `feat(web): setup reads tasks`.
 
 ### Task 3.13: Remove the case screens
 
 **Files:** delete `app/[locale]/c/[slug]/cases/`, `pipelines/page.tsx`, `review-queue/`, `components/cases/case-page.tsx`, `cases-page.tsx`, `review-queue-page.tsx`, `pipelines-page.tsx`, `event-sentence.tsx`, `components/work/work-item.tsx`, `connect-work-item.tsx`, `lib/api/cases.ts`; change `command-palette.tsx`, `lib/linkify-identifiers.ts`, `nav-items.ts`
 
-- [ ] **Step 1:** Delete the screens and every link to them. Run the web suite and `pnpm lint:words`. Expect PASS.
+- [x] **Step 1:** Delete the screens and every link to them. Run the web suite and `pnpm lint:words`. Expect PASS.
   Commit `feat(web): no case screens`.
 
 Task 3.19 drops the case routes, after every screen that called them is gone.
