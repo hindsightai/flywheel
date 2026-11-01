@@ -17,8 +17,6 @@ import {
   Gauge,
   Vote,
   Repeat,
-  Workflow,
-  GitBranch,
   GraduationCap,
   BookOpen,
   Download,
@@ -45,8 +43,6 @@ export type NavId =
   | "audit"
   | "decisions"
   | "org"
-  | "cases"
-  | "pipelines"
   | "learnings"
   | "chats"
   | "status"
@@ -147,8 +143,6 @@ export const FOLDED_ITEMS: readonly NavItem[] = [
   { id: "browser", icon: Globe, group: "folded", segment: "browser" },
   { id: "decisions", icon: Vote, group: "folded", segment: "decisions" },
   { id: "org", icon: Network, group: "folded", segment: "org" },
-  { id: "cases", icon: Workflow, group: "folded", segment: "cases" },
-  { id: "pipelines", icon: GitBranch, group: "folded", segment: "pipelines" },
   { id: "learnings", icon: GraduationCap, group: "folded", segment: "audit?tab=learnings" },
   { id: "chats", icon: MessagesSquare, group: "folded", segment: "chats" },
   { id: "status", icon: Gauge, group: "folded", segment: "audit?tab=watch" },

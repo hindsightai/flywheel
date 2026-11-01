@@ -3,7 +3,7 @@ import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
-import { pipeline, pipelineId, stage } from "@/components/cases/test-fixtures";
+import { pipeline, pipelineId, stage } from "@/components/pipelines/test-fixtures";
 import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
@@ -142,6 +142,12 @@ describe("BusinessFunctionPage", () => {
     expect(within(strip).getAllByTestId("pipeline-stage")).toHaveLength(3);
     expect(strip.children).toHaveLength(3);
     expect(strip.className).not.toMatch(/grid-cols-5/);
+  });
+
+  /** The case screens are gone. The function page is the way to the stage settings. */
+  it("links the stages to their settings", async () => {
+    render("generated-genius-ai", { functions: [stagedFunction()] });
+    expect(await screen.findByRole("link", { name: "Change the stages" })).toHaveAttribute("href", `/c/acme/pipelines/${pipelineId}/settings`);
   });
 
   /** Task 6.3, P16: a rate over a week or a day reads in those words, not in hours. */

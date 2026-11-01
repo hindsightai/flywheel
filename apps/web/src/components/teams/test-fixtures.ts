@@ -1,7 +1,7 @@
 import type { Agent, Approval, ApprovalDetail, Artifact, BusinessFunction, Case, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Task, Team, TraitName, WaitingGroup, WaitingItem, WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
-import { caseRow, pipeline, pipelineId } from "@/components/cases/test-fixtures";
+import { pipeline, pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
 
 export const teamIds = {
   video: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f01",
@@ -241,6 +241,42 @@ export const deliverable = (overrides: Partial<Task> = {}): Task =>
 
 export const workProduct = (overrides: Partial<Task> = {}): Task =>
   workTask({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f32", identifier: "MEDA-388", title: "Fact sheet for the Ford video", businessFunctionId: functionIds.shorts, deliverableTypeId: typeIds.factSheet, ...overrides });
+
+/** The case the waiting queue still answers. Task 3.17 makes the queue answer tasks. */
+const caseRow = (overrides: Partial<Case> = {}): Case => ({
+  id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f01",
+  identifier: "SUPPORT-1",
+  title: "The printer is on fire",
+  description: "It is quite on fire.",
+  fields: {},
+  status: "open",
+  priority: 0,
+  pipelineId,
+  pipelineKey: "support",
+  stageId: stageIds.triage,
+  stageName: "Triage",
+  claimedByAgentId: null,
+  claimedByAgentName: null,
+  claimedAt: null,
+  parentCaseId: null,
+  businessFunctionId: null,
+  deliverableTypeId: null,
+  asks: null,
+  waitingOn: null,
+  waitingSince: null,
+  enteredStageAt: "2026-10-22T00:00:00.000Z",
+  resolvedAt: null,
+  resolution: null,
+  labels: [],
+  blockers: [],
+  tasks: [],
+  nextStages: [{ stageId: stageIds.working, stageName: "Working" }],
+  childCount: 0,
+  createdBy: { kind: "user", id: ids.operator },
+  createdAt: "2026-10-22T00:00:00.000Z",
+  updatedAt: "2026-10-22T00:00:00.000Z",
+  ...overrides,
+});
 
 /** A row the queue still answers as a case. Task 3.17 makes the queue answer tasks. */
 export const queuedCase = (overrides: Partial<Case> = {}): Case =>

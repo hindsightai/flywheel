@@ -6,7 +6,7 @@ import type { Agent, BusinessFunction, Task } from "@hindsight-os/shared";
 import { Badge, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { usePipeline } from "@/lib/api/cases";
+import { usePipeline } from "@/lib/api/pipelines";
 import { useMe } from "@/lib/api/me";
 import { useRules } from "@/lib/api/rules";
 import { useSolution } from "@/lib/api/solutions";
@@ -150,7 +150,24 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       ) : null}
 
       <section className="flex flex-col gap-3">
-        <SectionLabel action={boardHref ? <Link href={boardHref} className="text-primary hover:underline">{t("openTheBoard")}</Link> : null}>{t("pipeline")}</SectionLabel>
+        <SectionLabel
+          action={
+            <span className="flex gap-3">
+              {fn.pipelineId ? (
+                <Link href={`/c/${company.slug}/pipelines/${fn.pipelineId}/settings`} className="text-primary hover:underline">
+                  {t("editStages")}
+                </Link>
+              ) : null}
+              {boardHref ? (
+                <Link href={boardHref} className="text-primary hover:underline">
+                  {t("openTheBoard")}
+                </Link>
+              ) : null}
+            </span>
+          }
+        >
+          {t("pipeline")}
+        </SectionLabel>
         {pipeline.data && pipeline.data.stages.length > 0 ? (
           // One column per stage. A fixed grid of five left grey boxes beside a strip of four.
           <div className="flex flex-wrap gap-px overflow-hidden rounded-lg border border-border bg-border" data-testid="pipeline-stages">

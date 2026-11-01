@@ -7,7 +7,7 @@ import type { Actor, BusinessFunction, PipelineStage, PipelineTransition, Routin
 import { cn, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { usePipelines } from "@/lib/api/cases";
+import { usePipelines } from "@/lib/api/pipelines";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useMoveTaskToStage } from "@/lib/api/teams";
 import { formatTime } from "@/lib/format";

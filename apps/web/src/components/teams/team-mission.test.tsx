@@ -3,7 +3,7 @@ import type { DocumentDetail, DocumentRevision } from "@hindsight-os/shared";
 import { agent, api, company, documentRow, ids, me } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { pipelineId } from "@/components/cases/test-fixtures";
+import { pipelineId } from "@/components/pipelines/test-fixtures";
 import { stagedFunction, teamRoutes } from "@/components/teams/test-fixtures";
 import { TeamDashboard } from "./team-dashboard";
 import { TeamMission } from "./team-mission";

@@ -1,5 +1,5 @@
 import type { BusinessFunctionStatus, PipelineStage, Task } from "@hindsight-os/shared";
-import { pipeline, stageIds } from "@/components/cases/test-fixtures";
+import { pipeline, stageIds } from "@/components/pipelines/test-fixtures";
 import { businessFunction, deliverable, deliverableType, solution, typeIds, workProduct } from "@/components/teams/test-fixtures";
 import { indexTypes } from "@/lib/team-work";
 import { boardLanes, cardOf, foldVersions, identityFields, nextStages } from "./board-lanes";

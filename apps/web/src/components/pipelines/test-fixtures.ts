@@ -1,7 +1,6 @@
-import type { Case, Pipeline, PipelineStage, PipelineTransition } from "@hindsight-os/shared";
-import { ids } from "@/test/fixtures";
+import type { Pipeline, PipelineStage, PipelineTransition } from "@hindsight-os/shared";
 
-export const caseId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f01";
+/** A function's stages: Triage, Working and Done, with an edge from each to the next. */
 export const stageIds = {
   triage: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f11",
   working: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e6f12",
@@ -40,41 +39,6 @@ export const pipeline = (overrides: Partial<Pipeline> = {}): Pipeline => ({
   transitions: inOrder,
   openCaseCount: 1,
   createdBy: null,
-  createdAt: "2026-10-22T00:00:00.000Z",
-  updatedAt: "2026-10-22T00:00:00.000Z",
-  ...overrides,
-});
-
-export const caseRow = (overrides: Partial<Case> = {}): Case => ({
-  id: caseId,
-  identifier: "SUPPORT-1",
-  title: "The printer is on fire",
-  description: "It is quite on fire.",
-  fields: {},
-  status: "open",
-  priority: 0,
-  pipelineId,
-  pipelineKey: "support",
-  stageId: stageIds.triage,
-  stageName: "Triage",
-  claimedByAgentId: null,
-  claimedByAgentName: null,
-  claimedAt: null,
-  parentCaseId: null,
-  businessFunctionId: null,
-  deliverableTypeId: null,
-  asks: null,
-  waitingOn: null,
-  waitingSince: null,
-  enteredStageAt: "2026-10-22T00:00:00.000Z",
-  resolvedAt: null,
-  resolution: null,
-  labels: [],
-  blockers: [],
-  tasks: [],
-  nextStages: [{ stageId: stageIds.working, stageName: "Working" }],
-  childCount: 0,
-  createdBy: { kind: "user", id: ids.operator },
   createdAt: "2026-10-22T00:00:00.000Z",
   updatedAt: "2026-10-22T00:00:00.000Z",
   ...overrides,

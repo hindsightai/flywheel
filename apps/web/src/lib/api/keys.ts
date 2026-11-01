@@ -161,24 +161,10 @@ export const queryKeys = {
   routineRevisions: (companyId: string, routineId: string) => ["company", companyId, "routines", "revisions", routineId] as const,
   routineNextFires: (companyId: string, routineId: string) => ["company", companyId, "routines", "next-fires", routineId] as const,
   documentAnnotations: (companyId: string, documentId: string) => ["company", companyId, "documents", documentId, "annotations"] as const,
-  /**
-   * P6b W11: cases and pipelines, under one prefix.
-   *
-   * Moving a case changes the case, the pipeline's stage counts, the health page and the review queue at
-   * once. A call site that invalidated one of those would leave the other three stale.
-   */
-  casesRoot: (companyId: string) => ["company", companyId, "cases"] as const,
-  cases: (companyId: string, view: string) => ["company", companyId, "cases", "list", view] as const,
-  case: (companyId: string, caseId: string) => ["company", companyId, "cases", "one", caseId] as const,
-  caseEvents: (companyId: string, caseId: string) => ["company", companyId, "cases", "events", caseId] as const,
-  caseAutomation: (companyId: string, caseId: string) => ["company", companyId, "cases", "automation", caseId] as const,
-  caseTree: (companyId: string, caseId: string) => ["company", companyId, "cases", "tree", caseId] as const,
-  caseRollup: (companyId: string, caseId: string) => ["company", companyId, "cases", "rollup", caseId] as const,
-  reviewQueue: (companyId: string) => ["company", companyId, "cases", "review-queue"] as const,
-  caseAttention: (companyId: string) => ["company", companyId, "cases", "attention"] as const,
-  pipelines: (companyId: string) => ["company", companyId, "cases", "pipelines"] as const,
-  pipeline: (companyId: string, pipelineId: string) => ["company", companyId, "cases", "pipeline", pipelineId] as const,
-  pipelineHealth: (companyId: string, pipelineId: string) => ["company", companyId, "cases", "pipeline-health", pipelineId] as const,
+  /** A function's stages and the moves between them. */
+  pipelines: (companyId: string) => ["company", companyId, "pipelines", "list"] as const,
+  pipeline: (companyId: string, pipelineId: string) => ["company", companyId, "pipelines", "one", pipelineId] as const,
+  pipelineHealth: (companyId: string, pipelineId: string) => ["company", companyId, "pipelines", "health", pipelineId] as const,
   /** P6b W12: skills, under one prefix — installing one changes the list, the catalog and an agent's set at once. */
   skillsRoot: (companyId: string) => ["company", companyId, "skills"] as const,
   skills: (companyId: string) => ["company", companyId, "skills", "list"] as const,
@@ -213,13 +199,12 @@ export const queryKeys = {
   /**
    * P2.6: the teams, the functions under them, and the queue a person owes.
    *
-   * The queue sits under the cases prefix, because answering a work item or approving a deliverable changes
-   * the case and the queue together, and every case write already invalidates that prefix.
+   * Every write that answers a request invalidates the whole organization, so the queue needs no prefix of its own.
    */
   teams: (companyId: string) => ["company", companyId, "teams"] as const,
   businessFunctions: (companyId: string) => ["company", companyId, "business-functions"] as const,
   businessFunction: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId] as const,
-  waiting: (companyId: string) => ["company", companyId, "cases", "waiting"] as const,
+  waiting: (companyId: string) => ["company", companyId, "waiting"] as const,
   /** The catalog does not belong to a company: a solution is the same for everybody who reads it. */
   solutions: () => ["solutions"] as const,
   solution: (key: string) => ["solutions", "one", key] as const,

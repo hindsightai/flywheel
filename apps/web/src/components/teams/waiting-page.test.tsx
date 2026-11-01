@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { caseRow } from "@/components/cases/test-fixtures";
 import { approvalDetail, approvalId, businessFunction, caseFunction, functionIds, invoice, invoiceType, outputTaskId, queuedCase, queuedInvoice, teamIds, teamRoutes, waitingGroup, waitingItem, withTrait } from "@/components/teams/test-fixtures";
 import { WaitingPage } from "./waiting-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes(extra)];
 
 const decision = waitingItem({
-  case: caseRow({
+  case: queuedCase({
+    tasks: [],
     id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f91",
     identifier: "MEDA-428",
     title: "Which function takes the 2 November slot?",

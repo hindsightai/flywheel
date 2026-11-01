@@ -3,8 +3,8 @@ import { linkifyIdentifiers } from "./linkify-identifiers";
 /** The mdast shapes this walks, as react-markdown hands them over. */
 const text = (value: string) => ({ type: "text", value });
 const para = (...children: unknown[]) => ({ type: "paragraph", children });
-const run = (tree: unknown, caseKeys: string[] = []) => {
-  (linkifyIdentifiers("acme", caseKeys)() as (t: unknown) => void)(tree);
+const run = (tree: unknown) => {
+  (linkifyIdentifiers("acme")() as (t: unknown) => void)(tree);
   return tree as { children: { type: string; value?: string; url?: string; children?: { value: string }[] }[] };
 };
 
@@ -58,18 +58,13 @@ describe("linkifyIdentifiers", () => {
     expect(tree.children).toEqual([{ type: "text", value: "nothing to see here" }]);
   });
 
-  it("links CASE-7 to the work item and MEMORY-7 to the task", () => {
+  /** A case identifier no longer exists. Every identifier is a task's. */
+  it("links CASE-7 and MEMORY-7 to their tasks", () => {
     const links = run(para(text("CASE-7 is blocked by MEMORY-7"))).children.filter((n) => n.type === "link");
-    expect(links.map((n) => n.url)).toEqual(["/c/acme/cases/CASE-7", "/c/acme/tasks/MEMORY-7"]);
+    expect(links.map((n) => n.url)).toEqual(["/c/acme/tasks/CASE-7", "/c/acme/tasks/MEMORY-7"]);
   });
 
-  it("links an identifier with a pipeline key from caseKeys to the work item", () => {
-    const links = run(para(text("SUP-3 and BATTLECARDS-12 and BATTLE-CARDS-2 wait on ACME-4")), ["sup", "battlecards", "battle-cards"]).children.filter((n) => n.type === "link");
-    expect(links.map((n) => n.url)).toEqual(["/c/acme/cases/SUP-3", "/c/acme/cases/BATTLECARDS-12", "/c/acme/cases/BATTLE-CARDS-2", "/c/acme/tasks/ACME-4"]);
-    expect(links[2]?.children?.[0]?.value).toBe("BATTLE-CARDS-2");
-  });
-
-  it("links SUP-3 to the task when no pipeline has the key SUP", () => {
+  it("links SUP-3 to the task", () => {
     expect(run(para(text("SUP-3"))).children[0]).toMatchObject({ type: "link", url: "/c/acme/tasks/SUP-3" });
   });
 });

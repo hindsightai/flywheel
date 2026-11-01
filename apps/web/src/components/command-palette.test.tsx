@@ -65,7 +65,7 @@ describe("CommandPalette", () => {
     await userEvent.setup().keyboard("{Escape}");
   });
 
-  it("searches through the search route and finds work items, documents and tasks", async () => {
+  it("searches through the search route and finds deliverables, documents and tasks", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([
       { path: api("/companies"), body: { items: [company()] } },
@@ -92,7 +92,7 @@ describe("CommandPalette", () => {
     expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-1?document=${ids.run1}`);
   });
 
-  it("opens a work item from its search result", async () => {
+  it("opens a deliverable from its search result on its task page", async () => {
     const user = userEvent.setup();
     mockFetch([
       { path: api("/companies"), body: { items: [company()] } },
@@ -105,13 +105,14 @@ describe("CommandPalette", () => {
     expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/BATTLECARDS-3");
   });
 
-  it("opens a work item identifier on the work item page", async () => {
+  /** A case identifier no longer exists. Every identifier opens a task. */
+  it("opens any identifier on the task page", async () => {
     const user = userEvent.setup();
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     renderWithProviders(<CommandPalette slug="acme" />);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    await user.type(await screen.findByPlaceholderText("Jump to…"), "case-7");
-    await user.click(await screen.findByText("Open CASE-7"));
-    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/cases/CASE-7");
+    await user.type(await screen.findByPlaceholderText("Jump to…"), "battlecards-7");
+    await user.click(await screen.findByText("Open BATTLECARDS-7"));
+    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/BATTLECARDS-7");
   });
 });

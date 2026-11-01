@@ -1,7 +1,7 @@
 import type { Task, WaitingQuestion } from "@hindsight-os/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { stageIds } from "@/components/cases/test-fixtures";
+import { stageIds } from "@/components/pipelines/test-fixtures";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";

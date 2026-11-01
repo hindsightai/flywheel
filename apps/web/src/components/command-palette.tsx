@@ -8,7 +8,6 @@ import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, C
 import { useRouter } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useCompanies } from "@/lib/api/companies";
-import { usePipelines } from "@/lib/api/cases";
 import { useSearch } from "@/lib/api/search";
 import { rememberLastCompany } from "@/lib/last-company";
 import { setPaletteOpen, usePaletteOpen } from "@/lib/palette-store";
@@ -27,7 +26,8 @@ function documentHref(slug: string, result: SearchResult): string {
     case "task":
       return `/c/${slug}/tasks/${owner.identifier ?? owner.id}?document=${result.id}`;
     case "case":
-      return `/c/${slug}/cases/${owner.identifier ?? owner.id}`;
+      // No screen shows a case any more. Task 3.19 drops the owner kind.
+      return `/c/${slug}`;
     case "agent":
       return `/c/${slug}/agents/${owner.id}/documents`;
     case "pipeline":
@@ -41,9 +41,9 @@ function documentHref(slug: string, result: SearchResult): string {
 
 /**
  * ⌘K / Ctrl+K palette: the viewer's recent tasks, every page (the ten in the sidebar, the folded ones, settings),
- * agents, a search over work items, documents, tasks and agents, and companies. Typing an identifier puts
- * "Open ACME-12" first, and an identifier with a pipeline key or `CASE` opens the work item. Open state lives in a store
- * so the sidebar's Search entry and the shortcut open the same dialog; `trigger={false}` renders no button.
+ * agents, a search over deliverables, documents, tasks and agents, and companies. Typing an identifier puts
+ * "Open ACME-12" first, and it opens the task. Open state lives in a store so the sidebar's Search entry and the
+ * shortcut open the same dialog; `trigger={false}` renders no button.
  */
 export function CommandPalette({ slug, trigger = true }: { slug?: string | undefined; trigger?: boolean }) {
   const t = useTranslations("palette");
@@ -62,16 +62,14 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
   const results = search.data?.items ?? [];
   const listedAgents = new Set((agents.data ?? []).map((agent) => agent.id));
   const of = (kind: SearchResult["kind"]) => results.filter((result) => result.kind === kind);
-  const workItems = of("work_item");
+  // The server answers a deliverable task as `work_item`. It opens on its task page.
+  const deliverables = of("work_item");
   const documents = of("document");
   const tasks = of("task");
   // The agents group lists every agent already. A search result adds only an agent that list does not hold.
   const foundAgents = of("agent").filter((result) => !listedAgents.has(result.id));
   const recents = useRecentTasks(companyId || null);
-  const pipelines = usePipelines(companyId, companyId !== "");
-  const caseKeys = new Set(["CASE", ...(pipelines.data?.items ?? []).map((pipeline) => pipeline.key.toUpperCase())]);
   const identifier = IDENTIFIER.test(q) ? q.toUpperCase() : null;
-  const identifierSection = identifier && caseKeys.has(identifier.slice(0, identifier.lastIndexOf("-"))) ? "cases" : "tasks";
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
@@ -121,7 +119,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
           <CommandEmpty>{t("empty")}</CommandEmpty>
           {slug && identifier ? (
             <CommandGroup heading={t("jump")}>
-              <CommandItem value={`open ${identifier}`} onSelect={() => go(`/c/${slug}/${identifierSection}/${identifier}`)}>
+              <CommandItem value={`open ${identifier}`} onSelect={() => go(`/c/${slug}/tasks/${identifier}`)}>
                 <ArrowRight />
                 {t("openIdentifier", { identifier })}
               </CommandItem>
@@ -160,10 +158,10 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
             </CommandGroup>
           ) : null}
           {/* The server matched these, so each item carries the query as a keyword and the palette's own filter keeps it. */}
-          {slug && workItems.length > 0 ? (
-            <CommandGroup heading={t("workItems")}>
-              {workItems.map((result) => (
-                <CommandItem key={result.id} value={`work item ${result.identifier} ${result.title}`} keywords={[q]} onSelect={() => go(`/c/${slug}/tasks/${result.identifier ?? result.id}`)}>
+          {slug && deliverables.length > 0 ? (
+            <CommandGroup heading={t("deliverables")}>
+              {deliverables.map((result) => (
+                <CommandItem key={result.id} value={`deliverable ${result.identifier} ${result.title}`} keywords={[q]} onSelect={() => go(`/c/${slug}/tasks/${result.identifier ?? result.id}`)}>
                   <Workflow />
                   <span className="font-mono text-[12px] text-muted-foreground">{result.identifier}</span>
                   <span>{result.title}</span>

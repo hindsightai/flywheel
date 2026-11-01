@@ -7,7 +7,7 @@ import type { Pipeline, PipelineTransition } from "@hindsight-os/shared";
 import { Badge, Button, Card, CardContent, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
-import { useAddStage, useDeletePipeline, usePatchStage, usePipeline, usePipelineHealth, usePutTransitions, useRemoveStage } from "@/lib/api/cases";
+import { useAddStage, useDeletePipeline, usePatchStage, usePipeline, usePipelineHealth, usePutTransitions, useRemoveStage } from "@/lib/api/pipelines";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { Disclosure } from "@/components/disclosure";
@@ -49,7 +49,7 @@ export function PipelineSettingsPage({ pipelineId }: { pipelineId: string }) {
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link href={`/c/${company.slug}/pipelines`}>{t("back")}</Link>
+              <Link href={`/c/${company.slug}`}>{t("back")}</Link>
             </Button>
             <Button variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(pipelineId, { onSuccess: () => toast.success(t("removed")) })}>
               {t("remove")}
