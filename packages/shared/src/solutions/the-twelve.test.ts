@@ -503,7 +503,7 @@ describe("the entry that starts from nothing", () => {
 
   it("hires one agent, the lead, who can hire", () => {
     expect(entry().roles).toHaveLength(1);
-    expect(entry().roles[0]).toMatchObject({ key: "lead", name: "Lead", title: "Team lead", count: 1, lead: true, canHire: true });
+    expect(entry().roles[0]).toMatchObject({ key: "lead", name: "Team lead", title: "Team lead", count: 1, lead: true, canHire: true });
     expect(entry().roles[0]!.toolsDenied).not.toContain("Agent");
     expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0 });
   });

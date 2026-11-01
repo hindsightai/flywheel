@@ -2540,6 +2540,18 @@
       "recordLookback": {
         "done": "{agent} looked back on a task",
         "tried": "{agent} tried to look back on a task"
+      },
+      "declareDeliverableType": {
+        "done": "{agent} declared a deliverable type",
+        "tried": "{agent} tried to declare a deliverable type"
+      },
+      "createRoutine": {
+        "done": "{agent} created a routine",
+        "tried": "{agent} tried to create a routine"
+      },
+      "declareMeasure": {
+        "done": "{agent} declared a measure",
+        "tried": "{agent} tried to declare a measure"
       }
     },
     "refusal": ". Refused: {reason}.",

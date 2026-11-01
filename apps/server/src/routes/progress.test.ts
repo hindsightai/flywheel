@@ -246,6 +246,34 @@ describe("the changes a team's lead makes to the shape of its work", () => {
     expect(body.changes.filter((change) => ["deliverable_type", "routine", "measure"].includes(change.kind))).toHaveLength(3);
   });
 
+  it("lists the type, the routine and the measure a person declares, with no reason", async () => {
+    const { made } = await aTeamFromNothing(ctx, companyId);
+    const base = `/api/v1/companies/${companyId}`;
+    expect((await ctx.request("POST", `${base}/business-functions/${made.businessFunctionId}/deliverable-types`, { key: "summary", label: "Summary", fields: [{ name: "angle" }] })).status).toBe(201);
+    expect(
+      (
+        await ctx.request("POST", `${base}/routines`, {
+          name: "Weekly summary",
+          taskTitle: "Weekly summary: {date}",
+          agentId: made.agentIds[0],
+          businessFunctionId: made.businessFunctionId,
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" } },
+        })
+      ).status,
+    ).toBe(201);
+    expect((await ctx.request("POST", `${base}/business-functions/${made.businessFunctionId}/measures`, { key: "summaries-read", name: "Summaries read", source: "agent", from: "An agent of the team" })).status).toBe(201);
+
+    const body = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}/progress`)).json()) as FunctionProgress;
+    const author = { kind: "user", id: ctx.operator.id };
+    expect(body.changes.filter((change) => ["deliverable_type", "routine", "measure"].includes(change.kind)).map(({ kind, title, reason, author: by }) => ({ kind, title, reason, author: by }))).toEqual(
+      expect.arrayContaining([
+        { kind: "deliverable_type", title: "Summary", reason: null, author },
+        { kind: "routine", title: "Weekly summary", reason: null, author },
+        { kind: "measure", title: "Summaries read", reason: null, author },
+      ]),
+    );
+  });
+
   it("leaves out the types, routines and measures the install wrote", async () => {
     const { body } = await progress();
     expect(body.changes.filter((change) => ["deliverable_type", "routine", "measure"].includes(change.kind))).toEqual([]);

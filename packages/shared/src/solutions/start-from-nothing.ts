@@ -45,7 +45,7 @@ const definition: SolutionInput = {
   roles: [
     {
       key: "lead",
-      name: "Lead",
+      name: "Team lead",
       title: "Team lead",
       role: "pm",
       count: 1,

@@ -1,7 +1,7 @@
 import type { Task, WaitingQuestion } from "@hindsight-os/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { stageIds } from "@/components/pipelines/test-fixtures";
+import { pipeline, stageIds } from "@/components/pipelines/test-fixtures";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -231,6 +231,14 @@ describe("TaskBoardPage", () => {
   it("draws the four lanes for a running function with no pipeline", async () => {
     render({ functions: [businessFunction()], tasks: [open({ stageId: null })] });
     expect(await screen.findByRole("region", { name: "Being made" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
+  });
+
+  /** Part 6: a team from nothing has a pipeline with no stage, and its preset still says it has stages. */
+  it("draws the four lanes for a running function whose pipeline has no stage", async () => {
+    render({ functions: [stagedFunction()], pipelines: [pipeline({ stages: [], transitions: [] })], tasks: [open({ stageId: null })] });
+    const columns = await screen.findAllByRole("region");
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Being made", "Waiting on you", "Being changed", "Published"]);
     expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
 

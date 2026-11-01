@@ -233,10 +233,10 @@ export function createAgentService(deps: AgentServiceDeps) {
    * name numbering and slug check against committed state, the manager default and validation, the insert, and
    * the standing API key. P1's onboarding seed calls this inside its own transaction.
    *
-   * An agent's hire waits for the operator: it lands `pending_approval`, records who asked, and takes no wakes and
-   * appears in no org chart until Approve. The operator's own hires are `active` the moment they are made.
+   * Task 3.16: an agent's hire waits only when a rule holds it. Then it lands `pending_approval`, records who
+   * asked, and takes no wakes and appears in no org chart until the person says yes. Every other hire is `active`.
    */
-  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string }, actor: Actor, options: { waits?: boolean } = {}): Promise<AgentHired> {
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string; teamId?: string }, actor: Actor, options: { waits?: boolean } = {}): Promise<AgentHired> {
     await lockCompany(tx, companyId);
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
@@ -297,6 +297,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         ...(input.hiredForProjectId !== undefined ? { hiredForProjectId: input.hiredForProjectId } : {}),
         // Only a pick writes it. The public hire route has no such field, so a hand hire stays null.
         ...(input.solutionRoleKey !== undefined ? { solutionRoleKey: input.solutionRoleKey } : {}),
+        // Only an agent's hire writes it: the hire joins the hiring agent's team.
+        ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
         avatarSeed: id,
       });
     } catch (err) {
@@ -646,11 +648,19 @@ export function createAgentService(deps: AgentServiceDeps) {
     async hireByAgent(companyId: string, requester: { kind: "agent"; id: string }, input: AgentHireByAgent): Promise<AgentHireRequested> {
       return db.transaction(async (tx) => {
         const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;
+        // Part 6: the hire joins the hiring agent's team, so the lead can give the new agent a routine of the team's function.
+        const hirer = await repo.findAgent(tx, companyId, requester.id);
         // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
         const hired = await hireWithin(
           tx,
           companyId,
-          { role: input.role, ...(input.name ? { name: input.name } : {}), status: "active", ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}) },
+          {
+            role: input.role,
+            ...(input.name ? { name: input.name } : {}),
+            status: "active",
+            ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}),
+            ...(hirer?.teamId ? { teamId: hirer.teamId } : {}),
+          },
           requester,
           { waits: rule !== null },
         );

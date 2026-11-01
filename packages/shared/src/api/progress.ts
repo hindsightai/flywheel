@@ -71,7 +71,7 @@ export type ProgressMeasure = z.infer<typeof ProgressMeasure>;
 /**
  * What a change on the timeline is. A rule that an agent proposed and nobody answered is not a change yet.
  *
- * Part 6, Task 6.2: a deliverable type, a routine or a measure declared after the install, with its reason.
+ * Part 6, Task 6.2: a deliverable type, a routine or a measure that a person or an agent declared after the install.
  */
 export const PROGRESS_CHANGE_KINDS = ["mission", "rule_added", "rule_changed", "rule_accepted", "rule_dropped", "charter", "deliverable_type", "routine", "measure"] as const;
 export const ProgressChangeKind = z.enum(PROGRESS_CHANGE_KINDS);

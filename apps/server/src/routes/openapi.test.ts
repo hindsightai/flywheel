@@ -767,6 +767,7 @@ describe("OpenAPI document", () => {
       "McpJsonRpcResponse",
       "MeResponse",
       "Measure",
+      "MeasureDefine",
       "MeasureList",
       "Member",
       "MemberList",

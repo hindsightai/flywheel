@@ -664,6 +664,17 @@ describe("the lead of a team creates a routine", () => {
     expect(await ctx.db.select().from(routinesTable).where(eq(routinesTable.businessFunctionId, made.businessFunctionId))).toEqual([]);
   });
 
+  it("answers 201 for a routine the lead gives to an agent it hired", async () => {
+    const { made, lead } = await aTeamFromNothing(ctx, companyId);
+    await settleSetup(ctx, companyId, made.businessFunctionId, "Write a weekly summary.");
+    const hire = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Summary writer", rationale: "The summary repeats each week." }, lead);
+    expect(hire.status).toBe(201);
+    const hired = ((await hire.json()) as { agent: { id: string; teamId: string | null } }).agent;
+    const res = await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, hired.id), lead);
+    expect(res.status).toBe(201);
+    expect((await res.json()) as Created).toMatchObject({ agentId: hired.id, businessFunctionId: made.businessFunctionId });
+  });
+
   it("answers 400 for the lead with no reason, no function, or an agent off the team", async () => {
     const { made, leadId, otherId, lead } = await aTeamFromNothing(ctx, companyId);
     const { reason: _reason, ...withoutReason } = weekly(made.businessFunctionId, leadId);

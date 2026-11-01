@@ -606,7 +606,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           skipWhenQuiet: false,
           trigger: { kind: "schedule", schedule: { kind: "cron", expression: routine.cron, timeZone: routine.timezone }, enabled: runs },
         },
-        actor,
+        // B16: the catalog entry wrote the routine, so the product signs it. The progress route leaves it out.
+        SYSTEM_ACTOR,
       );
       routineIds.push(created.id);
     }

@@ -42,7 +42,7 @@ const hireRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/hires",
   tags,
-  summary: "Hire an agent for a role; it stays pending until the operator approves, and no key is returned",
+  summary: "Hire an agent for a role. It starts at once unless a rule holds hires, and no key is returned",
   request: { body: { required: true, content: { "application/json": { schema: AgentHireByAgent } } } },
   responses: {
     201: { description: "Requested", content: { "application/json": { schema: AgentHireRequested } } },

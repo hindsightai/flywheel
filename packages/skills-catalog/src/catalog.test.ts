@@ -61,6 +61,17 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
   });
 
+  /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. The skill said every hire waited. */
+  it("teach that a hire starts at once unless a rule holds it", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "hiring")!;
+    expect(String(skill.frontmatter.version)).toBe("2");
+    const body = skill.files[0]!.body;
+    expect(body).toContain("the hire starts at once");
+    expect(body).toContain("a rule from the person holds hires");
+    expect(body).not.toMatch(/waits for the operator|approval/i);
+    expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
+  });
+
   /** Part 4: a number goes in as a reading. A Watcher kept counts in its own document and reported 0 after 3. */
   it("teach that a number lives in a reading, never in a document table", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "metrics-and-ledger")!;

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, type Database } from "@hindsight-os/db";
 import {
   CHARTER_DOCUMENT,
@@ -102,14 +102,17 @@ export function choiceMedians(choice: string, readings: readonly ProgressReading
     .sort((a, b) => b.sampleSize - a.sampleSize || a.value.localeCompare(b.value));
 }
 
+/** The authors whose rows are changes to the team. The install writes no author, or the system. */
+const BY_SOMEBODY: Array<"user" | "agent"> = ["user", "agent"];
+
 /**
  * Task 4.4: "Is this team getting better?"
  *
  * One function's numbers, one point per UTC day, and the changes made to the team in the same window. The
  * changes are the mission's revisions, the function's rules and the rules for every team, and the charters of
- * the agents on the function's team, and the deliverable types, routines and measures declared later with a
- * reason. What the install wrote is the starting point, so it is not a change: revision 1 of a document, a rule
- * the catalog entry or a guardrail wrote, and a type, routine or measure with no reason.
+ * the agents on the function's team, and the deliverable types, routines and measures a person or an agent
+ * declared. What the install wrote is the starting point, so it is not a change: revision 1 of a document, a rule
+ * the catalog entry or a guardrail wrote, and a type, routine or measure with no author or the system as author.
  */
 export function createProgressService(deps: ProgressServiceDeps) {
   const { db } = deps;
@@ -173,7 +176,8 @@ export function createProgressService(deps: ProgressServiceDeps) {
   /**
    * Part 6, Task 6.2: the deliverable types, routines and measures declared after the install.
    *
-   * The install writes no reason, so a row with a reason is a change somebody made to the team.
+   * The install writes no author, or the system as author. A row by a person or an agent is a change to the team.
+   * A person gives no reason, so its reason is null.
    */
   async function shapeChanges(companyId: string, functionId: string, start: Date, end: Date): Promise<ProgressChange[]> {
     const change = (kind: "deliverable_type" | "routine" | "measure", row: { title: string; reason: string | null; createdAt: Date; createdByKind: Actor["kind"] | null; createdById: string | null }): ProgressChange => ({
@@ -188,15 +192,15 @@ export function createProgressService(deps: ProgressServiceDeps) {
     const types = await db
       .select({ title: deliverableTypes.label, reason: deliverableTypes.reason, createdAt: deliverableTypes.createdAt, createdByKind: deliverableTypes.createdByKind, createdById: deliverableTypes.createdById })
       .from(deliverableTypes)
-      .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId), isNotNull(deliverableTypes.reason), gte(deliverableTypes.createdAt, start), lt(deliverableTypes.createdAt, end)));
+      .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId), inArray(deliverableTypes.createdByKind, BY_SOMEBODY), gte(deliverableTypes.createdAt, start), lt(deliverableTypes.createdAt, end)));
     const routineRows = await db
       .select({ title: routines.name, reason: routines.reason, createdAt: routines.createdAt, createdByKind: routines.createdByKind, createdById: routines.createdById })
       .from(routines)
-      .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, functionId), isNotNull(routines.reason), gte(routines.createdAt, start), lt(routines.createdAt, end)));
+      .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, functionId), inArray(routines.createdByKind, BY_SOMEBODY), gte(routines.createdAt, start), lt(routines.createdAt, end)));
     const measureRows = await db
       .select({ title: measureTable.name, reason: measureTable.reason, createdAt: measureTable.createdAt, createdByKind: measureTable.createdByKind, createdById: measureTable.createdById })
       .from(measureTable)
-      .where(and(eq(measureTable.companyId, companyId), eq(measureTable.businessFunctionId, functionId), isNotNull(measureTable.reason), gte(measureTable.createdAt, start), lt(measureTable.createdAt, end)));
+      .where(and(eq(measureTable.companyId, companyId), eq(measureTable.businessFunctionId, functionId), inArray(measureTable.createdByKind, BY_SOMEBODY), gte(measureTable.createdAt, start), lt(measureTable.createdAt, end)));
     return [...types.map((row) => change("deliverable_type", row)), ...routineRows.map((row) => change("routine", row)), ...measureRows.map((row) => change("measure", row))];
   }
 

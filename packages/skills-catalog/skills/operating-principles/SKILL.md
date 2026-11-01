@@ -1,7 +1,7 @@
 ---
 name: operating-principles
 description: "How work is done in this company: finish what you start, say what blocks you, never guess at what somebody else decided."
-version: 2
+version: 3
 tags: [doctrine]
 ---
 
@@ -19,7 +19,7 @@ The task page has a thread, documents and answers from the operator. Read all of
 
 ## Do not invent decisions
 
-If a choice is somebody else's — a budget, a publish, a hire, a customer-facing message — ask for it. Ask with `ask_user_questions` on the task the choice is about. Then continue with what does not depend on the answer. Never make the choice yourself and write it up as though it had been made.
+If a choice is somebody else's, ask for it. A budget and a message to a customer are the person's choices. A hire is yours unless a rule from the person holds hires. Ask with `ask_user_questions` on the task the choice is about. Then continue with what does not depend on the answer. Never make the choice yourself and write it up as though it had been made.
 
 ## Say what you did, in the thread
 

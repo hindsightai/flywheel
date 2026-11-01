@@ -322,7 +322,7 @@ describe("start from nothing", () => {
     const [team] = await ctx.db.select().from(teams).where(eq(teams.id, body.teamId));
     expect(team?.leadAgentId).toBe(body.agentIds[0]);
     const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, body.agentIds[0]));
-    expect(lead).toMatchObject({ name: "Lead", title: "Team lead", solutionRoleKey: "lead" });
+    expect(lead).toMatchObject({ name: "Team lead", title: "Team lead", solutionRoleKey: "lead" });
 
     const installed = await ctx.db.select().from(rules).where(eq(rules.businessFunctionId, body.businessFunctionId));
     expect(installed.map((rule) => rule.source)).toEqual(STANDARD_GUARDRAILS.map(() => "guardrail"));
