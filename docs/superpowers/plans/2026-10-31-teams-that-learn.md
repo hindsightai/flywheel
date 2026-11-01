@@ -20,7 +20,8 @@ Part 3 comes before Parts 4 and 5 because both key their data on a deliverable t
 a case.
 - Part 6 adds "Start from nothing" to the catalog.
 - Part 7 keeps one person in open source, the Boss, and adds the slots the cloud plugs into.
-- Part 8 runs battlecards and the YouTube channel, and checks the goal.
+- Part 8 makes the work follow its stages, hang under its goal, and show on the task page.
+- Part 9 runs battlecards and the YouTube channel, and checks the goal.
 
 Each part ends with a run a person can watch. Do not start a part before the run of the part before it passes.
 
@@ -732,7 +733,7 @@ Three short-video tasks were filed with their choice fields. Six view readings w
 because facts are agents-only and an agent write needs a live run. The progress route returned the daily sums (1,300,
 2,450, 1,900) and the medians per thumbnail style (face 1,500 over 2 videos, text 700 over 1, newest reading per
 video). The team page drew the line, its summary sentence and a marker for a rule the person added. Open: the chart
-opens on the first measure even when it has no readings. A real signed-in Studio is left for Part 8.
+opens on the first measure even when it has no readings. A real signed-in Studio is left for Part 9.
 ---
 
 # Part 5: Memory that learns
@@ -970,9 +971,39 @@ Boss renames them on every screen; and no file names a deleted table.
 
 ---
 
-# Part 8: The runs
+# Part 8: Work a person can follow
 
-### Task 8.1: Battlecards again
+Spec: `docs/superpowers/specs/2026-11-01-tasks-orchestration-and-visibility.md`. Battlecards run five showed that a
+stage owner can be skipped, that a card has no tie to its goal, and that the task page hides the work.
+
+### Task 8.1: The model and the research record
+
+- [ ] The Codex model list matches Codex 0.166: GPT-6.1-Sol, GPT-6-Astra, GPT-6.1-Terra, GPT-6-Sol, GPT-6-Luna and
+  the older GPT-5.6 models. The default is `gpt-6-astra`, as Paperclip runs it.
+- [ ] The Codex adapter records each web search (the query and the pages), each browsing call and its result. (V1)
+
+### Task 8.2: The task page shows the work
+
+- [ ] Each run on a task's thread opens into the readable transcript, grouped into steps. The raw stream stays one
+  fold deeper. (V2, V3)
+
+### Task 8.3: Stages hold, and work hangs under its goal
+
+- [ ] Only the stage owner, the team lead or the person moves a task out of a stage. (O1)
+- [ ] The setup work task is the parent of the units it produces. A team keeps one long-lived parent for its
+  standing instructions. (O2)
+- [ ] A step that another agent does on its own inputs is a child task. Its description names the input documents
+  and tasks. A child task goes to the agent whose stage owns that work. (O3, O4, O5)
+- [ ] The task page and the board show the tree behind a card. (V4, V5)
+
+**Part 8 passes when** battlecards run again through the screens: the Watcher researched every card, and the person
+can open each search and page from the card's task page.
+
+---
+
+# Part 9: The runs
+
+### Task 9.1: Battlecards again
 
 - [x] **Step 1:** With the person's yes, delete `memory-battlecards` and install it again. Done on 2026-11-01 in a new
   organization, `battlecards-run-five`. `memory-battlecards` was kept.
@@ -994,7 +1025,7 @@ became a second Letta card. Setup failed for the person: the setup card has no t
 "Save the answer", and four recovery actions carried them in. Paperclip stopped at a device sign-in, so it wrote
 nothing. Nothing waits on the person in either product.
 
-### Task 8.2: The YouTube channel, for four weeks
+### Task 9.2: The YouTube channel, for four weeks
 
 - [ ] **Step 1:** With the person's yes, install the YouTube entry on a channel the person names. Time the setup.
   Pass if it takes 15 minutes or less.
