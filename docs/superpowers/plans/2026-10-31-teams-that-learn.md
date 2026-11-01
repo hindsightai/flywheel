@@ -724,6 +724,13 @@ the task; and the prompt and the skill do not say that a move to a stage hands t
 **Part 4 passes when** a YouTube install with a signed-in Studio records a reading per video with its choices, and
 the team page draws it.
 
+
+**Checked on 2026-11-01, without a live YouTube channel.** Organization `numbers-check`, the YouTube entry installed.
+Three short-video tasks were filed with their choice fields. Six view readings were written straight into `facts`,
+because facts are agents-only and an agent write needs a live run. The progress route returned the daily sums (1,300,
+2,450, 1,900) and the medians per thumbnail style (face 1,500 over 2 videos, text 700 over 1, newest reading per
+video). The team page drew the line, its summary sentence and a marker for a rule the person added. Open: the chart
+opens on the first measure even when it has no readings. A real signed-in Studio is left for Part 7.
 ---
 
 # Part 5: Memory that learns
