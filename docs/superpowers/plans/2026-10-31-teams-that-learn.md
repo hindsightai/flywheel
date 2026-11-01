@@ -974,15 +974,25 @@ Boss renames them on every screen; and no file names a deleted table.
 
 ### Task 8.1: Battlecards again
 
-- [ ] **Step 1:** With the person's yes, delete `memory-battlecards` and install it again.
-- [ ] **Step 2:** Act as the person: answer setup, approve one card, send one back with a note.
+- [x] **Step 1:** With the person's yes, delete `memory-battlecards` and install it again. Done on 2026-11-01 in a new
+  organization, `battlecards-run-five`. `memory-battlecards` was kept.
+- [x] **Step 2:** Act as the person: answer setup, approve one card, send one back with a note.
 - [ ] **Step 3:** Pass when:
   - The mission has a revision by the lead, with a reason.
   - The rules screen shows the entry's rules and any proposals.
   - The card that was sent back produced a look-back and a `kind:verdict`.
   - The next card's prompt carries "What works" with that reason.
   - Each card is one task. "Waiting on you" shows approve rows only.
-- [ ] **Step 4:** Write the result as a new spec `docs/superpowers/specs/2026-11-xx-battlecards-run-five.md`.
+- [x] **Step 4:** Write the result as a new spec `docs/superpowers/specs/2026-11-xx-battlecards-run-five.md`. Written as
+  `2026-11-01-battlecards-run-five.md`.
+
+**Walked on 2026-11-01.** Organization `battlecards-run-five`, Codex `gpt-5.6-terra`, 18:52 to 19:18 UTC. Five of the six
+checks in Step 3 passed. The Analyst revised the mission twice, each with a reason. The rules screen showed the 7 rules
+and 4 proposals. The Letta send-back produced three `kind:verdict` events and a look-back. "What works" named both
+send-back reasons 11 minutes later, and the next card run's prompt carried it. "Each card is one task" failed: a refresh
+became a second Letta card. Setup failed for the person: the setup card has no text box, so both answers were saved as
+"Save the answer", and four recovery actions carried them in. Paperclip stopped at a device sign-in, so it wrote
+nothing. Nothing waits on the person in either product.
 
 ### Task 8.2: The YouTube channel, for four weeks
 
