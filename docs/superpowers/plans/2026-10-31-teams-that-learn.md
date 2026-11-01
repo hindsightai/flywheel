@@ -43,8 +43,9 @@ the web (`apps/web`). Zod in `packages/shared`. Agent tools in `packages/agent-m
 
 - Write the failing test first. Run it. Watch it fail. Then write the code.
 - `pnpm typecheck` prints nothing on failure. Read the exit code. Never pipe it into `head`.
-- Server tests share one test database. Never run two server Vitest processes at once. Never run two implementers
-  at once: one agent's commit takes the other's staged files.
+- Each server Vitest worker has its own test database. A run drops and recreates all of them, so never run two
+  server Vitest processes at once. Never run two implementers at once: one agent's commit takes the other's staged
+  files.
 - Stage only your own files. No `Co-Authored-By` trailer.
 - Every string a person reads lives in `apps/web/src/messages/en.json`. Run `pnpm lint:words` before every commit.
 - Sentences under twenty words. No em dashes. No banned words.
@@ -891,11 +892,13 @@ A full run takes more than 20 minutes on one core.
 
 **Files:** `apps/server/vitest.config.ts`, `apps/server/src/test/harness.ts`, a new global setup in `apps/server/src/test/`
 
-- [ ] **Step 1:** A global setup migrates one template database, `hindsight_os_test_template`, once per run.
-- [ ] **Step 2:** Each worker creates `hindsight_os_test_<worker id>` from the template, and uses only that database.
+- [x] **Step 1:** A global setup migrates one template database, `hindsight_os_test_template`, once per run.
+- [x] **Step 2:** Each worker creates `hindsight_os_test_<worker id>` from the template, and uses only that database.
   Turn `fileParallelism` back on.
-- [ ] **Step 3:** Run the full suite twice. Record the time before and after, and the number of tests, which must
+- [x] **Step 3:** Run the full suite twice. Record the time before and after, and the number of tests, which must
   not change. Commit `test: one database per test worker`.
+
+Done 2026-11-01. Before: 1,578 s. After, with seven workers: 92 s, 93 s and 88 s. Each run: 2,311 tests pass, 10 skip.
 
 ### Task 7.1: The slots
 

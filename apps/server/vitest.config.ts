@@ -4,7 +4,11 @@ export default defineConfig({
   test: {
     globals: true,
     include: ["src/**/*.test.ts"],
-    // Integration tests share the compose Postgres; run files one at a time.
-    fileParallelism: false,
+    // Migrates the template every worker copies its own database from. See src/test/global-setup.ts.
+    globalSetup: ["./src/test/global-setup.ts"],
+    // Files run in parallel, each worker against its own database. Half the cores: Postgres runs on this machine
+    // too, and does the work of every reset() and every query. Seven workers on 14 cores also keep the
+    // connections (up to eight a worker) well under Postgres's 100 while a dev server holds its own.
+    maxWorkers: "50%",
   },
 });

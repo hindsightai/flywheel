@@ -30,8 +30,7 @@ let holdProviders: Promise<void> | null = null;
 
 beforeAll(async () => {
   // A database of its own, because these tests hold a transaction open for a few hundred milliseconds on purpose.
-  // Suites share one database and `reset()` truncates every table, which waits for an exclusive lock — so a held row
-  // lock here would stall whichever unrelated file happened to reset at that moment and look like its bug, not ours.
+  // The suffix dates from one database for every file. Each worker now has its own, so no other file can stall on it.
   // Manual runtime: the scheduler is a third writer of sentences and this is about the two that contend.
   // `freshDatabase`: this suite owns its database, so it is dropped and recreated rather than inherited. A
   // database kept across commits carries the migration watermark of whatever schema created it, and a later

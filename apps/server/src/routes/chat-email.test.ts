@@ -9,7 +9,7 @@ import { createTestContext, type TestContext } from "../test/harness";
 let ctx: TestContext;
 beforeAll(async () => {
   // A suite of its own, for the reason the Slack suite has one: the inbound path holds a transaction open across
-  // several awaits, and the shared database's truncating reset would stall whichever other file resets then.
+  // several awaits. Each worker now has its own database too, so no other file can stall on it.
   ctx = await createTestContext({}, { databaseSuffix: "emailchannels" });
 });
 beforeEach(async () => {

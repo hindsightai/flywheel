@@ -175,9 +175,12 @@ pnpm db:seed                # seed only
 pnpm db:generate --name x   # after editing packages/db/src/schema.ts: write packages/db/migrations/000N_x.sql
 ```
 
-Server and `packages/db` tests use a separate `hindsight_os_test` database derived from `HOS_DATABASE_URL`. It is
-created on first run, migrated once per test file, and truncated between tests, so your development database is never
-touched.
+Tests never touch your development database. The names below derive from `HOS_DATABASE_URL`. The server suite runs
+files in parallel, one Vitest worker for every two cores. Before a run, it migrates `hindsight_os_test_template` from
+empty. Each worker copies the template to `hindsight_os_test_<worker id>` and empties it between tests. The run drops
+these databases when it ends. The next run drops any that a crashed run left. Run one server Vitest process at a time:
+a second one drops the first one's databases. `packages/db` tests use `hindsight_os_test` and run their files one at a
+time.
 
 ### Checks
 

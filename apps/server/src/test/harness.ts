@@ -130,7 +130,7 @@ export interface TestContext {
   claudePty: FakePty;
   /** Put a CLI on the machine the harness probes see (nothing else is found); reset() clears it. */
   harnessesWith(...binaries: ScriptedBinary[]): void;
-  /** Truncate every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
+  /** Empty every table, re-seed the operator, and clear the fake Hindsight. Call in beforeEach. */
   reset(): Promise<void>;
   close(): Promise<void>;
   /** JSON request against the in-process app; `headers` carries an agent key (`authorization`) or a run binding (`x-hos-run-id`). */
@@ -165,11 +165,12 @@ export interface TestContextOptions {
   /** P4b D4: the relay a replica reaches a browser it did not start through; a suite records the calls. */
   browserRelayFetch?: AppDeps["browserRelayFetch"];
   /**
-   * A database of this suite's own (`<base>_test_<suffix>`) instead of the shared one. Needed by any suite that
-   * holds a transaction open across an await: suites run in parallel against one database by default, and
-   * `reset()` truncates every table, which waits for an ACCESS EXCLUSIVE lock. A row lock held for a few hundred
-   * milliseconds in one file therefore stalls whichever file happens to reset at that moment, and what that looks
-   * like is an unrelated test timing out. Lowercase letters, digits and underscores.
+   * A database of this suite's own (`<base>_test_<suffix>`) instead of the worker's. Each Vitest worker has its
+   * own database, `<base>_test_<worker id>`, copied from a template the global setup migrates, and the files of
+   * one worker run one after another. So a lock held in one file no longer stalls a reset in another. A suffix
+   * is still needed for a database a suite drops (`freshDatabase`), and for a second context inside one file,
+   * because creating a context resets its database. Lowercase letters, digits and underscores; it starts with a
+   * letter, so it never names a worker's database.
    */
   databaseSuffix?: string;
   /**
@@ -358,7 +359,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       // asserting that no adapter was reached would read the previous test's runs and fail for the wrong reason.
       fakeAdapter.calls.length = 0;
       // Before the tables go: a slot the last test started is a live child in the service's map, and the row it
-      // points at is about to be truncated. Nothing this suite starts is allowed to outlive the test that did.
+      // points at is about to be deleted. Nothing this suite starts is allowed to outlive the test that did.
       await services.toolRuntime.stopAll();
       // Same for plugin workers: a child the last test installed must not outlive it, and its schema goes with its row.
       await services.plugins.stopAll();

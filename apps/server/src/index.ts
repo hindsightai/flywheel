@@ -73,7 +73,7 @@ export async function main() {
 
   // Every company needs somewhere for its agents to run. New ones get it in their create transaction; this is the
   // one-off for the companies that existed before P4a, and it is idempotent, so it costs one query per company.
-  // Boot, not `createServices`: the test harness builds services against a database it truncates between tests.
+  // Boot, not `createServices`: the test harness builds services against a database it empties between tests.
   void services.environments
     .ensureLocalForAllCompanies()
     .catch((err) => log.error("could not give every company a local environment", { error: describeError(err) }));

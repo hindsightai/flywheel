@@ -7,8 +7,8 @@ import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
 beforeAll(async () => {
-  // A suite of its own: the inbound path holds a transaction across several awaits (the Slack profile fetch), and
-  // the shared database's truncating reset would stall whichever other file happens to reset at that moment.
+  // A suite of its own: the inbound path holds a transaction across several awaits (the Slack profile fetch). The
+  // suffix dates from one database for every file. Each worker now has its own, so no other file can stall on it.
   ctx = await createTestContext({}, { databaseSuffix: "channels" });
 });
 beforeEach(() => ctx.reset());
