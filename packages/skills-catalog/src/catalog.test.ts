@@ -74,6 +74,13 @@ describe("the shipped skills", () => {
     expect(refresh.slice(0, 400)).toContain("forStage");
   });
 
+  /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
+  it("teach that a check with nothing to do closes without a review", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!;
+    expect(String(skill.frontmatter.version)).toBe("2");
+    expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
+  });
+
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, to the stage's owner", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!;

@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { newId, taskInteractions, tasks } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -93,5 +95,40 @@ describe("checkout and release", () => {
     const throughTheOperatorsDoor = await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: task.id, title: "Draft 2", body: "# v1" }, auth(writer.apiKey.token, run.id));
     expect(throughTheOperatorsDoor.status).toBe(403);
     expect((await throughTheOperatorsDoor.json()).error.code).toBe("operator_only");
+  });
+});
+
+/**
+ * Run six, fault 8: the stale card sweep ran on day one with no card to sweep. It asked the person to review its
+ * empty report, and the person had nothing to decide. A routine's run that filed no work closes on its own.
+ */
+describe("a routine's run with nothing to do", () => {
+  const routineTask = async (agentId: string) => {
+    const task = (await createTask(ctx, companyId, { title: "Stale card sweep: 2026-11-01", status: "todo", assignee: { kind: "agent", id: agentId } })) as { id: string };
+    await ctx.db.update(tasks).set({ routineRunId: newId() }).where(eq(tasks.id, task.id));
+    return task;
+  };
+
+  it("is refused a review request, and the refusal says to mark the task done", async () => {
+    const analyst = await hireAgent(ctx, companyId, { name: "Analyst", title: "A" });
+    const task = await routineTask(analyst.id);
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId: analyst.id, taskId: task.id, wakeId: null, invocationSource: "timer", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "I found no cards to sweep." }, auth(analyst.apiKey.token, run.id));
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("This task is a routine's run, and it filed no work. Nothing waits on the person. Say what you checked in a comment, then mark the task done with update_task.");
+    const done = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { status: "done", resolution: "No card is older than 90 days." }, auth(analyst.apiKey.token, run.id));
+    expect(done.status).toBe(200);
+    expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).length).toBe(0);
+  });
+
+  it("asks for review when the run filed work under its task", async () => {
+    const analyst = await hireAgent(ctx, companyId, { name: "Analyst", title: "A" });
+    const task = await routineTask(analyst.id);
+    await createTask(ctx, companyId, { title: "Rewrite the Zep card", parentTaskId: task.id });
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId: analyst.id, taskId: task.id, wakeId: null, invocationSource: "timer", harness: "fake" });
+    await ctx.runtime.runs.start(run.id);
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "I filed one rewrite." }, auth(analyst.apiKey.token, run.id));
+    expect(res.status).toBe(200);
   });
 });

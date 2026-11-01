@@ -1,7 +1,7 @@
 ---
 name: review-protocol
 description: "How to ask for a review, how to do one, and what a verdict has to contain."
-version: 1
+version: 2
 tags: [doctrine, review]
 requires: [operating-principles]
 ---
@@ -11,6 +11,8 @@ requires: [operating-principles]
 ## Asking for review
 
 Use `request_review` when the task is done as you understand it, not when you are tired of it. The comment that goes with it names what to look at and what you are unsure of. A reviewer who has to work out what changed will review the wrong thing.
+
+A check that found nothing to do needs no review. A routine's run that filed no work and changed nothing gives the person nothing to decide. Say in one comment what you checked and what you found. Then mark the task done with `update_task`.
 
 ## Doing a review
 

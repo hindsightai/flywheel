@@ -15,7 +15,7 @@ import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, n
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
-import { countOpenChildren, findTask, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges } from "../repos/tasks";
+import { countOpenChildren, findTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges } from "../repos/tasks";
 import type { RunService } from "../runtime/runs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -446,6 +446,14 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      */
     async requestReview(p: BoundAgent, taskId: string, summary: string): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      /*
+       * Run six: the stale card sweep ran on day one with no card, and asked the person to review an empty report.
+       * A routine's run that filed no work has nothing for the person to decide. It closes on its own.
+       */
+      const asked = await findTask(db, p.companyId, taskId);
+      if (asked?.routineRunId && !asked.deliverableTypeId && (await listChildren(db, p.companyId, asked.id)).length === 0) {
+        throw new ConflictError("This task is a routine's run, and it filed no work. Nothing waits on the person. Say what you checked in a comment, then mark the task done with update_task.", { code: "nothing_to_review", taskId });
+      }
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
       // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.
       const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor);
