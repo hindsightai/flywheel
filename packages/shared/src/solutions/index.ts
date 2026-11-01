@@ -10,6 +10,7 @@ import { PROCESS_VENDOR_INVOICES } from "./process-vendor-invoices";
 import { RUN_A_YOUTUBE_CHANNEL } from "./run-a-youtube-channel";
 import { RUN_SOCIAL_MEDIA } from "./run-social-media";
 import { SCREEN_AND_SCHEDULE_JOB_APPLICANTS } from "./screen-and-schedule-job-applicants";
+import { START_FROM_NOTHING } from "./start-from-nothing";
 import { TURN_VISITORS_INTO_CUSTOMERS } from "./turn-visitors-into-customers";
 import { WATCH_COMPETITORS } from "./watch-competitors";
 import { WRITE_AND_SEND_THE_NEWSLETTER } from "./write-and-send-the-newsletter";
@@ -28,6 +29,7 @@ export {
   RUN_A_YOUTUBE_CHANNEL,
   RUN_SOCIAL_MEDIA,
   SCREEN_AND_SCHEDULE_JOB_APPLICANTS,
+  START_FROM_NOTHING,
   TURN_VISITORS_INTO_CUSTOMERS,
   WATCH_COMPETITORS,
   WRITE_AND_SEND_THE_NEWSLETTER,
@@ -38,8 +40,9 @@ export {
  *
  * Typed constants and not a table. Authoring and storage are later work, and instantiation reads this.
  *
- * Fourteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
- * twelve P6.1 added, grouped by category. One company can run several of them side by side in one rail.
+ * Fifteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
+ * twelve P6.1 added, grouped by category, then "Start from nothing" last, as the catalog mock draws it. One
+ * company can run several of them side by side in one rail.
  *
  * They do not behave alike. Six publish something a person watches before it goes out. Seven run one work item
  * at a time until somebody outside the company is answered. One runs tests with two arms and a window, which
@@ -60,6 +63,7 @@ export const SOLUTIONS: Record<string, Solution> = {
   [ONBOARD_NEW_EMPLOYEES.key]: ONBOARD_NEW_EMPLOYEES,
   [WATCH_COMPETITORS.key]: WATCH_COMPETITORS,
   [LOOK_FOR_INVESTMENT_OPPORTUNITIES.key]: LOOK_FOR_INVESTMENT_OPPORTUNITIES,
+  [START_FROM_NOTHING.key]: START_FROM_NOTHING,
 };
 
 /** The solution with that key, or null. The route answers 404 rather than guessing. */

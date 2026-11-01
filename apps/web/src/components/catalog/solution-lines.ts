@@ -58,5 +58,6 @@ export function reportNames(solution: Solution): string[] {
 
 /** The category in the URL, or null for every card. An unknown value is null, so a bad link shows every card. */
 export function readCategory(value: string | null): SolutionCategory | null {
-  return SOLUTION_CATEGORIES.includes(value as SolutionCategory) ? (value as SolutionCategory) : null;
+  // Only a pill's category filters. The card for any work has no pill, so its category shows every card.
+  return (SOLUTION_CATEGORIES as readonly string[]).includes(value ?? "") ? (value as SolutionCategory) : null;
 }

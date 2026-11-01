@@ -61,7 +61,14 @@ export const SolutionVariable = z.string().regex(/^[a-z][a-z0-9_]*$/, "Use lower
  * The order is the order the pills are drawn, which is the order `specs/mocks/catalog.html` draws them.
  */
 export const SOLUTION_CATEGORIES = ["marketing", "sales", "support", "finance", "people", "research"] as const;
-export const SolutionCategory = z.enum(SOLUTION_CATEGORIES);
+
+/**
+ * Part 6: the category of an entry that suits any work, such as "Start from nothing".
+ *
+ * It has no pill. The catalog shows its card under every pill, as `specs/mocks/catalog.html` does.
+ */
+export const ANY_WORK_CATEGORY = "general" as const;
+export const SolutionCategory = z.enum([...SOLUTION_CATEGORIES, ANY_WORK_CATEGORY]);
 export type SolutionCategory = z.infer<typeof SolutionCategory>;
 
 export const SolutionIdentity = z
@@ -295,6 +302,14 @@ export const SolutionRole = z
     effort: Effort.default("medium"),
     /** Exactly one role in a solution leads. */
     lead: z.boolean().default(false),
+    /**
+     * Part 6: the install makes sure this role can hire with hire_agent.
+     *
+     * The standard trust already lets an agent hire. This flag keeps the claim on, so a role that must grow
+     * the team cannot lose it at install. A role that may not use the "Agent" tool never delegates, so it
+     * cannot declare this.
+     */
+    canHire: z.boolean().default(false),
     /** What the role owns, in one line. */
     job: z.string().min(1).max(500),
     /** The instructions template. A company adds its own overrides on top, and the override wins. */
@@ -303,6 +318,7 @@ export const SolutionRole = z
     toolsDenied: z.array(z.string().min(1).max(60)).max(40).default([]),
   })
   .refine((role) => role.models.length === role.count, { message: "Give one model per instance", path: ["models"] })
+  .refine((role) => !(role.canHire && role.toolsDenied.includes("Agent")), { message: "A role that may not delegate cannot hire", path: ["canHire"] })
   .meta({ id: "SolutionRole" });
 export type SolutionRole = z.infer<typeof SolutionRole>;
 
@@ -532,12 +548,18 @@ export const Solution = z
     /** Stable, and what the instantiate route takes in its path. */
     key: Slug,
     identity: SolutionIdentity,
-    /** The thing the function follows from start to finish. There is always one. */
-    tracks: SolutionType,
+    /**
+     * The thing the function follows from start to finish.
+     *
+     * Null for an entry that starts with no deliverable type, such as "Start from nothing". Its lead declares
+     * a type when the work needs one.
+     */
+    tracks: SolutionType.nullable().default(null),
     /** What leaves the company. Zero or more. An SRE solution produces nothing. */
     produces: z.array(SolutionType).max(10).default([]),
     behavesLike: PresetName,
-    steps: z.array(SolutionStep).min(1).max(40),
+    /** The stages of the work. Empty for an entry that starts with no deliverable type. */
+    steps: z.array(SolutionStep).max(40).default([]),
     /** The timing promise and the work in progress cap. Null for a solution that promises nothing. */
     promises: CommitmentUpsert.nullable().default(null),
     /** The ways this process works, each one a person can switch off before they pick it. */
@@ -582,7 +604,7 @@ export const Solution = z
     solution.skills.forEach((skill, index) => {
       for (const role of skill.roles) if (!roleKeys.has(role)) at(["skills", index, "roles"], `No role called ${role}`);
     });
-    if (solution.tracks.filedBy !== null && !roleKeys.has(solution.tracks.filedBy)) at(["tracks", "filedBy"], `No role called ${solution.tracks.filedBy}`);
+    if (solution.tracks && solution.tracks.filedBy !== null && !roleKeys.has(solution.tracks.filedBy)) at(["tracks", "filedBy"], `No role called ${solution.tracks.filedBy}`);
     solution.produces.forEach((type, index) => {
       if (type.filedBy !== null && !roleKeys.has(type.filedBy)) at(["produces", index, "filedBy"], `No role called ${type.filedBy}`);
     });
@@ -615,6 +637,11 @@ export const Solution = z
   })
   .meta({ id: "Solution" });
 export type Solution = z.infer<typeof Solution>;
+
+/** Every type an entry declares: the tracked type, if any, then what it produces. A key may appear twice. */
+export function declaredTypesOf(solution: Pick<Solution, "tracks" | "produces">): SolutionType[] {
+  return solution.tracks ? [solution.tracks, ...solution.produces] : [...solution.produces];
+}
 /** What a catalog entry is written as: every part with a default may be left out. */
 export type SolutionInput = z.input<typeof Solution>;
 

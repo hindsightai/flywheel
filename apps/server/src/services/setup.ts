@@ -1,5 +1,5 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
-import { businessFunctions, documents, routineTriggers, routines, taskInteractions, tasks, teams, type Executor } from "@hindsight-os/db";
+import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, teams, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, SolutionAsk, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
 import { InteractionCreate, MISSION_DOCUMENT, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -27,9 +27,15 @@ export const MISSION_TASK_TITLE = "Write the mission and propose rules";
 /** The one question a `decide` ask becomes. The answer names it by this id. */
 export const SETUP_QUESTION_ID = "answer";
 
-function missionTaskDescription(businessFunctionId: string, pipelineId: string): string {
+/** The most of the person's answers the mission task quotes. The whole document stays on the team. */
+const ANSWERS_QUOTED_MAX_CHARS = 8000;
+
+function missionTaskDescription(businessFunctionId: string, pipelineId: string, answers: string | null): string {
+  const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
   return [
     'Read the document "What the person told the team". It holds every answer the person gave.',
+    // Part 6: the answer is the lead's first task, so the task carries it. A team from nothing has nothing else.
+    ...(quoted ? [`What the person told the team:\n\n${quoted}`] : []),
     `Write the first version of the document "${MISSION_DOCUMENT.title}" from those answers. Say what the team is trying to achieve and its strategy now.`,
     `The document has ownerKind "pipeline", ownerId ${pipelineId} and key "${MISSION_DOCUMENT.key}". Put the reason for the change in the summary.`,
     `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
@@ -209,6 +215,17 @@ export function createSetupService(deps: SetupServiceDeps) {
     return true;
   }
 
+  /** The current body of the function's answers document, or null when it has none. */
+  async function answersBodyWithin(tx: Executor, companyId: string, pipelineId: string): Promise<string | null> {
+    const [row] = await tx
+      .select({ body: documentRevisions.body })
+      .from(documents)
+      .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, pipelineId), eq(documents.key, "answers")))
+      .limit(1);
+    return row?.body ?? null;
+  }
+
   /**
    * Task 2.5: the lead writes the mission and proposes rules from the person's answers.
    *
@@ -228,12 +245,13 @@ export function createSetupService(deps: SetupServiceDeps) {
       log.warn("no mission task: the function has no pipeline or its team has no lead", { companyId, businessFunctionId, pipelineId: row?.pipelineId ?? null, leadAgentId: row?.leadAgentId ?? null });
       return null;
     }
+    const answers = await answersBodyWithin(tx, companyId, row.pipelineId);
     return deps.tasks.createWithin(
       tx,
       companyId,
       {
         title: MISSION_TASK_TITLE,
-        description: missionTaskDescription(businessFunctionId, row.pipelineId),
+        description: missionTaskDescription(businessFunctionId, row.pipelineId, answers),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: row.leadAgentId },

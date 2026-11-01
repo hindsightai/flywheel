@@ -1,4 +1,5 @@
 import type { BusinessFunctionStatus, DeliverableType, PipelineStage, PipelineTransition, Solution, Task } from "@hindsight-os/shared";
+import { declaredTypesOf } from "@hindsight-os/shared";
 import { isPublishedSince, type TypeIndex } from "@/lib/team-work";
 
 /** What the person owes on a task: an answer to a question, or a thing to do. */
@@ -121,7 +122,7 @@ export function nextStages(card: Pick<BoardCard, "stageId">, stages: readonly Pi
  * function came from names the field, matched on the type's key. A type with neither has no identity.
  */
 export function identityFields(types: readonly DeliverableType[], solution: Solution | undefined): Map<string, string> {
-  const declared = solution ? [solution.tracks, ...solution.produces] : [];
+  const declared = solution ? declaredTypesOf(solution) : [];
   const fields = new Map<string, string>();
   for (const type of types) {
     const name = type.fields.find((field) => field.identity)?.name ?? declared.find((entry) => entry.key === type.key)?.fields.find((field) => field.identity)?.name;

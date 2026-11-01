@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "./business-functions";
-import { PRESETS, PRESET_NAMES, Solution, composeRoleCharter, fillVariables, instanceName, traitsOfPreset } from "./solutions";
+import { PRESETS, PRESET_NAMES, Solution, composeRoleCharter, declaredTypesOf, fillVariables, instanceName, traitsOfPreset } from "./solutions";
 import { SOLUTIONS } from "../solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../solutions/run-a-youtube-channel";
 
@@ -65,6 +65,30 @@ describe("the solution schema", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       for (const type of solution.produces) expect(typeof type.filedBy, `${solution.key}: ${type.key}`).toBe("string");
     }
+  });
+
+  /** Part 6: an entry may start with no deliverable type and no stages. Its lead declares them later. */
+  it("parses an entry with no tracked type and no steps", () => {
+    const solution = base();
+    delete solution.tracks;
+    delete solution.produces;
+    solution.steps = [];
+    const parsed = Solution.safeParse(solution);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.tracks).toBeNull();
+    expect(declaredTypesOf(parsed.data!)).toEqual([]);
+  });
+
+  it("lists the tracked type, then what the entry produces", () => {
+    expect(declaredTypesOf(RUN_A_YOUTUBE_CHANNEL).map((type) => type.key)).toEqual([RUN_A_YOUTUBE_CHANNEL.tracks!.key, ...RUN_A_YOUTUBE_CHANNEL.produces.map((type) => type.key)]);
+  });
+
+  it("refuses a role that can hire but may not delegate", () => {
+    const solution = base();
+    const lead = (solution.roles as { lead: boolean; canHire: boolean; toolsDenied: string[] }[]).find((role) => role.lead)!;
+    lead.canHire = true;
+    lead.toolsDenied = [...lead.toolsDenied, "Agent"];
+    expect(Solution.safeParse(solution).success).toBe(false);
   });
 
   it("insists on exactly one lead", () => {

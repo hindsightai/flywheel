@@ -279,6 +279,6 @@ export async function filesTypeOfItsTeam(db: Executor, companyId: string, agentI
   const [agent] = await db.select({ teamId: agents.teamId, roleKey: agents.solutionRoleKey }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
   if (!agent || agent.teamId !== row.teamId) return false;
   const solution = findSolution(row.solutionKey);
-  const filedBy = solution?.produces.find((type) => type.key === row.key)?.filedBy ?? (solution?.tracks.key === row.key ? solution.tracks.filedBy : null) ?? null;
+  const filedBy = solution?.produces.find((type) => type.key === row.key)?.filedBy ?? (solution?.tracks?.key === row.key ? solution.tracks.filedBy : null) ?? null;
   return filedBy === null || agent.roleKey === null || agent.roleKey === filedBy;
 }

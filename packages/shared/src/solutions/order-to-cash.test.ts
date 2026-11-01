@@ -23,8 +23,8 @@ describe("order to cash", () => {
 
   /** The line the plan turns on: a case has no deliverable, so nothing this function makes leaves the company. */
   it("tracks a deal and declares no deliverable type", () => {
-    expect(ORDER_TO_CASH.tracks.key).toBe("deal");
-    expect(ORDER_TO_CASH.tracks.fields.map((field) => field.name)).toEqual(["customer", "amount", "closed-on", "po-number", "ap-contact", "portal", "paid-on"]);
+    expect(ORDER_TO_CASH.tracks!.key).toBe("deal");
+    expect(ORDER_TO_CASH.tracks!.fields.map((field) => field.name)).toEqual(["customer", "amount", "closed-on", "po-number", "ap-contact", "portal", "paid-on"]);
     expect(ORDER_TO_CASH.produces).toEqual([]);
   });
 

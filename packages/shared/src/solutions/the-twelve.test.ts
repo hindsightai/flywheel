@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { PRESETS, SOLUTION_CATEGORIES, Solution, type SolutionCategory, type PresetName } from "../api/solutions";
+import { MISSION_HEADINGS, PRESETS, SOLUTION_CATEGORIES, Solution, startingMission, type SolutionCategory, type PresetName } from "../api/solutions";
 import { slugify } from "../domain/slug";
 import { HOW_YOU_WORK } from "../domain/roles";
-import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
+import { SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
 import { connectionWorkTitle } from "./connection-work";
 
 /**
@@ -37,7 +37,7 @@ const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount
 
 describe("the twelve solutions", () => {
   it("are all in the catalog, each parsing against the schema", () => {
-    expect(Object.keys(SOLUTIONS)).toHaveLength(14);
+    expect(Object.keys(SOLUTIONS)).toHaveLength(15);
     for (const [key] of TWELVE) {
       const solution = findSolution(key);
       expect(solution, key).not.toBeNull();
@@ -55,10 +55,10 @@ describe("the twelve solutions", () => {
   });
 
   /** The six chips of the catalog mock, and how many cards sit behind each one. */
-  it("fill all six categories, with the fourteen cards spread across them", () => {
+  it("fill all six categories, with the fifteen cards spread across them and one for any work", () => {
     const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
     for (const entry of solutionSummaries()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ marketing: 4, sales: 3, support: 2, finance: 2, people: 2, research: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ marketing: 4, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
   });
 
   /**
@@ -160,8 +160,12 @@ describe("the twelve solutions", () => {
    * A rule is one sentence a person would write. A rule with an act is one the server holds. A rule with no act
    * is in the prompt only.
    */
-  it("declare rules", () => {
+  it("declare rules, except the entry that starts from nothing", () => {
     for (const solution of Object.values(SOLUTIONS)) {
+      if (solution.key === START_FROM_NOTHING.key) {
+        expect(solution.rules, solution.key).toEqual([]);
+        continue;
+      }
       expect(solution.rules.length, solution.key).toBeGreaterThan(0);
       for (const rule of solution.rules) {
         expect(rule.text.split(/\s+/).length, `${solution.key}: ${rule.text}`).toBeLessThan(20);
@@ -196,7 +200,7 @@ describe("the twelve solutions", () => {
   /** One open card per competitor. The competitor field says which card a new one replaces. */
   it("watch-competitors names the competitor as the identity of a card", () => {
     const entry = findSolution("watch-competitors")!;
-    expect(entry.tracks.fields.filter((field) => field.identity).map((field) => field.name)).toEqual(["competitor"]);
+    expect(entry.tracks!.fields.filter((field) => field.identity).map((field) => field.name)).toEqual(["competitor"]);
   });
 
   /** Part 4: a number lives in a reading. A Weekly review counted lines in its own document and said 0 after 3. */
@@ -224,7 +228,7 @@ describe("the twelve solutions", () => {
   /** Part 4: a card records no choice. Only a type whose numbers split by a choice declares one. */
   it("watch-competitors declares no choice on a card", () => {
     const entry = findSolution("watch-competitors")!;
-    expect(entry.tracks.fields.filter((field) => field.choice)).toEqual([]);
+    expect(entry.tracks!.fields.filter((field) => field.choice)).toEqual([]);
   });
 
   /** Both lines read "What the person told the team", so both wait until setup is done. */
@@ -370,7 +374,7 @@ describe("the mission each entry declares", () => {
     expect(mission.split("\n").filter((line) => /^#{1,2} /.test(line))).toEqual(["# Mission", ...HEADINGS]);
   });
 
-  it.each(Object.keys(SOLUTIONS))("%s writes the purpose and the strategy, and leaves the tests and the lessons empty", (key) => {
+  it.each(Object.keys(SOLUTIONS).filter((key) => key !== START_FROM_NOTHING.key))("%s writes the purpose and the strategy, and leaves the tests and the lessons empty", (key) => {
     const parts = sections(SOLUTIONS[key]!.mission);
     expect(parts.get("## What we are trying to achieve")!.length).toBeGreaterThan(0);
     expect(parts.get("## Our strategy now")!.length).toBeGreaterThan(0);
@@ -415,7 +419,7 @@ describe("the words an agent reads", () => {
 /** Run three, section 5: the faults in the watch-competitors data, each one checked here. */
 describe("the watch-competitors entry agrees with itself", () => {
   const entry = () => findSolution("watch-competitors")!;
-  const field = (name: string) => entry().tracks.fields.find((candidate) => candidate.name === name);
+  const field = (name: string) => entry().tracks!.fields.find((candidate) => candidate.name === name);
   const charterOf = (key: string) => entry().roles.find((role) => role.key === key)!.charter;
 
   it("names the days the Watcher reads in the third number", () => {
@@ -478,5 +482,86 @@ describe("what each team's memory learns", () => {
   it("an entry with no memory parses, and its memory is null", () => {
     const { memory: _memory, ...rest } = SOLUTIONS["watch-competitors"]!;
     expect(Solution.parse(rest).memory).toBeNull();
+  });
+});
+
+/**
+ * Part 6, Task 6.1: start from nothing.
+ *
+ * One agent, an empty mission and the six guardrails. The person's first answer is the lead's first task.
+ * The entry declares no type, no routine, no number and no rule. The lead adds each one when the work needs it.
+ */
+describe("the entry that starts from nothing", () => {
+  const entry = () => findSolution("start-from-nothing")!;
+
+  it("is in the catalog, last, and parses against the schema", () => {
+    expect(Object.keys(SOLUTIONS).at(-1)).toBe("start-from-nothing");
+    expect(Solution.safeParse(entry()).success).toBe(true);
+    expect(entry().identity.name).toBe("Start from nothing");
+    expect(entry().identity.category).toBe("general");
+  });
+
+  it("hires one agent, the lead, who can hire", () => {
+    expect(entry().roles).toHaveLength(1);
+    expect(entry().roles[0]).toMatchObject({ key: "lead", name: "Lead", title: "Team lead", count: 1, lead: true, canHire: true });
+    expect(entry().roles[0]!.toolsDenied).not.toContain("Agent");
+    expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0 });
+  });
+
+  it("starts with the four headings of the mission and nothing under any of them", () => {
+    expect(entry().mission).toBe(startingMission([], []));
+    const lines = entry().mission.split("\n").filter((line) => line.trim() !== "");
+    expect(lines).toEqual(["# Mission", ...MISSION_HEADINGS.map((heading) => `## ${heading}`)]);
+  });
+
+  it("declares no rule, so the install writes the six guardrails only", () => {
+    expect(entry().rules).toEqual([]);
+  });
+
+  it("asks one question, in the person's own words", () => {
+    const { asks, connections, begins } = entry().startingWork;
+    expect(asks).toHaveLength(1);
+    expect(asks[0]!.title).toBe("What do you want this team to do first?");
+    expect(asks[0]!.ask.verb).toBe("do");
+    expect(connections).toEqual([]);
+    expect(begins).toEqual([]);
+  });
+
+  it("declares no deliverable type, no stage, no routine and no number", () => {
+    expect(entry().tracks).toBeNull();
+    expect(entry().produces).toEqual([]);
+    expect(entry().steps).toEqual([]);
+    expect(entry().routines).toEqual([]);
+    expect(entry().reports).toEqual([]);
+    expect(entry().promises).toBeNull();
+  });
+
+  it("gives the lead the general skills, and no skill of a trade", () => {
+    const slugs = entry().skills.map((skill) => skill.slug);
+    for (const slug of ["operating-principles", "setting-the-mission", "memory-protocol", "delegation-and-handoffs", "hiring", "testing-a-strategy"]) expect(slugs, slug).toContain(slug);
+    for (const skill of entry().skills) expect(skill.roles, skill.slug).toEqual(["lead"]);
+    expect(slugs).not.toContain("battlecard-craft");
+    expect(slugs).not.toContain("channel-playbook");
+  });
+
+  it("tells the team's memory what to learn, in general terms", () => {
+    const observations = entry().memory!.observations;
+    expect(observations).toContain("instruction the person gave");
+    expect(observations).not.toMatch(/video|card|invoice|ticket|competitor|channel/i);
+  });
+
+  /** The charter teaches a method. It names no domain and holds nothing an agent could copy. */
+  it("teaches the lead to do the first task, write the mission, propose rules, hire and shape the work", () => {
+    const charter = entry().roles[0]!.charter;
+    expect(charter).toContain("What the person told the team");
+    for (const tool of ["propose_rule", "hire_agent", "declare_deliverable_type", "create_routine", "declare_measure", "record_reading"]) expect(charter, tool).toContain(tool);
+    expect(charter).toMatch(/moves/);
+    expect(charter).toMatch(/reason/);
+    expect(charter).not.toMatch(/```|example|for instance|such as|e\.g\./i);
+    expect(charter).not.toMatch(/youtube|video|subscriber|invoice|competitor|newsletter|ticket/i);
+    expect(charter).not.toContain("—");
+    for (const sentence of charter.replace(/^#.*$/gm, "").split(/(?<=\.)\s+/)) {
+      if (sentence.trim()) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
+    }
   });
 });

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { LayoutGrid } from "lucide-react";
-import { SOLUTION_CATEGORIES, type SolutionSummary } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, SOLUTION_CATEGORIES, type SolutionSummary } from "@hindsight-os/shared";
 import { Button, cn, Input } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
@@ -52,7 +52,8 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
     if (organizations.error) return <ErrorState error={organizations.error} onRetry={organizations.refetch} />;
 
     const items: SolutionSummary[] = solutions.data.items;
-    const shown = items.filter((item) => category === null || item.category === category).filter((item) => matches(query, item));
+    // Part 6: the card for any work shows under every pill, as the mock draws it.
+    const shown = items.filter((item) => category === null || item.category === category || item.category === ANY_WORK_CATEGORY).filter((item) => matches(query, item));
 
     return (
       <>

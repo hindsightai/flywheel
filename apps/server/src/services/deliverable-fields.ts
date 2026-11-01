@@ -1,5 +1,5 @@
 import type { Executor } from "@hindsight-os/db";
-import { findSolution, type DeliverableField } from "@hindsight-os/shared";
+import { declaredTypesOf, findSolution, type DeliverableField } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 
@@ -51,7 +51,7 @@ export async function identityFieldOf(db: Executor, companyId: string, type: Del
   const fn = await findFunction(db, companyId, type.businessFunctionId);
   const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
   if (!solution) return undefined;
-  for (const declaredType of [solution.tracks, ...solution.produces]) {
+  for (const declaredType of declaredTypesOf(solution)) {
     if (declaredType.key !== type.key) continue;
     const name = declaredType.fields.find((field) => field.identity)?.name;
     if (name) return name;
@@ -73,7 +73,7 @@ export async function choiceFieldsOf(db: Executor, companyId: string, type: Deli
   const fn = await findFunction(db, companyId, type.businessFunctionId);
   const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
   if (!solution) return [];
-  for (const declaredType of [solution.tracks, ...solution.produces]) {
+  for (const declaredType of declaredTypesOf(solution)) {
     if (declaredType.key !== type.key) continue;
     const names = declaredType.fields.filter((field) => field.choice).map((field) => field.name);
     if (names.length > 0) return names;

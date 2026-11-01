@@ -71,6 +71,38 @@ describe("CatalogPage", () => {
     expect(screen.queryByRole("heading", { name: "Publish a daily video" })).not.toBeInTheDocument();
   });
 
+  /** Part 6: the mock's "Start from nothing" card. Dashed, with its one question and the six guardrails. */
+  const blankSummary = () => summary({ key: "start-from-nothing", name: "Start from nothing", oneLine: "One agent and an empty mission.", category: "general", roleCount: 1, routineCount: 0 });
+  const blankSolution = () =>
+    videoSolution({
+      key: "start-from-nothing",
+      identity: { name: "Start from nothing", oneLine: "One agent and an empty mission.", forWho: "Anybody", category: "general", icon: "plus", variables: [] },
+      tracks: null,
+      produces: [],
+      steps: [],
+      startingWork: { asks: [{ key: "first-task", title: "What do you want this team to do first?", detail: "", ask: { verb: "do", instruction: "Say it.", confirmLabel: "Give the team this task" }, blocks: true }], connections: [], begins: [] },
+    });
+
+  it("draws the card for any work dashed, with its question, the guardrails and what it starts with", async () => {
+    render({ summaries: [summary(), blankSummary()], solutions: [videoSolution(), blankSolution()] });
+    const card = await cardNamed("Start from nothing");
+    expect(card).toHaveAttribute("data-blank", "true");
+    expect(card.className).toContain("border-dashed");
+    expect(await within(card).findByText(/What do you want this team to do first\?/)).toBeInTheDocument();
+    expect(within(card).getByText("It asks you first")).toBeInTheDocument();
+    expect(within(card).getByText("A payment or a paid plan")).toBeInTheDocument();
+    expect(within(card).getByText("1 agent, an empty mission, the 6 standard guardrails")).toBeInTheDocument();
+    expect(within(card).getByText("No routine and no deliverable until you give it work")).toBeInTheDocument();
+    expect((await cardNamed("Publish a daily video")).className).not.toContain("border-dashed");
+  });
+
+  it("shows the card for any work under every category", async () => {
+    globalThis.__hosTestSearch = "category=finance";
+    render({ summaries: [summary(), invoiceSummary(), blankSummary()], solutions: [videoSolution(), blankSolution()] });
+    expect(await screen.findByRole("heading", { name: "Start from nothing" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Publish a daily video" })).not.toBeInTheDocument();
+  });
+
   it("shows every card for a category nothing declares", async () => {
     globalThis.__hosTestSearch = "category=logistics";
     render();

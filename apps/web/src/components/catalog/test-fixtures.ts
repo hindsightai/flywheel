@@ -45,8 +45,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     ],
     rules: [{ text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" }],
     roles: [
-      { key: "producer", name: "Producer", title: "Producer", role: "pm", count: 1, models: ["opus"], effort: "high", lead: true, job: "Owns the channel.", charter: "Own it.", toolsDenied: [] },
-      { key: "editor", name: "Editor", title: "Editor", role: "general", count: 2, models: ["opus", "sonnet"], effort: "medium", lead: false, job: "Builds the video.", charter: "Build it.", toolsDenied: [] },
+      { key: "producer", name: "Producer", title: "Producer", role: "pm", count: 1, models: ["opus"], effort: "high", lead: true, canHire: false, job: "Owns the channel.", charter: "Own it.", toolsDenied: [] },
+      { key: "editor", name: "Editor", title: "Editor", role: "general", count: 2, models: ["opus", "sonnet"], effort: "medium", lead: false, canHire: false, job: "Builds the video.", charter: "Build it.", toolsDenied: [] },
     ],
     skills: [{ slug: "writing-a-hook", roles: ["producer"] }],
     routines: [],

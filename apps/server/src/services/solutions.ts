@@ -188,7 +188,7 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     maxBytes: type.maxBytes,
     isDeliverable,
   });
-  const types = [toInput(solution.tracks, false)];
+  const types = solution.tracks ? [toInput(solution.tracks, false)] : [];
   for (const produced of solution.produces) {
     const tracked = types.find((type) => type.key === produced.key);
     if (!tracked) {
@@ -503,6 +503,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (hire.role.toolsDenied.includes("Agent")) {
         const permissions = (await findAgent(tx, companyId, agent.id))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
         await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, false) });
+      }
+      // Part 6: a role that must grow the team keeps the claim that hires, whatever the trust preset grants.
+      if (hire.role.canHire) {
+        const permissions = (await findAgent(tx, companyId, agent.id))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
+        await setAgentPermissions(tx, companyId, agent.id, { ...permissions, ...withDelegation(permissions, true) });
       }
       if (hire.role.lead) leadAgentId = agent.id;
       // The first instance of a role owns that role's step and its routines. The second Editor does the same

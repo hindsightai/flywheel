@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, agentWakeupRequests, businessFunctions, documentRevisions, documents, pipelineStages, pipelines, routines, rules, taskInteractions, tasks } from "@hindsight-os/db";
-import { SOLUTIONS } from "@hindsight-os/shared";
+import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { SOLUTIONS, STANDARD_GUARDRAILS, startingMission } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -36,12 +36,13 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions");
     expect(res.status).toBe(200);
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
-    expect(items).toHaveLength(14);
+    expect(items).toHaveLength(15);
     for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "name", "oneLine", "roleCount", "routineCount"]);
     expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7 });
     expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
-    // The six chips the catalog draws, and every card sits behind one of them.
-    expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research"]));
+    // The six chips the catalog draws. Every card sits behind one of them, except the card for any work.
+    expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research", "general"]));
+    expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Start from nothing", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0 });
   });
 
   it("reads one entry with all seventeen parts, and answers 404 for a key nothing declares", async () => {
@@ -296,5 +297,66 @@ describe("every installed text is filled", () => {
     const [lead] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, body.agentIds[0])));
     // The team and the function take one name, so the first sentence names it once.
     expect(lead?.charter.startsWith("# Analyst\n\nYou are the Analyst of the Battlecards team.")).toBe(true);
+  });
+});
+
+/**
+ * Part 6, Task 6.1: start from nothing.
+ *
+ * One agent, an empty mission and the six guardrails. The one answer the person gives becomes the lead's
+ * first task, and the task carries the answer.
+ */
+describe("start from nothing", () => {
+  const FIRST_TASK = "Read every page of our help center and list the pages that contradict each other. Spend no money.";
+
+  it("installs one lead, the empty mission, the six guardrails and one question, and nothing else", async () => {
+    const { res, body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
+    expect(res.status).toBe(201);
+    expect(body.agentIds).toHaveLength(1);
+    expect(body.routineIds).toEqual([]);
+    expect(body.measureIds).toEqual([]);
+    expect(body.kpiIds).toEqual([]);
+    expect(body.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length);
+    expect(body.taskIds).toHaveLength(1);
+
+    const [team] = await ctx.db.select().from(teams).where(eq(teams.id, body.teamId));
+    expect(team?.leadAgentId).toBe(body.agentIds[0]);
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, body.agentIds[0]));
+    expect(lead).toMatchObject({ name: "Lead", title: "Team lead", solutionRoleKey: "lead" });
+
+    const installed = await ctx.db.select().from(rules).where(eq(rules.businessFunctionId, body.businessFunctionId));
+    expect(installed.map((rule) => rule.source)).toEqual(STANDARD_GUARDRAILS.map(() => "guardrail"));
+    expect(await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, body.businessFunctionId))).toEqual([]);
+    expect(await ctx.db.select().from(measures).where(eq(measures.businessFunctionId, body.businessFunctionId))).toEqual([]);
+    expect(await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, body.pipelineId))).toEqual([]);
+
+    const [mission] = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, body.pipelineId), eq(documents.key, "mission")));
+    const [revision] = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, mission!.id));
+    expect(revision?.body).toBe(startingMission([], []));
+
+    const owed = await setupRequestsOf(ctx, companyId, body.businessFunctionId);
+    expect(owed.map(({ task }) => task.title)).toEqual(["What do you want this team to do first?"]);
+  });
+
+  it("lets the lead hire", async () => {
+    const { body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
+    const trust = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${body.agentIds[0]}/trust`)).json();
+    expect(trust.canAssignTasks).toBe(true);
+  });
+
+  it("gives the lead the person's answer as its first task", async () => {
+    const { body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
+    const [owed] = await setupRequestsOf(ctx, companyId, body.businessFunctionId);
+    const request = owed!.request;
+    const answered = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, { note: FIRST_TASK });
+    expect(answered.status).toBe(200);
+
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, body.businessFunctionId));
+    expect(fn?.status).toBe("running");
+    const first = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, body.businessFunctionId), eq(tasks.assigneeKind, "agent")));
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ title: "Write the mission and propose rules", assigneeId: body.agentIds[0], status: "todo" });
+    expect(first[0]?.description).toContain(FIRST_TASK);
+    expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, first[0]!.id))).toHaveLength(1);
   });
 });

@@ -333,7 +333,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
       { name: "Engaged views", does: "", source: "count", from: "video rows", origin: null, readAt: null, unit: "count" },
     ],
     rules: [{ text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" }],
-    roles: [{ key: "editor", name: "Editor", title: "Editor", role: "general", count: 1, models: ["opus"], effort: "medium", lead: true, job: "Build the video", charter: "Build it.", toolsDenied: [] }],
+    roles: [{ key: "editor", name: "Editor", title: "Editor", role: "general", count: 1, models: ["opus"], effort: "medium", lead: true, canHire: false, job: "Build the video", charter: "Build it.", toolsDenied: [] }],
     skills: [],
     routines: [],
     documents: [{ key: "channel-recipe", title: "The channel recipe", writtenByRoles: ["editor"], writtenByTeamLead: false, writtenByThePerson: true, template: "" }],
