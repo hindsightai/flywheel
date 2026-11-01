@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, approvalComments, approvals as approvalsTable, caseEvents } from "@hindsight-os/db";
-import type { Case, Rule, RuleSetting } from "@hindsight-os/shared";
+import { agentWakeupRequests, approvalComments, approvals as approvalsTable, caseEvents, taskApprovals } from "@hindsight-os/db";
+import type { Case, Rule, RuleSetting, Task } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
@@ -689,5 +689,135 @@ describe("a rule that sends it out when nobody answers", () => {
     expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
     expect((await approvalsOfCompany())[0]).toMatchObject({ status: "pending" });
     expect(await ctx.services.ruleHolds.sendOutOverdue(new Date(Date.now() + (HOURS_24 + 1) * 60 * 60 * 1000))).toBe(1);
+  });
+});
+
+/**
+ * Part 3, Task 3.3: done on a deliverable task sends it out.
+ *
+ * The rule of Part 1 holds it there. An agent that marks the task done gets a 409, the task stays in review, and a
+ * request to approve appears on the task. The person approves, and the task is done.
+ */
+describe("an agent marking a deliverable task done", () => {
+  const aVideoTask = async (typeId: string, title = "Why bridges stand up") => {
+    const res = await ctx.request("POST", `${base()}/tasks`, { title, deliverableTypeId: typeId });
+    if (res.status !== 201) throw new Error(`creating a video task failed with ${res.status}: ${await res.text()}`);
+    return (await res.json()) as Task;
+  };
+  const taskOf = async (taskId: string) => (await (await ctx.request("GET", `${base()}/tasks/${taskId}`)).json()) as Task;
+  const done = (taskId: string, key: Record<string, string>, body: Record<string, unknown> = {}) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, { status: "done", ...body }, key);
+  const linksOf = (approvalId: string) => ctx.db.select().from(taskApprovals).where(eq(taskApprovals.approvalId, approvalId));
+
+  it("with a hold rule, the task stays in review and an approval to send it out appears on it", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const video = await aVideoTask(typeId);
+    const res = await done(video.id, await aPublisher());
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: { code: string; message: string; details: { approvalId: string; ruleId: string; taskId: string } } };
+    expect(body.error.code).toBe("held");
+    expect(body.error.message).toContain(`${SEND_OUT} waits for a person. The rule says: ${HOLD_EVERY_ONE}`);
+    expect(body.error.details).toMatchObject({ ruleId: rule.id, taskId: video.id });
+
+    const after = await taskOf(video.id);
+    expect(after.status).toBe("in_review");
+    expect(after.completedAt).toBeNull();
+    const [approval] = await approvalsOfCompany();
+    expect(approval).toMatchObject({ id: body.error.details.approvalId, status: "pending", effect: { kind: "send_out", taskId: video.id }, payload: { ruleId: rule.id, taskId: video.id } });
+    expect((await linksOf(approval!.id)).map((link) => link.taskId)).toEqual([video.id]);
+  });
+
+  it("a second try waits on the approval the first opened, and opens no second one", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId);
+    const key = await aPublisher();
+    const video = await aVideoTask(typeId);
+    const first = await done(video.id, key);
+    const second = await done(video.id, key);
+    expect(second.status).toBe(409);
+    expect((await second.json()).error.details.approvalId).toBe((await first.json()).error.details.approvalId);
+    expect(await approvalsOfCompany()).toHaveLength(1);
+  });
+
+  it("the person approves, and the task is done with its resolution and its completion time", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId);
+    const video = await aVideoTask(typeId);
+    const refused = await done(video.id, await aPublisher());
+    const approvalId = String((await refused.json()).error.details.approvalId);
+
+    const decided = await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, { decisionNote: "Good one." });
+    expect(decided.status, await decided.clone().text()).toBe(200);
+    expect(await decided.json()).toMatchObject({ status: "approved", effectState: "done", effectError: null });
+    const after = await taskOf(video.id);
+    expect(after.status).toBe("done");
+    expect(after.completedAt).not.toBeNull();
+    expect(after.resolution).toBe(`${SEND_OUT}. A person approved it.`);
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 1, changesAsked: 0 });
+  });
+
+  it("the agent's own resolution is the one the task keeps when the person approves", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId);
+    const video = await aVideoTask(typeId);
+    const refused = await done(video.id, await aPublisher(), { resolution: "Published the video on the channel at 09:00." });
+    expect(refused.status).toBe(409);
+    expect((await taskOf(video.id)).resolution).toBe("Published the video on the channel at 09:00.");
+    const approvalId = String((await refused.json()).error.details.approvalId);
+    await ctx.request("POST", `${base()}/approvals/${approvalId}/approve`, { decisionNote: "Good." });
+    expect(await taskOf(video.id)).toMatchObject({ status: "done", resolution: "Published the video on the channel at 09:00." });
+  });
+
+  it("a change asked leaves the task open, and the next try puts the same approval in front of the person", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId);
+    const key = await aPublisher();
+    const video = await aVideoTask(typeId);
+    const approvalId = String((await (await done(video.id, key)).json()).error.details.approvalId);
+    expect((await ctx.request("POST", `${base()}/approvals/${approvalId}/request-revision`, { decisionNote: "Shorter, please." })).status).toBe(200);
+    expect((await taskOf(video.id)).status).toBe("in_review");
+    const again = await done(video.id, key);
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.details.approvalId).toBe(approvalId);
+    expect((await approvalsOfCompany()).find((row) => row.id === approvalId)?.status).toBe("pending");
+  });
+
+  it("with no hold rule, the task is done at once and no approval opens", async () => {
+    const { typeId } = await theChannel();
+    const video = await aVideoTask(typeId);
+    const res = await done(video.id, await aPublisher());
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Task).status).toBe("done");
+    expect(await approvalsOfCompany()).toEqual([]);
+  });
+
+  it("the person marking a deliverable task done is never held", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId);
+    const video = await aVideoTask(typeId);
+    const res = await ctx.request("PATCH", `${base()}/tasks/${video.id}`, { status: "done" });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Task).status).toBe("done");
+    expect(await approvalsOfCompany()).toEqual([]);
+  });
+
+  it("a task with no deliverable type is not held", async () => {
+    const { functionId } = await theChannel();
+    await writeHold(functionId);
+    const res = await ctx.request("POST", `${base()}/tasks`, { title: "Plan the week", businessFunctionId: functionId });
+    const task = (await res.json()) as Task;
+    expect((await done(task.id, await aPublisher())).status).toBe(200);
+    expect(await approvalsOfCompany()).toEqual([]);
+  });
+
+  it("sends the task out when nobody answers in the hours the rule allows", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId, { publishAfterHours: 24 }, "Hold every short video for a day before it goes out.");
+    const video = await aVideoTask(typeId);
+    const approvalId = String((await (await done(video.id, await aPublisher())).json()).error.details.approvalId);
+    const longAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    await ctx.db.update(approvalsTable).set({ createdAt: longAgo, pendingSince: longAgo }).where(eq(approvalsTable.id, approvalId));
+    expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(1);
+    expect(await taskOf(video.id)).toMatchObject({ status: "done", resolution: `${SEND_OUT}. Nobody answered in 24 hours, so it went out as the rule says.` });
   });
 });

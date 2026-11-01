@@ -168,7 +168,7 @@ import { createConnectorAppsService } from "./services/connector-apps";
 import { createConnectorsService } from "./services/connectors";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
-import { createTaskService, type CaseCloseSeam, type ChannelPublishSeam, type TaskService } from "./services/tasks";
+import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService } from "./services/tasks";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolGatewaysService } from "./services/tool-gateways";
@@ -362,9 +362,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Memory underneath (spec §7a): recall at run start, feedback and verdict retains. Nothing of it is on screen.
   const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
-  // The pipeline service is built after the tasks, so the seam starts empty and is filled in below.
-  const casesRef: CaseCloseSeam = { resolveCaseWithin: async () => undefined };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, cases: casesRef });
+  // The rule hold service is built after the tasks, so the seam holds nothing until it is filled in below.
+  const holdsRef: TaskHoldSeam = { guardTaskWithin: async () => null };
+  const tasks = createTaskService({ db: deps.db, log: deps.log, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -537,7 +537,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // task service the same way routines are. Built before the account asks: an ask can carry a connect work
   // item, and the answer that connects the account closes that work item on the same transaction.
   const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks, documents });
-  casesRef.resolveCaseWithin = pipelines.resolveCaseWithin;
   const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
@@ -581,12 +580,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * that carries it. The resolve route reads it before it acts.
    */
   const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, approvals });
+  holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;
   /**
    * P5.2: saying yes does the act. A person approving a held act closes the work item it named, through the
    * same close the act path performs, and the decision counts on the rule. The approval service holds the
    * reference this fills in, because the decision and the act are one transaction.
    */
-  approvalEffectsRef.settleWithin = createApprovalEffects({ log: deps.log, pipelines, ruleHolds }).settleWithin;
+  approvalEffectsRef.settleWithin = createApprovalEffects({ log: deps.log, pipelines, ruleHolds, tasks }).settleWithin;
   /**
    * Skills: the company's doctrine, as files an agent reads in its prompt. The git layer clones into the
    * instance directory and hands a source's credential to git through an askpass helper, never an argument.

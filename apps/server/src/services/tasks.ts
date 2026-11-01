@@ -34,7 +34,6 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
-import { openDeliverablesOfTask, openWorkItemsOfTask } from "../repos/cases-of-task";
 import { solutionOfTask } from "../repos/function-of-task";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
@@ -51,6 +50,7 @@ import { validateActor } from "./actors";
 import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
+import type { TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import type { MemoryService } from "./memory";
 import { extractMentions } from "./mentions";
@@ -74,13 +74,13 @@ export interface TaskServiceDeps {
    * *arriving* from a channel takes, and a channel that published what it had just received would talk to itself.
    */
   channels?: ChannelPublishSeam | undefined;
-  /** A done task resolves the work item it does. The pipeline service is built later, so app.ts fills this in. */
-  cases?: CaseCloseSeam | undefined;
+  /** Part 3: the rule that may hold done on a deliverable. The rule hold service is built later, so app.ts fills this in. */
+  holds?: TaskHoldSeam | undefined;
 }
 
-/** The one thing the task service asks of the pipeline service: close this work item, on this transaction. */
-export interface CaseCloseSeam {
-  resolveCaseWithin(tx: Executor, companyId: string, caseId: string, resolution: string, actor: RequestActor | null): Promise<void>;
+/** The one thing the task service asks of the rule hold service: may this deliverable task go out now. */
+export interface TaskHoldSeam {
+  guardTaskWithin(tx: Executor, companyId: string, task: repo.TaskRow, actor: RequestActor | null): Promise<TaskHold | null>;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -206,10 +206,9 @@ export function createTaskService(deps: TaskServiceDeps) {
   /**
    * A task closed (done or cancelled): wake the parent's agent when this was its last open child, and the agent of every
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
-   * A done task also finishes its work item and wakes the agent that filed deliverables from it (`onDone`).
+   * Task 3.3: a done task no longer resolves a case. A deliverable is a task, so its own done sends it out.
    */
   async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
-    if (closed.status === "done") await onDone(tx, companyId, closed, actor);
     if (closed.parentTaskId) {
       const parent = await repo.findTask(tx, companyId, closed.parentTaskId);
       if (parent && parent.assigneeKind === "agent" && parent.assigneeId && !isClosed(parent.status) && (await repo.countOpenChildren(tx, companyId, parent.id)) === 0) {
@@ -246,43 +245,6 @@ export function createTaskService(deps: TaskServiceDeps) {
       await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
-  }
-
-  /**
-   * A task is done.
-   *
-   * Run three: CASE-6, the BEGINS work item, stayed open after its task was done. So each open work item the task
-   * does is resolved here. A deliverable is never resolved here: only its own resolve sends it out, and a rule may hold that.
-   *
-   * Run three: the Analyst marked the Writer's task done to approve the cards. Nothing woke the Writer, so nobody
-   * sent the cards on. So when someone other than the assignee closes the task, and a deliverable from it is still
-   * open, the assignee is woken with the list.
-   */
-  async function onDone(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
-    if (deps.cases) {
-      for (const item of await openWorkItemsOfTask(tx, companyId, closed.id)) {
-        // A savepoint for each work item. A resolve that fails rolls back alone, and the person's close still lands.
-        try {
-          await tx.transaction((inner) => deps.cases!.resolveCaseWithin(inner, companyId, item.id, `Finished on ${closed.identifier}.`, actor));
-        } catch (err) {
-          log.warn("work item not resolved on task close", { companyId, taskId: closed.id, caseId: item.id, error: err instanceof Error ? err.message : String(err) });
-        }
-      }
-    }
-    if (closed.assigneeKind !== "agent" || !closed.assigneeId) return;
-    if (actor.kind === "agent" && actor.id === closed.assigneeId) return;
-    const open = await openDeliverablesOfTask(tx, companyId, closed.id, closed.assigneeId);
-    if (open.length === 0) return;
-    await deps.wakes.enqueue(tx, {
-      companyId,
-      agentId: closed.assigneeId,
-      taskId: closed.id,
-      reason: "task_closed_by_other",
-      // Each close is its own cause: a task reopened and closed again wakes the filer again.
-      detail: newId(),
-      requestedBy: actor,
-      payload: { openDeliverables: open.map((d) => ({ identifier: d.identifier, title: d.title })) },
-    });
   }
 
   /**
@@ -337,6 +299,23 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (current.status !== "blocked") return;
     await repo.updateTask(tx, companyId, taskId, { status: "todo" });
     await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: "blocked", after: "todo" } });
+  }
+
+  /**
+   * Part 3, Task 3.3: the deliverable task goes out. It is done, with its resolution, on the caller's transaction.
+   *
+   * The approval effect `send_out` calls this when a person approves. It never asks the rule again: the person
+   * has just said yes. The agent's own resolution stays when it gave one. The approval's sentence fills it otherwise.
+   */
+  async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<void> {
+    const current = await load(tx, companyId, taskId);
+    if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
+    if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
+    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
+    if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
+    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
+    await onClosed(tx, companyId, updated, by);
+    log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
   }
 
   /**
@@ -607,10 +586,23 @@ export function createTaskService(deps: TaskServiceDeps) {
     async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor): Promise<Task> {
       let cancelled = false;
       let verdict: "approved" | "changes requested" | null = null;
+      let held: TaskHold | null = null;
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
-        const current = await load(tx, companyId, id);
+        const asked = await load(tx, companyId, id);
+        // The agent's resolution is part of what goes out, so the hold reads the task with it.
+        const current = patch.resolution !== undefined ? { ...asked, resolution: patch.resolution } : asked;
+        /*
+         * Task 3.3: done on a deliverable sends it out, and a rule may hold that.
+         *
+         * A held task stays in review, where a task that waits on a person shows. The rest of the patch still lands.
+         * The refusal comes after the commit, because a throw inside the transaction would undo the approval.
+         */
+        if (patch.status === "done" && asked.status !== "done" && deps.holds) {
+          held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
+          if (held) patch = { ...patch, status: "in_review" };
+        }
         const changes: repo.TaskChanges = {};
         const events: ActivityEvent[] = [];
         if (patch.title !== undefined && patch.title !== current.title) changes.title = patch.title;
@@ -666,7 +658,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.waitingOn = patch.waitingOn;
           changes.waitingSince = patch.waitingOn === null ? null : new Date();
         }
-        if (patch.resolution !== undefined && patch.resolution !== current.resolution) changes.resolution = patch.resolution;
+        if (patch.resolution !== undefined && patch.resolution !== asked.resolution) changes.resolution = patch.resolution;
         if (patch.parentTaskId !== undefined && patch.parentTaskId !== current.parentTaskId) {
           if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);
           changes.parentTaskId = patch.parentTaskId;
@@ -710,6 +702,10 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       });
+      if (held) {
+        const hold: TaskHold = held;
+        throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, approvalId: hold.approvalId, taskId: id });
+      }
       if (cancelled && deps.onTaskCancelled) await deps.onTaskCancelled(companyId, id);
       if (verdict) {
         const latest = (await comments.listCommentsForTask(db, companyId, id)).filter((c) => c.authorKind === "user").at(-1);
@@ -799,6 +795,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: "blocked" } });
     },
     unblockStatus,
+    sendOutWithin,
     releaseFromBacklogWithin,
     reassignWithin,
 

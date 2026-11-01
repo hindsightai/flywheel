@@ -3,6 +3,7 @@ import type { Actor, Approval, ApprovalEffectState, ApprovalStatus } from "@hind
 import type { Logger } from "../log";
 import type { PipelineService } from "./pipelines";
 import type { RuleHoldService } from "./rule-holds";
+import type { TaskService } from "./tasks";
 
 /** The three decisions a person makes on an approval. */
 export type ApprovalDecision = Extract<ApprovalStatus, "approved" | "rejected" | "revision_requested">;
@@ -22,6 +23,8 @@ export interface ApprovalEffectsDeps {
   log: Logger;
   pipelines: Pick<PipelineService, "resolveCaseWithin">;
   ruleHolds: Pick<RuleHoldService, "recordDecisionWithin">;
+  /** Part 3: `send_out` marks the deliverable task done. Its done is what sends it out. */
+  tasks: Pick<TaskService, "sendOutWithin">;
 }
 
 /**
@@ -36,8 +39,9 @@ export interface ApprovalEffectsDeps {
  * revision requested count one change asked and set the clean count back to zero. The offer to hold a sample rests
  * on that count. A system approval, when nobody answered in time, counts nothing: no person decided.
  *
- * Then an approval runs the act. `publish_deliverable` closes the work item through
- * `pipelines.resolveCaseWithin`, which is the same close `POST /cases/{id}/resolve` performs. It never calls
+ * Then an approval runs the act. `send_out` marks the deliverable task done through `tasks.sendOutWithin`.
+ * `publish_deliverable` closes the work item through
+ * `pipelines.resolveCaseWithin`, which is the same close `POST /cases/{id}/resolve` performs. Neither calls
  * `ruleHolds.guard`. The route calls the guard, and a guard here would open a second approval for the act a person
  * has just approved. The guard also allows anybody but an agent, and the person deciding is signed in.
  *
@@ -79,18 +83,21 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
     if (next === "rejected") return { effectState: "failed", effectError: "A person refused it, so the act did not happen." };
     try {
       await tx.transaction(async (inner) => {
-        // One shape so far. A second kind gets a branch here, and the switch fails to compile until it has one.
+        // Each kind has its branch. A new kind fails to compile here until it has one.
         switch (effect.kind) {
           case "publish_deliverable":
             await deps.pipelines.resolveCaseWithin(inner, companyId, effect.caseId, resolutionOf(approval, by), by);
             break;
+          case "send_out":
+            await deps.tasks.sendOutWithin(inner, companyId, effect.taskId, resolutionOf(approval, by), by);
+            break;
         }
       });
-      deps.log.info("an approval did the act it carried", { companyId, approvalId: approval.id, kind: effect.kind, caseId: effect.caseId });
+      deps.log.info("an approval did the act it carried", { companyId, approvalId: approval.id, ...effect });
       return { effectState: "done", effectError: null };
     } catch (err) {
       const sentence = err instanceof Error && err.message !== "" ? err.message : "The act failed.";
-      deps.log.warn("an approval was approved and the act failed", { companyId, approvalId: approval.id, kind: effect.kind, caseId: effect.caseId, reason: sentence });
+      deps.log.warn("an approval was approved and the act failed", { companyId, approvalId: approval.id, ...effect, reason: sentence });
       return { effectState: "failed", effectError: sentence };
     }
   }

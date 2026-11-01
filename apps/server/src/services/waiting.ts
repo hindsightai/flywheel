@@ -58,7 +58,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         .select({ approval: approvals })
         .from(approvals)
         .where(and(eq(approvals.companyId, companyId), inArray(sql<string>`${approvals.effect}->>'caseId'`, caseIds)))
-    ).map((row) => ({ caseId: row.approval.effect?.caseId ?? "", approval: row.approval }));
+    ).map((row) => ({ caseId: row.approval.effect?.kind === "publish_deliverable" ? row.approval.effect.caseId : "", approval: row.approval }));
     const rows = [...viaTasks, ...viaEffect].sort((a, b) => a.approval.createdAt.getTime() - b.approval.createdAt.getTime() || a.approval.id.localeCompare(b.approval.id));
     for (const row of rows) {
       const step: WaitingApprovalStep = {

@@ -164,6 +164,19 @@ export function createApprovalService(deps: ApprovalServiceDeps) {
        * wake goes on the first open task of the approval. A closed task drops every wake but one, so with no open
        * task the wake has no task, and the payload names the work item.
        */
+      if (next === "revision_requested" && decided.effect?.kind === "send_out" && requester?.kind === "agent") {
+        // The deliverable is the task. The wake goes on it, because it stays open while the person decides.
+        const sentBackTask = await findTask(tx, companyId, decided.effect.taskId);
+        await deps.wakes.enqueue(tx, {
+          companyId,
+          agentId: requester.id,
+          taskId: sentBackTask && sentBackTask.status !== "done" && sentBackTask.status !== "cancelled" ? sentBackTask.id : null,
+          reason: "commented",
+          detail: `revision:${id}:${newId()}`,
+          requestedBy: decidedBy,
+          payload: { approvalId: id, sentBack: { approvalId: id, taskId: decided.effect.taskId, identifier: sentBackTask?.identifier ?? null, note: decisionNote } },
+        });
+      }
       if (next === "revision_requested" && decided.effect?.kind === "publish_deliverable" && requester?.kind === "agent") {
         const caseId = decided.effect.caseId;
         const [item] = await tx.select({ identifier: cases.identifier }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);

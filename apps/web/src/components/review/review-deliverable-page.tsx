@@ -72,7 +72,7 @@ export function ReviewDeliverablePage({ caseId }: { caseId: string }) {
   // work item in its effect, so the open approvals hold the step the queue no longer carries.
   const open = useApprovals(company.id, "pending");
   const queued = (queue?.groups ?? []).flatMap((group) => group.items).find((waiting) => waiting.case.id === caseId)?.chain ?? [];
-  const sentBack = (open.data ?? []).find((row) => row.status === "revision_requested" && row.effect?.caseId === caseId) ?? null;
+  const sentBack = (open.data ?? []).find((row) => row.status === "revision_requested" && row.effect?.kind === "publish_deliverable" && row.effect.caseId === caseId) ?? null;
   const chain = queued.length > 0 || !sentBack ? queued : [asStep(sentBack)];
   const step = pendingStep(chain);
   const asked = sentBackStep(chain);

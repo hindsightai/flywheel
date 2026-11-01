@@ -460,3 +460,22 @@ describe("move_task", () => {
     await expect(move.call(z.object(move.input).parse({ taskId: "t2", stageKey: "published" }), api, env)).rejects.toThrow("Draft does not lead to Published");
   });
 });
+
+/** Part 3, Task 3.3: done on a deliverable may be held. The tool hands the model the server's sentence. */
+describe("update_task", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const update = CATALOG.find((t) => t.name === "update_task")!;
+  const failing = (fail: unknown) => (async () => {
+    throw fail;
+  }) as unknown as Parameters<(typeof CATALOG)[number]["call"]>[1];
+
+  it("a held done throws the server's sentence", async () => {
+    const held = new ApiCallError(409, { error: { code: "held", message: "Send out the battlecard waits for a person.", requestId: "r" } });
+    await expect(update.call(z.object(update.input).parse({ status: "done", resolution: "The card is ready." }), failing(held), env)).rejects.toThrow("Send out the battlecard waits for a person.");
+  });
+
+  it("any other failure is passed on as it arrived", async () => {
+    const missing = new ApiCallError(404, { error: { code: "not_found", message: "Task not found", requestId: "r" } });
+    await expect(update.call(z.object(update.input).parse({ status: "done" }), failing(missing), env)).rejects.toBe(missing);
+  });
+});

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, runs } from "@hindsight-os/db";
-import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
+import { createCompany, createTask, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -140,18 +140,20 @@ describe("wake enqueue", () => {
 /**
  * A closed task drops every wake on it except `task_closed_by_other`. So when that wake folds into an earlier one,
  * the survivor takes its reason. Otherwise admission drops the survivor and the filer never sends its cards on.
+ *
+ * Task 3.3 removed the case close that enqueued this wake. The wake rules stay, so these tests enqueue it directly.
  */
 describe("a closed-task wake that folds into an earlier wake", () => {
-  /** The Writer's task, with an open card linked to it, so closing the task wakes the Writer. */
+  /** The Writer's task. Closing it enqueues the closed-task wake, with one open card in the list. */
   async function aWriterWithACard() {
     const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
-    const teamId = (await createTeam(ctx, companyId)).id;
-    const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Battlecards", slug: "battlecards", traits: { reviewableOutput: true }, deliverableTypes: [{ key: "battlecard", label: "Battlecard", fields: [] }] });
     const task = await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id }, status: "todo" });
-    const base = `/api/v1/companies/${companyId}`;
-    const card = await (await ctx.request("POST", `${base}/cases`, { title: "Mem0 battlecard", businessFunctionId: fn.id, deliverableTypeId: fn.deliverableTypes[0]!.id })).json();
-    await ctx.request("PUT", `${base}/cases/${card.id}/tasks`, { taskId: task.id, role: "output" });
-    const close = () => ctx.request("PATCH", `${base}/tasks/${task.id}`, { status: "done" });
+    const card = { identifier: "ACME-9", title: "Mem0 battlecard" };
+    const close = async () => {
+      const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { status: "done" });
+      await ctx.services.wakes.enqueue(null, { companyId, agentId: writer.id, taskId: task.id, reason: "task_closed_by_other", detail: `closed:${task.id}`, requestedBy: { kind: "user", id: ctx.operator.id }, payload: { openDeliverables: [card] } });
+      return res;
+    };
     return { writer, task, card, close };
   }
 

@@ -610,3 +610,79 @@ describe("a task that holds its type and fields", () => {
     expect(back.body).toMatchObject({ waitingOn: null, waitingSince: null });
   });
 });
+
+/** Part 3, Task 3.3: done on a deliverable sends it out, and a rule may hold it there. */
+describe("done on a deliverable task", () => {
+  let functionId: string;
+  let cardTypeId: string;
+  let writer: { id: string; apiKey: { token: string } };
+  beforeEach(async () => {
+    const teamId = (await createTeam(ctx, companyId)).id;
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Battlecards",
+      slug: "battlecards",
+      traits: { reviewableOutput: true },
+      deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }] }],
+    });
+    functionId = made.id;
+    cardTypeId = made.deliverableTypes[0]!.id;
+    writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as typeof writer;
+  });
+  const holdEveryCard = () => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
+  const aCard = async () => (await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: { kind: "agent", id: writer.id } })).body as { id: string; identifier: string };
+
+  it("an agent's update_task done is held: the task waits in review on an approval linked to it and to the run's task", async () => {
+    await holdEveryCard();
+    const own = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id } })) as { id: string };
+    const card = await aCard();
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, own.id)).id);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done", resolution: "The Mem0 card is ready for the sales team." }, key);
+    expect(res.status).toBe(409);
+    const approvalId = String((await res.json()).error.details.approvalId);
+    expect((await (await ctx.request("GET", `${base()}/${card.id}`)).json()).status).toBe("in_review");
+    const approval = await (await ctx.request("GET", `/api/v1/companies/${companyId}/approvals/${approvalId}`)).json();
+    expect(approval.effect).toEqual({ kind: "send_out", taskId: card.id });
+    expect(await activity(card.id)).toContainEqual(["approval_requested", expect.objectContaining({ approvalId })]);
+    expect(await activity(own.id)).toContainEqual(["approval_requested", expect.objectContaining({ approvalId })]);
+  });
+
+  it("the person approves, and the task is done with the agent's resolution", async () => {
+    await holdEveryCard();
+    const card = await aCard();
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done", resolution: "The Mem0 card is ready for the sales team." }, key);
+    const approvalId = String((await res.json()).error.details.approvalId);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/approvals/${approvalId}/approve`, { decisionNote: "Good." })).status).toBe(200);
+    const after = await (await ctx.request("GET", `${base()}/${card.id}`)).json();
+    expect(after).toMatchObject({ status: "done", resolution: "The Mem0 card is ready for the sales team." });
+    expect(after.completedAt).not.toBeNull();
+  });
+
+  it("a change asked wakes the agent on the deliverable task, with the person's note", async () => {
+    await holdEveryCard();
+    const card = await aCard();
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
+    const approvalId = String((await (await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done" }, key)).json()).error.details.approvalId);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/approvals/${approvalId}/request-revision`, { decisionNote: "Name the pricing." })).status).toBe(200);
+    const sentBack = (await wakesFor(ctx, companyId, writer.id)).filter((w) => (w.payload as { sentBack?: unknown } | null)?.sentBack);
+    expect(sentBack).toHaveLength(1);
+    expect(sentBack[0]).toMatchObject({ taskId: card.id, payload: { sentBack: { approvalId, taskId: card.id, identifier: card.identifier, note: "Name the pricing." } } });
+  });
+
+  it("with no hold rule, an agent's done is done at once", async () => {
+    const card = await aCard();
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done" }, key);
+    expect(res.status).toBe(200);
+    expect((await res.json()).status).toBe("done");
+  });
+
+  it("the person marking it done is never held", async () => {
+    await holdEveryCard();
+    const card = await aCard();
+    const { res, body } = await patch(card.id, { status: "done" });
+    expect(res.status).toBe(200);
+    expect(body.status).toBe("done");
+  });
+});

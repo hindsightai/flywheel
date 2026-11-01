@@ -159,7 +159,7 @@ export const openCardCount = (cards: readonly BoardCard[]): number => cards.filt
 
 /** The work items whose approval the person sent back, read from the open approvals. */
 export function sentBackCaseIds(approvals: readonly Approval[] | undefined): Set<string> {
-  return new Set((approvals ?? []).flatMap((row) => (row.status === "revision_requested" && row.effect?.caseId ? [row.effect.caseId] : [])));
+  return new Set((approvals ?? []).flatMap((row) => (row.status === "revision_requested" && row.effect?.kind === "publish_deliverable" ? [row.effect.caseId] : [])));
 }
 
 /** Split the company's work by team. Pure, so the dashboard and the rail read the same numbers. */

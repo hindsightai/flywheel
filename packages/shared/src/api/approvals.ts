@@ -54,11 +54,14 @@ export type ApprovalSubjectInput = z.input<typeof ApprovalSubject>;
 /**
  * What saying yes does.
  *
- * Approving a video is not a note on a row; it publishes the video. One shape so far, and it names the work item
- * rather than the file, because the work item is what the person was looking at.
+ * Approving a video is not a note on a row; it publishes the video. The effect names the work rather than the
+ * file, because the work is what the person was looking at.
+ *
+ * `send_out` marks a deliverable task done, which sends it out. `publish_deliverable` resolves a case. It stays
+ * until Task 3.19 drops cases.
  */
 export const ApprovalEffect = z
-  .discriminatedUnion("kind", [z.object({ kind: z.literal("publish_deliverable"), caseId: Id })])
+  .discriminatedUnion("kind", [z.object({ kind: z.literal("publish_deliverable"), caseId: Id }), z.object({ kind: z.literal("send_out"), taskId: Id })])
   .meta({ id: "ApprovalEffect" });
 export type ApprovalEffect = z.infer<typeof ApprovalEffect>;
 

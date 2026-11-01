@@ -6,7 +6,7 @@ import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/rules";
 import type { CallScope } from "../repos/function-of-task";
-import { findTaskOfRun } from "../repos/tasks";
+import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import type { ApprovalService } from "./approvals";
 
 export interface RuleHoldServiceDeps {
@@ -58,6 +58,13 @@ export function offerFor(rule: repo.RuleRecord, now: Date = new Date()): RuleSet
   if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER_20) return null;
   if (rule.lastOfferedAt !== null && now.getTime() - Date.parse(rule.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return null;
   return { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 };
+}
+
+/** A deliverable task held at done: the sentence the agent reads, the rule, and the approval the person decides. */
+export interface TaskHold {
+  refusal: string;
+  ruleId: string;
+  approvalId: string;
 }
 
 /** The rule that holds one tool call, as the approval and the agent read it. */
@@ -178,9 +185,16 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   /** What one rule answers for one work item. A sample places the work item by its identifier. */
   async function decide(tx: Executor, companyId: string, rule: repo.RuleRow | null, caseId: string | null): Promise<HoldDecision> {
     if (!rule) return "allow";
+    if (rule.setting?.sampleOneIn === undefined) return "wait";
+    const identifier = caseId === null ? null : ((await tx.select({ identifier: cases.identifier }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1))[0]?.identifier ?? null);
+    return decideFor(rule, identifier);
+  }
+
+  /** What one rule answers for the work with this identifier. */
+  function decideFor(rule: repo.RuleRow | null, identifier: string | null): HoldDecision {
+    if (!rule) return "allow";
     const sampleOneIn = rule.setting?.sampleOneIn;
     if (sampleOneIn === undefined) return "wait";
-    const identifier = caseId === null ? null : ((await tx.select({ identifier: cases.identifier }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1))[0]?.identifier ?? null);
     const position = identifier === null ? null : positionOf(identifier);
     // A sample that cannot say which one in five this is has to ask. The alternative lets every act through.
     if (position === null) return "wait";
@@ -298,6 +312,58 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   }
 
   /**
+   * Part 3, Task 3.3: the hold on done for a deliverable task, on the caller's transaction.
+   *
+   * A deliverable task marked done goes out. An active `send_out_deliverable` rule of its function holds that. A
+   * person's act is never held, because the person is already here. Null when nothing holds the task.
+   *
+   * On a hold it opens the approval that carries the act, linked to the task, or it uses the one already open. A
+   * try after a change was asked sends the same approval back to the person. The caller keeps the task open and
+   * answers the refusal after its transaction commits.
+   */
+  async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null): Promise<TaskHold | null> {
+    if (actor?.kind !== "agent" || !task.businessFunctionId || !task.deliverableTypeId) return null;
+    const [type] = await tx.select({ isDeliverable: deliverableTypes.isDeliverable, label: deliverableTypes.label }).from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.id, task.deliverableTypeId))).limit(1);
+    // Only a deliverable goes out. Other work stays inside the organization, so no rule holds it here.
+    if (type?.isDeliverable !== true) return null;
+    const rule = await holdOf(tx, companyId, task.businessFunctionId);
+    if (decideFor(rule, task.identifier) !== "wait" || !rule) return null;
+
+    const act = actWords(type.label);
+    const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
+    // What the agent reads. It names no approval id: an agent copied the id into its task, and a person cannot use one.
+    const refusal = `${sentence} The task stays in review and shows the person this approval. You are woken when they approve. Do not block the task for it. Go on with your other work.`;
+    // A second try waits for the approval the first opened. Two approvals for one act ask the person twice.
+    const [open] = await tx
+      .select({ id: approvals.id, status: approvals.status })
+      .from(approvals)
+      .where(and(eq(approvals.companyId, companyId), inArray(approvals.status, ["pending", "revision_requested"]), sql`${approvals.effect}->>'kind' = 'send_out'`, sql`${approvals.effect}->>'taskId' = ${task.id}`))
+      .limit(1);
+    if (open) {
+      // A try after a change asked is the change made. The same approval goes back to the person.
+      if (open.status === "revision_requested") await deps.approvals.reopenWithin(tx, companyId, open.id);
+      return { refusal, ruleId: rule.id, approvalId: open.id };
+    }
+    const effect: ApprovalEffect = { kind: "send_out", taskId: task.id };
+    const runTaskId = actor.runId ? await findTaskOfRun(tx, companyId, actor.runId) : null;
+    const opened = await deps.approvals.createWithin(
+      tx,
+      companyId,
+      {
+        title: `${act}: ${task.identifier}`,
+        rationale: sentence,
+        payload: { ruleId: rule.id, taskId: task.id },
+        subject: { kind: "task_action", action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
+        taskIds: runTaskId && runTaskId !== task.id ? [task.id, runTaskId] : [task.id],
+        effect,
+      },
+      { kind: "agent", id: actor.id },
+    );
+    log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId: rule.id, approvalId: opened.id });
+    return { refusal, ruleId: rule.id, approvalId: opened.id };
+  }
+
+  /**
    * A person declines the offer to hold a sample. The rule and its count stay as they are.
    *
    * The product waits 30 days before it offers again. A decline of an offer the product is not making gets 409.
@@ -334,7 +400,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
         and(
           eq(approvals.status, "pending"),
           lte(approvals.pendingSince, new Date(now.getTime() - AN_HOUR_IN_MS)),
-          sql`${approvals.effect}->>'kind' = 'publish_deliverable'`,
+          sql`${approvals.effect}->>'kind' in ('publish_deliverable', 'send_out')`,
           sql`${approvals.payload}->>'ruleId' is not null`,
         ),
       )
@@ -373,6 +439,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     checkWithin,
     recordDecisionWithin,
     guard,
+    guardTaskWithin,
     declineOffer,
     sendOutOverdue,
 

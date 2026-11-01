@@ -361,7 +361,9 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
   if (sentBack) {
-    lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then send it on with resolve_case. The person sees it again.`);
+    // A deliverable task goes out when it is marked done. A case goes out when it is resolved, until Task 3.19 drops cases.
+    const sendOn = typeof sentBack.taskId === "string" ? "mark the task done with update_task" : "send it on with resolve_case";
+    lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then ${sendOn}. The person sees it again.`);
     if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
   }
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
