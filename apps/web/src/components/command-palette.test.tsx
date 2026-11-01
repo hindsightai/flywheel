@@ -102,7 +102,7 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     await user.type(await screen.findByPlaceholderText("Jump to…"), "Mem0");
     await user.click(await screen.findByText("Mem0 battlecard"));
-    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/cases/BATTLECARDS-3");
+    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/BATTLECARDS-3");
   });
 
   it("opens a work item identifier on the work item page", async () => {

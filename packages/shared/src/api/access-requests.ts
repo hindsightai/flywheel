@@ -39,6 +39,8 @@ export const AccessRequest = z
      * sign-in button the ask carries. Saving the login closes both.
      */
     caseId: Id.nullable(),
+    /** Part 3: the task this ask answers. Saving the login marks it done. Null for an ask with no task. */
+    taskId: Id.nullable(),
     decidedBy: Actor.nullable(),
     decidedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),

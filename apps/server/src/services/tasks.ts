@@ -319,6 +319,21 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * The task is done, with its resolution, on the caller's transaction. A saved sign-in closes its connect task.
+   *
+   * A task already done or cancelled is left as it is, and the answer is false.
+   */
+  async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<boolean> {
+    const current = await repo.findTask(tx, companyId, taskId);
+    if (!current || isClosed(current.status)) return false;
+    const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
+    if (!updated) return false;
+    await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
+    await onClosed(tx, companyId, updated, by);
+    return true;
+  }
+
+  /**
    * backlog -> todo for an agent's task, with one wake. A finished setup calls this for the work it held.
    *
    * The task was created with `silentAssign`, so this wake is its first. Any other status is left alone.
@@ -555,6 +570,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.blocked) filter.blocked = true;
       if (query.hideRoutineRuns) filter.hideRoutineRuns = true;
       if (query.routineRunsOnly) filter.routineRunsOnly = true;
+      if (query.businessFunctionId) filter.businessFunctionId = query.businessFunctionId;
+      if (query.deliverableTypeId) filter.deliverableTypeId = query.deliverableTypeId;
       // One extra row says whether a next page exists, without a count query.
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);
@@ -798,6 +815,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
     unblockStatus,
     sendOutWithin,
+    doneWithin,
     releaseFromBacklogWithin,
     reassignWithin,
 

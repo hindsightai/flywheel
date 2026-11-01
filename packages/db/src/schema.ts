@@ -5070,8 +5070,11 @@ export const accessRequests = hos.table(
      *
      * A solution's connector slot becomes a work item and this ask together. Saving the login decides the ask,
      * and the ask names the work item to close, so the person does not confirm what already happened.
+     * Task 3.19 drops it with cases.
      */
     caseId: uuid("case_id").references(() => cases.id, { onDelete: "set null" }),
+    /** Part 3: the task this ask answers. Saving the login marks it done. Null for an ask with no task. */
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),

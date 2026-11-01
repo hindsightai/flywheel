@@ -106,6 +106,9 @@ export interface TaskFilter {
   /** P6b W10: leave out, or keep only, the tasks a routine materialised. */
   hideRoutineRuns?: boolean;
   routineRunsOnly?: boolean;
+  /** Part 3: only the tasks of one function, or of one deliverable type. */
+  businessFunctionId?: string;
+  deliverableTypeId?: string;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
@@ -200,6 +203,8 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   if (filter.status && filter.status.length > 0) conditions.push(inArray(tasks.status, [...filter.status]));
   if (filter.assignee) conditions.push(eq(tasks.assigneeKind, filter.assignee.kind), eq(tasks.assigneeId, filter.assignee.id));
   if (filter.projectId) conditions.push(eq(tasks.projectId, filter.projectId));
+  if (filter.businessFunctionId) conditions.push(eq(tasks.businessFunctionId, filter.businessFunctionId));
+  if (filter.deliverableTypeId) conditions.push(eq(tasks.deliverableTypeId, filter.deliverableTypeId));
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
   if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));
   // The two are each other's inverse and are never both set by the route; if both arrive, the narrower wins.

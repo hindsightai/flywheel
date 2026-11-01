@@ -10,7 +10,7 @@ const base = api(`/companies/${ids.company}`);
 const fidelity = (): FidelityReport => ({
   schema: "hindsight-export-fidelity/1",
   companyId: ids.company,
-  counts: { runs: 12, costEvents: 3, activity: 40, approvals: 0, decisions: 0, cases: 0, secrets: 2, agentApiKeys: 3, sessions: 1, toolConnections: 0, chatEndpoints: 0, attachments: 0, pluginState: 0, skillSources: 0 },
+  counts: { runs: 12, costEvents: 3, activity: 40, approvals: 0, decisions: 0, secrets: 2, agentApiKeys: 3, sessions: 1, toolConnections: 0, chatEndpoints: 0, attachments: 0, pluginState: 0, skillSources: 0 },
   warnings: [
     { code: "runs_not_exported", severity: "warning", message: "12 runs stay here: history is not a definition." },
     { code: "secrets_not_exported", severity: "warning", message: "2 secrets are named in the bundle and never valued; set each again after import." },

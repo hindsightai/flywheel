@@ -29,11 +29,17 @@ import type { ConnectorDirectService } from "./connector-direct";
 import type { PipelineService } from "./pipelines";
 import type { TaskService } from "./tasks";
 
+/** What an ask answers. The case goes in Task 3.19. Until then the install still files connect cases. */
+export interface AnswersOf {
+  caseId?: string | null;
+  taskId?: string | null;
+}
+
 export interface AccessRequestDeps {
   db: Database;
   /** The Chief's conversation task, which is where a decision is said back to her. Null for a company with no Chief. */
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
-  tasks: Pick<TaskService, "addCommentInTx">;
+  tasks: Pick<TaskService, "addCommentInTx" | "doneWithin">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
   connectorDirect: Pick<ConnectorDirectService, "connect">;
   /** Which harnesses this instance can run, so the web switch is only written where the adapter has one. */
@@ -113,7 +119,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     companyId: string,
     input: AccessRequestCreate,
     by: Actor | null,
-    caseId: string | null,
+    answers: AnswersOf,
   ): Promise<AccessRequest> {
     const requester = actorPair(by);
     const row = await repo.insertAccessRequest(executor, {
@@ -125,7 +131,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       requestedByKind: requester.kind,
       requestedById: requester.id,
       status: "pending",
-      caseId,
+      caseId: answers.caseId ?? null,
+      taskId: answers.taskId ?? null,
     });
     return repo.toAccessRequest(row);
   }
@@ -163,11 +170,11 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           `You have already asked for ${input.account} and nobody has answered yet`,
           { account: input.account, accessRequestId: existing.id },
         );
-      return insertWithin(db, companyId, input, by, null);
+      return insertWithin(db, companyId, input, by, {});
     },
 
     /**
-     * P2.5: the same ask, on the caller's transaction, named by the connect work item it answers.
+     * P2.5: the same ask, on the caller's transaction, named by the connect task or case it answers.
      *
      * Picking a solution writes the work items and these asks on one transaction, so the slot's work item and
      * the ask that answers it either both exist or neither does. An account somebody is already waiting on
@@ -179,10 +186,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       companyId: string,
       input: AccessRequestCreate,
       by: Actor | null,
-      caseId: string | null,
+      answers: AnswersOf,
     ): Promise<AccessRequest | null> {
       if (await repo.findPendingByAccount(tx, companyId, input.account)) return null;
-      return insertWithin(tx, companyId, input, by, caseId);
+      return insertWithin(tx, companyId, input, by, answers);
     },
 
     /** Everything this company has asked for and where each stands, oldest first. */
@@ -416,8 +423,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        * The ask is locked above and the case is locked here, in that order. A decline on the work item locks
        * the two in the same order, so the two paths cannot deadlock.
        */
+      const resolution = input.status === "connected" ? `Connected ${row.account}.` : skippedResolution(`${row.account} is not connected.`);
+      // Part 3: the connect task closes the same way. A task somebody closed by hand is left as it is.
+      if (row.taskId) await deps.tasks.doneWithin(tx, companyId, row.taskId, resolution, by);
       if (row.caseId) {
-        const resolution = input.status === "connected" ? `Connected ${row.account}.` : skippedResolution(`${row.account} is not connected.`);
         try {
           await deps.pipelines.resolveCaseWithin(tx, companyId, row.caseId, resolution, by);
         } catch (err) {

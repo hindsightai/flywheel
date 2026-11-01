@@ -1,5 +1,5 @@
-import { and, asc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { agents, cases, documentRevisions, documents, tasks, type Database } from "@hindsight-os/db";
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { agents, documentRevisions, documents, tasks, type Database } from "@hindsight-os/db";
 import type { SearchResult, SearchResults } from "@hindsight-os/shared";
 
 export interface SearchServiceDeps {
@@ -20,7 +20,8 @@ function likePattern(q: string): string {
 /**
  * Search over the four things a person looks for by name: tasks, work items, documents and agents.
  *
- * Each kind matches on its title or name, and on its identifier when it has one. A document also matches on its
+ * A work item is a deliverable task: a task with a deliverable type. Every other task is a task. Each kind
+ * matches on its title or name, and on its identifier when it has one. A document also matches on its
  * key and its current body. A document carries its owner, because the page that shows a document is the page of
  * its owner.
  */
@@ -32,18 +33,19 @@ export function createSearchService(deps: SearchServiceDeps) {
     if (q.length < MIN_QUERY) return { items: [] };
     const pattern = likePattern(q);
 
-    const [taskRows, caseRows, documentRows, agentRows] = await Promise.all([
+    const matches = or(ilike(tasks.title, pattern), ilike(tasks.identifier, pattern));
+    const [taskRows, workRows, documentRows, agentRows] = await Promise.all([
       db
         .select({ id: tasks.id, title: tasks.title, identifier: tasks.identifier })
         .from(tasks)
-        .where(and(eq(tasks.companyId, companyId), or(ilike(tasks.title, pattern), ilike(tasks.identifier, pattern))))
+        .where(and(eq(tasks.companyId, companyId), isNull(tasks.deliverableTypeId), matches))
         .orderBy(sql`${tasks.id} desc`)
         .limit(PER_KIND),
       db
-        .select({ id: cases.id, title: cases.title, identifier: cases.identifier })
-        .from(cases)
-        .where(and(eq(cases.companyId, companyId), or(ilike(cases.title, pattern), ilike(cases.identifier, pattern))))
-        .orderBy(sql`${cases.id} desc`)
+        .select({ id: tasks.id, title: tasks.title, identifier: tasks.identifier })
+        .from(tasks)
+        .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.deliverableTypeId), matches))
+        .orderBy(sql`${tasks.id} desc`)
         .limit(PER_KIND),
       db
         .select({ id: documents.id, title: documents.title, key: documents.key, ownerKind: documents.ownerKind, ownerId: documents.ownerId })
@@ -64,7 +66,7 @@ export function createSearchService(deps: SearchServiceDeps) {
     const ownerIdentifiers = await documentOwnerIdentifiers(companyId, documentRows);
 
     const items: SearchResult[] = [
-      ...caseRows.map((row): SearchResult => ({ kind: "work_item", id: row.id, title: row.title, identifier: row.identifier, detail: null, owner: null })),
+      ...workRows.map((row): SearchResult => ({ kind: "work_item", id: row.id, title: row.title, identifier: row.identifier, detail: null, owner: null })),
       ...documentRows.map(
         (row): SearchResult => ({
           kind: "document",
@@ -81,15 +83,12 @@ export function createSearchService(deps: SearchServiceDeps) {
     return { items };
   }
 
-  /** The identifier of each document owner that is a task or a work item. */
+  /** The identifier of each document owner that is a task. Other owners have none. */
   async function documentOwnerIdentifiers(companyId: string, rows: { ownerKind: string; ownerId: string }[]): Promise<Map<string, string>> {
     const taskIds = rows.filter((row) => row.ownerKind === "task").map((row) => row.ownerId);
-    const caseIds = rows.filter((row) => row.ownerKind === "case").map((row) => row.ownerId);
-    const [taskOwners, caseOwners] = await Promise.all([
-      taskIds.length > 0 ? db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds))) : [],
-      caseIds.length > 0 ? db.select({ id: cases.id, identifier: cases.identifier }).from(cases).where(and(eq(cases.companyId, companyId), inArray(cases.id, caseIds))) : [],
-    ]);
-    return new Map([...taskOwners, ...caseOwners].map((row) => [row.id, row.identifier]));
+    if (taskIds.length === 0) return new Map();
+    const owners = await db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds)));
+    return new Map(owners.map((row) => [row.id, row.identifier]));
   }
 
   return { search };

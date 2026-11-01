@@ -6,7 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import { newId, pluginConfig, pluginJobSchedules, pluginLogs, plugins } from "@hindsight-os/db";
 import type { Plugin, PluginConfigValues, PluginDashboard, PluginJobRun, PluginWebhookDelivery } from "@hindsight-os/shared";
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
-import { createCompany } from "../test/fixtures";
+import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -256,6 +256,32 @@ describe("isolation", () => {
     const run = await api.json<PluginJobRun>(await api.post(`/api/v1/plugins/${plugin.id}/jobs/save/run`, { companyId: null }));
     expect(run.status).toBe("failed");
     expect(run.error).toBe("state.set needs the state:read-write capability, which test.greedy did not declare");
+  });
+
+  /** Part 3, Task 3.6: a case is a task now. A plugin reads deliverables through `tasks.list` with a type filter. */
+  it("tasks.list filters by deliverable type and by function, and the host has no cases.list", async () => {
+    const team = await createTeam(ctx, companyId);
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
+    await createTask(ctx, companyId, { title: "Mem0 card", deliverableTypeId: fn.deliverableTypes[0]!.id });
+    await createTask(ctx, companyId, { title: "Loose task" });
+    const dir = fixturePlugin(
+      "reader",
+      { capabilities: ["tasks:read"], jobs: [{ key: "cards", displayName: "Cards", scope: "company" }, { key: "work", displayName: "Work", scope: "company" }, { key: "all", displayName: "All", scope: "company" }, { key: "old", displayName: "Old", scope: "company" }] },
+      `ctx.jobs.register("cards", async (job) => (await ctx.host.call("tasks.list", { companyId: job.companyId, deliverableTypeId: ${JSON.stringify(fn.deliverableTypes[0]!.id)} })).items.map((t) => t.title));
+ctx.jobs.register("work", async (job) => (await ctx.host.call("tasks.list", { companyId: job.companyId, businessFunctionId: ${JSON.stringify(fn.id)} })).items.map((t) => t.title));
+ctx.jobs.register("all", async (job) => (await ctx.host.call("tasks.list", { companyId: job.companyId })).items.length);
+ctx.jobs.register("old", async (job) => ctx.host.call("cases.list", { companyId: job.companyId }));`,
+    );
+    const plugin = await api.install({ path: dir });
+    await api.post(`/api/v1/plugins/${plugin.id}/enable`);
+    await api.post(`/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/enable`);
+    const run = async (job: string) => api.json<PluginJobRun>(await api.post(`/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/jobs/${job}/run`));
+    expect(await run("cards")).toMatchObject({ status: "succeeded", result: ["Mem0 card"] });
+    expect(await run("work")).toMatchObject({ status: "succeeded", result: ["Mem0 card"] });
+    expect(await run("all")).toMatchObject({ status: "succeeded", result: 2 });
+    const old = await run("old");
+    expect(old.status).toBe("failed");
+    expect(old.error).toBe("The host has no method cases.list");
   });
 
   it("rule 3: a hook that throws marks that plugin error, in its own words, and no other plugin notices", async () => {

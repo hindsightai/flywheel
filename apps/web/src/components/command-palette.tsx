@@ -163,7 +163,7 @@ export function CommandPalette({ slug, trigger = true }: { slug?: string | undef
           {slug && workItems.length > 0 ? (
             <CommandGroup heading={t("workItems")}>
               {workItems.map((result) => (
-                <CommandItem key={result.id} value={`work item ${result.identifier} ${result.title}`} keywords={[q]} onSelect={() => go(`/c/${slug}/cases/${result.identifier ?? result.id}`)}>
+                <CommandItem key={result.id} value={`work item ${result.identifier} ${result.title}`} keywords={[q]} onSelect={() => go(`/c/${slug}/tasks/${result.identifier ?? result.id}`)}>
                   <Workflow />
                   <span className="font-mono text-[12px] text-muted-foreground">{result.identifier}</span>
                   <span>{result.title}</span>

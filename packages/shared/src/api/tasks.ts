@@ -189,6 +189,9 @@ export const TaskListQuery = z.object({
    */
   hideRoutineRuns: z.coerce.boolean().optional(),
   routineRunsOnly: z.coerce.boolean().optional(),
+  /** Part 3: only the tasks of one function, or of one deliverable type. */
+  businessFunctionId: Id.optional(),
+  deliverableTypeId: Id.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Opaque; returned as `nextCursor` by the previous page. */
   cursor: z.string().min(1).optional(),

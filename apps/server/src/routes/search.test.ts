@@ -1,4 +1,4 @@
-import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -13,6 +13,13 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}`;
+
+/** A deliverable task: a task with a deliverable type. Search names it a work item. */
+async function aDeliverableTask(title: string): Promise<{ id: string; identifier: string }> {
+  const team = await createTeam(ctx, companyId);
+  const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
+  return (await createTask(ctx, companyId, { title, deliverableTypeId: fn.deliverableTypes[0]!.id })) as { id: string; identifier: string };
+}
 const search = async (q: string) => {
   const res = await ctx.request("GET", `${base()}/search?q=${encodeURIComponent(q)}`);
   expect(res.status).toBe(200);
@@ -22,7 +29,7 @@ const search = async (q: string) => {
 describe("GET .../search", () => {
   it("finds tasks, work items, documents and agents, and names the kind of each", async () => {
     const task = (await createTask(ctx, companyId, { title: "Research Mem0 pricing" })) as { id: string; identifier: string };
-    const item = await (await ctx.request("POST", `${base()}/cases`, { title: "Mem0 battlecard" })).json();
+    const item = await aDeliverableTask("Mem0 battlecard");
     const doc = await (await ctx.request("POST", `${base()}/documents`, { ownerKind: "task", ownerId: task.id, key: "baseline", title: "Competitor baseline", body: "Mem0 and Zep." })).json();
     const agent = (await hireAgent(ctx, companyId, { role: "researcher", name: "Mem0 Analyst" })) as { id: string };
     await createTask(ctx, companyId, { title: "Something else" });
@@ -31,7 +38,9 @@ describe("GET .../search", () => {
     const byKind = Object.fromEntries(found.map((row) => [row.kind, row]));
     expect(found.map((row) => row.kind).sort()).toEqual(["agent", "document", "task", "work_item"]);
     expect(byKind.task).toMatchObject({ id: task.id, title: "Research Mem0 pricing", identifier: task.identifier });
-    expect(byKind.work_item).toMatchObject({ id: item.id, title: "Mem0 battlecard", identifier: "CASE-1" });
+    expect(byKind.work_item).toMatchObject({ id: item.id, title: "Mem0 battlecard", identifier: item.identifier });
+    // A deliverable task is a work item, and only that.
+    expect(found.filter((row) => row.id === item.id)).toHaveLength(1);
     expect(byKind.agent).toMatchObject({ id: agent.id, title: "Mem0 Analyst", identifier: null });
     // The title does not hold "Mem0". The current body does.
     expect(byKind.document).toMatchObject({ id: doc.id, title: "Competitor baseline" });
@@ -50,9 +59,9 @@ describe("GET .../search", () => {
 
   it("finds a work item and a task by identifier", async () => {
     const task = (await createTask(ctx, companyId, { title: "One" })) as { identifier: string };
-    await ctx.request("POST", `${base()}/cases`, { title: "Two" });
-    expect((await search(task.identifier)).map((row) => row.title)).toEqual(["One"]);
-    expect((await search("case-1")).map((row) => row.title)).toEqual(["Two"]);
+    const item = await aDeliverableTask("Two");
+    expect((await search(task.identifier)).map((row) => [row.kind, row.title])).toEqual([["task", "One"]]);
+    expect((await search(item.identifier)).map((row) => [row.kind, row.title])).toEqual([["work_item", "Two"]]);
   });
 
   it("answers nothing for a query under two characters, and matches % literally", async () => {

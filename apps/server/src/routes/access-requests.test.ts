@@ -64,7 +64,7 @@ describe("deciding an ask that a connect work item carries", () => {
     const item = (await (
       await ctx.request("POST", `/api/v1/companies/${company.id}/cases`, { title: "Connect YouTube Studio", asks: { verb: "do", instruction: "Sign in to Studio.", confirmLabel: "I connected it" } })
     ).json()) as { id: string };
-    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, STUDIO, { kind: "user", id: ctx.operator.id }, item.id);
+    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, STUDIO, { kind: "user", id: ctx.operator.id }, { caseId: item.id });
     expect(request?.status).toBe("pending");
 
     const declined = await decide(company.id, request!.id, { status: "declined" });
@@ -72,6 +72,47 @@ describe("deciding an ask that a connect work item carries", () => {
     expect(await declined.json()).toMatchObject({ status: "declined", decidedBy: { kind: "user", id: ctx.operator.id } });
     const after = (await (await ctx.request("GET", `/api/v1/companies/${company.id}/cases/${item.id}`)).json()) as { status: string; resolution: string | null };
     expect(after).toMatchObject({ status: "resolved", resolution: "Skipped. YouTube Studio is not connected." });
+  });
+
+});
+
+/**
+ * Part 3, Task 3.6: the ask names the connect task it answers. The answer marks that task done.
+ *
+ * The task carries the connect request after Task 3.7. Until then the ask names the task.
+ */
+describe("deciding an ask that names a connect task", () => {
+  const aConnectTask = async (companyId: string) =>
+    (await (await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Connect YouTube Studio" })).json()) as { id: string };
+  const taskOf = async (companyId: string, taskId: string) =>
+    (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()) as { status: string; resolution: string | null; completedAt: string | null };
+
+  it("marks the task done with the account as its resolution when the login is saved", async () => {
+    const company = await createCompany(ctx);
+    const task = await aConnectTask(company.id);
+    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, STUDIO, { kind: "user", id: ctx.operator.id }, { taskId: task.id });
+    expect(request).toMatchObject({ status: "pending", taskId: task.id, caseId: null });
+
+    const connectionId = await aConnectionNamed(company.id, "YouTube Studio", "https://studio.youtube.com");
+    const connected = await decide(company.id, request!.id, { status: "connected", connectionId });
+    expect(connected.status).toBe(200);
+    const after = await taskOf(company.id, task.id);
+    expect(after).toMatchObject({ status: "done", resolution: "Connected YouTube Studio." });
+    expect(after.completedAt).not.toBeNull();
+  });
+
+  it("marks the task done as skipped on a decline, and leaves a task closed by hand as it is", async () => {
+    const company = await createCompany(ctx);
+    const task = await aConnectTask(company.id);
+    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, STUDIO, { kind: "user", id: ctx.operator.id }, { taskId: task.id });
+    expect((await decide(company.id, request!.id, { status: "declined" })).status).toBe(200);
+    expect(await taskOf(company.id, task.id)).toMatchObject({ status: "done", resolution: "Skipped. YouTube Studio is not connected." });
+
+    const closed = await aConnectTask(company.id);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${closed.id}`, { status: "cancelled" })).status).toBe(200);
+    const second = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, { ...STUDIO, account: "Studio again" }, { kind: "user", id: ctx.operator.id }, { taskId: closed.id });
+    expect((await decide(company.id, second!.id, { status: "declined" })).status).toBe(200);
+    expect(await taskOf(company.id, closed.id)).toMatchObject({ status: "cancelled", resolution: null });
   });
 });
 

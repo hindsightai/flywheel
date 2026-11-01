@@ -711,7 +711,7 @@ describe("the Boss signs in to an account the team asked for", () => {
     const openWorkItem = async (title: string) =>
       ctx.services.pipelines.createCase(companyId, { title, description: "", fields: {}, priority: 3, pipelineId: null, parentCaseId: null, labelIds: [], asks: { verb: "do", instruction: `Sign in to ${title}.`, confirmLabel: "I connected it" } }, null);
     const askWithItem = async (account: string, origins: string[], caseId: string) =>
-      ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account, purpose: `The team needs ${account}`, origins }, null, caseId));
+      ctx.db.transaction((tx) => ctx.services.accessRequests.raiseWithin(tx, companyId, { account, purpose: `The team needs ${account}`, origins }, null, { caseId }));
 
     const connectIt = await openWorkItem("Figma");
     const ask = (await askWithItem("Figma", ["https://www.figma.com/login"], connectIt.id))!;

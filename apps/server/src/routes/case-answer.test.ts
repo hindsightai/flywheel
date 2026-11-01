@@ -143,7 +143,7 @@ describe("answering a work item", () => {
   it("declines the access request a connect item carries, so nothing reads the account as still owed", async () => {
     const item = await doItem("Connect Slack");
     const by = { kind: "user" as const, id: ctx.operator.id };
-    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Slack", purpose: "Publish the card where sellers read.", origins: ["https://slack.com"] }, by, item.id);
+    const request = await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Slack", purpose: "Publish the card where sellers read.", origins: ["https://slack.com"] }, by, { caseId: item.id });
     expect(request?.status).toBe("pending");
 
     await json<Case>("POST", `/cases/${item.id}/answer`, { declined: true });

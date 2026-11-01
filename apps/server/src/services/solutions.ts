@@ -682,7 +682,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       // P2.5: the ask beside the connect work item. It names the work item, so saving the login closes it.
       const origin = connection ? originOfSlot(connection) : null;
       if (connection && origin) {
-        await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, created.id);
+        await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, { caseId: created.id });
       }
       /*
        * A BEGINS line gets a task on the agent that owns it, so the team is working while the person answers.

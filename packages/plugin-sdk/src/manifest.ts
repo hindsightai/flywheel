@@ -119,8 +119,6 @@ export const CAPABILITIES = [
   "tasks:read",
   "tasks:write",
   "agents:read",
-  "cases:read",
-  "cases:write",
   "activity:write",
   "http:fetch",
 ] as const;

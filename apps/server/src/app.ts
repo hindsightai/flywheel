@@ -649,7 +649,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     examples: deps.pluginExamples ?? (() => EXAMPLE_PLUGINS),
     hostVersion: "0.0.0",
     hostApi: {
-      tasksList: (companyId) => tasks.list(companyId, TaskListQuery.parse({})),
+      tasksList: (companyId, filter) => tasks.list(companyId, TaskListQuery.parse(filter)),
       // A task a plugin creates is created by the person who installed the plugin: a plugin is not an actor.
       tasksCreate: async (companyId, input, pluginKey, installedByUserId) => {
         if (!installedByUserId) throw new ConflictError("The plugin's installer is gone; nobody to create the task as", { pluginKey });
@@ -658,7 +658,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
         return task;
       },
       agentsList: (companyId) => agents.list(companyId),
-      casesList: (companyId) => pipelines.listCases(companyId),
     },
   });
   pluginRef.current = pluginsService;

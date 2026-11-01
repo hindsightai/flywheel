@@ -17,6 +17,7 @@ export function toAccessRequest(row: AccessRequestRow): AccessRequest {
     status: row.status,
     connectionId: row.connectionId,
     caseId: row.caseId,
+    taskId: row.taskId,
     decidedBy: toActor(row.decidedByKind, row.decidedById),
     decidedAt: row.decidedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

@@ -63,18 +63,25 @@ export interface PluginServiceDeps {
 
 /** The host's API as a worker reaches it. Every method names the capability it needs. */
 export interface PluginHostApi {
-  tasksList(companyId: string): Promise<unknown>;
+  /** Part 3: a case is a task now. A plugin reads deliverables through this, filtered by function or type. */
+  tasksList(companyId: string, filter: { businessFunctionId?: string; deliverableTypeId?: string }): Promise<unknown>;
   tasksCreate(companyId: string, input: Record<string, unknown>, pluginKey: string, installedByUserId: string | null): Promise<unknown>;
   agentsList(companyId: string): Promise<unknown>;
-  casesList(companyId: string): Promise<unknown>;
 }
 
 const HOST_CALLS: Record<string, { capability: string; run: (api: PluginHostApi, params: Record<string, unknown>, row: { pluginKey: string; installedByUserId: string | null }) => Promise<unknown> }> = {
-  "tasks.list": { capability: "tasks:read", run: (api, p) => api.tasksList(String(p.companyId)) },
+  "tasks.list": { capability: "tasks:read", run: (api, p) => api.tasksList(String(p.companyId), listFilterOf(p)) },
   "tasks.create": { capability: "tasks:write", run: (api, p, row) => api.tasksCreate(String(p.companyId), (p.input as Record<string, unknown>) ?? {}, row.pluginKey, row.installedByUserId) },
   "agents.list": { capability: "agents:read", run: (api, p) => api.agentsList(String(p.companyId)) },
-  "cases.list": { capability: "cases:read", run: (api, p) => api.casesList(String(p.companyId)) },
 };
+
+/** The optional filters of `tasks.list`. A value that is not a string is left out. */
+function listFilterOf(params: Record<string, unknown>): { businessFunctionId?: string; deliverableTypeId?: string } {
+  return {
+    ...(typeof params.businessFunctionId === "string" ? { businessFunctionId: params.businessFunctionId } : {}),
+    ...(typeof params.deliverableTypeId === "string" ? { deliverableTypeId: params.deliverableTypeId } : {}),
+  };
+}
 
 type PluginRow = typeof plugins.$inferSelect;
 

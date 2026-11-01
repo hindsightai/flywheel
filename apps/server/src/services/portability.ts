@@ -2,7 +2,6 @@ import { and, count, desc, eq, inArray } from "drizzle-orm";
 import {
   agentApiKeys,
   approvals,
-  cases,
   chatEndpoints,
   companyExports,
   companyImportJobs,
@@ -102,7 +101,6 @@ const FIDELITY_SENTENCES: Record<FidelityReport["counts"] extends Record<infer K
   activity: { singular: "activity line", plural: "activity lines", severity: "info", tail: "stay here." },
   approvals: { singular: "approval", plural: "approvals", severity: "warning", tail: "stay here; an open one is not answered on the other side." },
   decisions: { singular: "decision", plural: "decisions", severity: "warning", tail: "stay here, with their training examples." },
-  cases: { singular: "case", plural: "cases", severity: "warning", tail: "stay here; pipelines travel, the work in them does not." },
   secrets: { singular: "secret", plural: "secrets", severity: "warning", tail: "are named in the bundle and never valued; set each again after import." },
   agentApiKeys: { singular: "agent API key", plural: "agent API keys", severity: "info", tail: "are never exported; every imported agent is issued a new one." },
   sessions: { singular: "sign-in session", plural: "sign-in sessions", severity: "info", tail: "are never exported." },
@@ -152,7 +150,6 @@ export function createPortabilityService(deps: PortabilityDeps) {
       activity: await n(db.select({ n: count() }).from(taskActivity).where(eq(taskActivity.companyId, companyId))),
       approvals: await n(db.select({ n: count() }).from(approvals).where(eq(approvals.companyId, companyId))),
       decisions: await n(db.select({ n: count() }).from(decisions).where(eq(decisions.companyId, companyId))),
-      cases: await n(db.select({ n: count() }).from(cases).where(eq(cases.companyId, companyId))),
       secrets: await n(db.select({ n: count() }).from(companySecrets).where(eq(companySecrets.companyId, companyId))),
       agentApiKeys: await n(db.select({ n: count() }).from(agentApiKeys).where(eq(agentApiKeys.companyId, companyId))),
       sessions: memberIds.length === 0 ? 0 : await n(db.select({ n: count() }).from(sessions).where(inArray(sessions.userId, memberIds))),
