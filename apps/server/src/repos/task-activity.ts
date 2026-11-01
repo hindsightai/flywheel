@@ -52,3 +52,21 @@ export async function listRecentActivity(db: Executor, companyId: string, limit:
     .orderBy(desc(taskActivity.createdAt), desc(taskActivity.id))
     .limit(limit);
 }
+
+/** Part 5: how many rows of the task carry `key` in `data`. A review round and a send-out version are counted so. */
+export async function countActivityMarked(db: Executor, companyId: string, taskId: string, key: "review" | "sentOut"): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(taskActivity)
+    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId), sql`${taskActivity.data} ? ${key}`));
+  return row?.n ?? 0;
+}
+
+/** Part 5: how many rows of one kind the task has. A verdict round counts the `approval_decided` rows. */
+export async function countActivityOfKind(db: Executor, companyId: string, taskId: string, kind: ActivityRow["kind"]): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(taskActivity)
+    .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, taskId), eq(taskActivity.kind, kind)));
+  return row?.n ?? 0;
+}

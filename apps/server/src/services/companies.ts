@@ -28,6 +28,8 @@ export interface CompanyServiceDeps {
   documents: {
     createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor): Promise<unknown>;
     reviseOrganizationMissionWithin(tx: Executor, companyId: string, body: string, summary: string, actor: RequestActor): Promise<boolean>;
+    /** Part 5: after the commit, the new revision goes to memory with its reason. */
+    rememberOrganizationMissionChange?(companyId: string): Promise<void>;
   };
 }
 
@@ -170,6 +172,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         if (!updated) throw new NotFoundError("Company not found", { companyId: id });
         return { updated, written };
       });
+      if (row.written) await deps.documents.rememberOrganizationMissionChange?.(id);
       // The bank follows the document after the commit. A Hindsight failure keeps the document. The next change tries again.
       if (row.written && !dispositionChanged) {
         try {

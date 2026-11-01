@@ -184,6 +184,26 @@ describe("createRealHindsight", () => {
     expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/memories");
     expect(calls[0]?.body).toEqual({ items: [{ content: "The ICP dislikes jargon.", tags: ["agent:wren", "team:cmo", "company", "goal:video-1", "task:ACME-7", "kind:feedback"], observation_scopes: [["agent:wren"], ["team:cmo"], ["company"]], context: "operator comment on ACME-7" }], async: false });
   });
+  it("retain sends a document id with update_mode replace, and entity labels kept as written", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { success: true, bank_id: "hos-acme", items_count: 1, async: false } }]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).retain("hos-acme", [
+      { content: "A person approved it.", tags: ["team:battlecards", "kind:verdict"], scopes: [["team:battlecards"]], documentId: "verdict:t1:r1", entities: ["competitor:mem0"] },
+    ]);
+    expect(calls[0]?.body).toEqual({
+      items: [
+        {
+          content: "A person approved it.",
+          tags: ["team:battlecards", "kind:verdict"],
+          observation_scopes: [["team:battlecards"]],
+          document_id: "verdict:t1:r1",
+          update_mode: "replace",
+          entities: [{ text: "competitor:mem0" }],
+          resolve_entities: false,
+        },
+      ],
+      async: false,
+    });
+  });
   it("a synchronous retain waits retainTimeoutMs (Hindsight extracts before answering); an async retain keeps the request deadline", async () => {
     const hanging = ((input: RequestInfo | URL) =>
       new Promise<Response>((_resolve, reject) => {

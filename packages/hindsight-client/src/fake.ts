@@ -12,7 +12,7 @@ export interface FakeBank {
   /** The models createMentalModel stored, by id. */
   models: Map<string, FakeMentalModel>;
   stats: BankStats;
-  /** Every item retained into the bank, oldest first. */
+  /** Every item retained into the bank, oldest first. A retain with a document id replaces the item that had it. */
   retained: RetainItem[];
 }
 
@@ -173,7 +173,10 @@ export function createFakeHindsight(): FakeHindsight {
     async retain(bankId, items) {
       touch("retain", bankId);
       const bank = bankOrNew(bankId);
-      bank.retained.push(...items.map((item) => ({ ...item, tags: [...item.tags], scopes: item.scopes.map((s) => [...s]) })));
+      // Like Hindsight's default update mode: an item with a document id replaces the document that has that id.
+      const replaced = new Set(items.map((item) => item.documentId).filter((id): id is string => id !== null));
+      bank.retained = bank.retained.filter((item) => item.documentId === null || !replaced.has(item.documentId));
+      bank.retained.push(...items.map((item) => ({ ...item, tags: [...item.tags], scopes: item.scopes.map((s) => [...s]), ...(item.entities ? { entities: [...item.entities] } : {}) })));
       bank.stats.totalDocuments = bank.documents.length + bank.retained.filter((item) => item.documentId !== null).length;
       bank.stats.lastMemoryWriteAt = new Date().toISOString();
       banks.set(bankId, bank);

@@ -455,7 +455,7 @@ export function createSupervisionService(deps: SupervisionServiceDeps) {
       if (deps.memory) {
         const [company, supervisor] = await Promise.all([findCompanyById(db, p.companyId), findAgent(db, p.companyId, p.agentId)]);
         const subjectRow = row!.subjectAgentId ? await findAgent(db, p.companyId, row!.subjectAgentId) : null;
-        if (company && supervisor) await deps.memory.retainFinding({ company, supervisor, subject: subjectRow, task, finding: { summary: input.summary, cause: input.cause ?? null, severity: input.severity, resolution: input.resolution ?? null, createdAt: row!.createdAt } });
+        if (company && supervisor) await deps.memory.retainFinding({ company, supervisor, subject: subjectRow, task, finding: { id, summary: input.summary, cause: input.cause ?? null, severity: input.severity, resolution: input.resolution ?? null, createdAt: row!.createdAt } });
       }
       return findingView(row!);
     },

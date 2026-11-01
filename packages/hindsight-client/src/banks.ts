@@ -37,6 +37,8 @@ export interface RetainItem {
   /** Spec §7a document ids such as goal/<slug>/task/<identifier>/<key>; null lets Hindsight allocate. */
   documentId: string | null;
   timestamp?: string | undefined;
+  /** Entity labels such as `competitor:mem0`, kept as written (`resolve_entities: false`). */
+  entities?: string[] | undefined;
 }
 /** What createMentalModel sends (`POST /mental-models`), camel-cased. */
 export interface MentalModelInput {
@@ -96,7 +98,10 @@ export interface HindsightBanks {
   countMentalModels(bankId: string): Promise<number>;
   /** Documents carrying every tag in `tags` (`tags_match: "all_strict"`, limit 1, reading `total`); throws HindsightError with status 404 for an unknown bank. */
   countDocuments(bankId: string, tags: readonly string[]): Promise<number>;
-  /** `POST /memories` with `async: false` unless `options.async`; every item carries the OS-stamped tags and scopes. */
+  /**
+   * `POST /memories` with `async: false` unless `options.async`; every item carries the OS-stamped tags and scopes.
+   * An item with a document id replaces the document that has that id (`update_mode: "replace"`).
+   */
   retain(bankId: string, items: RetainItem[], options?: { async?: boolean }): Promise<void>;
   /** `POST /mental-models`; resolves when Hindsight accepts the model. The first content arrives with the refresh it queues. */
   createMentalModel(bankId: string, input: MentalModelInput): Promise<{ id: string; operationId: string }>;

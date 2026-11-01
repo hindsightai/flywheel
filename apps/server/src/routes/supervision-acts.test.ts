@@ -219,6 +219,8 @@ describe("memory", () => {
     expect(item!.content).toContain("Writer kept re-rendering the same cut.");
     expect(item!.content).toContain(`task=${task.identifier} | agent=writer | cause=stranded | severity=stuck | resolution=woke with instructions`);
     expect(item!.tags).toEqual(expect.arrayContaining(["agent:writer", "agent:supervisor", `task:${task.identifier}`]));
+    // Part 5: one finding is one document, with the finding's id.
+    expect(item!.documentId).toBe(`finding:${(await recorded.json()).id}`);
     const recalled = await ctx.services.memory.recallForSupervision({ company: (await ctx.db.query.companies.findFirst({ where: (t, { eq }) => eq(t.id, companyId) }))!, supervisor: (await ctx.db.query.agents.findFirst({ where: (t, { eq }) => eq(t.id, supervisor.id) }))!, stalls: [{ taskIdentifier: task.identifier, cause: "stranded" }] });
     expect(recalled.some((t) => t.includes("Writer kept re-rendering"))).toBe(true);
   });

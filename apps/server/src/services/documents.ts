@@ -27,6 +27,7 @@ import * as repo from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
 import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
+import type { MemoryService } from "./memory";
 
 export interface DocumentServiceDeps {
   db: Database;
@@ -36,6 +37,8 @@ export interface DocumentServiceDeps {
    * bank's reflect mission follows the document.
    */
   onOrganizationMission?: ((companyId: string) => Promise<void>) | undefined;
+  /** Part 5: a mission or charter revision goes to memory after the commit, with its reason. */
+  memory?: Pick<MemoryService, "retainChange"> | undefined;
 }
 
 /** True for the organization's own mission document. */
@@ -114,6 +117,18 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       await deps.onOrganizationMission(doc.companyId);
     } catch (err) {
       log.warn("the bank's reflect mission did not follow the organization's mission", { companyId: doc.companyId, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /** After the commit: the document's current revision goes to memory when it changes a mission or a charter. */
+  async function rememberChange(doc: repo.DocumentRow): Promise<void> {
+    if (!deps.memory || !doc.currentRevisionId) return;
+    if (!isMission(doc) && !isCharter(doc)) return;
+    try {
+      const revision = await repo.findRevisionById(db, doc.companyId, doc.currentRevisionId);
+      if (revision) void deps.memory.retainChange(doc, revision);
+    } catch (err) {
+      log.warn("a change did not go to memory", { companyId: doc.companyId, documentId: doc.id, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -248,6 +263,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         return current;
       });
       await afterMissionChange(row);
+      await rememberChange(row);
       return detail(db, row);
     },
 
@@ -285,6 +301,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       });
       log.info("document revision restored", { companyId, documentId: id, revisionNumber });
       await afterMissionChange(row);
+      await rememberChange(row);
       return detail(db, row);
     },
 
@@ -353,6 +370,12 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       if (!after) throw new Error("mission document vanished under its own lock");
       await keepMissionInStep(tx, after, body);
       return true;
+    },
+
+    /** After the caller's commit: the organization's mission revision goes to memory, with its reason. */
+    async rememberOrganizationMissionChange(companyId: string): Promise<void> {
+      const found = (await repo.listDocumentsByOwner(db, companyId, "company", companyId)).find(isOrganizationMission);
+      if (found) await rememberChange(found);
     },
 
     /** `PATCH`: title only, no revision (spec §5). */

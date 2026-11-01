@@ -109,6 +109,17 @@ describe("createFakeHindsight", () => {
     expect(hs.calls.at(0)).toEqual({ operation: "retain", bankId: "hos-acme" });
   });
 
+  it("a second retain with the same document id replaces the first, and keeps the entities", async () => {
+    const hs = createFakeHindsight();
+    const item = { content: "Sent back: name the pricing.", tags: ["kind:verdict"], scopes: [["company"]], documentId: "verdict:t1:r1", entities: ["competitor:mem0"] };
+    await hs.retain("hos-acme", [item, { content: "Unrelated.", tags: ["company"], scopes: [["company"]], documentId: null }]);
+    await hs.retain("hos-acme", [{ ...item, content: "Sent back: name the 2026 pricing." }]);
+    const kept = hs.retained("hos-acme").filter((i) => i.documentId === "verdict:t1:r1");
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ content: "Sent back: name the 2026 pricing.", entities: ["competitor:mem0"] });
+    expect(hs.retained("hos-acme")).toHaveLength(2);
+  });
+
   it("recall answers retained items whose tags intersect any group and whose text shares a word with the query, newest first", async () => {
     const hs = createFakeHindsight();
     await hs.retain("hos-acme", [

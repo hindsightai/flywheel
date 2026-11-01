@@ -294,6 +294,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     documents: {
       createWithin: (tx, companyId, input, actor) => documents.createWithin(tx, companyId, input, actor),
       reviseOrganizationMissionWithin: (tx, companyId, body, summary, actor) => documents.reviseOrganizationMissionWithin(tx, companyId, body, summary, actor),
+      rememberOrganizationMissionChange: (companyId) => documents.rememberOrganizationMissionChange(companyId),
     },
   });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
@@ -373,9 +374,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef });
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, memory });
   // The bank's reflect mission follows the organization's mission document.
-  const documents = createDocumentService({ db: deps.db, log: deps.log, onOrganizationMission: (companyId) => companies.syncBankMission(companyId) });
+  const documents = createDocumentService({ db: deps.db, log: deps.log, memory, onOrganizationMission: (companyId) => companies.syncBankMission(companyId) });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
   const setup = createSetupService({ log: deps.log, tasks, documents, interactions });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
@@ -563,7 +564,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   // P3.3: a fact says `browser` only when a live browser of that agent is on the page the measure names. The
   // browser service is the only thing that can read a page's origin, so `facts` takes it.
-  const facts = createFactService({ db: deps.db, log: deps.log, browsers });
+  const facts = createFactService({ db: deps.db, log: deps.log, browsers, memory });
   const kpis = createKpiService({ db: deps.db, log: deps.log });
   /** Task 4.4: the function's numbers per day and the changes made to the team, on one timeline. */
   const progress = createProgressService({ db: deps.db });

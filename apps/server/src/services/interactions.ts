@@ -18,12 +18,13 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import * as repo from "../repos/interactions";
-import { insertActivity } from "../repos/task-activity";
+import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask } from "../repos/tasks";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { GovernanceBlockers } from "./governance-blockers";
+import type { MemoryService } from "./memory";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
@@ -53,6 +54,8 @@ export interface InteractionServiceDeps {
    * layer is built after this service, so the seam is filled in late.
    */
   toolCalls?: HeldCallSeam;
+  /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
+  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished"> | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -90,6 +93,65 @@ const actionOf = (payload: ApprovePayload): string | null => (payload.subject?.k
 /** The delivery retry: an answer whose wake was refused is tried again every minute, at most five times. */
 export const DELIVERY_MAX_ATTEMPTS = 5;
 export const DELIVERY_RETRY_AFTER_MS = 60_000;
+
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** The label of an option id in a list of `{ id, label }`, or the id when the list no longer holds it. */
+const labelOf = (options: unknown, id: string): string => {
+  const hit = arr(options).find((o) => typeof o === "object" && o !== null && str((o as { id?: unknown }).id) === id) as { label?: unknown } | undefined;
+  return hit ? str(hit.label) || id : id;
+};
+
+/**
+ * Part 5: a person's answer in words, for memory. The question and what the person chose or wrote.
+ *
+ * It reads the payload and the result defensively, because both are JSON on the row.
+ */
+export function answerInWords(row: Pick<repo.InteractionRow, "kind" | "title" | "payload">, status: string, result: Record<string, unknown>): string {
+  const payload = row.payload as Record<string, unknown>;
+  const out = [`A person answered "${row.title}".`];
+  switch (row.kind) {
+    case "questions":
+      for (const raw of arr(payload.questions)) {
+        const q = raw as { id?: unknown; prompt?: unknown; options?: unknown };
+        const given = arr(result.answers).find((x) => str((x as { questionId?: unknown }).questionId) === str(q.id)) as { optionIds?: unknown; otherText?: unknown } | undefined;
+        const chosen = arr(given?.optionIds).map((id) => labelOf(q.options, str(id)));
+        const other = str(given?.otherText).trim();
+        out.push(`Question: ${str(q.prompt)}`, `Answer: ${[chosen.join(", "), other].filter(Boolean).join(". ") || "no answer"}`);
+      }
+      break;
+    case "confirmation":
+    case "checkbox_confirmation": {
+      out.push(`Question: ${str(payload.prompt)}`, status === "rejected" ? "Answer: declined" : "Answer: confirmed");
+      if (row.kind === "checkbox_confirmation") out.push(`Ticked: ${arr(result.selectedOptionIds).map((id) => labelOf(payload.options, str(id))).join(", ") || "nothing"}`);
+      break;
+    }
+    case "item_verdicts":
+      out.push(`Question: ${str(payload.prompt)}`);
+      for (const raw of arr(result.verdicts)) {
+        const v = raw as { id?: unknown; verdict?: unknown; reason?: unknown };
+        const why = str(v.reason).trim();
+        out.push(`- ${labelOf(payload.items, str(v.id))}: ${str(v.verdict)}${why ? `. ${why}` : ""}`);
+      }
+      break;
+    case "suggested_tasks": {
+      const keys = result.selectedClientKeys === undefined ? null : arr(result.selectedClientKeys).map(str);
+      const taken = arr(payload.tasks)
+        .filter((t) => keys === null || keys.includes(str((t as { clientKey?: unknown }).clientKey)))
+        .map((t) => str((t as { title?: unknown }).title));
+      out.push(status === "rejected" || taken.length === 0 ? "They created none of the suggested tasks." : `They created: ${taken.join(", ")}`);
+      break;
+    }
+    default:
+      out.push(`Answer: ${status}`);
+  }
+  const note = str(result.note).trim() || str(result.reason).trim();
+  if (note) out.push("", note);
+  return out.join("\n");
+}
+
+/** The word for a decision on an `approve` request, in a memory. */
+const VERDICT_WORDS = { approved: "approved", rejected: "refused", revision_requested: "sent back for a change" } as const;
 
 export function createInteractionService(deps: InteractionServiceDeps) {
   const { db } = deps;
@@ -166,7 +228,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     by: Actor,
     onAccept?: (tx: Executor, row: repo.InteractionRow, by: Actor) => Promise<void>,
   ): Promise<TaskInteraction> {
-    return db.transaction(async (tx) => {
+    let answered: repo.InteractionRow | null = null;
+    const done = await db.transaction(async (tx) => {
       const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
       refuseApprove(row);
@@ -187,8 +250,23 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
       if (row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await releaseAgentTask(tx, row, by);
       else await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+      answered = row;
       return repo.toTaskInteraction(updated);
     });
+    // Part 5: a person's answer, once, as `answer:<request id>`. In the asking agent's scope when an agent asked.
+    const asked = answered as repo.InteractionRow | null;
+    if (asked && by.kind === "user" && deps.memory) {
+      void deps.memory.retainTaskEvent({
+        companyId,
+        taskId: asked.taskId,
+        ...(asked.requestedByAgentId ? { agentId: asked.requestedByAgentId } : {}),
+        documentId: `answer:${asked.id}`,
+        kind: "answer",
+        content: answerInWords(asked, status, result),
+        context: (asked.payload as { setup?: unknown }).setup === true ? "a person answered a setup question" : "a person answered an agent's question",
+      });
+    }
+    return done;
   }
 
   /**
@@ -351,6 +429,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);
     }
+    let after: { row: repo.InteractionRow; round: number; sentOut: boolean } | null = null;
     const decided = await db.transaction(async (tx) => {
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
@@ -374,6 +453,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status } });
+      // Part 5: a round counts every decision on the task's approve requests. A request sent back and asked again is decided twice.
+      after = { row, round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided"), sentOut: next === "approved" && payload.effect?.kind === "send_out" && settled.effectState === "done" };
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
       if (next !== "revision_requested") await closeOwnTaskWithin(tx, row, next === "approved" ? settled.effectState : "refused", by);
       /*
@@ -399,6 +480,24 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return repo.toTaskInteraction(updated);
     });
     if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
+    const outcome = after as { row: repo.InteractionRow; round: number; sentOut: boolean } | null;
+    if (decided && outcome && deps.memory) {
+      const { row, round } = outcome;
+      // A person's verdict, with the note. The sweep that sends out an overdue deliverable is not a person.
+      if (by.kind === "user") {
+        void deps.memory.retainTaskEvent({
+          companyId,
+          taskId: row.taskId,
+          ...(row.requestedByAgentId ? { agentId: row.requestedByAgentId } : {}),
+          documentId: `verdict:${row.taskId}:r${round}`,
+          kind: "verdict",
+          content: [`A person ${VERDICT_WORDS[next]} "${row.title}".`, ...(note.trim() ? ["", note.trim()] : [])].join("\n"),
+          context: `a person's verdict, round ${round}`,
+        });
+      }
+      const effect = (row.payload as unknown as ApprovePayload).effect;
+      if (outcome.sentOut && effect?.kind === "send_out") void deps.memory.retainPublished(companyId, effect.taskId);
+    }
     return decided;
   }
 

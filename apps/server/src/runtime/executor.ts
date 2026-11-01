@@ -272,7 +272,7 @@ export function createExecutor(deps: ExecutorDeps) {
       delivered = await db.transaction((tx) => deps.agentApi.deliverQueued(tx, run.companyId, task.id, run.id));
       // An operator's queued comment is feedback like one posted directly (spec §7a): retained after the commit, never failing the run.
       for (const c of delivered) {
-        if (c.author?.kind === "user") void deps.tasks.retainOperatorFeedback(run.companyId, task.id, c.author, c.body, (identifier) => `operator comment on ${identifier}`);
+        if (c.author?.kind === "user") void deps.tasks.retainOperatorFeedback(run.companyId, task.id, c.author, c.body, (identifier) => `operator comment on ${identifier}`, `comment:${c.id}`);
       }
     }
     const comments = task ? await listCommentsForTask(db, run.companyId, task.id) : [];

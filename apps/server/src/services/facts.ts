@@ -11,6 +11,7 @@ import { findDeliverableType } from "../repos/business-functions";
 import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findTask } from "../repos/tasks";
 import { choiceFieldsOf } from "./deliverable-fields";
+import type { MemoryService } from "./memory";
 
 export interface FactServiceDeps {
   db: Database;
@@ -24,6 +25,8 @@ export interface FactServiceDeps {
    * agent-written fact records `agent`, which is what the server does when it cannot prove anything better.
    */
   browsers?: { readsOrigin(companyId: string, agentId: string, origin: string): Promise<boolean> };
+  /** Part 5: a reading for a deliverable goes to memory after the commit, with the deliverable's choices. */
+  memory?: Pick<MemoryService, "retainReading"> | undefined;
 }
 
 /** The counts this server can take from its own rows, by measure key. `repos/facts.ts` holds the lists. */
@@ -238,7 +241,9 @@ export function createFactService(deps: FactServiceDeps) {
       const dimensions = task ? await choicesOf(companyId, task) : {};
       const source = await sourceForAgent(companyId, actor, measure);
       const record: FactRecord = { measureId: measure.id, taskId: input.taskId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
-      return db.transaction((tx) => recordWithin(tx, companyId, record, actor, source));
+      const fact = await db.transaction((tx) => recordWithin(tx, companyId, record, actor, source));
+      if (deps.memory && fact.taskId) void deps.memory.retainReading({ companyId, fact, measure: { key: measure.key, name: measure.name, unit: measure.unit }, agentId: actor.id });
+      return fact;
     },
 
     /**
