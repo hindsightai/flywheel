@@ -738,7 +738,7 @@ describe("done on a deliverable task", () => {
     await holdEveryCard();
     const card = await aCard();
     const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
-    for (const body of [{ deliverableTypeId: null }, { businessFunctionId: null }, { fields: { competitor: "Zep" } }, { waitingOn: "Mem0" }]) {
+    for (const body of [{ deliverableTypeId: null }, { businessFunctionId: null }, { waitingOn: "Mem0" }]) {
       const refused = await ctx.request("PATCH", `${base()}/${card.id}`, body, key);
       expect(refused.status, JSON.stringify(body)).toBe(403);
     }
@@ -787,6 +787,130 @@ describe("done on a deliverable task", () => {
     const { res, body } = await patch(card.id, { status: "done" });
     expect(res.status).toBe(200);
     expect(body.status).toBe("done");
+  });
+});
+
+/**
+ * Bug of 2026-11-01: the Writer reworked a sent-back battlecard on MEMORY-9, and the server refused its new field
+ * values. The agent that filed the card or holds it changes its fields while the work is open.
+ */
+describe("an agent changes the fields of a deliverable it filed or holds", () => {
+  type Hired = { id: string; apiKey: { token: string } };
+  let functionId: string;
+  let cardTypeId: string;
+  let writer: Hired;
+  let outsider: Hired;
+  const keyOf = async (agent: Hired) => {
+    const own = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    return boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, own.id)).id);
+  };
+  beforeEach(async () => {
+    const teamId = (await createTeam(ctx, companyId)).id;
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Battlecards",
+      slug: "battlecards",
+      traits: { reviewableOutput: true },
+      deliverableTypes: [
+        {
+          key: "battlecard",
+          label: "Battlecard",
+          isDeliverable: true,
+          fields: [
+            { name: "competitor", kind: "text", required: true, identity: true },
+            { name: "where-we-win", kind: "text" },
+            { name: "where-they-win", kind: "text" },
+          ],
+        },
+      ],
+    });
+    functionId = made.id;
+    cardTypeId = made.deliverableTypes[0]!.id;
+    writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as Hired;
+    outsider = (await hireAgent(ctx, companyId, { role: "engineer", name: "Watcher" })) as Hired;
+  });
+  const firstDraft = { competitor: "Mem0", "where-we-win": "First draft.", "where-they-win": "First draft." };
+  /** A card the operator files and gives to the Writer. */
+  const heldCard = async () => (await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: firstDraft, assignee: { kind: "agent", id: writer.id } })).body as { id: string };
+  const stored = async (id: string) => ((await (await ctx.request("GET", `${base()}/${id}`)).json()) as { fields: Record<string, unknown> }).fields;
+
+  it("the filer changes a field, gets 200, and the other values stay", async () => {
+    const key = await keyOf(writer);
+    const filed = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: firstDraft }, key);
+    expect(filed.status).toBe(201);
+    const card = (await filed.json()) as { id: string };
+    // Another agent holds it now. The Writer is still its filer.
+    expect((await patch(card.id, { assignee: { kind: "agent", id: outsider.id } })).res.status).toBe(200);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { "where-we-win": "Recall across sessions." } }, key);
+    expect(res.status).toBe(200);
+    expect((await res.json()).fields).toEqual({ ...firstDraft, "where-we-win": "Recall across sessions." });
+    expect(await stored(card.id)).toEqual({ ...firstDraft, "where-we-win": "Recall across sessions." });
+  });
+
+  it("the assignee changes a field and gets 200", async () => {
+    const card = await heldCard();
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { "where-they-win": "A larger free tier." } }, await keyOf(writer));
+    expect(res.status).toBe(200);
+    expect(await stored(card.id)).toEqual({ ...firstDraft, "where-they-win": "A larger free tier." });
+  });
+
+  it("another agent gets 403, and the values stay", async () => {
+    const card = await heldCard();
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { "where-we-win": "Not mine to write." } }, await keyOf(outsider));
+    expect(res.status).toBe(403);
+    expect(await stored(card.id)).toEqual(firstDraft);
+  });
+
+  it("a change to the identity field gets 400", async () => {
+    const card = await heldCard();
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { competitor: "Zep" } }, await keyOf(writer));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("The identity field of a deliverable does not change.");
+    expect(await stored(card.id)).toEqual(firstDraft);
+  });
+
+  it("a field the type does not declare gets 400, as on create", async () => {
+    const card = await heldCard();
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { pricing: "Free" } }, await keyOf(writer));
+    expect(res.status).toBe(400);
+  });
+
+  it("while an approve request waits on the person, the change gets 409", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
+    const card = await heldCard();
+    const key = await keyOf(writer);
+    expect((await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done" }, key)).status).toBe(409);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { "where-we-win": "Changed under review." } }, key);
+    expect(res.status).toBe(409);
+    expect(await stored(card.id)).toEqual(firstDraft);
+  });
+
+  it("after the person asks for a change, the assignee changes the fields", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
+    const card = await heldCard();
+    const key = await keyOf(writer);
+    const requestId = String((await (await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done" }, key)).json()).error.details.requestId);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { "where-they-win": "A free tier of 10,000 memories." } }, key);
+    expect(res.status).toBe(200);
+    expect(await stored(card.id)).toEqual({ ...firstDraft, "where-they-win": "A free tier of 10,000 memories." });
+  });
+
+  it("a done task keeps its values, and the change gets 409", async () => {
+    const card = await heldCard();
+    expect((await patch(card.id, { status: "done" })).res.status).toBe(200);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { fields: { "where-we-win": "Too late." } }, await keyOf(writer));
+    expect(res.status).toBe(409);
+  });
+
+  it("the type, the function and the stage stay refused for the assignee", async () => {
+    const card = await heldCard();
+    const key = await keyOf(writer);
+    for (const body of [{ deliverableTypeId: null }, { businessFunctionId: null }]) {
+      expect((await ctx.request("PATCH", `${base()}/${card.id}`, body, key)).status, JSON.stringify(body)).toBe(403);
+    }
+    // A patch has no stage. A task changes stage only through move_task.
+    expect((await ctx.request("PATCH", `${base()}/${card.id}`, { stageId: null }, key)).status).toBe(400);
   });
 });
 

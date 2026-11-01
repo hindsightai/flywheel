@@ -114,6 +114,16 @@ export async function personOwesOnTask(db: Executor, companyId: string, taskId: 
   return row !== undefined;
 }
 
+/** True when an `approve` request on this task waits on the person. */
+export async function approvePendingOnTask(db: Executor, companyId: string, taskId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: taskInteractions.id })
+    .from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending")))
+    .limit(1);
+  return row !== undefined;
+}
+
 /** The tasks whose `approve` request the person sent back for a change, oldest first. */
 export async function listChangeRequestedTaskIds(db: Executor, companyId: string): Promise<string[]> {
   const rows = await db

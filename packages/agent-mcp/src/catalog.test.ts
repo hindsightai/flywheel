@@ -490,6 +490,20 @@ describe("update_task", () => {
     await expect(update.call(z.object(update.input).parse({ status: "done", resolution: "The card is ready." }), failing(held), env)).rejects.toThrow("Send out the battlecard waits for a person.");
   });
 
+  /** Bug of 2026-11-01: the Writer reworked a sent-back card and could not change its field values. */
+  it("sends the fields an agent gives, and says who may change them", async () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof update.call>[1];
+    await update.call(z.object(update.input).parse({ taskId: "t2", fields: { "where-we-win": "Recall across sessions." } }), api, env);
+    expect(calls).toEqual([{ method: "PATCH", path: "/api/v1/companies/c1/tasks/t2", body: { fields: { "where-we-win": "Recall across sessions." } } }]);
+    expect(z.object(update.input).safeParse({ fields: "where-we-win" }).success).toBe(false);
+    expect(update.description).toContain("Give fields to change the field values of a deliverable task you filed or hold");
+    expect(update.description).toContain("The identity field does not change.");
+  });
+
   it("any other failure is passed on as it arrived", async () => {
     const missing = new ApiCallError(404, { error: { code: "not_found", message: "Task not found", requestId: "r" } });
     await expect(update.call(z.object(update.input).parse({ status: "done" }), failing(missing), env)).rejects.toBe(missing);

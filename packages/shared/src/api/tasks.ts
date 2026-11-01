@@ -129,7 +129,7 @@ export const TaskPatch = z
     dueDate: CalendarDate.nullable().optional(),
     businessFunctionId: Id.nullable().optional(),
     deliverableTypeId: Id.nullable().optional(),
-    /** Replaces every field value. The server checks the values against the type. */
+    /** Replaces every field value. An agent's values merge over the values the task holds. The server checks the values against the type. */
     fields: TaskFields.optional(),
     /** Who outside the organization holds the work. Null ends the wait. */
     waitingOn: WaitingOn.nullable().optional(),

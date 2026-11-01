@@ -40,7 +40,7 @@ import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
 import { countRevisionsForRun, deleteDocumentsByOwner } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
-import { listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
+import { approvePendingOnTask, listInteractionsForTask, personOwesOnTask, toTaskInteraction, withdrawPendingForTask, type InteractionRow } from "../repos/interactions";
 import { findProject, lockProject, setProjectNextTaskNumber } from "../repos/projects";
 import { countRunsForTaskBySource } from "../repos/runs";
 import { countActivityMarked, insertActivity, listActivityForRun, listActivityForTask, toTaskActivity, type ActivityRow } from "../repos/task-activity";
@@ -58,8 +58,12 @@ import { extractMentions } from "./mentions";
 import { wouldCreateCycle } from "./tree";
 import type { WakeService } from "./wakes";
 
-/** What an agent may change on a task: the fields `update_task` offers, and the assignee under the trust rules. */
-const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee"]);
+/**
+ * What an agent may change on a task: the fields `update_task` offers, and the assignee under the trust rules.
+ * `fields` has its own check in `agentFieldsOf`: only the filer or the assignee changes them, and only while the
+ * work is open.
+ */
+const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields"]);
 
 export interface TaskServiceDeps {
   db: Database;
@@ -630,6 +634,29 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * The field values an agent's `update_task` writes on a task, merged over the values the task holds.
+   *
+   * Bug of 2026-11-01: the Writer reworked a battlecard after a send-back, and the server refused its new field
+   * values. The agent that filed the task or holds it now changes them while the work is open. A task that waits on
+   * an approval keeps the values the person reads. The identity field names the deliverable, so it does not change.
+   */
+  async function agentFieldsOf(tx: Executor, companyId: string, task: repo.TaskRow, given: Record<string, unknown>, agentId: string): Promise<Record<string, unknown>> {
+    const filer = task.createdByKind === "agent" && task.createdById === agentId;
+    const holder = task.assigneeKind === "agent" && task.assigneeId === agentId;
+    if (!filer && !holder) throw new ForbiddenError("Only the agent that filed this task or holds it can change its fields.", { field: "fields" });
+    if (isClosed(task.status)) throw new ConflictError("This task is finished. Its fields do not change.", { taskId: task.id });
+    if (await approvePendingOnTask(tx, companyId, task.id)) {
+      throw new ConflictError("This task waits on the person's approval. Its fields do not change until they decide.", { taskId: task.id });
+    }
+    const type = task.deliverableTypeId ? await findDeliverableType(tx, companyId, task.deliverableTypeId) : null;
+    const identity = type ? await identityFieldOf(tx, companyId, type) : undefined;
+    if (identity && identity in given && given[identity] !== task.fields[identity]) {
+      throw new ValidationError("The identity field of a deliverable does not change.", { field: `fields.${identity}` });
+    }
+    return { ...task.fields, ...given };
+  }
+
+  /**
    * The task that is already the home of this deliverable, or null.
    *
    * Run three filed a second Mem0 card. The lock makes a second create of the same value wait for the first to
@@ -779,6 +806,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
         const asked = await load(tx, companyId, id);
+        if (actor.kind === "agent" && patch.fields !== undefined) patch = { ...patch, fields: await agentFieldsOf(tx, companyId, asked, patch.fields, actor.id) };
         // The agent's resolution is part of what goes out, so the hold reads the task with it.
         const current = patch.resolution !== undefined ? { ...asked, resolution: patch.resolution } : asked;
         /*
