@@ -3597,6 +3597,40 @@
     "save": "Save",
     "cancel": "Cancel"
   },
+  "progress": {
+    "title": "Is this team getting better?",
+    "readFrom": "{fn}, read from {from} on {time}",
+    "notRead": "{fn}. No reading yet.",
+    "pickMeasure": "Pick the number",
+    "pickFunction": "Pick the business function",
+    "loading": "Loading the numbers.",
+    "empty": "No readings yet. The team records them as it works.",
+    "noMeasures": "This business function reports no numbers.",
+    "moved": "{name} went from {first} on {firstDay} to {last} on {lastDay}.",
+    "oneReading": "{name} has one reading: {value} on {day}.",
+    "chartLabel": "{name} per day, {from} to {to}, with {count, plural, one {# change} other {# changes}}",
+    "readings": "{count, plural, one {# reading} other {# readings}}",
+    "noValue": "No reading",
+    "marker": "Change {n}: {text}",
+    "kind": {
+      "mission": "{author} changed the mission: {title}.",
+      "rule_added": "{author} added a rule: {title}",
+      "rule_changed": "{author} changed a rule: {title}",
+      "rule_accepted": "{author} accepted a rule: {title}",
+      "rule_dropped": "{author} dropped a rule: {title}",
+      "charter": "{author} changed a charter: {title}."
+    },
+    "reason": "Reason: {reason}",
+    "noReason": "No reason given.",
+    "by": "By {author}, {time}.",
+    "close": "Close",
+    "noChanges": "The team made no changes in these days.",
+    "showNumbers": "Show the numbers",
+    "day": "Day",
+    "value": "Value",
+    "readingsColumn": "Readings",
+    "note": "Each function has its own chart. This chart never adds numbers from different platforms."
+  },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."
   },

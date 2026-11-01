@@ -477,12 +477,14 @@ export function teamRoutes(
     { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=pipeline&`), body: { items: [] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
-    // Three routes per function: the numbers of one function, its measures, and its slots today.
+    // Four routes per function: the numbers of one function, its measures, its slots today and its progress.
     // One function never reads another function's numbers or slots.
     ...functions.flatMap((fn) => [
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/measures`), body: { items: measures[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },
+      // Task 4.4: no measures and no changes. `team-progress.test.tsx` draws the chart.
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/progress`), body: { businessFunctionId: fn.id, from: "2026-10-03", to: "2026-11-01", choice: null, measures: [], changes: [] } },
     ]),
   ];
 }

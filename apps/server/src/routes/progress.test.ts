@@ -1,0 +1,155 @@
+import type { FunctionProgress } from "@hindsight-os/shared";
+import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+/**
+ * Task 4.4: "Is this team getting better?"
+ *
+ * The function's numbers per day, the changes made to the team with their reasons, and the median per value of
+ * one choice. Task 4.6 reads the medians to compare two values of one choice.
+ */
+
+let ctx: TestContext;
+let companyId: string;
+let functionId: string;
+let pipelineId: string;
+let agentIds: string[];
+
+beforeAll(async () => {
+  ctx = await createTestContext();
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  functionId = made.businessFunctionId;
+  pipelineId = made.pipelineId;
+  agentIds = made.agentIds;
+});
+afterAll(() => ctx.close());
+
+const person = () => ({ kind: "user" as const, id: ctx.operator.id });
+
+const progress = async (query = "", company = companyId, headers?: Record<string, string>) => {
+  const res = await ctx.request("GET", `/api/v1/companies/${company}/business-functions/${functionId}/progress${query}`, undefined, headers);
+  return { res, body: (await res.json()) as FunctionProgress };
+};
+
+async function measureOf(unit: "count" | "percent") {
+  const measure = (await ctx.services.facts.listMeasures(companyId, functionId)).find((candidate) => candidate.unit === unit);
+  if (!measure) throw new Error(`The YouTube entry reports no ${unit} measure`);
+  return measure;
+}
+
+/** One reading, written as the server writes it. The dimensions stand for the choices the server copies. */
+async function read(measureId: string, value: number, readAt: string, options: { taskId?: string | null; dimensions?: Record<string, string> } = {}) {
+  await ctx.services.facts.record(companyId, { measureId, taskId: options.taskId ?? null, value, dimensions: options.dimensions ?? {}, sampleSize: null, readAt }, null, "agent");
+}
+
+const deliverable = async (title: string) => ((await createTask(ctx, companyId, { title })) as { id: string }).id;
+
+describe("GET .../business-functions/{id}/progress", () => {
+  it("returns one point per day for each measure, with the readings each day is over", async () => {
+    const views = await measureOf("count");
+    const first = await deliverable("Video one");
+    const second = await deliverable("Video two");
+    await read(views.id, 1_000, "2026-10-01T08:00:00.000Z", { taskId: first });
+    await read(views.id, 1_200, "2026-10-01T20:00:00.000Z", { taskId: first });
+    await read(views.id, 300, "2026-10-01T12:00:00.000Z", { taskId: second });
+    await read(views.id, 1_500, "2026-10-03T12:00:00.000Z", { taskId: first });
+
+    const { res, body } = await progress("?from=2026-10-01&to=2026-10-03");
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ businessFunctionId: functionId, from: "2026-10-01", to: "2026-10-03", choice: null });
+    const series = body.measures.find((measure) => measure.measureId === views.id)!;
+    expect(series).toMatchObject({ key: views.key, name: views.name, unit: "count", lastReadAt: "2026-10-03T12:00:00.000Z", choices: null });
+    // A count is the sum of the day's readings. A deliverable read twice in one day counts once, with its newest reading.
+    expect(series.points).toEqual([
+      { day: "2026-10-01", value: 1_500, readings: 3 },
+      { day: "2026-10-02", value: null, readings: 0 },
+      { day: "2026-10-03", value: 1_500, readings: 1 },
+    ]);
+    // Every measure of the function has a series, with a reading or without one.
+    expect(body.measures.map((measure) => measure.measureId).sort()).toEqual((await ctx.services.facts.listMeasures(companyId, functionId)).map((measure) => measure.id).sort());
+  });
+
+  it("gives a percent as the mean of the day's readings", async () => {
+    const percent = await measureOf("percent");
+    await read(percent.id, 40, "2026-10-01T08:00:00.000Z", { taskId: await deliverable("Video one") });
+    await read(percent.id, 60, "2026-10-01T09:00:00.000Z", { taskId: await deliverable("Video two") });
+    const { body } = await progress("?from=2026-10-01&to=2026-10-01");
+    expect(body.measures.find((measure) => measure.measureId === percent.id)!.points).toEqual([{ day: "2026-10-01", value: 50, readings: 2 }]);
+  });
+
+  it("answers the last 30 days when the caller names no window", async () => {
+    const { res, body } = await progress();
+    expect(res.status).toBe(200);
+    expect(body.measures[0]!.points).toHaveLength(30);
+    expect(body.to).toBe(new Date().toISOString().slice(0, 10));
+  });
+
+  it("refuses a window whose first day comes after its last", async () => {
+    const { res } = await progress("?from=2026-10-05&to=2026-10-01");
+    expect(res.status).toBe(400);
+  });
+
+  it("lists the changes in the window, each with its time, kind, title, reason and author", async () => {
+    const mission = (await ctx.services.documents.list(companyId, "pipeline", pipelineId)).find((doc) => doc.key === "mission")!;
+    await ctx.services.documents.revise(companyId, mission.id, { body: "# Mission\n\n## Our strategy now\n\nName a household name.", summary: "The Ford video got the most views." }, person());
+    const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before a video goes out.", reason: "I want to see each one." }, person());
+    await ctx.services.rules.drop(companyId, rule.id, person(), "The videos are good now.");
+    const charter = (await ctx.services.documents.list(companyId, "agent", agentIds[0]!)).find((doc) => doc.key === "charter")!;
+    await ctx.services.documents.revise(companyId, charter.id, { body: "Lead with the claim.", summary: "Viewers left before the claim." }, person());
+
+    const { res, body } = await progress();
+    expect(res.status).toBe(200);
+    expect(body.changes).toEqual([
+      expect.objectContaining({ kind: "mission", title: "Revision 2", reason: "The Ford video got the most views.", author: person() }),
+      expect.objectContaining({ kind: "rule_added", title: "Ask me before a video goes out.", reason: "I want to see each one.", author: person() }),
+      expect.objectContaining({ kind: "rule_dropped", title: "Ask me before a video goes out.", reason: "The videos are good now.", author: person() }),
+      expect.objectContaining({ kind: "charter", reason: "Viewers left before the claim.", author: person() }),
+    ]);
+    expect(body.changes.find((change) => change.kind === "charter")!.title).toMatch(/, revision 2$/);
+    for (const change of body.changes) expect(Number.isNaN(Date.parse(change.at))).toBe(false);
+  });
+
+  /** What the install wrote is where the team starts. It is not a change the team made. */
+  it("leaves out what the install wrote", async () => {
+    const { body } = await progress();
+    expect(body.changes).toEqual([]);
+  });
+
+  it("gives the median per value of a choice, with the sample size", async () => {
+    const views = await measureOf("count");
+    for (const [value, hook] of [
+      [100, "question"],
+      [300, "question"],
+      [200, "question"],
+      [1_000, "claim"],
+      [2_000, "claim"],
+    ] as const) {
+      await read(views.id, value, "2026-10-02T12:00:00.000Z", { taskId: await deliverable(`Video ${value}`), dimensions: { hook } });
+    }
+    // A reading that does not hold the choice is left out of every median.
+    await read(views.id, 9_999, "2026-10-02T12:00:00.000Z");
+
+    const { body } = await progress("?from=2026-10-01&to=2026-10-03&choice=hook");
+    expect(body.choice).toBe("hook");
+    expect(body.measures.find((measure) => measure.measureId === views.id)!.choices).toEqual([
+      { value: "question", median: 200, sampleSize: 3 },
+      { value: "claim", median: 1_500, sampleSize: 2 },
+    ]);
+  });
+
+  it("lets an agent of the organization read it", async () => {
+    const agent = (await hireAgent(ctx, companyId, { role: "general", name: "Reader" })) as { apiKey: { token: string } };
+    const { res } = await progress("", companyId, asAgent(agent.apiKey.token));
+    expect(res.status).toBe(200);
+  });
+
+  it("answers 404 for another organization's function", async () => {
+    const other = (await createCompany(ctx, { name: "Other", slug: "other" })).id;
+    const { res } = await progress("", other);
+    expect(res.status).toBe(404);
+  });
+});

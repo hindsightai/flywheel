@@ -1,12 +1,14 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSlotDay, DeliverableTypeCreate } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSlotDay, DeliverableTypeCreate, FunctionProgress, ProgressQuery } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { BusinessFunctionService } from "../services/business-functions";
+import type { ProgressService } from "../services/progress";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface BusinessFunctionRouteDeps {
   businessFunctions: BusinessFunctionService;
+  progress: ProgressService;
 }
 
 const tags = ["Business functions"];
@@ -73,6 +75,21 @@ const r = {
     request: { params: CompanyScopedIdParam, query: z.object({ day: CalendarDay.optional() }) },
     responses: { 200: json("The day's slots", CommitmentSlotDay), 400: errorResponse("Malformed id or day"), 404: notFound },
   }),
+  /**
+   * Task 4.4: "Is this team getting better?" A person and an agent both read it.
+   *
+   * Per measure, one point per UTC day (default: the last 30 days). A count or an amount of money is the sum of
+   * the day's readings; a percent or a time in seconds is their mean. A deliverable read twice in a day counts once.
+   * With `choice`, the median per value of that choice over the window, each with its sample size.
+   */
+  progress: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/business-functions/{id}/progress",
+    tags,
+    summary: "The function's numbers per day, the changes made to the team, and the median per value of one choice",
+    request: { params: CompanyScopedIdParam, query: ProgressQuery },
+    responses: { 200: json("The function's progress", FunctionProgress), 400: errorResponse("Malformed id or window"), 404: notFound },
+  }),
 };
 
 export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
@@ -94,6 +111,10 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   app.openapi(r.slots, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.businessFunctions.slotsOfDay(companyId, id, c.req.valid("query").day), 200);
+  });
+  app.openapi(r.progress, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.progress.read(companyId, id, c.req.valid("query")), 200);
   });
   return app;
 }

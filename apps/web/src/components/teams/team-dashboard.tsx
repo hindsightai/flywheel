@@ -25,6 +25,7 @@ import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamMission } from "@/components/teams/team-mission";
+import { TeamProgress } from "@/components/teams/team-progress";
 import { TeamRules } from "@/components/teams/team-rules";
 import { WaitingCard } from "@/components/teams/waiting-card";
 import { stoppedAgents, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
@@ -254,6 +255,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
       {/* UX spec section 5.9 block 2. */}
       <TeamMission functions={team.functions} />
+
+      {/* UX spec section 5.9 block 3. */}
+      <TeamProgress functions={team.functions} />
     </PageContainer>
   );
 }

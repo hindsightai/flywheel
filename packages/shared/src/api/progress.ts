@@ -1,0 +1,115 @@
+import { z } from "zod";
+import { Id, Slug } from "../domain/slug";
+import { Actor } from "./actors";
+import { CalendarDay } from "./business-functions";
+import { MeasureUnit } from "./solutions";
+
+/**
+ * Task 4.4: "Is this team getting better?"
+ *
+ * One function's numbers, one point per day, and the changes made to the team on the same days. The team page
+ * draws it. An agent reads it to compare two values of one choice (Task 4.6).
+ */
+
+/**
+ * The longest window the route answers, in days.
+ *
+ * A year of points per measure is a small answer. A longer window is refused.
+ */
+export const PROGRESS_MAX_DAYS = 366;
+
+/** The window the route answers when the caller names none, in days, today included. */
+export const PROGRESS_DEFAULT_DAYS = 30;
+
+/**
+ * One day of one measure.
+ *
+ * `value` is null on a day with no readings. `readings` is how many readings the day's value is over.
+ */
+export const ProgressPoint = z
+  .object({
+    day: CalendarDay,
+    value: z.number().nullable(),
+    readings: z.number().int().nonnegative(),
+  })
+  .meta({ id: "ProgressPoint" });
+export type ProgressPoint = z.infer<typeof ProgressPoint>;
+
+/**
+ * The median of one choice value, over the window.
+ *
+ * `sampleSize` is how many readings the median is over: the newest reading of each deliverable that holds this
+ * value. A reading with no deliverable counts on its own.
+ */
+export const ProgressChoiceMedian = z
+  .object({
+    value: z.string(),
+    median: z.number(),
+    sampleSize: z.number().int().positive(),
+  })
+  .meta({ id: "ProgressChoiceMedian" });
+export type ProgressChoiceMedian = z.infer<typeof ProgressChoiceMedian>;
+
+export const ProgressMeasure = z
+  .object({
+    measureId: Id,
+    key: Slug,
+    name: z.string(),
+    unit: MeasureUnit,
+    /** What supplies the number, named: `YouTube Studio`. */
+    from: z.string(),
+    /** One point per day of the window, oldest first. */
+    points: z.array(ProgressPoint),
+    /** The time of the newest reading in the window. Null when the window has none. */
+    lastReadAt: z.iso.datetime().nullable(),
+    /** One median per value of the choice the caller named, largest sample first. Null when no choice was named. */
+    choices: z.array(ProgressChoiceMedian).nullable(),
+  })
+  .meta({ id: "ProgressMeasure" });
+export type ProgressMeasure = z.infer<typeof ProgressMeasure>;
+
+/** What a change on the timeline is. A rule that an agent proposed and nobody answered is not a change yet. */
+export const PROGRESS_CHANGE_KINDS = ["mission", "rule_added", "rule_changed", "rule_accepted", "rule_dropped", "charter"] as const;
+export const ProgressChangeKind = z.enum(PROGRESS_CHANGE_KINDS);
+export type ProgressChangeKind = z.infer<typeof ProgressChangeKind>;
+
+/**
+ * One change to the team, with its reason.
+ *
+ * `title` names what changed: the rule's sentence, or the revision of the mission or of a charter. `reason` is
+ * the reason the author gave, or null when the author gave none.
+ */
+export const ProgressChange = z
+  .object({
+    at: z.iso.datetime(),
+    kind: ProgressChangeKind,
+    title: z.string(),
+    reason: z.string().nullable(),
+    author: Actor.nullable(),
+  })
+  .meta({ id: "ProgressChange" });
+export type ProgressChange = z.infer<typeof ProgressChange>;
+
+export const FunctionProgress = z
+  .object({
+    businessFunctionId: Id,
+    /** The first day of the window, in UTC. */
+    from: CalendarDay,
+    /** The last day of the window, in UTC, included. */
+    to: CalendarDay,
+    /** The choice field the medians split by. Null when the caller named none. */
+    choice: z.string().nullable(),
+    measures: z.array(ProgressMeasure),
+    /** Every change in the window, oldest first. */
+    changes: z.array(ProgressChange),
+  })
+  .meta({ id: "FunctionProgress" });
+export type FunctionProgress = z.infer<typeof FunctionProgress>;
+
+export const ProgressQuery = z.object({
+  from: CalendarDay.optional(),
+  to: CalendarDay.optional(),
+  /** A choice field of the function's deliverable type, such as `hook`. */
+  choice: z.string().trim().min(1).max(60).optional(),
+});
+export type ProgressQuery = z.infer<typeof ProgressQuery>;

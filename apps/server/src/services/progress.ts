@@ -1,0 +1,218 @@
+import { and, asc, eq, gt, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { agents, documentRevisions, documents, facts, rules, type Database } from "@hindsight-os/db";
+import {
+  CHARTER_DOCUMENT,
+  MISSION_DOCUMENT,
+  PROGRESS_DEFAULT_DAYS,
+  PROGRESS_MAX_DAYS,
+  type Actor,
+  type FunctionProgress,
+  type MeasureUnit,
+  type ProgressChange,
+  type ProgressChoiceMedian,
+  type ProgressPoint,
+  type ProgressQuery,
+} from "@hindsight-os/shared";
+import { NotFoundError, ValidationError } from "../errors";
+import { findFunction } from "../repos/business-functions";
+import { listMeasures } from "../repos/facts";
+
+export interface ProgressServiceDeps {
+  db: Database;
+  now?: () => Date;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A UTC day, as `2026-10-28`. */
+const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
+const startOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
+
+/** Every day from `from` to `to`, both included. */
+function daysBetween(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let at = startOf(from).getTime(); at <= startOf(to).getTime(); at += DAY_MS) days.push(dayOf(new Date(at)));
+  return days;
+}
+
+export function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+/** One reading, as this file uses it. */
+export interface ProgressReading {
+  taskId: string | null;
+  value: number;
+  readAt: Date;
+  dimensions: Record<string, string>;
+}
+
+/** The newest reading of each deliverable. Each reading with no deliverable stays on its own. */
+function newestPerDeliverable(readings: readonly ProgressReading[]): ProgressReading[] {
+  const newest = new Map<string, ProgressReading>();
+  const loose: ProgressReading[] = [];
+  for (const reading of readings) {
+    if (reading.taskId === null) {
+      loose.push(reading);
+      continue;
+    }
+    const held = newest.get(reading.taskId);
+    if (!held || held.readAt < reading.readAt) newest.set(reading.taskId, reading);
+  }
+  return [...newest.values(), ...loose];
+}
+
+/**
+ * The value of one day of one measure.
+ *
+ * A deliverable read twice in one day counts once, with its newest reading. A count or an amount of money is
+ * the sum of those readings, because each one is a part of the day's total. A percent or a time in seconds is
+ * their mean, because a sum of two percents is not a percent.
+ */
+export function dayValue(unit: MeasureUnit, readings: readonly ProgressReading[]): number | null {
+  const counted = newestPerDeliverable(readings);
+  if (counted.length === 0) return null;
+  const sum = counted.reduce((total, reading) => total + reading.value, 0);
+  return unit === "count" || unit === "money_cents" ? sum : sum / counted.length;
+}
+
+/**
+ * The median of each value of one choice, over the window.
+ *
+ * Each deliverable counts once, with its newest reading in the window. A reading that does not hold the choice
+ * is left out. The largest sample comes first.
+ */
+export function choiceMedians(choice: string, readings: readonly ProgressReading[]): ProgressChoiceMedian[] {
+  const byValue = new Map<string, number[]>();
+  for (const reading of newestPerDeliverable(readings)) {
+    const value = reading.dimensions[choice];
+    if (value === undefined || value === "") continue;
+    byValue.set(value, [...(byValue.get(value) ?? []), reading.value]);
+  }
+  return [...byValue.entries()]
+    .map(([value, values]) => ({ value, median: median(values), sampleSize: values.length }))
+    .sort((a, b) => b.sampleSize - a.sampleSize || a.value.localeCompare(b.value));
+}
+
+/**
+ * Task 4.4: "Is this team getting better?"
+ *
+ * One function's numbers, one point per UTC day, and the changes made to the team in the same window. The
+ * changes are the mission's revisions, the function's rules and the rules for every team, and the charters of
+ * the agents on the function's team. What the install wrote is the starting point, so it is not a change:
+ * revision 1 of a document, and a rule the catalog entry or a guardrail wrote.
+ */
+export function createProgressService(deps: ProgressServiceDeps) {
+  const { db } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  function windowOf(query: ProgressQuery): { from: string; to: string } {
+    const to = query.to ?? dayOf(now());
+    const from = query.from ?? dayOf(new Date(startOf(to).getTime() - (PROGRESS_DEFAULT_DAYS - 1) * DAY_MS));
+    if (from > to) throw new ValidationError("The first day comes after the last day.", { field: "from" });
+    if ((startOf(to).getTime() - startOf(from).getTime()) / DAY_MS + 1 > PROGRESS_MAX_DAYS) {
+      throw new ValidationError(`Ask for ${PROGRESS_MAX_DAYS} days or fewer.`, { field: "from" });
+    }
+    return { from, to };
+  }
+
+  async function documentChanges(companyId: string, ownerKind: "pipeline" | "agent", ownerIds: string[], key: string, start: Date, end: Date) {
+    if (ownerIds.length === 0) return [];
+    return db
+      .select({ ownerId: documents.ownerId, revisionNumber: documentRevisions.revisionNumber, summary: documentRevisions.summary, authorKind: documentRevisions.authorKind, authorId: documentRevisions.authorId, createdAt: documentRevisions.createdAt })
+      .from(documentRevisions)
+      .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+      .where(
+        and(
+          eq(documents.companyId, companyId),
+          eq(documents.ownerKind, ownerKind),
+          inArray(documents.ownerId, ownerIds),
+          eq(documents.key, key),
+          gt(documentRevisions.revisionNumber, 1),
+          gte(documentRevisions.createdAt, start),
+          lt(documentRevisions.createdAt, end),
+        ),
+      )
+      .orderBy(asc(documentRevisions.createdAt));
+  }
+
+  const actorOf = (kind: Actor["kind"] | null, id: string | null): Actor | null => (kind && id ? { kind, id } : null);
+
+  async function ruleChanges(companyId: string, functionId: string, start: Date, end: Date): Promise<ProgressChange[]> {
+    const rows = await db
+      .select()
+      .from(rules)
+      .where(and(eq(rules.companyId, companyId), or(eq(rules.businessFunctionId, functionId), isNull(rules.businessFunctionId)), gte(rules.createdAt, start), lt(rules.createdAt, end)))
+      .orderBy(asc(rules.createdAt));
+    const replacedIds = rows.map((row) => row.replacesRuleId).filter((id): id is string => id !== null);
+    const replaced = replacedIds.length === 0 ? [] : await db.select({ id: rules.id, status: rules.status }).from(rules).where(and(eq(rules.companyId, companyId), inArray(rules.id, replacedIds)));
+    const statusOf = new Map(replaced.map((row) => [row.id, row.status]));
+    const changes: ProgressChange[] = [];
+    for (const row of rows) {
+      let kind: ProgressChange["kind"] | null;
+      if (row.status === "dropped") kind = "rule_dropped";
+      else if (row.status === "proposed") kind = null;
+      else if (row.replacesRuleId === null) kind = row.source === "person" ? "rule_added" : null;
+      else kind = statusOf.get(row.replacesRuleId) === "proposed" ? "rule_accepted" : "rule_changed";
+      if (!kind) continue;
+      changes.push({ at: row.createdAt.toISOString(), kind, title: row.text, reason: row.reason, author: { kind: row.createdByKind, id: row.createdById } });
+    }
+    return changes;
+  }
+
+  return {
+    async read(companyId: string, functionId: string, query: ProgressQuery): Promise<FunctionProgress> {
+      const fn = await findFunction(db, companyId, functionId);
+      if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
+      const { from, to } = windowOf(query);
+      const start = startOf(from);
+      const end = new Date(startOf(to).getTime() + DAY_MS);
+      const days = daysBetween(from, to);
+
+      const measureRows = await listMeasures(db, companyId, functionId);
+      const factRows = await db
+        .select({ measureId: facts.measureId, taskId: facts.taskId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions })
+        .from(facts)
+        .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), gte(facts.readAt, start), lt(facts.readAt, end)));
+
+      const measures = measureRows.map((measure) => {
+        const readings: ProgressReading[] = factRows
+          .filter((row) => row.measureId === measure.id)
+          .map((row) => ({ taskId: row.taskId, value: Number(row.value), readAt: row.readAt, dimensions: row.dimensions }));
+        const byDay = new Map<string, ProgressReading[]>();
+        for (const reading of readings) byDay.set(dayOf(reading.readAt), [...(byDay.get(dayOf(reading.readAt)) ?? []), reading]);
+        const points: ProgressPoint[] = days.map((day) => {
+          const ofDay = byDay.get(day) ?? [];
+          return { day, value: dayValue(measure.unit, ofDay), readings: ofDay.length };
+        });
+        const last = readings.reduce<Date | null>((newest, reading) => (newest && newest >= reading.readAt ? newest : reading.readAt), null);
+        return {
+          measureId: measure.id,
+          key: measure.key,
+          name: measure.name,
+          unit: measure.unit,
+          from: measure.fromName,
+          points,
+          lastReadAt: last ? last.toISOString() : null,
+          choices: query.choice ? choiceMedians(query.choice, readings) : null,
+        };
+      });
+
+      const teamAgents = fn.teamId ? await db.select({ id: agents.id, name: agents.name }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.teamId, fn.teamId))) : [];
+      const nameOf = new Map(teamAgents.map((agent) => [agent.id, agent.name]));
+      const missions = fn.pipelineId ? await documentChanges(companyId, "pipeline", [fn.pipelineId], MISSION_DOCUMENT.key, start, end) : [];
+      const charters = await documentChanges(companyId, "agent", teamAgents.map((agent) => agent.id), CHARTER_DOCUMENT.key, start, end);
+      const changes: ProgressChange[] = [
+        ...missions.map((row) => ({ at: row.createdAt.toISOString(), kind: "mission" as const, title: `Revision ${row.revisionNumber}`, reason: row.summary, author: actorOf(row.authorKind, row.authorId) })),
+        ...charters.map((row) => ({ at: row.createdAt.toISOString(), kind: "charter" as const, title: `${nameOf.get(row.ownerId) ?? "Agent"}, revision ${row.revisionNumber}`, reason: row.summary, author: actorOf(row.authorKind, row.authorId) })),
+        ...(await ruleChanges(companyId, functionId, start, end)),
+      ].sort((a, b) => a.at.localeCompare(b.at));
+
+      return { businessFunctionId: fn.id, from, to, choice: query.choice ?? null, measures, changes };
+    },
+  };
+}
+
+export type ProgressService = ReturnType<typeof createProgressService>;

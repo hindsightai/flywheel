@@ -205,4 +205,6 @@ export const queryKeys = {
   ruleHistory: (companyId: string, ruleId: string) => ["company", companyId, "rules", "history", ruleId] as const,
   /** P7.3: today's clock slots of one function. Under the function. */
   slots: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "slots"] as const,
+  /** Task 4.4: one function's numbers per day and the changes made to the team. */
+  progress: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "progress"] as const,
 };
