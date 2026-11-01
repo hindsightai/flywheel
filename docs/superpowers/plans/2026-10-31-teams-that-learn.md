@@ -775,7 +775,7 @@ opens on the first measure even when it has no readings. A real signed-in Studio
   | A person's correction | `correction:<id>` | `kind:correction` |
   | An agent's look-back | `lookback:<task>:<agent>` | `kind:lookback` |
 
-  Each also carries `team:<function slug>`, and the deliverable's identity field as an entity, such as
+  Each also carries `fn:<function slug>`, and the deliverable's identity field as an entity, such as
   `competitor:mem0`. A round is the number of `approve` requests the task has had, this one included.
 - [x] **Step 2:** Implement in `memory.ts` and call it from each path. A Hindsight failure is logged and never fails
   the person's write, as today.
@@ -785,10 +785,10 @@ opens on the first measure even when it has no readings. A real signed-in Studio
 
 **Files:** `apps/server/src/services/tasks.ts` (close), `packages/shared/src/api/runtime.ts:57` (`WakeReason`), `packages/db/src/schema.ts:88` (`wake_reason`) with migration `0029_wake_look_back.sql`, `apps/server/src/runtime/prompt.ts` (`WAKE_WORDS`), `packages/agent-mcp/src/catalog.ts` (`record_lookback`), tests `apps/server/src/routes/tasks.test.ts`, `prompt.test.ts`
 
-- [ ] **Step 1: Failing test.** A deliverable task closes after a send-back. Its agent is woken with reason
+- [x] **Step 1: Failing test.** A deliverable task closes after a send-back. Its agent is woken with reason
   `look_back`. The prompt asks what went wrong, why, and what it will do differently, through `record_lookback`. A
   task that closed clean wakes nobody.
-- [ ] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: an agent looks back after a bad outcome`.
+- [x] **Step 2:** Implement. Run the tests. Expect PASS. Commit `feat: an agent looks back after a bad outcome`.
 
 ### Task 5.4: The bank set up for the work
 
@@ -796,12 +796,12 @@ opens on the first measure even when it has no readings. A real signed-in Studio
 
 The bank belongs to the organization. A team's install must never overwrite what another team set.
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Creating an organization sets one retain mission and redaction on its bank. The retain mission names what to
     keep, and what never to keep: status, greetings, restated instructions, raw tool output, secrets.
-  - Installing a team adds that team's observation strategy, scoped to `team:<slug>`, from the entry's `memory`.
+  - Installing a team adds that team's observation strategy, scoped to `fn:<slug>`, from the entry's `memory`.
   - Installing a second team leaves the first team's strategy as it was.
-- [ ] **Step 2:** Implement. Read `~/.claude/skills/hindsight-docs/references/developer/api/memory-banks.md` and the
+- [x] **Step 2:** Implement. Read `~/.claude/skills/hindsight-docs/references/developer/api/memory-banks.md` and the
   library's types for the config names. Commit `feat(memory): the bank set up for each team's work`.
 
 ### Task 5.5: What the team learned
@@ -809,7 +809,7 @@ The bank belongs to the organization. A team's install must never overwrite what
 **Files:** `apps/server/src/services/solutions.ts`, `apps/server/src/services/memory.ts`, `apps/server/src/runtime/executor.ts`, `prompt.ts`, tests in `solutions.test.ts`, `memory.test.ts`, `prompt.test.ts`
 
 - [ ] **Step 1: Failing tests.**
-  - Install creates "What works" for the team, tag `team:<slug>`, refreshed after consolidation.
+  - Install creates "What works" for the team, tag `fn:<slug>`, refreshed after consolidation.
   - The first deliverable for a new identity value creates "What we know about <value>".
   - The first verdict of a person creates "What <person> sends back, and why".
   - A run of the team has `## What the team learned` after `## Mission`, with the content of "What works", the entity
