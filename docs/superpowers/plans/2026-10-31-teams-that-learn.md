@@ -1001,8 +1001,8 @@ stage owner can be skipped, that a card has no tie to its goal, and that the tas
   `standing-instructions`. A deliverable with no other parent hangs under it. `create_task` takes `forStage`. The
   task page shows the parent and the child tasks above the thread. The team board has an All tasks view.
 
-**Part 8 passes when** battlecards run again through the screens: the Watcher researched every card, and the person
-can open each search and page from the card's task page.
+- [x] **Part 8 passes when** battlecards run again through the screens: the Watcher researched every card, and the
+  person can open each search and page from the card's task page. Passed in run seven, 2026-11-01.
 
 **Walked on 2026-11-01.** Battlecards run six, organization `battlecards-run-six`, Codex `gpt-6-astra`, 21:09 to 21:25
 UTC. Written up in `docs/superpowers/specs/2026-11-01-battlecards-run-six.md`. The pass line fails, so it stays open.
@@ -1013,6 +1013,16 @@ result. Runs that changed a card from another task, such as the Analyst's timer 
 The tree holds: the cards hang under BATTLE-7 on the All tasks view and on each card's "Under" line. Two stage
 refusals reached the Analyst, and it recovered from both. The person needed 0 recovery actions, against 4 in run five.
 Nothing waits on the person.
+
+**Walked on 2026-11-01, run seven.** Battlecards run seven, organization `battlecards-run-seven`, Codex `gpt-6-astra`,
+22:29 to 23:04 UTC. Written up in `docs/superpowers/specs/2026-11-01-battlecards-run-seven.md`. The pass line passes.
+Each card was filed with its `competitor` field only. The Watcher wrote a baseline on each card before the Writer
+drafted it, and nobody skipped a stage. The limit: one Watcher run covered all three cards. Each card's page shows every
+run that changed it, 5, 10 and 11 runs, including runs from BATTLE-6, BATTLE-7 and timers. 3 of 3 searches carry a
+query and pages, and all 40 web steps carry pages. All twelve run-six faults are closed. Two new faults cost time: a
+finished run's checkout blocks the next stage owner until a timer run, and a `forStage` child has no stage, so nobody
+wakes to review it. The send-back went through review, and the changed charter reached the next card. The person
+took 14 actions, with 0 recovery actions and 0 failed runs of 29. Nothing waits on the person.
 
 ---
 
