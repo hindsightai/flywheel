@@ -173,6 +173,20 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/rules", a),
   }),
+  /*
+   * Part 4: a number goes in as a reading, never as a table in a document. The server copies the deliverable's
+   * choices onto the reading, so a number splits by what the team chose.
+   */
+  define({
+    name: "record_reading",
+    title: "Record a reading",
+    description:
+      "Record one number you read. Give measureKey: the key of a number your function reports. Give taskId: the deliverable task the number is about. Leave taskId out only for a number about the whole function. Give readAt: the time the number was true. Record one reading per deliverable per read time. A second reading of the same deliverable and number at the same time is refused. The server copies the deliverable's choices onto the reading. Record a number read in the browser while your browser is still on its page. Then the server records that the browser read it.",
+    input: { measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/facts", { measureKey: a.measureKey, value: a.value, readAt: a.readAt, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.sampleSize !== undefined ? { sampleSize: a.sampleSize } : {}) }),
+  }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
 

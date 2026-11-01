@@ -59,3 +59,24 @@ export async function identityFieldOf(db: Executor, companyId: string, type: Del
   return undefined;
 }
 
+
+/**
+ * Part 4: the names of the type's choice fields, such as a video's hook.
+ *
+ * A type stored before the choice flag existed has no flag on its fields. Then the catalog entry of the function
+ * decides, as it does for the identity.
+ */
+export async function choiceFieldsOf(db: Executor, companyId: string, type: DeliverableTypeRow): Promise<string[]> {
+  const declared = (type.fields as DeliverableField[] | null) ?? [];
+  const flagged = declared.filter((field) => field.choice).map((field) => field.name);
+  if (flagged.length > 0) return flagged;
+  const fn = await findFunction(db, companyId, type.businessFunctionId);
+  const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
+  if (!solution) return [];
+  for (const declaredType of [solution.tracks, ...solution.produces]) {
+    if (declaredType.key !== type.key) continue;
+    const names = declaredType.fields.filter((field) => field.choice).map((field) => field.name);
+    if (names.length > 0) return names;
+  }
+  return [];
+}

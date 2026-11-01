@@ -120,3 +120,22 @@ export const FactRecord = z
   .meta({ id: "FactRecord" });
 export type FactRecord = z.infer<typeof FactRecord>;
 export type FactRecordInput = z.input<typeof FactRecord>;
+
+/**
+ * Part 4: one reading an agent records for a deliverable, or for the whole function.
+ *
+ * The agent names the measure by its key and the deliverable by its task. The server finds the measure in the
+ * task's function, copies the task's choices into the fact's dimensions, and decides the source.
+ */
+export const ReadingRecord = z
+  .object({
+    measureKey: Slug,
+    value: z.number(),
+    /** The deliverable task the number is about. Leave it out for a number about the whole function. */
+    taskId: Id.nullable().default(null),
+    readAt: z.iso.datetime(),
+    sampleSize: z.number().int().nonnegative().max(1_000_000_000).nullable().default(null),
+  })
+  .meta({ id: "ReadingRecord" });
+export type ReadingRecord = z.infer<typeof ReadingRecord>;
+export type ReadingRecordInput = z.input<typeof ReadingRecord>;

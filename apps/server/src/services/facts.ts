@@ -1,11 +1,15 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Fact, FactRecord, Measure, MeasureDefine, ReportSource } from "@hindsight-os/shared";
+import type { Fact, FactDimensions, FactRecord, Measure, MeasureDefine, ReadingRecord, ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { RequestActor } from "../auth/current-actor";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
+import { findDeliverableType } from "../repos/business-functions";
+import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
+import { findTask } from "../repos/tasks";
+import { choiceFieldsOf } from "./deliverable-fields";
 
 export interface FactServiceDeps {
   db: Database;
@@ -89,6 +93,54 @@ export function createFactService(deps: FactServiceDeps) {
     return (await deps.browsers.readsOrigin(companyId, actor.id, measure.origin)) ? "browser" : "agent";
   }
 
+  /** Part 4: a second reading of one deliverable, measure and read time is refused. A retry must not count twice. */
+  async function insertOnce(tx: Executor, row: repo.NewFactRow): Promise<repo.FactRow> {
+    try {
+      return await repo.insertFact(tx, row);
+    } catch (err) {
+      if (isUniqueViolation(err)) throw new ConflictError("That reading is already recorded.", { field: "readAt" });
+      throw err;
+    }
+  }
+
+  /**
+   * Part 4: the choices of a deliverable task, as dimensions.
+   *
+   * Each choice field the type declares, with the value the task holds. An empty value is left out. A value
+   * longer than a dimension holds is cut to fit.
+   */
+  async function choicesOf(companyId: string, task: { deliverableTypeId: string | null; fields: Record<string, unknown> }): Promise<FactDimensions> {
+    if (!task.deliverableTypeId) return {};
+    const type = await findDeliverableType(db, companyId, task.deliverableTypeId);
+    if (!type) return {};
+    const dimensions: FactDimensions = {};
+    for (const name of await choiceFieldsOf(db, companyId, type)) {
+      const value = task.fields[name];
+      if (value === undefined || value === null || value === "") continue;
+      dimensions[name] = String(value).slice(0, 120);
+    }
+    return dimensions;
+  }
+
+  /**
+   * Part 4: the function a reading belongs to, and the task it names.
+   *
+   * A reading of a deliverable belongs to the task's function, and the agent must work for that function. A
+   * reading of the whole function belongs to the agent's one function.
+   */
+  async function functionOfReading(companyId: string, agentId: string, taskId: string | null): Promise<string> {
+    const scope = await scopeOfCall(db, companyId, { agentId, taskId: null });
+    if (!taskId) {
+      const only = scope.businessFunctionId ?? (scope.functionIds.length === 1 ? scope.functionIds[0] : null);
+      if (!only) throw new ValidationError("Name the task, because you work for more than one business function.", { field: "taskId" });
+      return only;
+    }
+    const fn = await functionOfTask(db, companyId, taskId);
+    if (!fn) throw new ValidationError("That task belongs to no business function.", { field: "taskId" });
+    if (!scope.functionIds.includes(fn.functionId)) throw new ValidationError("That task belongs to another business function.", { field: "taskId" });
+    return fn.functionId;
+  }
+
   /**
    * One reading, written down.
    *
@@ -98,7 +150,7 @@ export function createFactService(deps: FactServiceDeps) {
   async function recordWithin(tx: Executor, companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
     const measure = await repo.findMeasure(tx, companyId, input.measureId);
     if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
-    const row = await repo.insertFact(tx, {
+    const row = await insertOnce(tx, {
       id: newId(),
       companyId,
       measureId: measure.id,
@@ -140,6 +192,28 @@ export function createFactService(deps: FactServiceDeps) {
       if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
       const source = await sourceForAgent(companyId, actor, measure);
       return db.transaction((tx) => recordWithin(tx, companyId, input, actor, source));
+    },
+
+    /**
+     * Part 4: one reading an agent records, by measure key, for a deliverable or for the whole function.
+     *
+     * The server copies the deliverable's choices into the dimensions. The agent sends no dimensions, so a
+     * number always splits by what the task holds. The source rule is the same as for `recordByAgent`.
+     */
+    async recordReading(companyId: string, input: ReadingRecord, actor: RequestActor): Promise<Fact> {
+      await requireCompany(companyId);
+      if (actor.kind !== "agent") throw new ValidationError("Only an agent records a reading.", { field: "actor" });
+      const task = input.taskId ? await findTask(db, companyId, input.taskId) : null;
+      if (input.taskId && !task) throw new NotFoundError("Task not found", { field: "taskId", taskId: input.taskId });
+      const functionId = await functionOfReading(companyId, actor.id, input.taskId);
+      const [measure] = await repo.measuresByKeys(db, functionId, [input.measureKey]);
+      if (!measure || measure.companyId !== companyId) {
+        throw new NotFoundError(`This business function reports no number called ${input.measureKey}.`, { field: "measureKey", measureKey: input.measureKey });
+      }
+      const dimensions = task ? await choicesOf(companyId, task) : {};
+      const source = await sourceForAgent(companyId, actor, measure);
+      const record: FactRecord = { measureId: measure.id, taskId: input.taskId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
+      return db.transaction((tx) => recordWithin(tx, companyId, record, actor, source));
     },
 
     /**

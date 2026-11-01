@@ -22,6 +22,7 @@ describe("tool catalog", () => {
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",
       "propose_rule",
+      "record_reading",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -399,6 +400,39 @@ describe("deliverables as tasks", () => {
 
 
 /** Part 3, Task 3.2: the move of a task through its function's stages. */
+describe("record_reading", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const reading = CATALOG.find((t) => t.name === "record_reading")!;
+  const record = () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof reading.call>[1];
+    return { calls, api };
+  };
+
+  /** Part 4: a number goes in by measure key for one deliverable. The server copies the choices. */
+  it("records one reading for a deliverable at the agent door, with no dimensions from the agent", async () => {
+    expect(reading.sideEffect).toBe("write");
+    const { calls, api } = record();
+    await reading.call(z.object(reading.input).parse({ measureKey: "video-views", value: 1200, taskId: "d1", readAt: "2026-11-01T12:00:00.000Z" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/facts", body: { measureKey: "video-views", value: 1200, taskId: "d1", readAt: "2026-11-01T12:00:00.000Z" } }]);
+  });
+
+  it("sends no task for a number about the whole function, and passes the sample size", async () => {
+    const { calls, api } = record();
+    await reading.call(z.object(reading.input).parse({ measureKey: "watch-time", value: 3.5, readAt: "2026-11-01T12:00:00.000Z", sampleSize: 40 }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/facts", body: { measureKey: "watch-time", value: 3.5, readAt: "2026-11-01T12:00:00.000Z", sampleSize: 40 } }]);
+  });
+
+  it("needs a read time, and says one reading per deliverable per read time", () => {
+    expect(z.object(reading.input).safeParse({ measureKey: "video-views", value: 1200 }).success).toBe(false);
+    expect(reading.description).toContain("Record one reading per deliverable per read time.");
+    expect(reading.description).toContain("The server copies the deliverable's choices onto the reading.");
+  });
+});
+
 describe("move_task", () => {
   const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
   const record = (fail?: unknown) => {

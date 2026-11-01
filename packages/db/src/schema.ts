@@ -4816,6 +4816,8 @@ export const facts = hos.table(
     index("facts_measure_read_at_idx").on(t.measureId, t.readAt.desc()),
     index("facts_function_read_at_idx").on(t.businessFunctionId, t.readAt.desc()),
     actorPair("facts_recorded_by_pair", t.recordedByKind, t.recordedById),
+    /** Part 4: one reading per deliverable, measure and read time. A retry of the same reading is refused. */
+    uniqueIndex("facts_task_measure_read_at_unique").on(t.taskId, t.measureId, t.readAt).where(sql`${t.taskId} IS NOT NULL`),
   ],
 );
 

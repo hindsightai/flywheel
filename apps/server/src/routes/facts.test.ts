@@ -1,5 +1,5 @@
 import { MeasureDefine } from "@hindsight-os/shared";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -86,5 +86,95 @@ describe("POST .../facts", () => {
   it("refuses a reading with no time beside it", async () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/facts`, { measureId, value: 1 }, agentKey);
     expect(res.status).toBe(400);
+  });
+});
+
+/**
+ * Part 4: `record_reading`. An agent records a number for one deliverable, by the measure's key.
+ *
+ * The server copies the deliverable's choices into the fact's dimensions. The agent sends none.
+ */
+describe("POST /api/v1/agents/me/facts", () => {
+  let videoId: string;
+  let readerKey: Record<string, string>;
+  let otherTaskId: string;
+
+  beforeEach(async () => {
+    const reader = (await hireAgent(ctx, companyId, { role: "general", name: "Analyst" })) as { id: string; apiKey: { token: string } };
+    readerKey = asAgent(reader.apiKey.token);
+    const team = await createTeam(ctx, companyId, { name: "Channel", slug: "channel", agentIds: [reader.id] });
+    const fn = await createBusinessFunction(ctx, companyId, {
+      teamId: team.id,
+      name: "Channel",
+      slug: "channel",
+      deliverableTypes: [
+        {
+          key: "short-video",
+          label: "Short video",
+          fields: [
+            { name: "title", kind: "text", required: true },
+            { name: "hook", kind: "text", required: true, choice: true },
+            { name: "topic", kind: "text", required: true, choice: true },
+            { name: "thumbnail-style", kind: "text", choice: true },
+          ],
+        },
+      ],
+    });
+    await ctx.services.facts.define(
+      companyId,
+      fn.id,
+      MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }),
+    );
+    const typeId = fn.deliverableTypes[0]!.id;
+    const video = (await createTask(ctx, companyId, { title: "Why the sky is blue", deliverableTypeId: typeId, fields: { title: "Why the sky is blue", hook: "A question", topic: "Light" } })) as { id: string };
+    videoId = video.id;
+    // The first describe's function belongs to another team. A task of it is not this agent's work.
+    otherTaskId = ((await createTask(ctx, companyId, { title: "Another team's work", businessFunctionId: functionId })) as { id: string }).id;
+  });
+
+  const record = async (body: Record<string, unknown>, headers = readerKey) => {
+    const res = await ctx.request("POST", "/api/v1/agents/me/facts", body, headers);
+    return { res, body: (await res.json()) as Record<string, unknown> };
+  };
+
+  it("records 1,200 views for a video, with the video's choices as dimensions", async () => {
+    const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: videoId, readAt: "2026-11-01T12:00:00.000Z" });
+    expect(res.status).toBe(201);
+    expect(body).toMatchObject({ taskId: videoId, value: 1200, source: "agent", readAt: "2026-11-01T12:00:00.000Z", recordedBy: { kind: "agent" } });
+    // The empty thumbnail style is left out. The title is not a choice.
+    expect(body.dimensions).toEqual({ hook: "A question", topic: "Light" });
+  });
+
+  it("refuses a second reading of the same video and number at the same time", async () => {
+    const reading = { measureKey: "video-views", value: 1200, taskId: videoId, readAt: "2026-11-01T12:00:00.000Z" };
+    expect((await record(reading)).res.status).toBe(201);
+    const again = await record({ ...reading, value: 1300 });
+    expect(again.res.status).toBe(409);
+    expect(again.body).toMatchObject({ error: { message: "That reading is already recorded." } });
+    // A later read time is a new reading.
+    expect((await record({ ...reading, readAt: "2026-11-02T12:00:00.000Z" })).res.status).toBe(201);
+  });
+
+  it("refuses a task of another business function", async () => {
+    const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: otherTaskId, readAt: "2026-11-01T12:00:00.000Z" });
+    expect(res.status).toBe(400);
+    expect(body).toMatchObject({ error: { message: "That task belongs to another business function.", details: { field: "taskId" } } });
+  });
+
+  it("records a number for the whole function with no task and no dimensions", async () => {
+    const { res, body } = await record({ measureKey: "video-views", value: 50_000, readAt: "2026-11-01T12:00:00.000Z" });
+    expect(res.status).toBe(201);
+    expect(body).toMatchObject({ taskId: null, dimensions: {} });
+  });
+
+  it("refuses a measure key the function does not report", async () => {
+    const { res, body } = await record({ measureKey: "subscribers", value: 1, taskId: videoId, readAt: "2026-11-01T12:00:00.000Z" });
+    expect(res.status).toBe(404);
+    expect(body).toMatchObject({ error: { details: { field: "measureKey" } } });
+  });
+
+  it("refuses the operator", async () => {
+    const res = await ctx.request("POST", "/api/v1/agents/me/facts", { measureKey: "video-views", value: 1, readAt: "2026-11-01T12:00:00.000Z" });
+    expect(res.status).toBe(401);
   });
 });

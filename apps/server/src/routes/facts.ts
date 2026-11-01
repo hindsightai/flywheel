@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { z } from "@hono/zod-openapi";
-import { Fact, FactRecord } from "@hindsight-os/shared";
+import { Fact, FactRecord, ReadingRecord } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";
@@ -41,6 +41,27 @@ const recordRoute = createRoute({
   },
 });
 
+/**
+ * Part 4: `record_reading`. An agent records one number for a deliverable, or for its whole function.
+ *
+ * The agent names the measure by its key. The server finds it in the task's function, copies the task's
+ * choices into the dimensions, and decides the source as the route above does.
+ */
+const readingRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/facts",
+  tags: ["Agent (facts)"],
+  summary: "record_reading: an agent records one reading; the server copies the deliverable's choices",
+  request: { body: { required: true, content: { "application/json": { schema: ReadingRecord } } } },
+  responses: {
+    201: json("Fact", Fact),
+    400: errorResponse("Validation failed, or the task belongs to another business function"),
+    401: errorResponse("No agent key"),
+    404: errorResponse("Task or measure not found"),
+    409: errorResponse("That reading is already recorded"),
+  },
+});
+
 export function factRoutes(deps: FactRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(recordRoute, async (c) => {
@@ -49,6 +70,11 @@ export function factRoutes(deps: FactRouteDeps) {
     await requireAgentPrincipal(deps.principal, c);
     const actor = await deps.currentActor(c);
     return c.json(await deps.facts.recordByAgent(companyId, c.req.valid("json"), actor), 201);
+  });
+  app.openapi(readingRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    const actor = await deps.currentActor(c);
+    return c.json(await deps.facts.recordReading(p.companyId, c.req.valid("json"), actor), 201);
   });
   return app;
 }
