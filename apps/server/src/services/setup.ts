@@ -9,7 +9,7 @@ import { decideAccessRequest, lockPendingByTask, type AccessRequestRow } from ".
 import { findFunction, updateFunction } from "../repos/business-functions";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
-import { nextDueAt, type RoutineSchedule } from "./routine-schedule";
+import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
 
 /**
  * Setup: the requests a new team makes of the person, and what happens when the last one is answered.
@@ -266,22 +266,19 @@ export function createSetupService(deps: SetupServiceDeps) {
     );
   }
 
-  /** A day, in milliseconds. The window a starting function catches up over. */
-  const DAY_MS = 24 * 60 * 60 * 1000;
-
   /**
    * A function that starts does today's work now, instead of waiting for tomorrow's first cron.
    *
    * A person answers the last setup question in the evening. Every routine's next time is then tomorrow
-   * morning, so the team sat still until 05:00. So each routine that would already have fired in the last 24
-   * hours is made due now, and the sweep picks it up on its next tick. A weekly routine is left alone.
+   * morning, so the team sat still until 05:00. So each routine that would already have fired since this time
+   * yesterday is made due now, and the sweep picks it up on its next tick. A weekly routine is left alone.
+   * "Yesterday" is read on the routine's own clock. On the day the clocks go back, 24 hours is not a day.
    *
    * It only ever moves a time backwards. A routine already due stays due, and the sweep's own advance is
    * untouched, so nothing here can push a schedule later or fire it twice.
    */
   async function catchUpRoutines(tx: Executor, companyId: string, businessFunctionId: string): Promise<void> {
     const at = now();
-    const since = new Date(at.getTime() - DAY_MS);
     const due = await tx
       .select({ id: routineTriggers.id, schedule: routineTriggers.schedule, nextDueAt: routineTriggers.nextDueAt })
       .from(routineTriggers)
@@ -291,7 +288,7 @@ export function createSetupService(deps: SetupServiceDeps) {
       const schedule = trigger.schedule as RoutineSchedule | null;
       if (!schedule) continue;
       if (trigger.nextDueAt !== null && trigger.nextDueAt.getTime() <= at.getTime()) continue;
-      const missed = nextDueAt(schedule, since);
+      const missed = nextDueAt(schedule, oneDayBefore(schedule, at));
       if (!missed || missed.getTime() > at.getTime()) continue;
       await tx.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, trigger.id));
     }

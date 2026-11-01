@@ -68,10 +68,21 @@ function sleeper(ms: number): { done: Promise<boolean>; release(): void; abort()
  * (so the key, the run binding, attribution, and the activity feed are all proven by the CI flow), and lets
  * tests induce every stall through `behave()`.
  */
-export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModule & { behave(b: FakeBehaviour): void; releaseAll(): Promise<void>; calls: FakeCall[] } {
+export function createFakeAdapter(
+  fetchImpl: typeof fetch = fetch,
+  /**
+   * The ids of the runs that are `running` now. The executor marks a run `running`, and `tick()` resolves, before it
+   * builds the prompt, issues the key and takes the lease. Only then does it call `execute`. A `releaseAll()` in that
+   * gap found no sleep to end, so the sleep ran its full minute and the suite's `drain()` timed out. With this,
+   * `releaseAll()` also releases every run that has started but has not reached its sleep yet.
+   */
+  startedRuns: () => Promise<string[]> = async () => [],
+): AdapterModule & { behave(b: FakeBehaviour): void; releaseAll(): Promise<void>; calls: FakeCall[] } {
   let behaviour: FakeBehaviour = {};
   const calls: FakeCall[] = [];
   const releases: (() => void)[] = [];
+  /** Runs that `releaseAll()` released before they reached the adapter. Such a run does not sleep. */
+  const released = new Set<string>();
   return {
     kind: "fake",
     label: "Fake (testing)",
@@ -88,6 +99,7 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
       behaviour = b;
     },
     async releaseAll() {
+      for (const id of await startedRuns()) released.add(id);
       for (const r of releases.splice(0)) r();
     },
     async detect() {
@@ -112,10 +124,10 @@ export function createFakeAdapter(fetchImpl: typeof fetch = fetch): AdapterModul
        * `tick()` → a few assertions → `releaseAll()`, and `tick()` resolves the moment the run is `running` — so
        * between those two lines this adapter is still writing its first log line. A releaser pushed at the sleep
        * itself would land *after* the suite had already asked every sleeping run to finish; the sleep would then
-       * run its full minute and the suite's `drain()` would wait it out. Registering here makes the handshake
-       * independent of how much work the executor does between starting the run and calling this.
+       * run its full minute and the suite's `drain()` would wait it out. This covers the logging inside `execute`.
+       * The executor's own work before it calls `execute` is covered by `startedRuns`, above.
        */
-      const sleeping = b.sleepMs ? sleeper(b.sleepMs) : null;
+      const sleeping = b.sleepMs && !released.delete(ctx.runId) ? sleeper(b.sleepMs) : null;
       if (sleeping) releases.push(sleeping.release);
       await ctx.onProcessStarted(null);
       if (!b.silent) await ctx.onLog("stdout", `fake adapter run ${ctx.runId}\n`);

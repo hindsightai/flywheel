@@ -5,6 +5,7 @@ import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../test/setup-requests";
+import { instantOf } from "./routine-schedule";
 import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
 
 let ctx: TestContext;
@@ -796,28 +797,6 @@ describe("the team starts working", () => {
     expect(made).not.toHaveProperty("caseIds");
   });
 
-  /**
-   * Answering the last question makes today's routines due now, not tomorrow.
-   *
-   * Every daily routine has exactly one firing in the last 24 hours, so this holds whatever time the test
-   * runs at. A weekly routine has none on most days, and is left where it is.
-   */
-  it("makes the daily routines due at once when the last setup work item is answered", async () => {
-    const before = await ctx.db.select().from(routineTriggers);
-    for (const trigger of before) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
-
-    await settleSetup(ctx, companyId, made.businessFunctionId);
-    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
-
-    const after = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt, name: routines.name }).from(routineTriggers).innerJoin(routines, eq(routines.id, routineTriggers.routineId));
-    const due = new Set(after.filter((row) => row.nextDueAt !== null && row.nextDueAt.getTime() <= Date.now()).map((row) => row.name));
-    // The four daily ones, whatever day this runs on. A routine that runs on some days only is in or out
-    // depending on the date, so this says nothing about those.
-    for (const name of ["Comment replies", "Daily report", "Daily start", "Studio reading"]) expect(due.has(name), name).toBe(true);
-    // Every routine the function owns, and nothing else: the catch-up never touches another function's work.
-    expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
-  });
-
   it("gives the function an answers document, with nothing in it yet", async () => {
     const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
     const answers = docs.find((doc) => doc.key === "answers");
@@ -845,6 +824,49 @@ describe("the team starts working", () => {
     await answerSetupRequest(ctx, companyId, first!.request);
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("setting_up");
     for (const trigger of await ctx.db.select().from(routineTriggers)) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
+  });
+});
+
+/**
+ * Answering the last question makes today's routines due now, not tomorrow.
+ *
+ * Every daily routine fired once since this time yesterday, on its own clock. So the test sets the clock and does
+ * not read the wall clock. 2026-11-01 is the day Chicago falls back, and its day has 25 hours. A 24-hour look-back
+ * missed "Daily report" at 06:00 that day and "Daily start" at 08:11.
+ */
+describe("a function that starts catches up on today's routines", () => {
+  const CHICAGO = "America/Chicago";
+  const at = (year: number, month: number, day: number, hour: number, minute: number) => instantOf({ year, month, day, hour, minute }, CHICAGO);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["00:30 on the day the clocks go back", at(2026, 11, 1, 0, 30)],
+    ["06:00 on the day the clocks go back", at(2026, 11, 1, 6, 0)],
+    ["08:11 on the day the clocks go back", at(2026, 11, 1, 8, 11)],
+    ["12:00 on the day the clocks go back", at(2026, 11, 1, 12, 0)],
+    ["23:30 on the day the clocks go back", at(2026, 11, 1, 23, 30)],
+    ["06:00 on an ordinary day", at(2026, 11, 10, 6, 0)],
+    ["23:30 on an ordinary day", at(2026, 11, 10, 23, 30)],
+    ["12:00 on the day the clocks go forward", at(2026, 3, 8, 12, 0)],
+  ])("makes the daily routines due at once when the last setup work item is answered, at %s in Chicago", async (_when, clock) => {
+    // Only `Date`. The database driver and the test runner keep their real timers.
+    vi.useFakeTimers({ toFake: ["Date"], now: clock });
+    const made = await pick();
+    const before = await ctx.db.select().from(routineTriggers);
+    for (const trigger of before) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(clock.getTime());
+
+    await settleSetup(ctx, companyId, made.businessFunctionId);
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
+
+    const after = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt, name: routines.name }).from(routineTriggers).innerJoin(routines, eq(routines.id, routineTriggers.routineId));
+    const due = new Set(after.filter((row) => row.nextDueAt !== null && row.nextDueAt.getTime() <= clock.getTime()).map((row) => row.name));
+    // The four daily ones. A routine that runs on some days only is in or out depending on the date, so this
+    // says nothing about those.
+    for (const name of ["Comment replies", "Daily report", "Daily start", "Studio reading"]) expect(due.has(name), name).toBe(true);
+    // Every routine the function owns, and nothing else: the catch-up never touches another function's work.
+    expect(after).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
   });
 });
 

@@ -40,4 +40,18 @@ describe("fake adapter", () => {
     const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs`)).json();
     expect(runs.items[0]).toMatchObject({ status: "failed", failureCode: "auth_required" });
   });
+  /**
+   * `tick()` resolves when the run is `running`. The executor then builds the prompt and takes the lease before it
+   * calls the adapter. A `releaseAll()` in that gap found no sleep, and `drain()` waited out the full minute.
+   */
+  it("releaseAll right after a tick ends a run that has not reached its sleep yet", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } });
+    await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    await ctx.fakeAdapter.releaseAll();
+    await ctx.runtime.drain();
+    const runs = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs`)).json();
+    expect(runs.items[0]).toMatchObject({ status: "completed" });
+  });
 });

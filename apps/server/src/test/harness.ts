@@ -7,6 +7,8 @@ import { serve } from "@hono/node-server";
 import { EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
+import { eq } from "drizzle-orm";
+import { runs } from "@hindsight-os/db";
 import { createTestDatabase, type TestDatabase } from "@hindsight-os/db/testing";
 import { createFakeHindsight, type FakeHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { User } from "@hindsight-os/shared";
@@ -239,10 +241,13 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
   };
   // The fake adapter calls the agent API the way a real harness does, through HTTP against this very app (no port needed).
   const appRef: { app: App | null } = { app: null };
-  const fakeAdapter = createFakeAdapter(async (input, init) => {
-    if (!appRef.app) throw new Error("the app is not built yet");
-    return appRef.app.request(input, init);
-  });
+  const fakeAdapter = createFakeAdapter(
+    async (input, init) => {
+      if (!appRef.app) throw new Error("the app is not built yet");
+      return appRef.app.request(input, init);
+    },
+    async () => (await t.db.select({ id: runs.id }).from(runs).where(eq(runs.status, "running"))).map((r) => r.id),
+  );
   // No PATH probe, no CLI ever spawned: the CLIs report `missing`, nothing is recommended, and the fake is steerable.
   const registry = createAdapterRegistry({ includeFake: true, fake: fakeAdapter, detect: false });
   // The suite's own provider instance, injected the same way the fake harness is: without it `ctx.fakeProvider`

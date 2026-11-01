@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ScheduleError, describeSchedule, instantOf, localParts, nextCronTime, nextDueAt, nextFires, parseCron, validateSchedule } from "./routine-schedule";
+import { ScheduleError, describeSchedule, instantOf, localParts, nextCronTime, nextDueAt, nextFires, oneDayBefore, parseCron, validateSchedule } from "./routine-schedule";
 
 const at = (iso: string) => new Date(iso);
 const next = (expression: string, from: string, timeZone = "UTC") => nextCronTime(parseCron(expression), at(from), timeZone)?.toISOString() ?? null;
@@ -152,6 +152,24 @@ describe("what the sweep asks for", () => {
   /** A routine that fires only on a leap day still gets a due time; the search has to reach past a year. */
   it("looks far enough ahead to find a leap day", () => {
     expect(nextDueAt({ kind: "cron", expression: "0 0 29 2 *", timeZone: "UTC" }, at("2027-03-01T00:00:00.000Z"))?.toISOString()).toBe("2028-02-29T00:00:00.000Z");
+  });
+});
+
+describe("one day before", () => {
+  const chicago = { kind: "cron" as const, expression: "15 8 * * *", timeZone: "America/Chicago" };
+  /** 08:11 CST on 2026-11-01 is 14:11Z. The day had 25 hours, so 08:11 CDT the day before is 25 hours earlier. */
+  it("is the same wall-clock time yesterday, 25 hours back on the day the clocks go back", () => {
+    expect(oneDayBefore(chicago, at("2026-11-01T14:11:00.000Z")).toISOString()).toBe("2026-10-31T13:11:00.000Z");
+    // So yesterday's 08:15 CDT is in the day, and a daily routine has one firing in it.
+    expect(nextDueAt(chicago, oneDayBefore(chicago, at("2026-11-01T14:11:00.000Z")))?.toISOString()).toBe("2026-10-31T13:15:00.000Z");
+  });
+
+  it("is 23 hours back on the day the clocks go forward", () => {
+    expect(oneDayBefore(chicago, at("2026-03-08T18:00:00.000Z")).toISOString()).toBe("2026-03-07T19:00:00.000Z");
+  });
+
+  it("is 24 hours back for an interval, which has no zone", () => {
+    expect(oneDayBefore({ kind: "interval", everyMinutes: 60 }, at("2026-11-01T14:11:00.000Z")).toISOString()).toBe("2026-10-31T14:11:00.000Z");
   });
 });
 

@@ -273,6 +273,19 @@ export function nextDueAt(schedule: RoutineSchedule, from: Date): Date | null {
   return nextCronTime(parseCron(schedule.expression), from, schedule.timeZone);
 }
 
+/**
+ * The same wall-clock time one day before `at`, on the schedule's own clock.
+ *
+ * A day is not always 24 hours. On the morning a zone falls back, the day has 25 hours. Yesterday's 08:15 is then
+ * 24 hours and 56 minutes before 08:11, so a look-back of 24 hours finds no firing for a daily routine. An interval
+ * has no zone, so its day is 24 hours.
+ */
+export function oneDayBefore(schedule: RoutineSchedule, at: Date): Date {
+  if (schedule.kind === "interval") return new Date(at.getTime() - 24 * 60 * MINUTE_MS);
+  const local = localParts(at, schedule.timeZone);
+  return instantOf({ year: local.year, month: local.month, day: local.day - 1, hour: local.hour, minute: local.minute }, schedule.timeZone);
+}
+
 /** Task 8.2: the next `n` times this schedule fires after `from`, in order. Fewer when it stops coming round. */
 export function nextFires(schedule: RoutineSchedule, from: Date, n: number): Date[] {
   const fires: Date[] = [];
