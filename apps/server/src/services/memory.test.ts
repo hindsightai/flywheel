@@ -322,6 +322,45 @@ describe("events of a deliverable", () => {
       expect(createdModels()).toBe(made);
     });
 
+    /**
+     * Run six, fault 7: "What works" said for 14 minutes after a send-back that no card was sent back. The models
+     * refresh after a consolidation, and the consolidation queued at the send-back ran 18 minutes later. A verdict
+     * and a look-back now refresh the team's models at once.
+     */
+    it("a send-back refreshes What works, the card's model and the person's model at once", async () => {
+      await holdEveryCard();
+      await ctx.services.memory.createWhatWorks(companyId, functionId);
+      const card = await aCard();
+      await modelAs(`entity-${functionId}-mem0`);
+      const refreshesOf = (id: string) => ctx.hindsight.banks.get(bankId)?.models.get(id)?.refreshes ?? 0;
+      const before = { works: refreshesOf(`what-works-${functionId}`), entity: refreshesOf(`entity-${functionId}-mem0`) };
+      const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).json()).error.details.requestId);
+      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
+      const deadline = Date.now() + 2000;
+      while (refreshesOf(`what-works-${functionId}`) === before.works && Date.now() < deadline) await settle();
+      expect(refreshesOf(`what-works-${functionId}`)).toBeGreaterThan(before.works);
+      expect(refreshesOf(`entity-${functionId}-mem0`)).toBeGreaterThan(before.entity);
+      // The person model exists after the first verdict. The second verdict refreshes it.
+      await modelAs(`person-${ctx.operator.id}`);
+      const person = refreshesOf(`person-${ctx.operator.id}`);
+      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(409);
+      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing tier." })).status).toBe(200);
+      const later = Date.now() + 2000;
+      while (refreshesOf(`person-${ctx.operator.id}`) === person && Date.now() < later) await settle();
+      expect(refreshesOf(`person-${ctx.operator.id}`)).toBeGreaterThan(person);
+    });
+
+    it("a look-back refreshes What works at once", async () => {
+      await ctx.services.memory.createWhatWorks(companyId, functionId);
+      const card = await aCard();
+      const refreshes = () => ctx.hindsight.banks.get(bankId)?.models.get(`what-works-${functionId}`)?.refreshes ?? 0;
+      const before = refreshes();
+      expect((await ctx.request("POST", "/api/v1/agents/me/lookbacks", { taskId: card.id, whatWentWrong: "a", why: "b", nextTime: "c" }, asAgent(agentKey))).status).toBe(201);
+      const deadline = Date.now() + 2000;
+      while (refreshes() === before && Date.now() < deadline) await settle();
+      expect(refreshes()).toBeGreaterThan(before);
+    });
+
     it("a Hindsight outage does not fail the filing or the verdict, and no model is made", async () => {
       await holdEveryCard();
       ctx.hindsight.setUnreachable("down");

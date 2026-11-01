@@ -55,7 +55,7 @@ export interface InteractionServiceDeps {
    */
   toolCalls?: HeldCallSeam;
   /** Part 5: a person's answers and verdicts, and a deliverable a yes sent out, go to memory after the commit. */
-  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel"> | undefined;
+  memory?: Pick<MemoryService, "retainTaskEvent" | "retainPublished" | "createPersonModel" | "refreshModelsOf"> | undefined;
 }
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
@@ -500,7 +500,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const { row, round } = outcome;
       // A person's verdict, with the note. The sweep that sends out an overdue deliverable is not a person.
       if (by.kind === "user") {
-        void deps.memory.retainTaskEvent({
+        const memory = deps.memory;
+        void memory.retainTaskEvent({
           companyId,
           taskId: row.taskId,
           ...(row.requestedByAgentId ? { agentId: row.requestedByAgentId } : {}),
@@ -509,7 +510,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           kind: "verdict",
           content: [`A person ${VERDICT_WORDS[next]} "${row.title}".`, ...(note.trim() ? ["", note.trim()] : [])].join("\n"),
           context: `a person's verdict, round ${round}`,
-        });
+        }).then(() => memory.refreshModelsOf(companyId, row.taskId, by.id)); // Run six: the models read the verdict now.
         // Part 5, Task 5.5: the person's first verdict creates the model of what this person sends back.
         void deps.memory.createPersonModel(companyId, by.id);
       }

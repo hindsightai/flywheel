@@ -261,6 +261,36 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     }
   }
 
+  /**
+   * Run six, fault 7: the team's models after a verdict or a look-back on a task, refreshed now.
+   *
+   * Each model refreshes after a consolidation. The consolidation queued at the send-back ran 18 minutes later, so
+   * the next run read a "What works" that said no card was sent back. The verdict is retained before this runs, and
+   * a refresh reads the retained facts. The models are "What works", the model of the task's identity value and the
+   * model of the person. A model the bank does not hold yet is skipped. This never throws.
+   */
+  async function refreshModelsOf(companyId: string, taskId: string, personId: string | null = null): Promise<void> {
+    try {
+      const [company, task] = await Promise.all([findCompanyById(db, companyId), findTask(db, companyId, taskId)]);
+      if (!company || !task?.businessFunctionId) return;
+      const identity = await identityOf(companyId, task);
+      const person = personId ?? (await deciderOf(companyId, task.businessFunctionId));
+      const ids = [whatWorksModelId(task.businessFunctionId), ...(identity ? [entityModelId(task.businessFunctionId, identity.value)] : []), ...(person ? [personModelId(person)] : [])];
+      const target = await banks.for(company);
+      await Promise.all(
+        ids.map(async (id) => {
+          try {
+            await target.hindsight.refreshMentalModel(target.bankId, id);
+          } catch (err) {
+            if (!isNotFound(err)) log.warn("a model was not refreshed", { companyId, taskId, modelId: id, error: errorOf(err) });
+          }
+        }),
+      );
+    } catch (err) {
+      log.warn("the models were not refreshed", { companyId, taskId, error: errorOf(err) });
+    }
+  }
+
   return {
     retainEvent,
     retainTaskEvent,
@@ -402,6 +432,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
       return { documentId, modelId: model.id };
     },
 
+    refreshModelsOf,
+
     async recallForRun(input: { company: CompanyRow; agent: AgentRow; task: TaskRow | null }): Promise<string[]> {
       const scope = await scopeFor(input.company.id, input.agent.id);
       const groups = [{ tags: scope.readTags, match: "any_strict" as const }];
@@ -435,6 +467,8 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         `Next time: ${cut(input.nextTime)}`,
       ].join("\n");
       await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}` });
+      // Run six: the team's models read the look-back now, not after the next consolidation.
+      void refreshModelsOf(companyId, task.id);
       return { taskId: task.id, documentId };
     },
 
