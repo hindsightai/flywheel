@@ -796,7 +796,7 @@ export function createApp({ config, deps, services = createServices({ config, de
    * write the guard refuses is recorded too.
    */
   // Run six: an agent names a task by its identifier. The call is sent on with the task's id, ahead of the audit.
-  app.use("/api/v1/*", taskIdentifierResolver(deps.db, principal, (request) => app.fetch(request)));
+  app.use("/api/v1/*", taskIdentifierResolver(deps.db, principal, async (request) => app.fetch(request)));
   app.use("/api/v1/*", agentActionAuditor(deps.db, principal, deps.log));
   app.use("/api/v1/*", agentSurfaceGuard(principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
