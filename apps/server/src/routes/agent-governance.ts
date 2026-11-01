@@ -19,6 +19,7 @@ import {
   TaskInteraction,
 } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
+import { ValidationError } from "../errors";
 import type { AppEnv } from "../env";
 import type { AgentService } from "../services/agents";
 import type { ApprovalService } from "../services/approvals";
@@ -36,10 +37,11 @@ const askRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/approvals",
   tags,
-  summary: "Ask the operator to approve something; the linked tasks show that they are waiting",
+  summary: "Ask the person to approve something; the request waits on your task in Waiting on you",
   request: { body: { required: true, content: { "application/json": { schema: ApprovalCreate } } } },
   responses: {
-    201: { description: "Requested", content: { "application/json": { schema: Approval } } },
+    201: { description: "Requested", content: { "application/json": { schema: TaskInteraction } } },
+    400: errorResponse("No task to put the request on"),
     401: errorResponse("No agent key"),
     403: errorResponse("Missing claim"),
     404: errorResponse("Task not found"),
@@ -194,9 +196,19 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["governance:approvals:request"]);
     const body = c.req.valid("json");
-    const taskIds = body.taskIds.length > 0 ? body.taskIds : p.taskId ? [p.taskId] : [];
-    for (const taskId of taskIds) await deps.trust.assertInsideBoundary(p, { taskId });
-    return c.json(await deps.approvals.create(p.companyId, { ...body, taskIds }, { kind: "agent", id: p.agentId }), 201);
+    /*
+     * Task 3.15: every request has a task. It goes on the first task named, or on the run's task. A request with
+     * neither has nowhere to wait, so it is refused with the fix.
+     */
+    const taskId = body.taskIds[0] ?? p.taskId ?? null;
+    if (!taskId) throw new ValidationError("Name the task this approval is for in taskIds, or ask from a run on a task.", { fields: [{ path: "taskIds", message: "Name the task this approval is for" }] });
+    await deps.trust.assertInsideBoundary(p, { taskId });
+    const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, {
+      title: body.title,
+      ...(body.rationale ? { detail: body.rationale } : {}),
+      ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),
+    });
+    return c.json(request, 201);
   });
   /**
    * An agent raising a choice it is not allowed to make.

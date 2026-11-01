@@ -314,6 +314,21 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   return {
     requestApprovalWithin,
     reopenWithin,
+
+    /**
+     * Task 3.15: an agent asks the person to approve, with `request_approval` or `request_review`.
+     *
+     * One open request per task and kind of act. A request the person sent back goes back to them with the new
+     * words: the second ask is the change made. A request still pending is answered as it is, so a retry asks once.
+     */
+    async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput): Promise<TaskInteraction> {
+      return db.transaction(async (tx) => {
+        const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
+        if (open?.status === "change_requested") return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
+        if (open) return repo.toTaskInteraction(open);
+        return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+      });
+    },
     /** Approve only when the row is still pending under its lock. Null when it is not, and nothing changes. */
     approveIfStillPending: (companyId: string, id: string, note: string, by: Actor) => decideApprove(companyId, id, "approved", note, by, { onlyIfPending: true }),
     /** The person sends an `approve` request back with a note. The agent that asked is woken with the note. */

@@ -410,7 +410,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // a handover, so they are built here rather than further down.
   const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const artifacts = createArtifactService({ db: deps.db });
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config });
+  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
   // stub is the Playwright flow's, and `config.stubMcp` is only ever true when HOS_STUB_MCP=1 says so.
   const connector = deps.mcp ?? (config.stubMcp ? stubConnector : defaultConnector);
@@ -569,11 +569,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // sit beside the pipeline service rather than owning a table of work of their own.
   const companyTeams = createTeamService({ db: deps.db, log: deps.log });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log });
-  /**
-   * P2: Waiting on a person. Built on the case service, because a work item is a case. It sits beside
-   * `inbox` rather than inside it. The two coexist until P5.
-   */
-  const waiting = createWaitingService({ db: deps.db, pipelines });
+  /** Task 3.15: Waiting on a person reads the pending requests and the proposed rules. */
+  const waiting = createWaitingService({ db: deps.db });
   /**
    * P3: the numbers. `facts` holds the measures and their readings; `kpis` reads them over a window. Picking a
    * solution writes both, so they are built before the solution service that writes through them.

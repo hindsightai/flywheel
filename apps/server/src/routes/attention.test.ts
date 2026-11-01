@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { announcements, newId, routineTriggers, tasks, taskInboxArchives } from "@hindsight-os/db";
-import { asAgent, createCompany, createTask, hireAgent } from "../test/fixtures";
+import { asAgent, createCompany, createTask, hireAgent, legacyAsk } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -47,8 +47,8 @@ describe("the five inbox views", () => {
    */
   it("drops the decisions from `unread` and `blocked`, and keeps them everywhere else", async () => {
     const agent = (await hireAgent(ctx, companyId, { role: "cfo", name: "Fin" })) as { id: string; apiKey: { token: string } };
-    const asked = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200", taskIds: [] }, asAgent(agent.apiKey.token));
-    expect(asked.status).toBe(201);
+    const asked = await legacyAsk(ctx, companyId, agent.id, { title: "Spend $200", taskIds: [] });
+    expect(asked.status).toBe("pending");
     for (const view of ["all", "mine", "recent"]) expect((await get(`/inbox?view=${view}`)).decisions, view).toHaveLength(1);
     expect((await get("/inbox?view=unread")).decisions).toEqual([]);
     expect((await get("/inbox?view=blocked")).decisions).toEqual([]);

@@ -7,10 +7,10 @@ import { Case } from "./cases";
 import { InteractionKind } from "./interactions";
 
 /**
- * Waiting on a person: every work item a person owes, grouped by the function that owns it.
+ * Waiting on a person: every pending request, grouped by the function its task works for.
  *
- * A work item owes a person when it carries an ask. The queue holds setup work on day zero and finished
- * deliverables after that. Both are work items with an ask, and the screen is the same screen.
+ * Task 3.15: a request is an `approve` request or a request to answer. The queue holds setup requests on day zero
+ * and finished deliverables after that. Beside them sit the rules an agent proposed.
  *
  * The answer is grouped rather than flat, because the screen filters by person and then by function. The
  * function supplies the name, the status and the team each row is read under.
@@ -39,27 +39,36 @@ export const WaitingItem = z
   .meta({ id: "WaitingItem" });
 export type WaitingItem = z.infer<typeof WaitingItem>;
 
+/** What the person does about a request: approve an act, or answer a question. */
+export const WaitingVerb = z.enum(["approve", "answer"]);
+export type WaitingVerb = z.infer<typeof WaitingVerb>;
+
 /**
- * A question the team holds for the person, on a task.
+ * Task 3.15: one pending request on a task. Every request has a task.
  *
- * Three sources, one row. An interaction an agent raised with `ask_user_questions`, a task an agent stopped
- * on with a sentence, or an approval an agent asked for on a task. The person owes all three.
+ * An `approve` request asks the person to approve. Every other kind asks them to answer. A setup request is one of
+ * these too.
  */
 export const WaitingQuestion = z
   .object({
-    /** The interaction id, the task id for a stopped task, or the approval id for an approval. */
+    /** The request id. */
     id: Id,
-    /** Every interaction kind, plus `blocked` for a task an agent stopped on and `approval` for an approval it asked for. */
-    kind: z.enum([...InteractionKind.options, "blocked", "approval"]),
+    kind: InteractionKind,
+    verb: WaitingVerb,
     title: z.string(),
     taskId: Id,
     taskIdentifier: z.string(),
     taskTitle: z.string(),
+    /** The function the task works for. Null for a task under no function. */
+    businessFunctionId: Id.nullable(),
     agentId: Id.nullable(),
     agentName: z.string().nullable(),
-    /** The work item the task does, when it does one. */
+    /** Task 3.17 drops this field. A task names no case. Always null. */
     caseId: Id.nullable(),
+    /** When the request last became pending. */
     since: z.iso.datetime(),
+    /** How long the request has waited, in whole seconds, when the server answered. */
+    ageSeconds: z.number().int().min(0),
   })
   .meta({ id: "WaitingQuestion" });
 export type WaitingQuestion = z.infer<typeof WaitingQuestion>;
@@ -95,6 +104,7 @@ export const WaitingGroup = z
     businessFunctionSlug: Slug.nullable(),
     businessFunctionStatus: BusinessFunctionStatus.nullable(),
     teamId: Id.nullable(),
+    /** Task 3.15: always empty. Work items are gone, and Task 3.17 drops the field with the screen that reads it. */
     items: z.array(WaitingItem),
     /** What the team asks the person under this function, oldest first. */
     questions: z.array(WaitingQuestion),

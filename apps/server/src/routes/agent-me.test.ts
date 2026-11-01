@@ -81,35 +81,89 @@ describe("the agent's own view", () => {
   });
 });
 /**
- * Finished work goes to whoever runs the agent that did it.
+ * Task 3.15: finished work waits on the person as a request to approve.
  *
- * Nothing routed a review anywhere. A task went to in_review and sat there, and the Boss's inbox took every one of
- * them. Ten minutes into a live company he had seven finished deliverables "Awaiting review" and four agents idle
- * behind them.
+ * `request_review` moves the task to in review and opens a pending `approve` request on it. The person's yes marks
+ * the task done. A change asked wakes the agent with the note.
  */
 describe("requesting review", () => {
-  it("wakes the author's manager on the task", async () => {
+  async function aReview(title = "Thirty cited profiles") {
     const c = (await createCompany(ctx, { name: "Review Routing", slug: "review-routing" })) as { id: string };
-    const supervisorAgent = (await hireAgent(ctx, c.id, { role: "supervisor", name: "Nia Brand" })) as { id: string };
-    const worker = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead", reportsToAgentId: supervisorAgent.id })) as { id: string; apiKey: { token: string } };
-    const task = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Thirty cited profiles", assignee: { kind: "agent", id: worker.id } })).json();
+    const worker = (await hireAgent(ctx, c.id, { role: "researcher", name: "Dendrology Lead" })) as { id: string; apiKey: { token: string } };
+    const task = (await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title, assignee: { kind: "agent", id: worker.id } })).json()) as { id: string; identifier: string };
     const run = await startRun(ctx, c.id, worker.id, task.id);
-
-    const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Thirty profiles, each with a source." }, boundAgent(worker.apiKey.token, run.id));
-    expect(asked.status).toBe(200);
+    const key = boundAgent(worker.apiKey.token, run.id);
+    const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Thirty profiles, each with a source." }, key);
+    expect(asked.status, await asked.clone().text()).toBe(200);
     expect((await asked.json()).status).toBe("in_review");
-    expect(await wakesFor(ctx, c.id, supervisorAgent.id)).not.toHaveLength(0);
+    const requests = (await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${task.id}/interactions`)).json()).items as Array<{ id: string; kind: string; status: string; title: string; payload: Record<string, unknown> }>;
+    return { companyId: c.id, worker, task, key, requests };
+  }
+
+  it("makes a pending approve request on the task, titled with the task", async () => {
+    const { task, requests } = await aReview();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ kind: "approve", status: "pending", title: "Review Thirty cited profiles", payload: { detail: "Thirty profiles, each with a source.", effect: { kind: "complete_task", taskId: task.id } } });
   });
 
-  it("leaves it for a person when the author reports to nobody", async () => {
-    const c = (await createCompany(ctx, { name: "No Manager", slug: "no-manager" })) as { id: string };
-    const lone = (await hireAgent(ctx, c.id, { role: "researcher", name: "Lone Researcher" })) as { id: string; apiKey: { token: string } };
-    const task = await (await ctx.request("POST", `/api/v1/companies/${c.id}/tasks`, { title: "Find out", assignee: { kind: "agent", id: lone.id } })).json();
-    const run = await startRun(ctx, c.id, lone.id, task.id);
-    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Done." }, boundAgent(lone.apiKey.token, run.id));
-    expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/tasks/${task.id}`)).json()).status).toBe("in_review");
+  it("marks the task done when the person approves", async () => {
+    const { companyId: c, task, requests } = await aReview();
+    expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/accept`, {})).status).toBe(200);
+    const after = await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}`)).json();
+    expect(after).toMatchObject({ status: "done", resolution: "A person approved it." });
+  });
+
+  it("wakes the agent with the note when the person asks for a change, and a second review asks on the same request", async () => {
+    const { companyId: c, worker, task, key, requests } = await aReview();
+    expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/request-change`, { note: "Cite the second source." })).status).toBe(200);
+    const wake = (await wakesFor(ctx, c, worker.id)).find((w) => w.reason === "commented");
+    expect(wake).toMatchObject({ taskId: task.id, payload: { sentBack: { interactionId: requests[0]!.id, note: "Cite the second source.", again: "request_review" } } });
+
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "Both sources cited." }, key)).status).toBe(200);
+    const after = (await (await ctx.request("GET", `/api/v1/companies/${c}/tasks/${task.id}/interactions`)).json()).items as Array<{ id: string; status: string }>;
+    expect(after).toEqual([expect.objectContaining({ id: requests[0]!.id, status: "pending" })]);
   });
 });
+
+/** Task 3.15: a block that needs the person asks them. Any other block stays on the task. */
+describe("blocking a task", () => {
+  async function anAgentOnATask() {
+    const worker = (await hireAgent(ctx, companyId, { role: "researcher", name: "Reader" })) as { id: string; apiKey: { token: string } };
+    const task = (await createTask(ctx, companyId, { title: "Read the pricing page", assignee: { kind: "agent", id: worker.id } })) as { id: string };
+    const run = await startRun(ctx, companyId, worker.id, task.id);
+    return { worker, task, key: boundAgent(worker.apiKey.token, run.id) };
+  }
+  const requestsOf = async (taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}/interactions`)).json()).items as Array<{ kind: string; status: string; title: string; payload: { questions: Array<{ prompt: string; allowOther: boolean; options: unknown[] }> } }>;
+
+  it("with needsPerson, makes a pending request to answer with the agent's sentence as its one question", async () => {
+    const { task, key } = await anAgentOnATask();
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan do we compare against?", needsPerson: true }, key);
+    expect(res.status).toBe(200);
+    expect((await res.json()).status).toBe("blocked");
+    const requests = await requestsOf(task.id);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ kind: "questions", status: "pending", title: "Which plan do we compare against" });
+    expect(requests[0]!.payload.questions).toEqual([expect.objectContaining({ prompt: "Which plan do we compare against?", allowOther: true, options: [] })]);
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+    expect(detail.blockedReason).toMatchObject({ code: "question_pending" });
+  });
+
+  it("asks once when the agent blocks twice for the person", async () => {
+    const { task, key } = await anAgentOnATask();
+    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan?", needsPerson: true }, key);
+    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan, please?", needsPerson: true }, key);
+    expect(await requestsOf(task.id)).toHaveLength(1);
+  });
+
+  it("without needsPerson, keeps the agent's sentence on the task and makes no request", async () => {
+    const { task, key } = await anAgentOnATask();
+    await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "The docs site is down." }, key);
+    expect(await requestsOf(task.id)).toEqual([]);
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json();
+    expect(detail.blockedReason).toMatchObject({ code: "agent_blocked" });
+  });
+});
+
 /**
  * A reviewer could not see its own queue. The Chief of Staff was woken every five minutes because her team's
  * finished work is actionable for her, looked at an inbox listing only tasks assigned to her, found it empty, and

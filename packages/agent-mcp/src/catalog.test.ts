@@ -375,6 +375,31 @@ describe("deliverables as tasks", () => {
     expect(tool("request_approval").description).toContain("Do not use it to send out a deliverable. Mark the deliverable task done with update_task.");
   });
 
+  /** Task 3.15: a person acts by approving or answering. Each tool says which, and where the person sees it. */
+  it("says request_review and request_approval ask the person to approve, and a change asked wakes the agent", () => {
+    for (const name of ["request_review", "request_approval"]) {
+      const description = tool(name).description;
+      expect(description, name).toContain("Waiting on you");
+      expect(description, name).toContain("If they ask for a change, you are woken with their note.");
+      expect(description, name).toContain(`call ${name} again`);
+    }
+    expect(tool("request_review").description).toContain("Their yes marks the task done.");
+  });
+
+  it("block_task takes needsPerson and sends it to the server, false by default", async () => {
+    const block = tool("block_task");
+    expect(block.description).toContain("Set needsPerson to true only when the person must answer before you can go on.");
+    expect(block.description).toContain("Any other block stays on the task, and the person does not see it in Waiting on you.");
+    const { calls, api } = record();
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await block.call(z.object(block.input).parse({ reason: "Which plan do we compare against?", needsPerson: true }), api, env);
+    await block.call(z.object(block.input).parse({ reason: "The docs site is down." }), api, env);
+    expect(calls.map((c) => c.body)).toEqual([
+      { reason: "Which plan do we compare against?", blockedByTaskIds: [], needsPerson: true },
+      { reason: "The docs site is down.", blockedByTaskIds: [], needsPerson: false },
+    ]);
+  });
+
   it("reads the bound task with its type, fields, stage and resolution in one call", async () => {
     const { calls, api } = record();
     const context = tool("get_task_context");

@@ -77,6 +77,9 @@ describe("TeamDashboard", () => {
               agentName: "Producer",
               caseId: null,
               since: "2026-10-30T03:08:00.000Z",
+              verb: "answer",
+              businessFunctionId: null,
+              ageSeconds: 0,
             },
           ],
         }),
@@ -97,7 +100,7 @@ describe("TeamDashboard", () => {
         waitingGroup({
           items: [item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01"), item("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a02")],
           questions: [
-            { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01", kind: "questions", title: "Which competitors?", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61", taskIdentifier: "ACME-12", taskTitle: "Daily start", agentId: ids.cmo, agentName: "Producer", caseId: null, since: "2026-10-30T03:08:00.000Z" },
+            { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f01", kind: "questions", title: "Which competitors?", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61", taskIdentifier: "ACME-12", taskTitle: "Daily start", verb: "answer", businessFunctionId: null, agentId: ids.cmo, agentName: "Producer", caseId: null, since: "2026-10-30T03:08:00.000Z", ageSeconds: 0 },
           ],
         }),
       ],

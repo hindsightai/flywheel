@@ -189,6 +189,9 @@ describe("WaitingPage", () => {
                 agentName: "Producer",
                 caseId: null,
                 since: "2026-10-30T03:08:00.000Z",
+                verb: "answer",
+                businessFunctionId: null,
+                ageSeconds: 0,
               },
             ],
           }),
@@ -214,7 +217,7 @@ describe("WaitingPage", () => {
           waitingGroup({
             items: [],
             questions: [
-              { id: outputTaskId, kind: "blocked", title: long, taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Read the pages", agentId: ids.writer, agentName: "Wren Ito", caseId: null, since: "2026-10-30T03:08:00.000Z" },
+              { id: outputTaskId, kind: "questions", title: long, taskId: outputTaskId, taskIdentifier: "ACME-12", taskTitle: "Read the pages", agentId: ids.writer, agentName: "Wren Ito", verb: "answer", businessFunctionId: null, ageSeconds: 0, caseId: null, since: "2026-10-30T03:08:00.000Z" },
             ],
           }),
         ],
@@ -228,8 +231,8 @@ describe("WaitingPage", () => {
     expect(within(card).getByRole("link", { name: /Read the pages/ })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   });
 
-  /** One word for stopped work. The board and the queue said different ones for the same blocker. */
-  it("calls a blocked question Blocked, the word the board uses", async () => {
+  /** Task 3.15: a request to answer says Answer. A block that needs the person is one. */
+  it("calls a request to answer Answer", async () => {
     mockFetch(
       routes({
         groups: [
@@ -238,7 +241,7 @@ describe("WaitingPage", () => {
             questions: [
               {
                 id: outputTaskId,
-                kind: "blocked",
+                kind: "questions",
                 title: "I cannot read the pages without the list",
                 taskId: outputTaskId,
                 taskIdentifier: "ACME-12",
@@ -247,6 +250,9 @@ describe("WaitingPage", () => {
                 agentName: "Wren Ito",
                 caseId: null,
                 since: "2026-10-30T03:08:00.000Z",
+                verb: "answer",
+                businessFunctionId: null,
+                ageSeconds: 0,
               },
             ],
           }),
@@ -255,7 +261,7 @@ describe("WaitingPage", () => {
     );
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const card = await screen.findByTestId("waiting-question");
-    expect(within(card).getByText("Blocked")).toBeInTheDocument();
+    expect(within(card).getByText("Answer")).toBeInTheDocument();
   });
 
   /** Task 2.5: the lead proposes a rule from the setup answers. The person decides it in the team's Rules block. */
@@ -290,8 +296,8 @@ describe("WaitingPage", () => {
     expect(screen.getByText("1 thing waits on you")).toBeInTheDocument();
   });
 
-  /** The battlecards run on 2026-10-31: the Writer asked to publish a card, and the person had no link to the approval. */
-  it("opens an approval an agent asked for on its own page, and asks the person to decide", async () => {
+  /** Task 3.15: a request to approve sits on its task. The card opens the task and says Approve. */
+  it("opens a request to approve on its task, and asks the person to approve", async () => {
     const approvalId = "01a19270-0000-7000-8000-000000000001";
     mockFetch(
       routes({
@@ -301,7 +307,7 @@ describe("WaitingPage", () => {
             questions: [
               {
                 id: approvalId,
-                kind: "approval",
+                kind: "approve",
                 title: "Publish Zep battlecard",
                 taskId: outputTaskId,
                 taskIdentifier: "ACME-12",
@@ -310,6 +316,9 @@ describe("WaitingPage", () => {
                 agentName: "Wren Ito",
                 caseId: null,
                 since: "2026-10-30T03:08:00.000Z",
+                verb: "approve",
+                businessFunctionId: null,
+                ageSeconds: 0,
               },
             ],
           }),
@@ -318,8 +327,8 @@ describe("WaitingPage", () => {
     );
     renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
     const card = await screen.findByTestId("waiting-question");
-    expect(within(card).getByText("Decide")).toBeInTheDocument();
-    expect(within(card).getByRole("link")).toHaveAttribute("href", expect.stringContaining(`/approvals/${approvalId}`));
+    expect(within(card).getByText("Approve")).toBeInTheDocument();
+    expect(within(card).getByRole("link")).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   });
 
   /** The mock's "Approve all 12 of yours": every pending step the person holds, decided in order, after one confirmation. */

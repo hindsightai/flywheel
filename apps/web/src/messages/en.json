@@ -3640,6 +3640,8 @@
     "waitingSince": "Waiting since",
     "verbConnect": "Connect",
     "verbStuck": "Blocked",
+    "verbApprove": "Approve",
+    "verbAnswer": "Answer",
     "verbRule": "Proposed rule",
     "decideRule": "Accept or remove it in the team's rules",
     "anAgent": "An agent",

@@ -1,4 +1,4 @@
-import { MANAGER_MONTHLY_BUDGET_CENTS, type Case, type WaitingQueue } from "@hindsight-os/shared";
+import { MANAGER_MONTHLY_BUDGET_CENTS, type WaitingQueue } from "@hindsight-os/shared";
 import { boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -99,14 +99,16 @@ describe("GET .../overview", () => {
     // The pick files its setup work, and some of it asks the person. That is the count before this test adds to it.
     const counted = async () => (await json<WaitingQueue>("GET", "/waiting")).groups.reduce((total, group) => total + group.items.length + group.questions.length, 0);
     const before = await counted();
+    // Task 3.14: a deliverable task marked done waits on an approve request when a rule holds it.
+    await ctx.services.rules.create(companyId, { businessFunctionId: made.businessFunctionId, text: "Hold every card for my approval.", act: "send_out_deliverable" }, actor);
     const stopAt = async (competitor: string) => {
-      const card = await json<Case>("POST", "/cases", { title: `${competitor} battlecard`, businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor, "what-changed": "The first card." } });
-      const refused = await ctx.request("POST", `${base()}/cases/${card.id}/resolve`, { resolution: "Ready." }, boundAgent(writer.apiKey.token, run.id));
-      return ((await refused.json()) as { error: { details: { approvalId: string } } }).error.details.approvalId;
+      const card = await json<{ id: string }>("POST", "/tasks", { title: `${competitor} battlecard`, deliverableTypeId: battlecard.id, fields: { competitor, "what-changed": "The first card." } });
+      const refused = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, boundAgent(writer.apiKey.token, run.id));
+      return ((await refused.json()) as { error: { details: { requestId: string } } }).error.details.requestId;
     };
     await stopAt("Mem0");
     const sentBack = await stopAt("Zep");
-    await ctx.request("POST", `${base()}/approvals/${sentBack}/request-revision`, { decisionNote: "Name the price." });
+    await ctx.request("POST", `${base()}/interactions/${sentBack}/request-change`, { note: "Name the price." });
 
     const task = await ctx.services.tasks.create(
       companyId,

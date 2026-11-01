@@ -353,14 +353,18 @@ export const waitingGroup = (overrides: Partial<WaitingGroup> = {}): WaitingGrou
 export const waitingQuestion = (overrides: Partial<WaitingQuestion> = {}): WaitingQuestion => ({
   id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b71",
   kind: "questions",
+  // The verb follows the kind unless a test names it.
+  verb: overrides.kind === "approve" ? "approve" : "answer",
   title: "Which pages name the price?",
   taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61",
   taskIdentifier: "ACME-21",
   taskTitle: "Read the pages",
+  businessFunctionId: functionIds.shorts,
   agentId: ids.cmo,
   agentName: "Producer",
   caseId: null,
   since: at,
+  ageSeconds: 0,
   ...overrides,
 });
 
@@ -375,7 +379,7 @@ export function oneOfEach(): { tasks: Task[]; groups: WaitingGroup[] } {
   const held = deliverable({ status: "in_review", completedAt: null, title: "Mem0 battlecard", assignee: { kind: "agent", id: ids.cmo } });
   const asked = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b61", identifier: "ACME-21", title: "Read the Zep pages", status: "in_progress", assignee: { kind: "agent", id: ids.cmo } });
   const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b31", identifier: "MEDA-390", title: "Letta battlecard", status: "in_progress", completedAt: null, assignee: { kind: "agent", id: ids.cmo } });
-  const approval = waitingQuestion({ id: approvalId, kind: "approval", title: "Send out the battlecard", taskId: held.id, taskIdentifier: held.identifier, taskTitle: held.title });
+  const approval = waitingQuestion({ id: approvalId, kind: "approve", title: "Send out the battlecard", taskId: held.id, taskIdentifier: held.identifier, taskTitle: held.title });
   const question = waitingQuestion({ taskId: asked.id, taskIdentifier: asked.identifier, taskTitle: asked.title });
   return { tasks: [held, asked, sentBack], groups: [waitingGroup({ items: [], questions: [approval, question] })] };
 }

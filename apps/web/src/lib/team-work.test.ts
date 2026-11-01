@@ -42,7 +42,7 @@ describe("the tasks the queue holds", () => {
         questions: [
           waitingQuestion({ id: ids2.a, kind: "questions", taskId: ids2.b }),
           waitingQuestion({ id: ids2.c, kind: "confirmation", taskId: ids2.d }),
-          waitingQuestion({ id: ids2.e, kind: "approval", taskId: ids2.e }),
+          waitingQuestion({ id: ids2.e, kind: "approve", taskId: ids2.e }),
         ],
       }),
     ];

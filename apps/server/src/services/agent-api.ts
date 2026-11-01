@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { listOpenApprovalsForTask } from "../repos/approvals";
+import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
@@ -21,6 +22,7 @@ import type { ArtifactService } from "./artifacts";
 import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments";
 import type { BlockerService } from "./blockers";
 import type { DocumentService } from "./documents";
+import type { InteractionService } from "./interactions";
 import type { TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
@@ -43,7 +45,13 @@ export interface AgentApiServiceDeps {
   artifacts: Pick<ArtifactService, "create">;
   /** `instanceDir` is how a path an agent names is resolved back to the directory its run was given. */
   config: Pick<Config, "instanceDir">;
+  /** Task 3.15: a review is a request to approve, and a block that needs the person is a request to answer. */
+  requests: Pick<InteractionService, "requestFromAgent" | "ask">;
 }
+
+/** A Label in the request store is at most 200 characters. */
+const LABEL_200 = 200;
+const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
 /** The `POST /agents/me/artifacts` body as the route validates it (routes/agent-me.ts HandOverBody). */
 /**
@@ -323,44 +331,36 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (existing) return deps.documents.revise(p.companyId, existing.id, { body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
       return deps.documents.create(p.companyId, { ownerKind: input.ownerKind, ownerId, key: input.key, title: input.title, body: input.body, ...(input.summary ? { summary: input.summary } : {}) }, actor, options);
     },
+    /**
+     * Task 3.15: the work is ready for a person.
+     *
+     * The task moves to in review, the summary is a comment, and a pending `approve` request asks the person to
+     * review it. Their yes marks the task done. A change asked wakes the agent with the note. A second request
+     * after a change puts the same request in front of the person again.
+     */
     async requestReview(p: BoundAgent, taskId: string, summary: string): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
-      // The task service refuses `in_review` on the Chief's conversation: it is a chat, not work to be reviewed.
+      // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.
       const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor);
+      await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, { title: clip(`Review ${task.title}`, LABEL_200), detail: summary, effect: { kind: "complete_task", taskId } });
       await mergeMarks(db, p.runId, { reviewRequested: true });
-      /*
-       * Work goes to whoever the agent reports to, not to the Boss.
-       *
-       * Nothing routed a review anywhere: a task went to `in_review` and sat there, and the Boss's inbox took
-       * every one of them whoever they belonged to. On a company ten minutes old the Boss had seven finished
-       * deliverables "Awaiting review" and four agents idle behind them. On a company the Chief of Staff builds, every
-       * hire she proposes reports to her, so this is her: she reviews her team's work and the Boss sees what she
-       * accepted.
-       *
-       * An agent that reports to nobody keeps the old behaviour: its work waits for a person.
-       */
-      const author = await findAgent(db, p.companyId, p.agentId);
-      if (author?.reportsToAgentId) {
-        await deps.wakes.enqueue(null, { companyId: p.companyId, agentId: author.reportsToAgentId, taskId, reason: "commented", detail: `review-requested:${p.runId}`, requestedBy: null });
-      }
-      return task;
+      return deps.tasks.getPlain(p.companyId, taskId);
     },
     /**
-     * Paperclip's block_task: status blocked, the reason as a comment and as the task's sentence, the checkout released.
+     * Paperclip's block_task: status blocked, the reason as a comment, the checkout released.
      *
-     * An agent that names the tasks it is waiting for is waiting on the company, not on a person, so the stall is a
-     * `dependency` and the runtime clears it when the last blocker closes. Only a stall with nothing named is
-     * `agent_blocked`, which is one of the causes only the operator can clear and goes to his inbox.
+     * An agent that names the tasks it is waiting for is waiting on the organization, not on a person, so the stall
+     * is a `dependency` and the runtime clears it when the last blocker closes.
      *
-     * This always said `agent_blocked`, so an agent that used the tool exactly as its description offers — "and
-     * optionally which tasks must finish first" — still put the task on the Boss's desk, labelled as something only
-     * he could clear, when the answer was another agent finishing its own work.
+     * Task 3.15: an agent that says it needs the person (`needsPerson`) asks them. The reason becomes a pending
+     * request to answer, with one free-text question, and the task waits on the person. Any other block keeps the
+     * `agent_blocked` sentence on the task. It does not reach Waiting on you.
      *
-     * A task that an open approval already holds keeps the approval's sentence. That sentence names the approval and
-     * clears when the person decides. The agent's own words would hide it, and nothing would clear them.
+     * A task that an open request or approval already holds keeps that sentence. It names the request and clears
+     * when the person answers. The agent's own words would hide it, and nothing would clear them.
      */
-    async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[]): Promise<Task> {
+    async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[], needsPerson = false): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
@@ -369,14 +369,23 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
       const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
       const who = agent?.name ?? "The agent";
-      const heldByApproval = (await listOpenApprovalsForTask(db, p.companyId, taskId)).some((row) => row.kind !== "tool_action");
+      const asks = needsPerson && open.length === 0;
+      // One open request at a time on a task. An agent that blocks twice for the person asks once.
+      if (asks && !(await findPendingForTask(db, p.companyId, taskId))) {
+        await deps.requests.ask(p.companyId, p.agentId, taskId, p.runId, {
+          kind: "questions",
+          title: clip(detail || "The agent needs you", LABEL_200),
+          payload: { questions: [{ id: "answer", prompt: clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }] },
+        });
+      }
+      const heldByRequest = (await findPendingForTask(db, p.companyId, taskId)) !== null || (await listOpenApprovalsForTask(db, p.companyId, taskId)).some((row) => row.kind !== "tool_action");
       await db.transaction(async (tx) => {
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);
         const stall = open.length
           ? ({ cause: "dependency", params: { agent: who, blocker: open.map((b) => b.identifier).join(", ") } } as const)
           : ({ cause: "agent_blocked", params: { agent: who, detail } } as const);
-        if (!heldByApproval) await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
+        if (!heldByRequest) await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
       });
       await mergeMarks(db, p.runId, { blocked: true });
       return deps.tasks.getPlain(p.companyId, taskId);

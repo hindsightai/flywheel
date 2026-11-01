@@ -17,7 +17,8 @@ import { Markdown } from "@/components/markdown";
  */
 export function WaitingQuestionCard({ slug, question, functionName }: { slug: string; question: WaitingQuestion; functionName: string | null }) {
   const t = useTranslations("waiting");
-  const href = question.kind === "approval" ? `/c/${slug}/approvals/${question.id}` : `/c/${slug}/tasks/${question.taskIdentifier}`;
+  // Task 3.15: every request sits on its task, so every card opens the task.
+  const href = `/c/${slug}/tasks/${question.taskIdentifier}`;
   // The function's name follows the agent on this line, so the label leaves the team out.
   const label = useAgentLabel(useCompany().id);
   const agentName = question.agentId ? label({ id: question.agentId, name: question.agentName }) : null;
@@ -32,7 +33,7 @@ export function WaitingQuestionCard({ slug, question, functionName }: { slug: st
           <Markdown className="gap-1 text-[13px] leading-[19px]">{question.title}</Markdown>
         </div>
         <Badge variant="warning" className="shrink-0">
-          {question.kind === "blocked" ? t("verbStuck") : t("verbDecide")}
+          {question.verb === "approve" ? t("verbApprove") : t("verbAnswer")}
         </Badge>
       </div>
       <p className="flex items-center gap-2 text-[12px] text-muted-foreground">

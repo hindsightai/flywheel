@@ -1,4 +1,4 @@
-import { asAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, hireAgent, legacyAsk as openLegacy, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -26,13 +26,17 @@ async function taskInProgress(companyId: string, agentId: string, title: string)
   return task;
 }
 
+/**
+ * Task 3.15: `request_approval` makes an `approve` request now. These tests keep the old store covered until Task
+ * 3.18 drops it, so they open the approval through the service, as the agent door did.
+ */
+const legacyAsk = (companyId: string, agentId: string, body: Record<string, unknown>) => openLegacy(ctx, companyId, agentId, body);
+
 describe("approvals", () => {
   it("an agent asks, the task says why it stopped, the operator approves, and the agent is woken", async () => {
     const { id, agent } = await company();
     const task = await taskInProgress(id, agent.id, "Ship it");
-    const asked = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200 on ads", rationale: "The campaign needs a budget.", taskIds: [task.id] }, asAgent(agent.apiKey.token));
-    expect(asked.status).toBe(201);
-    const approval = (await asked.json()) as { id: string; status: string; kind: string; requestedBy: { kind: string; id: string } };
+    const approval = await legacyAsk(id, agent.id, { title: "Spend $200 on ads", rationale: "The campaign needs a budget.", taskIds: [task.id] });
     expect(approval).toMatchObject({ status: "pending", kind: "generic", requestedBy: { kind: "agent", id: agent.id } });
 
     const blocked = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
@@ -49,7 +53,7 @@ describe("approvals", () => {
   it("rejects with a note, leaves the task unblocked, and wakes nobody", async () => {
     const { id, agent } = await company();
     const task = await taskInProgress(id, agent.id, "Ship it");
-    const approval = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Buy a server", taskIds: [task.id] }, asAgent(agent.apiKey.token))).json()) as { id: string };
+    const approval = await legacyAsk(id, agent.id, { title: "Buy a server", taskIds: [task.id] });
     const res = await ctx.request("POST", `/api/v1/companies/${id}/approvals/${approval.id}/reject`, { decisionNote: "Not this quarter." });
     expect(await res.json()).toMatchObject({ status: "rejected", decisionNote: "Not this quarter." });
     expect((await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
@@ -59,7 +63,7 @@ describe("approvals", () => {
   it("asks for a revision, and only the requester may resubmit", async () => {
     const { id, agent } = await company();
     const other = (await hireAgent(ctx, id, { role: "designer", name: "Intern" })) as { apiKey: { token: string } };
-    const approval = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Rename the product", rationale: "v1" }, asAgent(agent.apiKey.token))).json()) as { id: string };
+    const approval = await legacyAsk(id, agent.id, { title: "Rename the product", rationale: "v1" });
     const revision = await ctx.request("POST", `/api/v1/companies/${id}/approvals/${approval.id}/request-revision`, { decisionNote: "Say what it costs." });
     expect(await revision.json()).toMatchObject({ status: "revision_requested", decisionNote: "Say what it costs." });
     // The operator has no Resubmit: only whoever asked can send it back.
@@ -71,7 +75,7 @@ describe("approvals", () => {
   it("carries comments and the linked tasks on the detail, and lists only what needs the operator by default", async () => {
     const { id, agent } = await company();
     const task = await taskInProgress(id, agent.id, "Ship it");
-    const approval = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200", taskIds: [task.id] }, asAgent(agent.apiKey.token))).json()) as { id: string };
+    const approval = await legacyAsk(id, agent.id, { title: "Spend $200", taskIds: [task.id] });
     expect((await ctx.request("POST", `/api/v1/companies/${id}/approvals/${approval.id}/comments`, { body: "What is the return?" })).status).toBe(201);
     expect((await ctx.request("POST", `/api/v1/agents/me/approvals/${approval.id}/comments`, { body: "Three new customers." }, asAgent(agent.apiKey.token))).status).toBe(201);
     const detail = await (await ctx.request("GET", `/api/v1/companies/${id}/approvals/${approval.id}`)).json();
@@ -87,8 +91,8 @@ describe("approvals", () => {
   it("re-blocks a task with the next open governance cause and never leaves two blockers", async () => {
     const { id, agent } = await company();
     const task = await taskInProgress(id, agent.id, "Two asks");
-    const first = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "First", taskIds: [task.id] }, asAgent(agent.apiKey.token))).json()) as { id: string };
-    const second = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Second", taskIds: [task.id] }, asAgent(agent.apiKey.token))).json()) as { id: string };
+    const first = await legacyAsk(id, agent.id, { title: "First", taskIds: [task.id] });
+    const second = await legacyAsk(id, agent.id, { title: "Second", taskIds: [task.id] });
     await ctx.request("POST", `/api/v1/companies/${id}/approvals/${first.id}/approve`, {});
     const after = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
     expect(after.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Second" } });
@@ -101,7 +105,7 @@ describe("approvals", () => {
   it("keeps an open approval's sentence through a run that advances the task", async () => {
     const { id, agent } = await company();
     const task = await taskInProgress(id, agent.id, "Ship it");
-    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200 on ads", taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    await legacyAsk(id, agent.id, { title: "Spend $200 on ads", taskIds: [task.id] });
     const waiting = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
     expect(waiting.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads" } });
 
@@ -124,7 +128,7 @@ describe("approvals", () => {
   it("keeps an open approval's sentence through a status change, by the agent and by the operator", async () => {
     const { id, agent } = await company();
     const task = await taskInProgress(id, agent.id, "Ship it");
-    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200 on ads", taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    await legacyAsk(id, agent.id, { title: "Spend $200 on ads", taskIds: [task.id] });
     const waiting = await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json();
     expect(waiting.blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Spend $200 on ads" } });
 
@@ -155,7 +159,7 @@ describe("approvals", () => {
     await ctx.runtime.drain();
     expect((await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "dependency" });
     // An approval asked for now does not steal the dependency's sentence; it waits behind it.
-    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200 on ads", taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    await legacyAsk(id, agent.id, { title: "Spend $200 on ads", taskIds: [task.id] });
     expect((await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "dependency" });
 
     // The blocker closes: the dependency is resolved, and what the task still waits on is the operator's answer.
@@ -180,20 +184,55 @@ describe("approvals", () => {
     const { id, agent } = await company();
     const task = (await createTask(ctx, id, { title: "Launch", assignee: { kind: "agent", id: agent.id } })) as { id: string };
     const subject = { kind: "post", body: "We shipped it.", imageUrl: "https://example.test/a.png", account: "linkedin:acme", scheduledAt: "2026-10-22T09:00:00.000Z" };
-    const asked = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Publish the launch post", rationale: "It is ready.", subject, taskIds: [task.id] }, asAgent(agent.apiKey.token));
-    expect((await asked.json()).subject).toEqual(subject);
+    const asked = await legacyAsk(id, agent.id, { title: "Publish the launch post", rationale: "It is ready.", subject, taskIds: [task.id] });
+    expect(asked.subject).toEqual(subject);
     const approval = (await (await ctx.request("GET", `/api/v1/companies/${id}/approvals`)).json()).items[0] as { id: string; subject: { kind: string; body: string } };
     expect(approval.subject).toMatchObject({ kind: "post", body: "We shipped it." });
     expect((await (await ctx.request("GET", `/api/v1/companies/${id}/approvals/${approval.id}`)).json()).subject.kind).toBe("post");
     expect((await (await ctx.request("GET", `/api/v1/companies/${id}/inbox`)).json()).decisions[0].approval.subject.kind).toBe("post");
   });
+});
 
-  it("gives a hire approval a hire subject and an approval with no subject the honest fallback", async () => {
-    const c = (await createCompany(ctx)) as { id: string };
-    const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { apiKey: { token: string } };
-    const hired = (await (await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern" }, asAgent(ceo.apiKey.token))).json()) as { approval: { subject: { kind: string; name: string; role: string } } };
-    expect(hired.approval.subject).toMatchObject({ kind: "hire", name: "Intern", role: "engineer" });
-    const bare = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Something" }, asAgent(ceo.apiKey.token))).json()) as { subject: { kind: string } };
-    expect(bare.subject.kind).toBe("unrenderable");
+/** Task 3.15: the agent door makes an `approve` request on the agent's task. */
+describe("request_approval", () => {
+  it("makes a pending approve request on the task the agent names, with the subject it sent", async () => {
+    const { id, agent } = await company();
+    const task = (await createTask(ctx, id, { title: "Launch", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const subject = { kind: "post", body: "We shipped it.", imageUrl: null, account: "linkedin:acme", scheduledAt: null };
+    const asked = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Publish the launch post", rationale: "It is ready.", subject, taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    expect(asked.status, await asked.clone().text()).toBe(201);
+    const request = (await asked.json()) as { id: string; taskId: string; kind: string; status: string; payload: Record<string, unknown> };
+    expect(request).toMatchObject({ taskId: task.id, kind: "approve", status: "pending", payload: { title: "Publish the launch post", detail: "It is ready.", subject } });
+    expect(request.payload.effect).toBeUndefined();
+    expect((await (await ctx.request("GET", `/api/v1/companies/${id}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "approval_pending", params: { title: "Publish the launch post", agent: "Writer" } });
+    // The old store gets nothing.
+    expect((await (await ctx.request("GET", `/api/v1/companies/${id}/approvals?status=all`)).json()).items).toEqual([]);
+  });
+
+  it("puts the request on the run's task when the agent names none", async () => {
+    const { id, agent } = await company();
+    const task = (await createTask(ctx, id, { title: "Launch", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const run = await startRun(ctx, id, agent.id, task.id);
+    const asked = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200" }, boundAgent(agent.apiKey.token, run.id));
+    expect(asked.status).toBe(201);
+    expect(await asked.json()).toMatchObject({ taskId: task.id, kind: "approve" });
+  });
+
+  it("refuses a request with no task to wait on, and says how to fix it", async () => {
+    const { agent } = await company();
+    const refused = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Something" }, asAgent(agent.apiKey.token));
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toBe("Name the task this approval is for in taskIds, or ask from a run on a task.");
+  });
+
+  it("asks once while the request waits, and sends a request back to the person after a change was asked", async () => {
+    const { id, agent } = await company();
+    const task = (await createTask(ctx, id, { title: "Launch", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const ask = async (title: string) => (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title, taskIds: [task.id] }, asAgent(agent.apiKey.token))).json()) as { id: string; status: string; title: string };
+    const first = await ask("Spend $200");
+    expect((await ask("Spend $200")).id).toBe(first.id);
+    expect((await ctx.request("POST", `/api/v1/companies/${id}/interactions/${first.id}/request-change`, { note: "Say what it buys." })).status).toBe(200);
+    const again = await ask("Spend $200 on two ads");
+    expect(again).toMatchObject({ id: first.id, status: "pending", title: "Spend $200 on two ads" });
   });
 });

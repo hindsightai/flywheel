@@ -20,7 +20,7 @@ const r = {
     method: "get",
     path: "/api/v1/companies/{companyId}/waiting",
     tags,
-    summary: "Every work item owed to a person, grouped by business function, each with its approval chain",
+    summary: "Every pending request to approve or to answer, grouped by business function, with the rules agents proposed",
     request: { params: CompanyIdParam },
     responses: { 200: json("The queue", WaitingQueue), 404: errorResponse("Company not found") },
   }),

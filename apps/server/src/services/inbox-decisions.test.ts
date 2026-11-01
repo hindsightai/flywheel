@@ -1,4 +1,4 @@
-import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, createCompany, createTask, finishRun, hireAgent, startRun, legacyAsk } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -13,7 +13,7 @@ describe("the decisions inbox", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const task = (await createTask(ctx, company.id, { title: "Work", assignee: { kind: "agent", id: agent.id } })) as { id: string; identifier: string };
-    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200", taskIds: [task.id] }, asAgent(agent.apiKey.token));
+    await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200", taskIds: [task.id] });
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "confirmation", title: "Go?", payload: { prompt: "Go?" } }, asAgent(agent.apiKey.token));
     // Under review, so its next comment is quarantined and asks its own one question. The boundary has to name the task
     // it may still speak on: an empty boundary is a fence, and the comment would be refused before it could be stamped.
@@ -41,7 +41,7 @@ describe("the decisions inbox", () => {
   it("marks a row older than a day with its age in days", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
-    const approval = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200" }, asAgent(agent.apiKey.token))).json()) as { id: string };
+    const approval = await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200" });
     /**
      * Three days and an hour, not three days exactly.
      *
@@ -66,7 +66,7 @@ describe("the decisions inbox", () => {
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const mine = (await createTask(ctx, company.id, { title: "Mine", assignee: { kind: "user", id: ctx.operator.id } })) as { id: string };
     const theirs = (await createTask(ctx, company.id, { title: "Theirs", assignee: { kind: "agent", id: agent.id } })) as { id: string };
-    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200", taskIds: [theirs.id] }, asAgent(agent.apiKey.token));
+    await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200", taskIds: [theirs.id] });
 
     const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json();
     // The operator's own task is still theirs to see; the approval-blocked one is in the decision above.
@@ -86,7 +86,7 @@ describe("the decisions inbox", () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const theirs = (await createTask(ctx, company.id, { title: "Theirs", assignee: { kind: "agent", id: agent.id } })) as { id: string };
-    await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200", taskIds: [theirs.id] }, asAgent(agent.apiKey.token));
+    await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200", taskIds: [theirs.id] });
     // Pausing the agent puts its own sentence on the task, which no decision says anything about.
     await ctx.request("POST", `/api/v1/companies/${company.id}/agents/${agent.id}/pause`);
 
@@ -98,7 +98,7 @@ describe("the decisions inbox", () => {
   it("drops a decision as soon as it is answered", async () => {
     const company = (await createCompany(ctx)) as { id: string };
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
-    const approval = (await (await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Spend $200" }, asAgent(agent.apiKey.token))).json()) as { id: string };
+    const approval = await legacyAsk(ctx, company.id, agent.id, { title: "Spend $200" });
     await ctx.request("POST", `/api/v1/companies/${company.id}/approvals/${approval.id}/approve`, {});
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/inbox`)).json()).decisions as unknown[]).toHaveLength(0);
   });
