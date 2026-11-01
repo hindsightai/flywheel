@@ -69,22 +69,6 @@ describe("decideAdmission", () => {
     expect(decideAdmission({ ...base, task: { ...base.task!, status: "done" } })).toEqual({ kind: "drop", why: "task_closed" });
     expect(decideAdmission({ ...base, task: { ...base.task!, assigneeAgentId: "b" } })).toEqual({ kind: "drop", why: "task_reassigned" });
   });
-  it("admits the wake that tells the filer someone else closed its task", () => {
-    expect(decideAdmission({ ...base, wake: { reason: "task_closed_by_other", taskId: "t" }, task: { ...base.task!, status: "done" } })).toEqual({ kind: "admit" });
-  });
-  it("admits a closed-task wake past an open blocker and open subtasks", () => {
-    const closed = { ...base, wake: { reason: "task_closed_by_other" as const, taskId: "t" }, task: { ...base.task!, status: "done" as const, openBlockers: ["ACME-2"], openChildren: 2 } };
-    expect(decideAdmission(closed)).toEqual({ kind: "admit" });
-  });
-  it("keeps a closed-task wake through a pause, an error, a missing harness and on-demand wakes off, and writes no sentence on the task", () => {
-    const closed = { ...base, wake: { reason: "task_closed_by_other" as const, taskId: "t" }, task: { ...base.task!, status: "done" as const } };
-    const paused = decideAdmission({ ...closed, agent: { ...base.agent, status: "paused", pausedAt: base.now, pauseReason: "manual" } });
-    expect(paused).toMatchObject({ kind: "refuse", code: "agent_paused", keep: true, silent: true });
-    expect(paused.kind === "refuse" && paused.notBefore && paused.notBefore.getTime() > base.now.getTime()).toBe(true);
-    expect(decideAdmission({ ...closed, agent: { ...base.agent, lastError: "boom" } })).toMatchObject({ kind: "refuse", code: "agent_error", keep: true, silent: true });
-    expect(decideAdmission({ ...closed, harnessConfigured: false })).toMatchObject({ kind: "refuse", code: "no_harness", keep: true, silent: true });
-    expect(decideAdmission({ ...closed, agent: { ...base.agent, heartbeat: { ...base.agent.heartbeat, wakeOnDemand: false } } })).toMatchObject({ kind: "refuse", code: "heartbeat_disabled", keep: true, silent: true });
-  });
   it("P7: a supervision wake is admitted with nothing actionable, and is not gated behind children", () => {
     // Pinned: the skip and the children gate are `timer`-only today; a later change must not quietly gate the supervisor.
     expect(decideAdmission({ ...base, wake: { reason: "supervision", taskId: null }, task: null, actionableTasks: 0 })).toEqual({ kind: "admit" });

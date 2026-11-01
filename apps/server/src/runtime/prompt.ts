@@ -1,10 +1,31 @@
 import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
+/** What a deliverable task holds, as the prompt names it. */
+export interface TaskDeliverable {
+  typeId: string;
+  label: string;
+  /** True when done on this task sends it out. A tracked type that goes nowhere is false. */
+  sendsOut: boolean;
+  fields: Record<string, unknown>;
+  stage: string | null;
+  resolution: string | null;
+}
+
 export interface PromptInput {
   /** `solutionRoleKey` is the solution role the agent was hired for. Null or absent for an agent hired by hand. */
   agent: { id?: string | undefined; name: string; slug: string; title: string; charter: string; solutionRoleKey?: string | null | undefined };
   company: { name: string };
-  task: { identifier: string; title: string; description: string; status: TaskStatus; priority: number; parent: { identifier: string; title: string } | null; children: { identifier: string; title: string; status: TaskStatus }[] } | null;
+  task: {
+    identifier: string;
+    title: string;
+    description: string;
+    status: TaskStatus;
+    priority: number;
+    parent: { identifier: string; title: string } | null;
+    children: { identifier: string; title: string; status: TaskStatus }[];
+    /** Part 3: the deliverable this task is, when it has a type. Its fields, its stage and its resolution ride with it. */
+    deliverable?: TaskDeliverable | null | undefined;
+  } | null;
   wakeReason: WakeReason;
   wakeComments: { author: string; body: string; createdAt: string }[];
   thread: { author: string; body: string; createdAt: string }[];
@@ -67,15 +88,13 @@ export interface PromptInput {
    * The function this run works for, when it works for one.
    *
    * The documents the person and the team wrote for the function ride in `documents`. This names the function,
-   * the work item the task does, and where to read more, so the agent never has to guess a UUID.
+   * the types it sends out, and where to read more, so the agent never has to guess a UUID.
    */
   businessFunction?:
     | {
         name: string;
         functionId?: string;
         pipelineId: string | null;
-        caseId: string | null;
-        caseIdentifier: string | null;
         deliverables?: Array<{ id: string; label: string; completedBy: string | null; filedBy?: string | null | undefined; fields: Array<{ name: string; required: boolean }> }>;
         /** Task 6.6: the function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
@@ -116,7 +135,8 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   recovery: "Your previous run was interrupted by a restart; continue from the thread.",
   question_answered: "The operator answered what you asked.",
   supervision: "You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).",
-  task_closed_by_other: "Someone else closed this task. Your open deliverables from it are listed below. Send each one on with resolve_case. A person may have to approve first.",
+  // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
+  task_closed_by_other: "Someone else closed this task.",
 };
 
 /** One interaction the operator has resolved, as the prompt renders it: what the agent asked, and what the person did with it. */
@@ -352,18 +372,11 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     if (stalls.length === 0) lines.push("Nothing specific paged you; this is your schedule. Look at the company and decide what, if anything, needs you.");
     for (const stall of stalls) lines.push(`- ${JSON.stringify(String(stall.taskIdentifier ?? "?"))}: ${String(stall.cause ?? "unknown")}${typeof stall.stoppedForMinutes === "number" ? `, stopped ${stall.stoppedForMinutes} min` : ""}`);
   }
-  // Keyed on the payload, not the reason: a wake folded into an earlier pending wake keeps its payload but not its reason.
-  const openDeliverables = Array.isArray(payload.openDeliverables) ? (payload.openDeliverables as Array<Record<string, unknown>>) : [];
-  if (openDeliverables.length > 0) {
-    lines.push("", "## Open deliverables from this task");
-    for (const d of openDeliverables) lines.push(`- ${String(d.identifier ?? "?")}: ${JSON.stringify(String(d.title ?? ""))}`);
-  }
   // A person sent a deliverable back. The note is why the run exists, so it comes before the thread.
   const sentBack = typeof payload.sentBack === "object" && payload.sentBack !== null ? (payload.sentBack as Record<string, unknown>) : null;
   if (sentBack) {
-    // A deliverable task goes out when it is marked done. A case goes out when it is resolved, until Task 3.19 drops cases.
-    const sendOn = typeof sentBack.taskId === "string" ? "mark the task done with update_task" : "send it on with resolve_case";
-    lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then ${sendOn}. The person sees it again.`);
+    // A deliverable task goes out when it is marked done.
+    lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then mark the task done with update_task. The person sees it again.`);
     if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
   }
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
@@ -384,27 +397,36 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   }
   if (t) {
     lines.push("", "## Task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
+    const d = t.deliverable;
+    if (d) {
+      // Part 3: the task is the deliverable. Its type, fields and stage are on it, so the agent reads no other record.
+      lines.push(`- Deliverable: ${JSON.stringify(d.label)}, deliverableTypeId ${d.typeId}`);
+      const values = Object.entries(d.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
+      if (values.length > 0) lines.push(`- Fields: ${values.map(([name, value]) => `${name} ${JSON.stringify(value)}`).join("; ")}`);
+      if (d.stage) lines.push(`- Stage: ${JSON.stringify(d.stage)}`);
+      if (d.resolution) lines.push(`- Resolution: ${JSON.stringify(d.resolution)}`);
+      if (d.sendsOut) lines.push("- Mark this task done with update_task to send it out. A rule may hold it for the person first. A refresh of it is a child task under it.");
+    }
     if (t.description.trim()) lines.push("", "Description:", fence(t.description));
     const fn = input.businessFunction;
     if (fn) {
       lines.push("", "## Your business function", `- Name: ${JSON.stringify(fn.name)}`);
-      if (fn.caseIdentifier && fn.caseId) lines.push(`- This task does work item ${fn.caseIdentifier}. Read it with read_case_context, caseId ${fn.caseId}.`);
       lines.push('- What the person told the team, and the team\'s own documents, are under Documents below. Read "What the person told the team" before you ask the person anything.');
       if (fn.pipelineId) lines.push(`- More documents: list_documents with ownerKind "pipeline" and ownerId ${fn.pipelineId}.`);
       // Task 6.6: the server's own counts. An agent that counted lines in its own document reported 0 after 3.
       const counts = fn.counts ?? [];
       if (counts.length > 0) lines.push(`- Counted by the server today: ${counts.map((count) => `${count.name} ${count.unit === "percent" ? `${count.value}%` : count.value}`).join("; ")}.`);
-      // A document is work product. Only a work item of a declared type reaches Published work, and only the
-      // resolve of one is the act a rule holds. So the prompt hands over the two ids that filing one takes.
+      // A document is work product. Only a task of a declared type reaches Published work, and only done on one
+      // is the act a rule holds. So the prompt hands over the two ids that filing one takes.
       // Only the role that files a type reads these lines. Run three's Watcher read them and filed its baseline
       // as three Battlecards. An agent hired by hand has no role key and reads every line.
       const role = input.agent.solutionRoleKey ?? null;
       const files = (d: { filedBy?: string | null | undefined }) => !d.filedBy || role === null || d.filedBy === role;
-      for (const d of fn.functionId ? (fn.deliverables ?? []).filter(files) : []) {
-        const fields = d.fields.map((f) => (f.required ? `${f.name} (required)` : f.name)).join(", ");
-        lines.push(`- This function sends out ${JSON.stringify(d.label)}. File one per finished piece with file_case with businessFunctionId ${fn.functionId} and deliverableTypeId ${d.id}.`);
+      for (const type of fn.functionId ? (fn.deliverables ?? []).filter(files) : []) {
+        const fields = type.fields.map((f) => (f.required ? `${f.name} (required)` : f.name)).join(", ");
+        lines.push(`- This function sends out ${JSON.stringify(type.label)}. File one per finished piece with create_task with businessFunctionId ${fn.functionId}, deliverableTypeId ${type.id} and its fields.`);
         if (fields) lines.push(`  Fields: ${fields}.`);
-        lines.push(`  When it is ready to ${d.completedBy ?? "go out"}, call resolve_case on it. A person may have to approve first.`);
+        lines.push(`  When it is ready to ${type.completedBy ?? "go out"}, mark its task done with update_task. A rule may hold it for the person first.`);
       }
     }
     if (t.parent) lines.push("", "## Parent", `${t.parent.identifier}: ${JSON.stringify(t.parent.title)}`);

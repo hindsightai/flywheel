@@ -104,7 +104,8 @@ export function createWaitingService(deps: WaitingServiceDeps) {
       const fn = await functionOfTask(db, companyId, question.taskId);
       const key = fn?.functionId ?? null;
       const list = byFunction.get(key) ?? [];
-      list.push({ ...question, caseId: fn?.caseId ?? null });
+      // Task 3.9: a task names no case. Task 3.17 drops the field from the waiting page.
+      list.push({ ...question, caseId: null });
       byFunction.set(key, list);
     };
     for (const row of await listPendingInteractions(db, companyId)) {

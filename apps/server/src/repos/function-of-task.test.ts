@@ -3,7 +3,7 @@ import { agents, businessFunctions, tasks } from "@hindsight-os/db";
 import { TaskCreate, TaskPatch } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { functionOfTask } from "./function-of-task";
+import { deliverableOfTask, functionOfTask } from "./function-of-task";
 
 let ctx: TestContext;
 let companyId: string;
@@ -27,8 +27,8 @@ describe("the function a task works for", () => {
     expect(task!.businessFunctionId).toBe(made.businessFunctionId);
     const found = await functionOfTask(ctx.db, companyId, task!.id);
     expect(found).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId });
-    // The install still links a case to the task, and the prompt names it until Task 3.9.
-    expect(found?.caseIdentifier).toMatch(/^CASE-\d+$/);
+    // Task 3.9: the function names no case.
+    expect(found).not.toHaveProperty("caseIdentifier");
     // Only the type the entry sends out. A type the function only tracks is never a deliverable.
     expect(found?.deliverables.map((d) => [d.label, d.completedBy, d.filedBy])).toEqual([["Short video", "publish", "editor"]]);
   });
@@ -40,7 +40,7 @@ describe("the function a task works for", () => {
     const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!));
     expect(row!.businessFunctionId).toBe(made.businessFunctionId);
     const found = await functionOfTask(ctx.db, companyId, run.taskId!);
-    expect(found).toMatchObject({ functionId: made.businessFunctionId, caseId: null });
+    expect(found).toMatchObject({ functionId: made.businessFunctionId });
   });
 
   it("finds it through the routine when the task names no function", async () => {
@@ -57,8 +57,8 @@ describe("the function a task works for", () => {
     const parent = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Plan the week", businessFunctionId: made.businessFunctionId }), operator);
     const child = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Draft Monday", parentTaskId: parent.id }), operator);
     expect(child.businessFunctionId).toBe(made.businessFunctionId);
-    expect(await functionOfTask(ctx.db, companyId, parent.id)).toMatchObject({ functionId: made.businessFunctionId, caseId: null });
-    expect(await functionOfTask(ctx.db, companyId, child.id)).toMatchObject({ functionId: made.businessFunctionId, caseId: null });
+    expect(await functionOfTask(ctx.db, companyId, parent.id)).toMatchObject({ functionId: made.businessFunctionId });
+    expect(await functionOfTask(ctx.db, companyId, child.id)).toMatchObject({ functionId: made.businessFunctionId });
   });
 
   /** A task filed by hand for a team agent carries the team's documents, because the agent's team owns one function. */
@@ -70,7 +70,7 @@ describe("the function a task works for", () => {
       { title: "Write the first cards", description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: writer!.id }, parentTaskId: null, projectId: null, dueDate: null },
       { kind: "user", id: ctx.operator.id },
     );
-    expect(await functionOfTask(ctx.db, companyId, task.id)).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId, caseId: null });
+    expect(await functionOfTask(ctx.db, companyId, task.id)).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId });
   });
 
   it("answers null for a task under no function", async () => {
@@ -99,6 +99,21 @@ describe("the function a task works for", () => {
       { name: "Battlecards approved with no change", value: 0, unit: "percent" },
       { name: "Days from a change to a published card", value: 0, unit: "count" },
     ]);
+  });
+});
+
+/** Task 3.9: the prompt names the task's type, fields, stage and resolution. */
+describe("the deliverable a task is", () => {
+  it("answers the type, the fields, the stage and the resolution of a deliverable task, and null for a plain task", async () => {
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
+    const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
+    const battlecard = found!.deliverables[0]!;
+    const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Mem0", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0", "what-changed": "Pricing" } }), operator);
+    expect(await deliverableOfTask(ctx.db, companyId, card.id)).toMatchObject({ typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, resolution: null });
+
+    const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
+    expect(await deliverableOfTask(ctx.db, companyId, plain.id)).toBeNull();
   });
 });
 

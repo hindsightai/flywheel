@@ -155,20 +155,10 @@ describe("skills in the prompt", () => {
   });
 });
 
-describe("a task someone else closed", () => {
-  it("tells the filer to send on each open deliverable from the task, listed by identifier and title", () => {
-    const { prompt } = buildRunPrompt({ ...base, wakeReason: "task_closed_by_other", wakePayload: { openDeliverables: [{ identifier: "CASE-7", title: "Mem0 battlecard" }, { identifier: "CASE-8", title: "Zep battlecard" }] } });
-    expect(prompt).toContain(
-      "## Why you were woken\nSomeone else closed this task. Your open deliverables from it are listed below. Send each one on with resolve_case. A person may have to approve first.",
-    );
-    expect(prompt).toContain('## Open deliverables from this task\n- CASE-7: "Mem0 battlecard"\n- CASE-8: "Zep battlecard"');
-  });
-});
-
 describe("a deliverable a person sent back", () => {
   it("names the deliverable, tells the agent to send it on again, and quotes the person's note", () => {
-    const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { approvalId: "a1", caseId: "c1", identifier: "CASE-10", note: "Name the pricing tier." } } });
-    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to CASE-10 before it is published. Make the change, then send it on with resolve_case.");
+    const { prompt } = buildRunPrompt({ ...base, task: null, wakeReason: "commented", wakeComments: [], wakePayload: { sentBack: { approvalId: "a1", taskId: "t1", identifier: "ACME-10", note: "Name the pricing tier." } } });
+    expect(prompt).toContain("## A person sent a deliverable back\nA person asked for a change to ACME-10 before it is published. Make the change, then mark the task done with update_task.");
     expect(prompt).toContain("The person wrote:\n```\nName the pricing tier.\n```");
   });
 });
@@ -310,37 +300,59 @@ describe("the working rules a run is given", () => {
     expect(prompt.split("## How you work")).toHaveLength(2);
   });
 
-  it("names the business function, its work item, and where its documents are", () => {
-    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", pipelineId: "01a1-pipe", caseIdentifier: "CASE-5", caseId: "01a1-case" } });
+  it("names the business function and where its documents are", () => {
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", pipelineId: "01a1-pipe" } });
     expect(built.prompt).toContain("## Your business function");
     expect(built.prompt).toContain("Watch competitors");
-    expect(built.prompt).toContain("CASE-5");
     expect(built.prompt).toContain('list_documents with ownerKind "pipeline" and ownerId 01a1-pipe');
   });
 
-  it("names each type the function sends out, with the ids file_case takes", () => {
+  it("names each type the function sends out, with the ids create_task takes, and says done sends it out", () => {
     const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", fields: [{ name: "competitor", required: true }, { name: "where-we-win", required: false }] }];
-    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables } });
-    expect(built.prompt).toContain("file_case with businessFunctionId 01a1-fn and deliverableTypeId 01a1-type");
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables } });
+    expect(built.prompt).toContain("File one per finished piece with create_task with businessFunctionId 01a1-fn, deliverableTypeId 01a1-type and its fields.");
     expect(built.prompt).toContain("Fields: competitor (required), where-we-win.");
-    expect(built.prompt).toContain("resolve_case");
+    expect(built.prompt).toContain("When it is ready to publish, mark its task done with update_task. A rule may hold it for the person first.");
   });
 
   it("tells only the role that files a type to file it", () => {
     const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", filedBy: "writer", fields: [] }];
-    const businessFunction = { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables };
+    const businessFunction = { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables };
     const watcher = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "watcher" }, businessFunction });
-    expect(watcher.prompt).not.toContain("file_case");
+    expect(watcher.prompt).not.toContain("deliverableTypeId 01a1-type");
     const writer = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "writer" }, businessFunction });
-    expect(writer.prompt).toContain("file_case with businessFunctionId 01a1-fn and deliverableTypeId 01a1-type");
+    expect(writer.prompt).toContain("create_task with businessFunctionId 01a1-fn, deliverableTypeId 01a1-type");
     // An agent hired by hand has no role key, so it reads every filing line.
     const byHand = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: null }, businessFunction });
-    expect(byHand.prompt).toContain("file_case");
+    expect(byHand.prompt).toContain("deliverableTypeId 01a1-type");
   });
 
   it("says nothing about filing when the function sends nothing out", () => {
-    const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables: [] } });
-    expect(built.prompt).not.toContain("file_case");
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, deliverables: [] } });
+    expect(built.prompt).not.toContain("deliverableTypeId");
+  });
+
+  /** Part 3: the task is the deliverable. The prompt names its type, fields, stage and resolution on the task. */
+  it("names the task's deliverable type, its fields and its stage, and says done sends it out", () => {
+    const task = { ...base.task, deliverable: { typeId: "01a1-type", label: "Battlecard", sendsOut: true, fields: { competitor: "Mem0", "where-we-win": "" }, stage: "Review", resolution: null } };
+    const built = buildRunPrompt({ ...base, task });
+    expect(built.prompt).toContain('- Deliverable: "Battlecard", deliverableTypeId 01a1-type');
+    expect(built.prompt).toContain('- Fields: competitor "Mem0"');
+    expect(built.prompt).not.toContain("where-we-win");
+    expect(built.prompt).toContain('- Stage: "Review"');
+    expect(built.prompt).toContain("- Mark this task done with update_task to send it out. A rule may hold it for the person first.");
+  });
+
+  it("names no deliverable on a task with no type", () => {
+    expect(buildRunPrompt(base).prompt).not.toContain("- Deliverable:");
+  });
+
+  /** The tools that worked a case are gone. No prompt names them or the word. */
+  it("never says case, work item or read_case_context", () => {
+    const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", fields: [{ name: "competitor", required: true }] }];
+    const task = { ...base.task, deliverable: { typeId: "01a1-type", label: "Battlecard", sendsOut: true, fields: { competitor: "Mem0" }, stage: null, resolution: "Sent." } };
+    const built = buildRunPrompt({ ...base, task, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables }, wakePayload: { sentBack: { taskId: "t1", identifier: "ACME-7", note: "" } } });
+    expect(built.prompt).not.toMatch(/\bcases?\b|work item|read_case_context|_case\b/i);
   });
 });
 
@@ -374,12 +386,12 @@ describe("the shared directory", () => {
       { name: "Battlecards published", value: 3, unit: "count" as const },
       { name: "Battlecards approved with no change", value: 50, unit: "percent" as const },
     ];
-    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables: [], counts } });
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Watch competitors", functionId: "01a1-fn", pipelineId: null, deliverables: [], counts } });
     expect(built.prompt).toContain("Counted by the server today: Battlecards published 3; Battlecards approved with no change 50%.");
   });
 
   it("gives no count line when the function has no count", () => {
-    const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, caseIdentifier: null, caseId: null, deliverables: [], counts: [] } });
+    const built = buildRunPrompt({ ...base, businessFunction: { name: "Keep uptime", functionId: "01a1-fn", pipelineId: null, deliverables: [], counts: [] } });
     expect(built.prompt).not.toContain("Counted by the server");
   });
 });

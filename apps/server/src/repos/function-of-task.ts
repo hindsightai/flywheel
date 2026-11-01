@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, caseTaskLinks, cases, deliverableTypes, kpis, measures, routineRuns, routines, tasks, teams, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, kpis, measures, pipelineStages, routineRuns, routines, tasks, teams, type Executor } from "@hindsight-os/db";
 import { findSolution, type MeasureUnit } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
@@ -7,10 +7,7 @@ export interface FunctionOfTask {
   functionId: string;
   functionName: string;
   pipelineId: string | null;
-  /** The case this task does, until the prompt stops naming cases. Null for a task linked to no case. */
-  caseId: string | null;
-  caseIdentifier: string | null;
-  /** The types this function sends out, as the solution declared them. An agent files a work item of one of these. */
+  /** The types this function sends out, as the solution declared them. An agent files a task of one of these. */
   deliverables: FunctionDeliverable[];
   /** Task 6.6: the function's count reports, as the server counts them now. An agent reads these and counts nothing by hand. */
   counts: FunctionCount[];
@@ -83,23 +80,35 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   const filerOf = (key: string) => produces.find((type) => type.key === key)?.filedBy ?? null;
   const deliverables = types.map((t) => ({ id: t.id, label: t.label, completedBy: t.completedBy, filedBy: filerOf(t.key), fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) }));
   const counts = await countsOf(db, companyId, functionId);
-  const ofCase = await caseOfTask(db, companyId, taskId);
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: ofCase?.caseId ?? null, caseIdentifier: ofCase?.caseIdentifier ?? null, deliverables, counts };
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, deliverables, counts };
+}
+
+/** What a task of a declared type holds, for the prompt. */
+export interface DeliverableOfTask {
+  typeId: string;
+  label: string;
+  /** True when done on the task sends it out. A tracked type sends nothing out. */
+  sendsOut: boolean;
+  fields: Record<string, unknown>;
+  stage: string | null;
+  resolution: string | null;
 }
 
 /**
- * The case a task does, for the prompt line that names it. It plays no part in finding the function.
+ * Part 3: the type, the fields, the stage and the resolution of a task. Null for a task with no type.
  *
- * The prompt and the waiting page still name cases. Task 3.9 removes this, and Task 3.19 drops the table.
+ * The prompt names these on the task, so the agent works the deliverable from the task alone.
  */
-async function caseOfTask(db: Executor, companyId: string, taskId: string): Promise<{ caseId: string; caseIdentifier: string } | null> {
+export async function deliverableOfTask(db: Executor, companyId: string, taskId: string): Promise<DeliverableOfTask | null> {
   const [row] = await db
-    .select({ caseId: cases.id, caseIdentifier: cases.identifier })
-    .from(caseTaskLinks)
-    .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-    .where(and(eq(caseTaskLinks.taskId, taskId), eq(cases.companyId, companyId)))
+    .select({ typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, fields: tasks.fields, stage: pipelineStages.name, resolution: tasks.resolution })
+    .from(tasks)
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, tasks.deliverableTypeId))
+    .leftJoin(pipelineStages, eq(pipelineStages.id, tasks.stageId))
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  return { typeId: row.typeId, label: row.label, sendsOut: row.isDeliverable, fields: row.fields, stage: row.stage ?? null, resolution: row.resolution };
 }
 
 /**

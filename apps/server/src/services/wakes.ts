@@ -91,8 +91,7 @@ export function createWakeService(deps: WakeServiceDeps) {
       // Paperclip drops issue_comment_mentioned before anything else (queue.ts:2134); the receipt keeps it visible.
       if (input.reason === "mentioned") return ignore(tx, input, "mention_only");
       const refusal = refusalFor(agent, input.reason);
-      // The closed-task wake is kept through a refusal. Admission holds it until the agent can run.
-      if (refusal && input.reason !== OUTLIVES_CLOSE) return refuse(tx, input, agent, refusal.code, refusal.params);
+      if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
       // A done task carries no sentence. Nothing on it waits, so a sentence there tells the person nothing true.
       const taskIsOpen = input.taskId ? !isClosed(await findTask(tx, input.companyId, input.taskId)) : false;
 
@@ -112,7 +111,6 @@ export function createWakeService(deps: WakeServiceDeps) {
           const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
           if (!row) return { kind: "duplicate" };
           await bumpCoalesced(tx, pending.id, mergePayload(pending.payload, input.payload));
-          if (input.reason === OUTLIVES_CLOSE) await updateWake(tx, pending.id, { reason: OUTLIVES_CLOSE });
           // A wake the scheduler parked (slot_full, throttled, a daily cap) keeps that sentence: it says why nothing moves; "folded into the next run" would not.
           if (!pending.refusedCode && taskIsOpen) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "coalesced", params: { agent: agent.name }, wakeId: pending.id });
           return { kind: "coalesced", into: toWakeupRequest({ ...pending, coalescedCount: pending.coalescedCount + 1 }) };
@@ -176,7 +174,6 @@ export function createWakeService(deps: WakeServiceDeps) {
       const [first, ...rest] = rows; // oldest first: listDeferredForTask orders by created_at
       if (!first) return;
       let payload = first.payload;
-      if (rest.some((row) => row.reason === OUTLIVES_CLOSE)) await updateWake(tx, first.id, { reason: OUTLIVES_CLOSE });
       for (const row of rest) {
         payload = mergePayload(payload, row.payload);
         await updateWake(tx, row.id, { status: "coalesced", coalescedIntoId: first.id, resolvedAt: new Date() });
@@ -187,12 +184,6 @@ export function createWakeService(deps: WakeServiceDeps) {
     },
   };
 }
-
-/**
- * Admission drops every wake on a closed task except this one. So a wake that absorbs it takes its reason, or the
- * filer is never told to send on what it filed from the task.
- */
-const OUTLIVES_CLOSE: WakeReason = "task_closed_by_other";
 
 const isClosed = (task: { status: string } | null | undefined): boolean => task?.status === "done" || task?.status === "cancelled";
 

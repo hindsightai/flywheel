@@ -90,12 +90,11 @@ describe("closing a task leaves cases alone", () => {
 
   const caseRow = async (caseId: string) => (await ctx.db.select().from(casesTable).where(eq(casesTable.id, caseId)))[0]!;
 
-  it("a done task leaves the work item it does open, and wakes nobody to send a card on", async () => {
+  it("a done task leaves the work item it does open", async () => {
     const task = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id } })) as { id: string };
     const work = (await (await ctx.request("POST", `${base}/cases`, { title: "Write the first cards", businessFunctionId: functionId })).json()) as { id: string };
     expect((await ctx.request("PUT", `${base}/cases/${work.id}/tasks`, { taskId: task.id, role: "work" })).status).toBe(200);
     expect((await ctx.request("PATCH", `${base}/tasks/${task.id}`, { status: "done" }, analystKey)).status).toBe(200);
     expect((await caseRow(work.id)).status).toBe("open");
-    expect((await wakesFor(ctx, companyId, writer.id)).filter((w) => w.reason === "task_closed_by_other")).toEqual([]);
   });
 });

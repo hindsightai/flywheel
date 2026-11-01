@@ -169,7 +169,7 @@ describe("waiting on a person", () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     const task = await ctx.services.tasks.create(
       companyId,
-      { title: "Daily start", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agent.id }, parentTaskId: null, projectId: null, dueDate: null },
+      { title: "Daily start", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agent.id }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: channel.id },
       actor,
     );
     const item = await ctx.services.pipelines.createCase(
@@ -196,7 +196,8 @@ describe("waiting on a person", () => {
       taskTitle: "Daily start",
       agentId: agent.id,
       agentName: agent.name,
-      caseId: item.id,
+      // Task 3.9: a task names no case, so the question carries none.
+      caseId: null,
     });
   });
 

@@ -78,7 +78,10 @@ export const WakeReason = z.enum([
   "question_answered",
   /** P7: the supervisor agent is woken with a brief of what looks stuck, by the rule sweep, Check now, or its schedule. */
   "supervision",
-  /** Someone other than the assignee closed the task while a deliverable the assignee filed from it is still open. */
+  /**
+   * Nothing enqueues this since Part 3 removed the case close. The database enum keeps the value, so the type does.
+   * Admission drops it on a closed task like any other wake.
+   */
   "task_closed_by_other",
 ]);
 export type WakeReason = z.infer<typeof WakeReason>;
