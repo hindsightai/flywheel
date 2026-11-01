@@ -227,6 +227,30 @@ describe("TaskBoardPage", () => {
     expect(within(screen.getByRole("region", { name: "Nobody" })).getByText("Script for the LEGO video")).toBeInTheDocument();
   });
 
+  /** Part 8, Task 8.3: the lanes show open work and deliverables. All tasks shows every task, under its parent. */
+  it("shows every task of the function under its parent in the All tasks view", async () => {
+    const parent = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f40", identifier: "MEDA-380", title: "Write the first fact sheets", status: "done", stageId: null });
+    const child = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41", identifier: "MEDA-381", title: "Fact sheet for the LEGO video", parentTaskId: parent.id, stageId: stageIds.working });
+    const grandchild = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", identifier: "MEDA-382", title: "Correct the LEGO dates", parentTaskId: child.id, status: "done", stageId: null, deliverableTypeId: null });
+    render({ tasks: [parent, child, grandchild] });
+    expect(await screen.findByText("Fact sheet for the LEGO video")).toBeInTheDocument();
+    // The lanes leave the finished setup task out.
+    expect(screen.queryByText("Write the first fact sheets")).toBeNull();
+    const all = screen.getByRole("button", { name: "All tasks" });
+    await userEvent.click(all);
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("task-board")).toBeNull();
+    const tree = screen.getByRole("tree");
+    const root = within(tree).getAllByRole("treeitem")[0]!;
+    expect(root).toHaveTextContent("Write the first fact sheets");
+    expect(root).toHaveTextContent("MEDA-380");
+    const under = within(root).getByRole("group");
+    expect(under).toHaveTextContent("Fact sheet for the LEGO video");
+    // A deeper level opens on demand.
+    await userEvent.click(within(under).getByRole("button", { name: /Show 1/ }));
+    expect(within(under).getByText("Correct the LEGO dates")).toBeInTheDocument();
+  });
+
   /** A function that runs with no pipeline has no stages to draw. Its tasks still have the four lanes. */
   it("draws the four lanes for a running function with no pipeline", async () => {
     render({ functions: [businessFunction()], tasks: [open({ stageId: null })] });

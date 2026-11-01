@@ -754,6 +754,54 @@ describe("TaskPage", () => {
     });
   });
 
+  /** Part 8, Task 8.3: the tree behind a card shows in the main view, not only in the rail's tab. */
+  describe("the tree behind a task", () => {
+    const parent = { id: ids.task2, identifier: "ACME-2", title: "Write the first card for each competitor", status: "done" as const, priority: 0, assignee: null, blockedReason: null };
+    const child = (n: number, overrides: Partial<TaskDetail["children"][number]> = {}): TaskDetail["children"][number] => ({
+      id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e${String(6000 + n).padStart(4, "0")}`,
+      identifier: `ACME-${n + 40}`,
+      title: `Step ${n}`,
+      status: "todo",
+      priority: 0,
+      assignee: null,
+      blockedReason: null,
+      waitsFor: [],
+      ...overrides,
+    });
+
+    it("names the parent above the conversation, as a link to it", async () => {
+      mockFetch([...shared(), ...liveTask(taskDetail({ parent }))]);
+      open();
+      const tree = await screen.findByTestId("task-tree-line");
+      const link = within(tree).getByRole("link", { name: /ACME-2/ });
+      expect(link).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
+      expect(tree).toHaveTextContent(/^Under\s*ACME-2/);
+      expect(tree).toHaveTextContent("Write the first card for each competitor");
+    });
+
+    it("lists the child tasks in the main view with their status and assignee", async () => {
+      const children = [child(1, { title: "Correct the pricing copy", status: "in_progress", assignee: { kind: "agent", id: ids.writer } }), child(2, { title: "Read the pricing page", status: "done" })];
+      mockFetch([{ path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Writer" })] } }, ...shared(), ...liveTask(taskDetail({ children }))]);
+      open();
+      const section = await screen.findByRole("region", { name: "Tasks under this one" });
+      expect(section).toHaveTextContent("1 of 2 done");
+      const rows = within(within(section).getByRole("list", { name: "Open" })).getAllByRole("listitem");
+      expect(rows).toHaveLength(1);
+      expect(within(row(rows, 0)).getByText("Correct the pricing copy")).toBeInTheDocument();
+      expect(within(row(rows, 0)).getByLabelText("In progress")).toBeInTheDocument();
+      expect(within(row(rows, 0)).getByText("ACME-41")).toBeInTheDocument();
+      await waitFor(() => expect(row(rows, 0)).toHaveTextContent("Writer"));
+    });
+
+    it("shows no tree line and no child list for a task with neither", async () => {
+      mockFetch([...shared(), ...liveTask()]);
+      open();
+      await screen.findByRole("heading", { name: "Write the script" });
+      expect(screen.queryByTestId("task-tree-line")).toBeNull();
+      expect(screen.queryByRole("region", { name: "Tasks under this one" })).toBeNull();
+    });
+  });
+
   describe("where the task came from", () => {
     const rail = () => screen.findByRole("complementary", { name: "Properties" });
     const producer = (): MockRoute => ({ path: `${base}/agents`, body: { items: [cmo(), writer({ name: "Producer" })] } });

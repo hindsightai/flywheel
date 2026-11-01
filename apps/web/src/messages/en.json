@@ -804,6 +804,10 @@
     "relationRemoved": "Relation removed",
     "subtasks": "Subtasks",
     "noSubtasks": "No subtasks",
+    "tree": {
+      "under": "Under",
+      "children": "Tasks under this one"
+    },
     "subtasksTab": {
       "progress": "{done} of {total} done",
       "progressLabel": "Subtasks done",
@@ -3705,8 +3709,11 @@
       "published": "Published"
     },
     "grouping": "Group the cards",
-    "byLane": "By lane",
-    "byAgent": "By agent",
+    "view": {
+      "lanes": "By lane",
+      "agents": "By agent",
+      "tree": "All tasks"
+    },
     "nobody": "Nobody",
     "emptyColumn": "Empty.",
     "versions": "{count, plural, one {1 version} other {# versions}}",

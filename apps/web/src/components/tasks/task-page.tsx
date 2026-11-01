@@ -49,6 +49,7 @@ import { PriorityBadge, TaskStatusBadge } from "@/components/task-status-badge";
 import { TaskAttachments } from "@/components/tasks/task-attachments";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 import { TaskConversation } from "@/components/tasks/task-conversation";
+import { SubtasksTab } from "@/components/tasks/subtasks-tab";
 import { TaskRail } from "@/components/tasks/task-rail";
 import { TaskTitle } from "@/components/tasks/task-title";
 
@@ -219,10 +220,31 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           <TaskStatusBadge status={task.status} />
           <PriorityBadge priority={task.priority} />
         </div>
+        {/* Part 8: the goal this task hangs under, in the main view. */}
+        {task.parent ? (
+          <p data-testid="task-tree-line" className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">
+            <span className="shrink-0">{t("tree.under")}</span>
+            <Link href={`/c/${slug}/tasks/${task.parent.identifier}`} className="flex min-w-0 items-center gap-1.5 hover:underline">
+              <span className="shrink-0 font-mono text-primary">{task.parent.identifier}</span>
+              <span className="min-w-0 truncate" title={task.parent.title}>
+                {task.parent.title}
+              </span>
+            </Link>
+          </p>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-6">
+          {/* Part 8: the steps under this task, with who holds each and where it is. The rail's tab shows the same. */}
+          {task.children.length > 0 ? (
+            <section aria-labelledby="task-children-heading" className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+              <h2 id="task-children-heading" className="text-[13px] font-medium text-muted-foreground">
+                {t("tree.children")}
+              </h2>
+              <SubtasksTab items={task.children} companyId={companyId} slug={slug} />
+            </section>
+          ) : null}
           <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} />
         </div>
         {/*

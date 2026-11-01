@@ -21,11 +21,16 @@ import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { TaskTree } from "@/components/tasks/task-tree";
 import { boardLanes, nextStages, type AskVerb, type BoardCard, type BoardLane } from "./board-lanes";
 
 /** The five ways the board is read. `all` is the board as it stands. */
 const FILTERS = ["all", "waiting", "deliverables", "products", "blocked"] as const;
 type BoardFilter = (typeof FILTERS)[number];
+
+/** Three views: lanes, a lane per agent, and every task of the function under its parent. */
+const VIEWS = ["lanes", "agents", "tree"] as const;
+type BoardView = (typeof VIEWS)[number];
 
 /** A dragged card carries its task id under this type, so a drop from elsewhere is ignored. */
 const DRAG_TYPE = "application/x-hos-task";
@@ -54,7 +59,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   useAgents(company.id);
   const [functionId, setFunctionId] = useState<string | null>(null);
   const [filter, setFilter] = useState<BoardFilter>("all");
-  const [grouped, setGrouped] = useState(false);
+  const [view, setView] = useState<BoardView>("lanes");
 
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
 
@@ -112,7 +117,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
       ) : (
         <Board
           key={chosen.id}
-          onGroup={setGrouped}
+          onView={setView}
           company={{ id: company.id, slug: company.slug }}
           fn={chosen}
           stages={pipeline?.stages ?? []}
@@ -125,7 +130,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
           agentIds={team.team.agentIds}
           filter={filter}
           onFilter={setFilter}
-          grouped={grouped}
+          view={view}
         />
       )}
 
@@ -165,8 +170,8 @@ function Board({
   agentIds,
   filter,
   onFilter,
-  grouped,
-  onGroup,
+  view,
+  onView,
 }: {
   company: { id: string; slug: string };
   fn: BusinessFunction;
@@ -184,8 +189,8 @@ function Board({
   agentIds: readonly string[];
   filter: BoardFilter;
   onFilter: (next: BoardFilter) => void;
-  grouped: boolean;
-  onGroup: (next: boolean) => void;
+  view: BoardView;
+  onView: (next: BoardView) => void;
 }) {
   const t = useTranslations("taskBoard");
   const label = useActorLabel(company.id);
@@ -212,10 +217,10 @@ function Board({
   const cards = useMemo(() => allLanes.flatMap((lane) => lane.cards), [allLanes]);
   const shown = useMemo(() => cards.filter((card) => passes(card, filter, types)), [cards, filter, types]);
   const lanes = useMemo(() => {
-    if (grouped) return agentLanes(shown, agentIds, label, t("nobody"));
+    if (view === "agents") return agentLanes(shown, agentIds, label, t("nobody"));
     const keep = new Set(shown.map((card) => card.id));
     return allLanes.map((lane) => ({ ...lane, cards: lane.cards.filter((card) => keep.has(card.id)) }));
-  }, [grouped, shown, allLanes, agentIds, label, t]);
+  }, [view, shown, allLanes, agentIds, label, t]);
   const byId = useMemo(() => new Map(shown.map((card) => [card.id, card])), [shown]);
 
   /** A lane takes a card only when it is a stage, and the function draws an edge from the card's stage to it. */
@@ -252,70 +257,82 @@ function Board({
           <p className="mt-1 text-[13px] text-muted-foreground">{reviewsItsOutput(fn) ? t("opensReview") : t("opensTask")}</p>
         </div>
         <div className="flex rounded-md border border-border p-0.5" role="group" aria-label={t("grouping")}>
-          {([false, true] as const).map((byAgent) => (
+          {VIEWS.map((key) => (
             <button
-              key={String(byAgent)}
+              key={key}
               type="button"
-              aria-pressed={grouped === byAgent}
-              onClick={() => onGroup(byAgent)}
-              className={cn("rounded px-3 py-1 text-[12.5px] font-medium transition-colors", grouped === byAgent ? "bg-foreground text-background" : "text-foreground hover:bg-muted")}
+              aria-pressed={view === key}
+              onClick={() => onView(key)}
+              className={cn("rounded px-3 py-1 text-[12.5px] font-medium transition-colors", view === key ? "bg-foreground text-background" : "text-foreground hover:bg-muted")}
             >
-              {byAgent ? t("byAgent") : t("byLane")}
+              {t(`view.${key}`)}
             </button>
           ))}
         </div>
       </header>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByState")}>
-        {FILTERS.map((key) => (
-          <Chip key={key} active={filter === key} onClick={() => onFilter(key)} label={t(`filter.${key}`)} count={cards.filter((card) => passes(card, key, types)).length} />
-        ))}
-      </div>
-
       {/*
-       * Six stages do not fit a laptop at a readable width, so the columns scroll sideways and the page does not.
-       * The box is no taller than the window, so its scroll bar stays in sight. The lane headers stick to its top.
-       * A fade on each side says there is more. `px-px` keeps the first column's border inside the box.
+       * Part 8: the lanes show open work and deliverables. The tree shows every task of the function, finished
+       * setup work and the child tasks of each card too, each under its parent.
        */}
-      <div className="relative">
-        <div className="max-h-[calc(100vh-12rem)] overflow-auto px-px pb-2" data-testid="task-board">
-          <div className="flex min-w-max items-start gap-3">
-            {lanes.map((lane) => (
-              <Column
-                key={lane.key}
-                lane={lane}
-                name={lane.name ?? t(`lane.${lane.key}`)}
-                over={over === lane.key}
-                onDragOver={dragOver(lane)}
-                onDragLeave={() => setOver((current) => (current === lane.key ? null : current))}
-                onDrop={drop(lane)}
-              >
-                {lane.cards.map((card) => (
-                  <WorkCard
-                    key={card.id}
-                    card={card}
-                    company={company}
-                    fn={fn}
-                    types={types}
-                    dragging={dragging === card.id}
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData(DRAG_TYPE, card.id);
-                      event.dataTransfer.effectAllowed = "move";
-                      setDragging(card.id);
-                    }}
-                    onDragEnd={() => {
-                      setDragging(null);
-                      setOver(null);
-                    }}
-                  />
-                ))}
-              </Column>
+      {view === "tree" ? (
+        <div data-testid="task-tree" className="rounded-lg border border-border bg-card p-2">
+          <TaskTree tasks={mine} slug={company.slug} companyId={company.id} />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByState")}>
+            {FILTERS.map((key) => (
+              <Chip key={key} active={filter === key} onClick={() => onFilter(key)} label={t(`filter.${key}`)} count={cards.filter((card) => passes(card, key, types)).length} />
             ))}
           </div>
-        </div>
-        <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-background to-transparent" />
-        <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent" />
-      </div>
+
+          {/*
+           * Six stages do not fit a laptop at a readable width, so the columns scroll sideways and the page does not.
+           * The box is no taller than the window, so its scroll bar stays in sight. The lane headers stick to its top.
+           * A fade on each side says there is more. `px-px` keeps the first column's border inside the box.
+           */}
+          <div className="relative">
+            <div className="max-h-[calc(100vh-12rem)] overflow-auto px-px pb-2" data-testid="task-board">
+              <div className="flex min-w-max items-start gap-3">
+                {lanes.map((lane) => (
+                  <Column
+                    key={lane.key}
+                    lane={lane}
+                    name={lane.name ?? t(`lane.${lane.key}`)}
+                    over={over === lane.key}
+                    onDragOver={dragOver(lane)}
+                    onDragLeave={() => setOver((current) => (current === lane.key ? null : current))}
+                    onDrop={drop(lane)}
+                  >
+                    {lane.cards.map((card) => (
+                      <WorkCard
+                        key={card.id}
+                        card={card}
+                        company={company}
+                        fn={fn}
+                        types={types}
+                        dragging={dragging === card.id}
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData(DRAG_TYPE, card.id);
+                          event.dataTransfer.effectAllowed = "move";
+                          setDragging(card.id);
+                        }}
+                        onDragEnd={() => {
+                          setDragging(null);
+                          setOver(null);
+                        }}
+                      />
+                    ))}
+                  </Column>
+                ))}
+              </div>
+            </div>
+            <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-4 bg-gradient-to-r from-background to-transparent" />
+            <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent" />
+          </div>
+        </>
+      )}
     </div>
   );
 }
