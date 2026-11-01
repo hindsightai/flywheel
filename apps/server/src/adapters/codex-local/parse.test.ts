@@ -178,6 +178,59 @@ describe("codex JSONL parser", () => {
       expect(missing.pagesOf("01a19878-0dfb-78a2-a03c-f9c470aee3c0", "exec-8a0b08de-2068-4050-992c-a553c17214d1")).toBeNull();
     });
 
+    /**
+     * Run six (fault 1). The lines are from run 01a198f3-8ce7 in run_logs, the Watcher's baseline on BATTLE-6: a page
+     * open, a browsing call, a find in a page and a comment. Codex now prints `results` on each `web_search` item.
+     * Each list is cut to two pages and the thumbnails are gone. The rollout fixture holds the same thread's
+     * `item_completed` records with `item.kind: "web.search"`.
+     */
+    describe("codex 0.166 with results on the item", () => {
+      const run6 = readFileSync(new URL("./__fixtures__/web-search-0166.jsonl", import.meta.url), "utf8");
+
+      function parse() {
+        const events: [string, Record<string, unknown>][] = [];
+        const p = createCodexStreamParser((kind, data) => events.push([kind, data]), "gpt-6-astra", null, null);
+        for (const line of run6.split("\n")) p.feed(`${line}\n`);
+        p.flush();
+        return events;
+      }
+
+      it("gives each web item its pages, paired by the item id, with no rollout", () => {
+        const events = parse();
+        expect(events.map((e) => e[0])).toEqual(["system", "tool_use", "tool_result", "tool_use", "tool_result", "tool_use", "tool_result", "tool_use", "tool_result", "usage"]);
+        expect(events[1]![1]).toEqual({ tool: "web_open_page", id: "exec-41f3797e-fdf6-4892-87ba-aaf7be2ea6c7", input: { url: "https://mem0.ai" } });
+        expect(events[2]![1]).toMatchObject({ id: "exec-41f3797e-fdf6-4892-87ba-aaf7be2ea6c7", isError: false });
+        expect((events[2]![1].content as { pages: { url: string }[] }).pages.map((page) => page.url)).toEqual(["https://mem0.ai/", "https://mem0.ai/pricing"]);
+      });
+
+      it("records a browsing call with no query as a browse, never as a search with an empty query", () => {
+        const events = parse();
+        expect(events[3]![1]).toEqual({ tool: "web_browse", id: "exec-b5e5aabb-3a19-4c9a-83f1-d213a3e2a49c", input: {} });
+        const pages = (events[4]![1].content as { pages: { title: string | null; url: string; snippet: string | null }[] }).pages;
+        expect(events[4]![1].id).toBe("exec-b5e5aabb-3a19-4c9a-83f1-d213a3e2a49c");
+        expect(pages[0]).toEqual({ title: "Pricing | Letta Docs", url: "https://www.letta.com/pricing", snippet: null });
+      });
+
+      it("records a find in a page with its pattern and the pages it read", () => {
+        const events = parse();
+        expect(events[5]![1]).toEqual({ tool: "web_find_in_page", id: "exec-0ff7ab87-dcc7-4f80-9da2-a3acb6ffd17b", input: { pattern: "October" } });
+        expect((events[6]![1].content as { pages: { url: string }[] }).pages[0]!.url).toBe("https://www.letta.com/blog/context-repositories");
+      });
+
+      it("keeps the comment's own result on the comment", () => {
+        const events = parse();
+        expect(events[7]![1]).toMatchObject({ tool: "hos_add_comment", id: "item_14" });
+        expect(events[8]![1]).toMatchObject({ id: "item_14", content: { content: [{ type: "text", text: '{"id":"trimmed"}' }] } });
+      });
+
+      it("reads the pages from the new rollout records when the stream has none", () => {
+        const rollout = createRolloutReader(codexHome);
+        const pages = rollout.pagesOf("01a198f3-964c-7cd1-a945-5aff4cc6a2b1", "exec-b5e5aabb-3a19-4c9a-83f1-d213a3e2a49c");
+        expect(pages?.map((page) => page.url)).toEqual(["https://www.letta.com/pricing", "https://mem0.ai/"]);
+        expect(pages?.[0]!.snippet).toBeNull();
+      });
+    });
+
     /** Not from a real run: codex 0.166.0 printed no other item type in run_logs. The shape is exec_events.rs's todo_list. */
     it("records an item type it does not know as a tool call under that type, and leaves reasoning out", () => {
       const events: [string, Record<string, unknown>][] = [];

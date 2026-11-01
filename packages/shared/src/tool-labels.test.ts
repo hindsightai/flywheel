@@ -38,6 +38,8 @@ it("names the account ask beside the credential ask", () => {
 it("names the Codex research and work items", () => {
   expect(describeToolCall("web_search").label).toBe("Searched the web");
   expect(describeToolCall("web_open_page").label).toBe("Opened a web page");
+  expect(describeToolCall("web_browse").label).toBe("Read web pages");
+  expect(describeToolCall("web_find_in_page").label).toBe("Searched in a web page");
   expect(describeToolCall("command_execution").label).toBe("Ran a command");
   expect(describeToolCall("file_change").label).toBe("Edited files");
 });

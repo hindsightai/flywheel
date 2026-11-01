@@ -1,7 +1,7 @@
 import type { RunBilling, RunUsage } from "@hindsight-os/shared";
 import { parseResetTime, SETUP_REJECTED } from "../claude-local/parse";
 import type { AdapterFailureCode } from "../contract";
-import type { WebPage } from "./rollout";
+import { webPagesOf, type WebPage } from "./rollout";
 
 export interface CodexParseResult {
   sessionId: string | null;
@@ -68,6 +68,11 @@ const nonNegInt = (v: unknown): number | null => (typeof v === "number" && Numbe
  * `query`. The item has `id` twice, and the second one, `exec-<uuid>`, is the `call_id` of the rollout's
  * `web_search_end`. The browsing tool's `exec` calls do not reach this stream. The MCP calls inside them arrive as
  * `mcp_tool_call`.
+ *
+ * Codex 0.166.0 in run six prints a different `web_search` item. Each `item.completed` carries `results`, the pages the
+ * call read, so the stream holds the pages itself. The action types are `open_page` with `url`, `find_in_page` with
+ * `pattern`, and `other` with an empty `query`. An `other` item is one browsing call that opened or clicked several
+ * pages. The stream does not say which, so the parser records it as `web_browse` with its pages and no query.
  */
 interface CodexItem {
   type?: string;
@@ -87,18 +92,26 @@ interface CodexItem {
   status?: unknown;
   query?: unknown;
   action?: { type?: unknown; queries?: unknown; url?: unknown; pattern?: unknown };
+  results?: unknown;
 }
 
 /** Item types this parser reads on purpose. Any other type becomes a tool_use under its own name. */
 const KNOWN_ITEMS = new Set(["agent_message", "command_execution", "mcp_tool_call", "file_change", "web_search", "error", "reasoning"]);
 
-/** The tool name and input of a `web_search` item. A page open names the page; a search names its queries. */
+/**
+ * The tool name and input of a `web_search` item. A page open names the page. A search names its queries. A find
+ * names its pattern. A browsing call with no query (`action.type: "other"`) is `web_browse`, and its pages say what
+ * it read.
+ */
 function webSearchCall(item: CodexItem): { tool: string; input: Record<string, unknown> } {
   const query = typeof item.query === "string" ? item.query : "";
   const action = item.action ?? {};
+  const pattern = typeof action.pattern === "string" ? action.pattern : null;
   const url = typeof action.url === "string" ? action.url : /^https?:\/\//.test(query) ? query : null;
-  if (url && action.type !== "search") return { tool: "web_open_page", input: { url, ...(typeof action.pattern === "string" ? { pattern: action.pattern } : {}) } };
-  const queries = Array.isArray(action.queries) ? action.queries.filter((q): q is string => typeof q === "string") : [];
+  if (url && action.type !== "search") return { tool: "web_open_page", input: { url, ...(pattern ? { pattern } : {}) } };
+  if (pattern && (action.type === "find_in_page" || action.type === "findInPage")) return { tool: "web_find_in_page", input: { pattern } };
+  const queries = Array.isArray(action.queries) ? action.queries.filter((q): q is string => typeof q === "string" && q.trim() !== "") : [];
+  if (queries.length === 0 && !query.trim() && action.type !== "search") return { tool: "web_browse", input: {} };
   return { tool: "web_search", input: { query: queries[0] ?? query, ...(queries.length > 1 ? { queries } : {}) } };
 }
 
@@ -176,7 +189,9 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
         if (output !== undefined) emit("tool_result", { ...id, content: output, isError: failed });
       } else if (item.type === "web_search") {
         emit("tool_use", { ...webSearchCall(item), ...(item.id ? { id: item.id } : {}) });
-        if (item.id) pendingSearch = item.id;
+        // Codex 0.166.0 prints the pages on the item. An older build left them for the rollout file.
+        if (Array.isArray(item.results)) emit("tool_result", { ...(item.id ? { id: item.id } : {}), content: { pages: webPagesOf(item.results) }, isError: false });
+        else if (item.id) pendingSearch = item.id;
       } else if (item.type === "error" && typeof item.message === "string") {
         emit("system", { subtype: "item.error", message: item.message });
       } else if (!KNOWN_ITEMS.has(item.type ?? "")) {

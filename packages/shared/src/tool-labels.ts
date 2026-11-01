@@ -104,6 +104,8 @@ const HARNESS: Record<string, string> = {
   update_plan: "Updated its plan",
   web_search: "Searched the web",
   web_open_page: "Opened a web page",
+  web_browse: "Read web pages",
+  web_find_in_page: "Searched in a web page",
   command_execution: "Ran a command",
   file_change: "Edited files",
   todo_list: "Updated its checklist",
