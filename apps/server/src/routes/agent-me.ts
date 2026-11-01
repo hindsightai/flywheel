@@ -4,7 +4,7 @@ import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";
-import { leadOfPipeline, leadsATeam } from "../repos/function-of-task";
+import { filesTypeOfItsTeam, leadOfPipeline, leadsATeam } from "../repos/function-of-task";
 import type { AgentApiService } from "../services/agent-api";
 import { CHARTER_NEEDS_REASON, CHARTER_NOT_YOURS, CHARTER_TOO_LONG, ensureCharter } from "../services/charter";
 import type { TrustService } from "../services/trust";
@@ -105,11 +105,14 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
 
   app.openapi(createTaskRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
-    await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
+    const body = c.req.valid("json");
+    // A filer files its own team's deliverable with no delegation claim. A task for another agent is delegation.
+    const forSelf = body.assigneeAgentId === undefined || body.assigneeAgentId === p.agentId;
+    const files = forSelf && body.deliverableTypeId !== undefined && (await filesTypeOfItsTeam(deps.db, p.companyId, p.agentId, body.deliverableTypeId));
+    if (!files) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
     // The body says where the new task hangs, so every place it names is checked too: a subtask of a task the operator
     // never listed, or in another project, is outside the boundary however it was reached.
-    const body = c.req.valid("json");
     if (body.parentTaskId) await deps.trust.assertInsideBoundary(p, { taskId: body.parentTaskId });
     if (body.projectId) await deps.trust.assertInsideBoundary(p, { projectId: body.projectId });
     for (const blockerId of body.blockedByTaskIds) await deps.trust.assertInsideBoundary(p, { taskId: blockerId });

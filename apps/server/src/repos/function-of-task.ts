@@ -238,3 +238,25 @@ export async function leadsATeam(db: Executor, companyId: string, agentId: strin
   const [row] = await db.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.leadAgentId, agentId))).limit(1);
   return row !== undefined;
 }
+
+/**
+ * True when the agent may file a task of this type without `delegation:tasks:create`.
+ *
+ * A catalog role files its own deliverables. The Writer of the battlecards team has no delegation claim, but it
+ * files every card. So the type must belong to a function the agent's team runs. A type that names `filedBy` also
+ * needs that role key on the agent. An agent with no role key was hired by hand and may file every type of its team.
+ */
+export async function filesTypeOfItsTeam(db: Executor, companyId: string, agentId: string, deliverableTypeId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ key: deliverableTypes.key, solutionKey: businessFunctions.solutionKey, teamId: businessFunctions.teamId })
+    .from(deliverableTypes)
+    .innerJoin(businessFunctions, eq(businessFunctions.id, deliverableTypes.businessFunctionId))
+    .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.id, deliverableTypeId), eq(businessFunctions.companyId, companyId)))
+    .limit(1);
+  if (!row?.teamId) return false;
+  const [agent] = await db.select({ teamId: agents.teamId, roleKey: agents.solutionRoleKey }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+  if (!agent || agent.teamId !== row.teamId) return false;
+  const solution = findSolution(row.solutionKey);
+  const filedBy = solution?.produces.find((type) => type.key === row.key)?.filedBy ?? (solution?.tracks.key === row.key ? solution.tracks.filedBy : null) ?? null;
+  return filedBy === null || agent.roleKey === null || agent.roleKey === filedBy;
+}

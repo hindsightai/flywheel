@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { businessFunctions, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
+import { agents as agentsTable, businessFunctions, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
 import { boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -786,5 +786,90 @@ describe("done on a deliverable task", () => {
     const { res, body } = await patch(card.id, { status: "done" });
     expect(res.status).toBe(200);
     expect(body.status).toBe("done");
+  });
+});
+
+/**
+ * Bug of 2026-11-01: Part 3 made create_task the way to file a deliverable. A catalog filer such as the Writer has no
+ * delegation claim, so it could not file a card. A filer now files its own team's types without that claim.
+ */
+describe("a filer files its team's deliverable without the delegation claim", () => {
+  type Hired = { id: string; apiKey: { token: string } };
+  let cardTypeId: string;
+  let functionId: string;
+  let writer: Hired;
+  let outsider: Hired;
+  const noDelegation = async (agentId: string) => {
+    const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}/trust`, { revokedClaims: ["delegation:tasks:create", "delegation:tasks:assign", "delegation:agents:create"] });
+    expect(res.status).toBe(200);
+  };
+  const keyOf = async (agent: Hired) => {
+    const own = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    return boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, own.id)).id);
+  };
+  beforeEach(async () => {
+    writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as Hired;
+    outsider = (await hireAgent(ctx, companyId, { role: "engineer", name: "Newsletter Writer" })) as Hired;
+    const cardsTeam = (await createTeam(ctx, companyId, { name: "Battlecards", slug: "battlecards", agentIds: [writer.id] })).id;
+    await createTeam(ctx, companyId, { name: "Newsletter", slug: "newsletter", agentIds: [outsider.id] });
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId: cardsTeam,
+      name: "Battlecards",
+      slug: "battlecards",
+      solutionKey: "watch-competitors",
+      traits: { reviewableOutput: true },
+      deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }] }],
+    });
+    functionId = made.id;
+    cardTypeId = made.deliverableTypes[0]!.id;
+    // The catalog hire stamps the role key. Both agents hold the filer's role, so only the team decides below.
+    await ctx.db.update(agentsTable).set({ solutionRoleKey: "writer" }).where(eq(agentsTable.companyId, companyId));
+    await noDelegation(writer.id);
+    await noDelegation(outsider.id);
+  });
+
+  it("the filer with no delegation claim files a battlecard and gets 201", async () => {
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, await keyOf(writer));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ businessFunctionId: functionId, deliverableTypeId: cardTypeId, createdBy: { kind: "agent", id: writer.id } });
+  });
+
+  it("the same filer files a plain task and gets 403", async () => {
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Research Mem0" }, await keyOf(writer));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.details).toMatchObject({ code: "missing_claim", claim: "delegation:tasks:create" });
+  });
+
+  it("the filer files its type for another agent and gets 403", async () => {
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assigneeAgentId: outsider.id }, await keyOf(writer));
+    expect(res.status).toBe(403);
+  });
+
+  it("an agent of another team files that type and gets 403", async () => {
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, await keyOf(outsider));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.details).toMatchObject({ code: "missing_claim" });
+  });
+
+  it("an agent of the team with another role key files that type and gets 403", async () => {
+    await ctx.db.update(agentsTable).set({ solutionRoleKey: "watcher" }).where(eq(agentsTable.id, writer.id));
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, await keyOf(writer));
+    expect(res.status).toBe(403);
+  });
+
+  it("the filer marks its card done, and the rule holds it with an approve request", async () => {
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
+    const key = await keyOf(writer);
+    const filed = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, key);
+    expect(filed.status).toBe(201);
+    const card = (await filed.json()) as { id: string };
+    const doc = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "task", ownerId: card.id, key: "card", title: "Mem0 card", body: "Who they are." }, key);
+    expect(doc.status).toBe(200);
+    const res = await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done", resolution: "The Mem0 card is ready for the sales team." }, key);
+    expect(res.status).toBe(409);
+    const error = (await res.json()).error as { details: { code: string; requestId: string } };
+    expect(error.details.code).toBe("held");
+    const requests = (await (await ctx.request("GET", `${base()}/${card.id}/interactions`)).json()) as { items: Array<{ id: string; kind: string; status: string }> };
+    expect(requests.items).toEqual([expect.objectContaining({ id: error.details.requestId, kind: "approve", status: "pending" })]);
   });
 });
