@@ -808,23 +808,23 @@ The bank belongs to the organization. A team's install must never overwrite what
 
 **Files:** `apps/server/src/services/solutions.ts`, `apps/server/src/services/memory.ts`, `apps/server/src/runtime/executor.ts`, `prompt.ts`, tests in `solutions.test.ts`, `memory.test.ts`, `prompt.test.ts`
 
-- [ ] **Step 1: Failing tests.**
+- [x] **Step 1: Failing tests.**
   - Install creates "What works" for the team, tag `fn:<slug>`, refreshed after consolidation.
   - The first deliverable for a new identity value creates "What we know about <value>".
   - The first verdict of a person creates "What <person> sends back, and why".
   - A run of the team has `## What the team learned` after `## Mission`, with the content of "What works", the entity
     model of the task's deliverable, and the person's model. Each block names the model and its refresh time.
-- [ ] **Step 2:** Implement. A missing model or a Hindsight failure leaves the section out and logs it.
-- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat: what the team learned, in every run`.
+- [x] **Step 2:** Implement. A missing model or a Hindsight failure leaves the section out and logs it.
+- [x] **Step 3:** Run the tests. Expect PASS. Commit `feat: what the team learned, in every run`.
 
 ### Task 5.6: The person reads, corrects and promotes
 
 **Files:** create `apps/web/src/components/teams/team-learned.tsx`, test `team-learned.test.tsx`, routes in `apps/server/src/routes/` for list, read and correct, tests beside them
 
-- [ ] **Step 1: Failing tests.** The team page lists the team's models with their content and refresh time. "Correct
+- [x] **Step 1: Failing tests.** The team page lists the team's models with their content and refresh time. "Correct
   this" retains a `kind:correction` with the person's words. "Make this a rule" opens the rule form with the
   selected text.
-- [ ] **Step 2:** Implement. Run the tests and `pnpm lint:words`. Commit `feat(web): what the team learned`.
+- [x] **Step 2:** Implement. Run the tests and `pnpm lint:words`. Commit `feat(web): what the team learned`.
 
 **Part 5 passes when** a battlecards run with two send-backs shows, within an hour, a "What works" that names the
 send-back reasons, and the next card's prompt carries it.
