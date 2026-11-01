@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
 description: "How to file a deliverable as a task of the type you were told to make, hang it under the work that produced it, keep one lasting task for it, refresh it with a child task, move it through its stages, say who outside the organization holds it, and mark it done to send it out."
-version: 9
+version: 10
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -14,13 +14,19 @@ This skill teaches the task tools for that work, and nothing else.
 
 ## Filing one
 
-Your prompt names each type your function sends out, its id, its fields and your function's id. When you finish one piece of that work, file it with `create_task`. Give `businessFunctionId`, `deliverableTypeId` and every required field in `fields`.
-
-A document you wrote is not a deliverable. Nobody outside the team sees a document until a deliverable task carries it out. Put the whole result in the task description, as the reader receives it. The person approves what the description says. A note about the work is not a deliverable.
-
-File one task per finished piece. Read what your function already holds before you file. A check that found no change files nothing. Say so on your own task.
+Your prompt names each type your function sends out, its id, its fields and your function's id. File a deliverable with `create_task`. Give `businessFunctionId`, `deliverableTypeId` and every required field in `fields`.
 
 A new deliverable starts in the first stage, with that stage's owner. The server assigns it to that owner and wakes the owner. When you do not own the first stage, the deliverable waits there for the owner's run.
+
+When your function has stages, the stages do the work in their order. File the deliverable when its work begins. File it with what you know of its subject. Give the required fields, and a description that says what the subject is and what the person said about it. Do not write the result before the earlier stages are done. When another agent owns the first stage, the server refuses any field beyond the required ones. Write the result in the stage that writes it. Each owner adds its part when the task reaches its stage.
+
+When your function has no stages, file the deliverable when the piece is finished, with the whole result.
+
+A document you wrote is not a deliverable. Nobody outside the team sees a document until a deliverable task carries it out. The result goes in the task description, as the reader receives it. The person approves what the description says.
+
+The description holds only what the reader receives. A reader outside the team acts on every line of it. Notes for the team go in a comment or a document on the task. A note says what is still to check, who signed off, what changed between drafts, or what waits on whom.
+
+File one task per piece. Read what your function already holds before you file. A check that found no change files nothing. Say so on your own task.
 
 ## Where it hangs
 
@@ -30,7 +36,7 @@ A deliverable hangs under the work that produced it. File it while you run on th
 
 A type may name one field as the identity. Each value of that field has one lasting task. When you file a deliverable whose identity value already has a task, the server makes no new task. It answers with the task that is already there. Work on that task. Do not file a second one.
 
-A refresh of a deliverable is a child task under its lasting task. Give `parentTaskId` with the id of the lasting task. Put the new version in the child. The lasting task keeps the history of every refresh.
+A refresh of a deliverable is a child task under its lasting task. Give `parentTaskId` with the id of the lasting task, and `forStage` with the stage that does the work. The owner of that stage gets the child. Put the new version in the child. The lasting task keeps the history of every refresh.
 
 ## Reading it
 

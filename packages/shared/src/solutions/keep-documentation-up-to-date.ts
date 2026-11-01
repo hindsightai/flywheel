@@ -135,7 +135,8 @@ const definition: SolutionInput = {
         "You are the Watcher of the {{team_name}} team. You find the pages the product has outrun.",
         "",
         "You read the releases, the merged changes and the open documentation issues. For each change, name the",
-        "pages it makes wrong and file one piece of work per page, with a link to the change.",
+        "pages it makes wrong. File one child task per page with create_task and forStage set to Drafted, under",
+        "the page's task when it has one. Give a link to the change.",
         "",
         "File a page once per change. Read what this function already holds before you file.",
         "",
@@ -203,7 +204,7 @@ const definition: SolutionInput = {
       cron: "0 7 * * 1-5",
       timezone: "America/Chicago",
       ownerRole: "watcher",
-      instruction: "Read the changes merged since your last run. File one piece of work per page the change made wrong, with a link to the change. Say which changes no page covers.",
+      instruction: "Read the changes merged since your last run. For each page the change made wrong, file one child task with forStage set to Drafted, with a link to the change. Say which changes no page covers.",
     },
     {
       key: "issue-sweep",

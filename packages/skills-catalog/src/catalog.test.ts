@@ -37,7 +37,7 @@ describe("the shipped skills", () => {
   /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands work on. */
   it("tell an agent to hand a deliverable on by moving it, and never by reassigning it", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("9");
+    expect(String(deliverable.frontmatter.version)).toBe("10");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("Hand the work on by a move.");
     expect(body).toContain("Do not reassign the task to hand it on.");
@@ -49,6 +49,29 @@ describe("the shipped skills", () => {
     expect(body).toContain("A stage holds until its owner moves the task on.");
     expect(body).toContain("A new deliverable starts in the first stage, with that stage's owner.");
     expect(body).toContain("Do not send `parentTaskId` as null for a deliverable.");
+  });
+
+  /**
+   * Run six, faults 10 and 11. The Writer filed each card with the whole card before the Watcher's research, and the
+   * card that went out carried the team's notes on its sign-off.
+   */
+  it("teach that a filer files with what it knows of the subject, and the drafting waits for its stage", () => {
+    const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
+    expect(body).toContain("File it with what you know of its subject.");
+    expect(body).toContain("Write the result in the stage that writes it.");
+    expect(body).not.toContain("When you finish one piece of that work, file it");
+  });
+
+  it("teach that the deliverable holds only what its reader receives, and team notes go elsewhere", () => {
+    const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
+    expect(body).toContain("The description holds only what the reader receives.");
+    expect(body).toMatch(/Notes for the team go in a comment or a document on the task\./);
+  });
+
+  it("teach a refresh as a child task for the stage that does it", () => {
+    const body = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!.files[0]!.body;
+    const refresh = body.slice(body.indexOf("A refresh of a deliverable"));
+    expect(refresh.slice(0, 400)).toContain("forStage");
   });
 
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
@@ -207,6 +230,12 @@ describe("battlecard-craft", () => {
 
   it("says to label a judgment as a judgment", () => {
     expect(body()).toMatch(/label (it|each one|a judgment) as a judgment/i);
+  });
+
+  /** Run six: the Zep card went out with the team's sign-off notes at its end. */
+  it("keeps the team's notes off the card", () => {
+    expect(body()).toContain("## What stays off the card");
+    expect(body()).toMatch(/comment or a document/);
   });
 
   it("holds no sample card", () => {

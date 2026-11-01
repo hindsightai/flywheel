@@ -1,7 +1,7 @@
 ---
 name: battlecard-craft
-description: "The parts a card about a competitor holds and their order, how to source every claim on it, and what never goes on one."
-version: 2
+description: "The parts a card about a competitor holds and their order, how to source every claim on it, what never goes on one, and what stays off it."
+version: 3
 tags: [solution, sales, writing]
 ---
 
@@ -72,6 +72,14 @@ A claim about a competitor's finances, staff or customers that they have not pub
 A sentence that calls them dishonest, failing or desperate. A seller who repeats it loses the room.
 
 A comparison with a feature we have not shipped.
+
+## What stays off the card
+
+The card holds only what a seller reads to a customer. Every line on it is a line a seller may say.
+
+The team's notes stay off the card. Who signed it off, what waits on a review, what the draft changed, which source is still to check, and what the person still has to approve are notes for the team. Put each one in a comment or a document on the card task.
+
+Read the card once more before you hand it on. Delete every line that speaks to the team and not to the seller.
 
 ## Keeping it current
 

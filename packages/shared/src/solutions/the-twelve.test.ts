@@ -565,3 +565,24 @@ describe("the entry that starts from nothing", () => {
     }
   });
 });
+
+/**
+ * Run six, fault 3. A role that may not use the "Agent" tool loses `delegation:tasks:create` at install. It may still
+ * file a deliverable of a type it files, and a child task for a stage with `forStage`: the stage names the owner.
+ * Any other task it is told to file is refused. The Writer's child for review was refused twice in run six.
+ */
+describe("what a role that never delegates is told to file", () => {
+  const filedByOf = (solution: Solution, key: string) => solution.produces.find((type) => type.key === key)?.filedBy ?? (solution.tracks?.key === key ? solution.tracks.filedBy : null) ?? null;
+
+  it.each(Object.keys(SOLUTIONS))("%s tells it to file only a type it files, or a child for a stage", (key) => {
+    const solution = SOLUTIONS[key]!;
+    const types = [...solution.produces.map((type) => type.key), ...(solution.tracks ? [solution.tracks.key] : [])];
+    for (const role of solution.roles.filter((candidate) => candidate.toolsDenied.includes("Agent"))) {
+      const filesAType = types.some((type) => [null, role.key].includes(filedByOf(solution, type)));
+      const said = [role.charter, ...solution.routines.filter((routine) => routine.ownerRole === role.key).map((routine) => routine.instruction), ...solution.startingWork.begins.filter((begin) => begin.ownerRole === role.key).map((begin) => begin.instruction)].join("\n");
+      // A sentence about a child task names the stage it is for.
+      for (const sentence of said.replace(/\n/g, " ").split(/(?<=\.)\s+/).filter((line) => /child task/i.test(line))) expect(sentence, `${key}/${role.key}`).toMatch(/forStage/);
+      if (!filesAType && /\b(file|files)\b/i.test(said)) expect(said, `${key}/${role.key} files no type, so it files a child for a stage`).toMatch(/forStage/);
+    }
+  });
+});
