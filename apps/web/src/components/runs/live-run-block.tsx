@@ -1,19 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { describeToolCall, type Run, type TaskDetail } from "@hindsight-os/shared";
+import type { Run, TaskDetail } from "@hindsight-os/shared";
 import { Avatar } from "@hindsight-os/ui";
+import { Link } from "@/i18n/navigation";
 import { isLiveStatus } from "@/lib/api/runs";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { useRunStream } from "@/lib/run-stream";
 import { useActorLabel } from "@/components/actor-chip";
 import { BlockedReasonLine } from "@/components/blocked-reason";
 import { Markdown } from "@/components/markdown";
 import { RunControls } from "@/components/runs/run-controls";
 import { RunOutput } from "@/components/runs/run-output";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
+import { RunTranscript } from "@/components/runs/run-transcript";
 
 /** Seconds since `since`, ticking once a second while `running`. */
 export function useElapsed(since: string | null, running: boolean): string {
@@ -29,19 +29,17 @@ export function useElapsed(since: string | null, running: boolean): string {
 }
 
 /**
- * One run in the thread: who is working, for how long, the last few things it said or did (from the live stream),
- * the task's reason sentence when the run stalled or failed, the controls, and a collapsed "Run output" the operator
- * can open but never needs to.
+ * One run in the thread: who is working, for how long, the task's reason sentence when the run stalled or failed,
+ * the controls, the run's summary, and how the work was done: the agent's messages and its steps. A live run
+ * streams them. The raw output sits in its own fold below, and a link opens the full run page.
  */
-export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDetail; companyId: string }) {
+export function LiveRunBlock({ run, task, companyId, slug }: { run: Run; task: TaskDetail; companyId: string; slug: string }) {
   const t = useTranslations("runs");
   const label = useActorLabel(companyId);
   // Before the agents list resolves the name is unknown; "Agent is working" still reads as a sentence.
   const agentName = label({ kind: "agent", id: run.agentId }) ?? t("agent");
   const live = isLiveStatus(run.status);
-  const stream = useRunStream(companyId, run.id, { active: live });
   const elapsed = useElapsed(run.startedAt, run.status === "running");
-  const said = stream.events.filter((e) => e.kind === "assistant" || e.kind === "tool_use").slice(-5);
 
   const heading =
     run.status === "running"
@@ -97,17 +95,12 @@ export function LiveRunBlock({ run, task, companyId }: { run: Run; task: TaskDet
         subject of this row — the raw output below stays folded, because that is the evidence, not the account.
       */}
       {run.summary ? <Markdown>{run.summary}</Markdown> : null}
-      {said.length > 0 ? (
-        <ul className="flex flex-col gap-1 text-[13px] leading-[19px]">
-          {said.map((e) => (
-            <li key={`${e.seq}-${e.id}`} className="flex gap-2">
-              <Bot className="mt-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 truncate">{e.kind === "assistant" ? String(e.data.text ?? "") : describeToolCall(String(e.data.tool ?? "")).label}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {/* V2, V3: the work itself, the way the run page's "Readable" view shows it. The events load when the block mounts, which is when the person opens the run. */}
+      <RunTranscript run={run} companyId={companyId} blockedReason={null} compact />
       <RunOutput run={run} companyId={companyId} live={live} />
+      <Link href={`/c/${slug}/agents/${run.agentId}/runs/${run.id}`} className="self-start text-[12px] font-medium text-primary hover:underline">
+        {t("openFullRun")}
+      </Link>
     </article>
   );
 }

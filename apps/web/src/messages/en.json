@@ -468,7 +468,15 @@
     "onBehalfOf": "On behalf of {who}",
     "tasksTouched": "Tasks touched",
     "noTasksTouched": "This run touched no task.",
-    "loadingTask": "Loading the task"
+    "loadingTask": "Loading the task",
+    "searchedWeb": "Searched the web: {query}",
+    "stepCount": "{count, plural, one {# step} other {# steps}}",
+    "stepTool": "Tool",
+    "stepInput": "Input",
+    "stepResult": "Result",
+    "stepNoResult": "No result was recorded.",
+    "stepPages": "Pages",
+    "openFullRun": "Open the full run"
   },
   "activity": {
     "title": "Activity",

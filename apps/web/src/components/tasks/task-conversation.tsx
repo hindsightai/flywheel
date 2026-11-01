@@ -171,7 +171,7 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
               </li>
             ) : "run" in entry ? (
               <li key={`run-${entry.run.id}`}>
-                <RunEntry run={entry.run} task={task} companyId={companyId} />
+                <RunEntry run={entry.run} task={task} companyId={companyId} slug={slug} />
               </li>
             ) : "artifact" in entry ? (
               <li key={`artifact-${entry.artifact.id}`}>
@@ -307,8 +307,8 @@ function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: st
   );
 }
 
-/** One run as one line — the glyph, "Worked", how long, what it cost — that opens into the full block. Live runs are open. */
-function RunEntry({ run, task, companyId }: { run: Run; task: TaskDetail; companyId: string }) {
+/** One run as one line: the glyph, "Worked", how long, what it cost. It opens into the full block, and only then loads the run's events. Live runs are open. */
+function RunEntry({ run, task, companyId, slug }: { run: Run; task: TaskDetail; companyId: string; slug: string }) {
   const t = useTranslations("task.run");
   const tr = useTranslations("runs.status");
   const live = isLiveStatus(run.status);
@@ -327,7 +327,7 @@ function RunEntry({ run, task, companyId }: { run: Run; task: TaskDetail; compan
         {run.billedCents !== null ? <span className="tabular-nums">· {formatMoney(run.billedCents)}</span> : null}
         <RelativeTime at={run.finishedAt ?? run.createdAt} ago className="ml-1" />
       </button>
-      {shown ? <LiveRunBlock run={run} task={task} companyId={companyId} /> : null}
+      {shown ? <LiveRunBlock run={run} task={task} companyId={companyId} slug={slug} /> : null}
     </div>
   );
 }

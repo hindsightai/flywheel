@@ -984,7 +984,7 @@ stage owner can be skipped, that a card has no tie to its goal, and that the tas
 
 ### Task 8.2: The task page shows the work
 
-- [ ] Each run on a task's thread opens into the readable transcript, grouped into steps. The raw stream stays one
+- [x] Each run on a task's thread opens into the readable transcript, grouped into steps. The raw stream stays one
   fold deeper. (V2, V3)
 
 ### Task 8.3: Stages hold, and work hangs under its goal

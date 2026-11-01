@@ -603,6 +603,26 @@ describe("TaskPage", () => {
       expect(await screen.findByRole("article", { name: "Finished" })).toBeInTheDocument();
     });
 
+    /** V2, V3: a run opens into how the work was done. A closed run loads nothing, so a long thread stays fast. */
+    it("loads a finished run's events only when the person opens it, and then shows its transcript", async () => {
+      const user = userEvent.setup();
+      const calls = mockFetch([
+        ...shared().filter((r) => !String(r.path).endsWith("/runs")),
+        ...liveTask(),
+        { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [run()], nextCursor: null } },
+        { path: new RegExp(`${base}/runs/${ids.run1}/events`), body: { items: [runEvent({ data: { text: "I read the brief first." } }), runEvent({ seq: 2, kind: "tool_use", data: { tool: "hos_get_task_context", input: {} } })], nextAfter: null } },
+      ]);
+      open();
+      const line = await screen.findByRole("button", { name: /Worked/ });
+      expect(calls.some((c) => c.url.includes(`/runs/${ids.run1}/events`))).toBe(false);
+      await user.click(line);
+      const block = await screen.findByRole("article", { name: "Finished" });
+      expect(await within(block).findByText("I read the brief first.")).toBeInTheDocument();
+      expect(within(block).getByText("Read the task's context")).toBeInTheDocument();
+      expect(calls.some((c) => c.url.includes(`/runs/${ids.run1}/events`))).toBe(true);
+      expect(within(block).getByRole("link", { name: "Open the full run" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
+    });
+
     /**
      * A deliverable is read beside the work that made it. The document used to open in a sheet over the whole
      * page, so the Boss could read the thing or the thread it came out of, never both. It takes the right
