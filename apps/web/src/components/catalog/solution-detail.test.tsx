@@ -19,7 +19,7 @@ const made = {
   skillIds: [],
   routineIds: [],
   documentIds: [],
-  caseIds: [],
+  taskIds: [],
   measureIds: [],
   kpiIds: [],
   ruleIds: [],

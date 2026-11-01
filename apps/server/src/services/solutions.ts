@@ -15,7 +15,6 @@ import {
   routinesWanted,
   traitsOfPreset,
   type AgentHarness,
-  type CaseCreate,
   type DeliverableTypeCreate,
   type KpiDefine,
   type Measure,
@@ -24,6 +23,7 @@ import {
   type PipelineTransition,
   type Solution,
   type SolutionReport,
+  type SolutionAsk,
   type SolutionConnection,
   type SolutionConnectionOption,
   type SolutionInstantiate,
@@ -49,7 +49,9 @@ import type { TeamService } from "./company-teams";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
 import type { KpiService } from "./kpis";
+import type { InteractionService } from "./interactions";
 import type { PipelineService } from "./pipelines";
+import { setupRequestOf, type SetupService } from "./setup";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
@@ -67,13 +69,17 @@ export interface SolutionServiceDeps {
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
-  pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin" | "createCaseWithin" | "linkTaskWithin" | "assignMissionWithin">;
+  pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin">;
+  /** Part 3: the lead's mission task, written at install when the function asks the person nothing. */
+  setup: Pick<SetupService, "assignMissionWithin">;
+  /** Part 3: the request each setup task carries to the person. */
+  interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
   /** The task a BEGINS line becomes. Work with no task is work no agent is ever woken for. */
   tasks: Pick<TaskService, "createWithin">;
   routines: Pick<RoutineService, "createWithin">;
   documents: Pick<DocumentService, "createWithin">;
-  /** P2.5: the ask beside a connect work item, which is what opens the browser at the sign-in page. */
+  /** P2.5: the sign-in beside a connect task, which is what opens the browser at the sign-in page. */
   accessRequests: Pick<AccessRequestService, "raiseWithin">;
   /** P3: the measures a REPORTS line becomes, and the KPI that reads each one. */
   facts: Pick<FactService, "defineWithin">;
@@ -100,15 +106,18 @@ export interface SolutionServiceDeps {
  */
 export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness"> & { strategies?: readonly string[] | null; harness?: SolutionInstantiate["harness"] };
 
-/** One work item to write, and the connector slot it came from. Null for a question and for work nobody owes. */
+/** One starting task to write, and what it carries. */
 interface StartingItem {
-  item: CaseCreate;
+  title: string;
+  description: string;
+  /** The request to the person. Null for work nobody owes a person. */
+  ask: SolutionAsk["ask"] | null;
+  /** The connector slot a connect task came from. Its sign-in request rides beside the task. */
   connection: SolutionConnection | null;
   /**
    * The role that does this work, for a BEGINS line. Null for anything that waits on a person.
    *
-   * A work item with nobody on it is a work item nothing does. The BEGINS lines were written as open cases
-   * with no agent and no task, so fourteen solutions declared work that never ran.
+   * A BEGINS line with nobody on it is work nothing does. So it gets a task on the agent of that role.
    */
   ownerRole: string | null;
   /** A BEGINS line that reads the answers. Its task waits in the backlog until setup is done. */
@@ -119,7 +128,7 @@ interface StartingItem {
  * The tool a slot is filled by, once the person has chosen on the setup screen.
  *
  * Null while nobody has chosen. A slot with exactly one tool is already decided: there is nothing to choose
- * between, so the work item names it.
+ * between, so the task names it.
  */
 export function chosenTool(connection: SolutionConnection, picks: Readonly<Record<string, string>>): SolutionConnectionOption | null {
   const picked = picks[connection.key];
@@ -128,11 +137,11 @@ export function chosenTool(connection: SolutionConnection, picks: Readonly<Recor
 }
 
 /**
- * What a connect work item tells the person to do.
+ * What a connect task tells the person to do.
  *
  * With a tool chosen and a page to sign in on, it is answered in the browser this product runs: the ask opens
  * it at that page, the person signs in as themselves, and the password goes to the site. With no tool chosen
- * it is a choice first, and the work item names what there is to choose between.
+ * it is a choice first, and the task names what there is to choose between.
  */
 export function instructionFor(connection: SolutionConnection, picks: Readonly<Record<string, string>> = {}): string {
   const tool = chosenTool(connection, picks);
@@ -307,7 +316,7 @@ export function teamSlugFor(functionSlug: string): string {
  * 9. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
  * 10. The mission, then the documents, owned by the pipeline, each with the template the solution ships.
- * 11. One work item per line of STARTING WORK. A question and a connection carry an ask, so a person owes them.
+ * 11. One task per line of STARTING WORK. A question and a connection carry a request, so a person owes them.
  */
 export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
@@ -346,78 +355,41 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
   /**
-   * Every work item the solution starts with, in the order a person reads them.
+   * Every task the solution starts with, in the order a person reads them.
    *
-   * A connector slot carries its slot back out, because that work item gets an access request as well: the
-   * ask is what opens the browser at the sign-in page, and the work item is what the person reads.
+   * A connector slot carries its slot back out, because that task gets a sign-in request as well: the
+   * request opens the browser at the sign-in page, and the task is what the person reads.
    */
-  function startingWork(solution: Solution, functionId: string, values: Record<string, string>): StartingItem[] {
+  function startingWork(solution: Solution, values: Record<string, string>): StartingItem[] {
     const { asks, connections, begins } = solution.startingWork;
     const items: StartingItem[] = [];
     for (const ask of asks) {
-      items.push({
-        item: {
-          title: fillVariables(ask.title, values),
-          description: fillVariables(ask.detail, values),
-          fields: {},
-          // A question that blocks everything is read first.
-          priority: ask.blocks ? 3 : 2,
-          pipelineId: null,
-          parentCaseId: null,
-          labelIds: [],
-          businessFunctionId: functionId,
-          deliverableTypeId: null,
-          asks: ask.ask,
-        },
-        connection: null,
-        ownerRole: null,
-        afterSetup: false,
-      });
+      // The request carries text the person reads, so its holes are filled like the title's.
+      const request: SolutionAsk["ask"] =
+        ask.ask.verb === "decide"
+          ? { verb: "decide", options: ask.ask.options.map((option) => ({ ...option, label: fillVariables(option.label, values), detail: fillVariables(option.detail, values) })) }
+          : { verb: "do", instruction: fillVariables(ask.ask.instruction, values), confirmLabel: fillVariables(ask.ask.confirmLabel, values) };
+      items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null, ownerRole: null, afterSetup: false });
     }
     for (const connection of connections) {
-      // One tool and no choice to make, so the work item can name it. Several, and the person chooses first.
+      // One tool and no choice to make, so the task can name it. Several, and the person chooses first.
       const tool = chosenTool(connection, {});
       // One product with a page: "Connect Slack". A job with no product: "Pick where your leads live". A screen
-      // finds the work item again by this title, so both read it from one function.
+      // finds the task again by this title, so both read it from one function.
       const title = connectionWorkTitle(connection);
       const where = tool?.signInUrl ? ` Sign in at ${tool.signInUrl}.` : "";
       items.push({
-        item: {
-          title,
-          description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
-          fields: {},
-          priority: connection.required ? 3 : 1,
-          pipelineId: null,
-          parentCaseId: null,
-          labelIds: [],
-          businessFunctionId: functionId,
-          deliverableTypeId: null,
-          asks: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it" },
-        },
+        title,
+        description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
+        ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it" },
         connection,
         ownerRole: null,
         afterSetup: false,
       });
     }
     for (const begin of begins) {
-      items.push({
-        item: {
-          title: fillVariables(begin.title, values),
-          description: fillVariables(begin.instruction, values),
-          fields: {},
-          priority: 1,
-          pipelineId: null,
-          parentCaseId: null,
-          labelIds: [],
-          businessFunctionId: functionId,
-          deliverableTypeId: null,
-          // No ask: this work needs nobody's answer, so nobody owes it.
-          asks: null,
-        },
-        connection: null,
-        ownerRole: begin.ownerRole,
-        afterSetup: begin.afterSetup,
-      });
+      // No ask: this work needs nobody's answer, so nobody owes it.
+      items.push({ title: fillVariables(begin.title, values), description: fillVariables(begin.instruction, values), ask: null, connection: null, ownerRole: begin.ownerRole, afterSetup: begin.afterSetup });
     }
     return items;
   }
@@ -431,8 +403,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     harness: AgentHarness,
     known: HarnessModels,
   ): Promise<SolutionInstantiated> {
-    // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs, the case
-    // identifiers and the pipeline's case counter are all read and bumped under this one lock.
+    // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs and the task
+    // identifiers are all read and bumped under this one lock.
     const organization = await lockCompany(tx, companyId);
     if (!organization) throw new NotFoundError("Company not found", { companyId });
 
@@ -654,7 +626,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      * The one document every function has whatever its solution declares.
      *
      * Every answer the person gives lands here, and every run of the function reads it. Before this the answer
-     * sat on the closed work item, and the Watcher asked for the competitors the person had already named.
+     * sat on the closed task, and the Watcher asked for the competitors the person had already named.
      */
     const answers = await deps.documents.createWithin(
       tx,
@@ -671,51 +643,47 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     );
     documentIds.push(answers.id);
 
-    const caseIds: string[] = [];
     const taskIds: string[] = [];
-    const work = startingWork(solution, businessFunctionId, values);
+    const work = startingWork(solution, values);
     // With nothing to ask, no answer ever comes to start held work. So nothing is held.
-    const owesThePerson = work.some(({ item }) => item.asks !== null);
-    for (const { item, connection, ownerRole, afterSetup } of work) {
-      const created = await deps.pipelines.createCaseWithin(tx, companyId, item, actor);
-      caseIds.push(created.id);
-      // P2.5: the ask beside the connect work item. It names the work item, so saving the login closes it.
-      const origin = connection ? originOfSlot(connection) : null;
-      if (connection && origin) {
-        await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, { caseId: created.id });
-      }
+    const owesThePerson = work.some((item) => item.ask !== null);
+    for (const { title, description, ask, connection, ownerRole, afterSetup } of work) {
       /*
-       * A BEGINS line gets a task on the agent that owns it, so the team is working while the person answers.
+       * A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
        *
-       * Without the task the work item sat open with nobody on it. The scheduler wakes an agent for a task and
-       * for nothing else, so every BEGINS line in the catalog was a sentence that described work nobody did.
+       * A BEGINS line gets a task on the agent that owns it, so the team is working while the person answers.
+       * The scheduler wakes an agent for a task and for nothing else.
        */
       const owner = ownerRole ? (agentOfRole.get(ownerRole) ?? null) : null;
-      if (ownerRole && owner) {
-        // Work that reads the answers waits in the backlog, unwoken. The last answer moves it to todo.
-        const held = afterSetup && owesThePerson;
-        // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
-        const task = await deps.tasks.createWithin(
-          tx,
-          companyId,
-          { title: item.title, description: item.description, status: held ? "backlog" : "todo", priority: 0, assignee: { kind: "agent", id: owner }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
-          actor,
-          // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
-          { silentAssign: held, createdBy: SYSTEM_ACTOR },
-        );
-        taskIds.push(task.id);
-        await deps.pipelines.linkTaskWithin(tx, companyId, created.id, task.id, "work", actor);
+      if (!ask && !owner) continue;
+      // Work that reads the answers waits in the backlog, unwoken. The last answer moves it to todo.
+      const held = ask === null && afterSetup && owesThePerson;
+      // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
+      const task = await deps.tasks.createWithin(
+        tx,
+        companyId,
+        { title, description, status: held ? "backlog" : "todo", priority: 0, assignee: owner ? { kind: "agent", id: owner } : null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
+        actor,
+        // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
+        { silentAssign: held, createdBy: SYSTEM_ACTOR },
+      );
+      taskIds.push(task.id);
+      if (ask) await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask));
+      // P2.5: the sign-in beside the connect task. It names the task, so saving the login closes it.
+      const origin = connection ? originOfSlot(connection) : null;
+      if (connection && origin) {
+        await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, { taskId: task.id });
       }
     }
 
     // Task 2.5: with nothing to ask, no answer comes to start the mission. So the lead writes it now.
     if (!owesThePerson) {
-      const task = await deps.pipelines.assignMissionWithin(tx, companyId, businessFunctionId);
+      const task = await deps.setup.assignMissionWithin(tx, companyId, businessFunctionId);
       if (task) taskIds.push(task.id);
     }
 
-    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, cases: caseIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
-    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, caseIds, measureIds, kpiIds, ruleIds };
+    log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
+    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
 
   return {

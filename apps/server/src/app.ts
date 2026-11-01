@@ -156,7 +156,8 @@ import { createEnvironmentService } from "./services/environments";
 import { createAccessRequestService } from "./services/access-requests";
 import { createHarnessService, realHarnessProbeDeps, type HarnessProbeDeps } from "./services/harnesses";
 import { createInboxService } from "./services/inbox";
-import { createInteractionService } from "./services/interactions";
+import { createInteractionService, type SetupAnswerSeam } from "./services/interactions";
+import { createSetupService } from "./services/setup";
 import { createMemoryService } from "./services/memory";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
@@ -379,9 +380,15 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P10b D11: the approval also opens each hire's first project and task, so the projects and the tasks are both
   // built above this line — no holder needed, only the order.
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
-  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance });
+  // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
+  const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
+  const interactions = createInteractionService({ db: deps.db, log: deps.log, wakes, tasks, governance, setup: setupSeam });
   // The bank's reflect mission follows the organization's mission document.
   const documents = createDocumentService({ db: deps.db, log: deps.log, onOrganizationMission: (companyId) => companies.syncBankMission(companyId) });
+  // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
+  const setup = createSetupService({ log: deps.log, tasks, documents, interactions });
+  setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
+  setupSeam.answeredWithin = setup.answeredWithin;
   // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
   // project and company services, where an operator patch could reach them.
   const budgets = createBudgetService({
@@ -536,8 +543,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Cases, and the pipelines they move through. A case's work is an ordinary task, so this is built on the
   // task service the same way routines are. Built before the account asks: an ask can carry a connect work
   // item, and the answer that connects the account closes that work item on the same transaction.
-  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks, documents });
-  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines });
+  const pipelines = createPipelineService({ db: deps.db, log: deps.log, tasks, documents, setup });
+  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, registry, pipelines, setup });
   // Built after approvals, budgets, trust, and the two kinds of ask: the decisions list reads all of them, and the overview's awaiting figure reads it.
   const inbox = createInboxService({ db: deps.db, approvals, budgets, trust, secretProposals, accessRequests });
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
@@ -605,6 +612,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     teams: companyTeams,
     businessFunctions,
     pipelines,
+    setup,
+    interactions,
     agents,
     tasks,
     routines,
@@ -731,7 +740,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, waiting, teams: companyTeams, businessFunctions, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, decisions, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, approvals, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

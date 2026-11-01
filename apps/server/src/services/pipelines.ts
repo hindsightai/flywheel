@@ -2,7 +2,6 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle
 import {
   agents,
   approvals,
-  businessFunctions,
   caseBlockers,
   caseEvents,
   caseLabels,
@@ -16,10 +15,7 @@ import {
   pipelineStages,
   pipelineTransitions,
   pipelines,
-  routineTriggers,
-  routines,
   tasks,
-  teams,
   type Database,
   type Executor,
 } from "@hindsight-os/db";
@@ -57,33 +53,16 @@ import type {
   TaskCommentCreate,
   TaskCreateArgs,
 } from "@hindsight-os/shared";
-import { MISSION_DOCUMENT, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
+import { skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
-import { openTasksOfFunction } from "../repos/tasks";
 import { decideAccessRequest, lockPendingByCase } from "../repos/access-requests";
-import { findDeliverableType, findFunction, updateFunction } from "../repos/business-functions";
+import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { identityFieldOf, validateDeliverableValues } from "./deliverable-fields";
-import { nextDueAt, type RoutineSchedule } from "./routine-schedule";
 import type { Logger } from "../log";
-
-const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
-
-/** Task 2.5: the lead's first task once the person has answered. The method is in the skill setting-the-mission. */
-const MISSION_TASK_TITLE = "Write the mission and propose rules";
-
-function missionTaskDescription(businessFunctionId: string, pipelineId: string): string {
-  return [
-    'Read the document "What the person told the team". It holds every answer the person gave.',
-    `Write the first version of the document "${MISSION_DOCUMENT.title}" from those answers. Say what the team is trying to achieve and its strategy now.`,
-    `The document has ownerKind "pipeline", ownerId ${pipelineId} and key "${MISSION_DOCUMENT.key}". Put the reason for the change in the summary.`,
-    `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
-    "Propose a check the work needs only when no rule covers it. Do not repeat a rule the team already has.",
-    "Only the person makes a proposal a rule. Follow the skill setting-the-mission.",
-  ].join("\n\n");
-}
+import type { SetupService } from "./setup";
 
 export interface PipelineServiceDeps {
   db: Database;
@@ -99,6 +78,8 @@ export interface PipelineServiceDeps {
   };
   /** The function's answers document, written in the same transaction as the close. */
   documents: { appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> };
+  /** The answers document and the start of a function. Setup tasks use the same two. */
+  setup: Pick<SetupService, "recordAnswerWithin" | "startFunctionIfNothingOwed">;
   now?: () => Date;
 }
 
@@ -475,145 +456,14 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     if (started) await record(tx, companyId, caseId, "note", { startedFunctionId: row.businessFunctionId }, actor);
   }
 
-  /**
-   * The answer, into the function's answers document.
-   *
-   * Only a work item that asked the person something has an answer. A work item that asked nothing, under no
-   * function, or with no answers document (made before this) writes nothing. A close with no actor writes
-   * nothing and logs it, so a future caller cannot drop an answer in silence.
-   */
+  /** The answer, into the function's answers document. Only a work item that asked the person something has one. */
   async function recordAnswerWithin(tx: Executor, companyId: string, row: CaseRow, resolution: string, actor: RequestActor | null): Promise<void> {
-    if (!row.businessFunctionId || row.asks === null) return;
-    if (!actor) {
-      log.warn("answer not recorded: no actor", { companyId, caseId: row.id });
-      return;
-    }
-    const fn = await findFunction(tx, companyId, row.businessFunctionId);
-    if (!fn?.pipelineId) return;
-    const [doc] = await tx
-      .select({ id: documents.id })
-      .from(documents)
-      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, fn.pipelineId), eq(documents.key, "answers")))
-      .limit(1);
-    if (!doc) return;
-    const stamp = now().toISOString().slice(0, 16).replace("T", " ");
-    await deps.documents.appendWithin(tx, companyId, doc.id, `## ${row.title}\n${resolution}\n\n_Answered ${stamp} UTC_`, `Answered: ${row.title}`, actor);
+    if (row.asks === null) return;
+    await deps.setup.recordAnswerWithin(tx, companyId, row, resolution, actor);
   }
 
-  /**
-   * The function starts when nothing is owed to a person.
-   *
-   * A function instantiated from a solution is `setting_up`. It stays that way while any of its work items
-   * still asks somebody something. The last answer moves it to `running`.
-   *
-   * This is what an answer unblocks. The work the solution declared can run, because the questions it needed
-   * are answered.
-   *
-   * It runs on the answering transaction, after the ask is cleared. So the work item just answered is already
-   * out of the count.
-   *
-   * Every close that starts the function comes through here, so the wake is here too. The agents on the
-   * function's first tasks blocked before the answers existed. One comment per open task wakes each assignee.
-   * A task held in the backlog for the answers moves to todo instead, and that move is its one wake.
-   * The comment carries no author, because the person did not write it. So it goes to no channel and into no
-   * memory. It is on this transaction: the start and the wakes commit together, or neither does.
-   */
-  async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
-    if (!businessFunctionId) return false;
-    const row = await findFunction(tx, companyId, businessFunctionId);
-    if (!row || row.status !== "setting_up") return false;
-    const [owed] = await tx
-      .select({ id: cases.id })
-      .from(cases)
-      .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, businessFunctionId), eq(cases.status, "open"), isNotNull(cases.asks)))
-      .limit(1);
-    if (owed) return false;
-    await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
-    await catchUpRoutines(tx, companyId, businessFunctionId);
-    for (const task of await openTasksOfFunction(tx, companyId, businessFunctionId)) {
-      // Work held until setup was done: the move to todo is its wake, so it gets no comment as well.
-      if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
-      else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
-    }
-    await assignMissionWithin(tx, companyId, businessFunctionId);
-    return true;
-  }
-
-  /**
-   * Task 2.5: the lead writes the mission and proposes rules from the person's answers.
-   *
-   * It runs once per function. The last answer calls it as the function starts, and a later answer finds the
-   * function running and does not come here. A function that asks the person nothing gets it at install.
-   * A function with no pipeline has no mission document, and a team with no lead has nobody to write it.
-   */
-  async function assignMissionWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
-    const [row] = await tx
-      .select({ pipelineId: businessFunctions.pipelineId, leadAgentId: teams.leadAgentId })
-      .from(businessFunctions)
-      .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
-      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
-      .limit(1);
-    if (!row?.pipelineId || !row.leadAgentId) {
-      // Nobody gets the mission task. The warning names the function, so the person can find the team.
-      log.warn("no mission task: the function has no pipeline or its team has no lead", { companyId, businessFunctionId, pipelineId: row?.pipelineId ?? null, leadAgentId: row?.leadAgentId ?? null });
-      return null;
-    }
-    return deps.tasks.createWithin(
-      tx,
-      companyId,
-      {
-        title: MISSION_TASK_TITLE,
-        description: missionTaskDescription(businessFunctionId, row.pipelineId),
-        status: "todo",
-        priority: 0,
-        assignee: { kind: "agent", id: row.leadAgentId },
-        parentTaskId: null,
-        projectId: null,
-        dueDate: null,
-        businessFunctionId,
-      },
-      null,
-      // The product wrote this task. The person did not, so the system signs it.
-      { createdBy: SYSTEM_ACTOR },
-    );
-  }
-
-  /** A day, in milliseconds. The window a starting function catches up over. */
-  const DAY_MS = 24 * 60 * 60 * 1000;
-
-  /**
-   * A function that starts does today's work now, instead of waiting for tomorrow's first cron.
-   *
-   * A person answers the last setup question in the evening. Every routine's next time is then tomorrow
-   * morning, so the team they just built sat still until 05:00 and the product showed them nothing. The work
-   * was not late: it had never been due while the function was setting up.
-   *
-   * So each routine that would already have fired today is made due now, and the sweep picks it up on its next
-   * tick. The window is the last 24 hours, which is what takes the daily routines and leaves the weekly ones
-   * alone: a weekly review on the day the channel is built reviews nothing.
-   *
-   * It only ever moves a time backwards. A routine already due stays due, and the sweep's own advance is
-   * untouched, so nothing here can push a schedule later or fire it twice.
-   */
-  async function catchUpRoutines(tx: Executor, companyId: string, businessFunctionId: string): Promise<void> {
-    const at = now();
-    const since = new Date(at.getTime() - DAY_MS);
-    const due = await tx
-      .select({ id: routineTriggers.id, schedule: routineTriggers.schedule, nextDueAt: routineTriggers.nextDueAt })
-      .from(routineTriggers)
-      .innerJoin(routines, eq(routines.id, routineTriggers.routineId))
-      .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), eq(routines.enabled, true), eq(routineTriggers.enabled, true)));
-    for (const trigger of due) {
-      const schedule = trigger.schedule as RoutineSchedule | null;
-      if (!schedule) continue;
-      // Already due: the sweep has it. Nothing to move.
-      if (trigger.nextDueAt !== null && trigger.nextDueAt.getTime() <= at.getTime()) continue;
-      // The first time this schedule names in the last 24 hours. Null, or still ahead, means it did not fire today.
-      const missed = nextDueAt(schedule, since);
-      if (!missed || missed.getTime() > at.getTime()) continue;
-      await tx.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, trigger.id));
-    }
-  }
+  /** The function starts when nothing is owed to a person. The setup service counts its open setup tasks. */
+  const startFunctionIfNothingOwed = (tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> => deps.setup.startFunctionIfNothingOwed(tx, companyId, businessFunctionId);
 
   async function findCaseByIdentifier(companyId: string, identifier: string, on: Executor = db): Promise<CaseRow | null> {
     const [row] = await on.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.identifier, identifier))).limit(1);
@@ -895,7 +745,6 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     putTransitionsWithin,
     setPipelineFunctionWithin,
     createCaseWithin,
-    assignMissionWithin,
 
     /**
      * Link a task to a work item, on the caller's transaction.

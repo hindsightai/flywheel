@@ -1,0 +1,195 @@
+import { eq } from "drizzle-orm";
+import { tasks } from "@hindsight-os/db";
+import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsight-os/shared";
+import { setupRequestOf } from "../services/setup";
+import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+
+/**
+ * Answering a setup task.
+ *
+ * An install makes one task per setup question and one per connection. Each carries one request to the person.
+ * The answer closes the task with the answer as its resolution. The function starts when no setup task of it is
+ * still open. Part 3 moved these behaviours here from the case answer route.
+ */
+let ctx: TestContext;
+let companyId: string;
+let teamId: string;
+let functionId: string;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  teamId = (await createTeam(ctx, companyId)).id;
+  functionId = (
+    await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Generated Genius AI",
+      slug: "generated-genius-ai",
+      status: "setting_up",
+      traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
+    })
+  ).id;
+});
+afterAll(() => ctx.close());
+
+const base = () => `/api/v1/companies/${companyId}`;
+const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
+
+/** A setup task and its request, written the way the install writes them. */
+async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId): Promise<{ task: Task; request: TaskInteraction }> {
+  const task = (await createTask(ctx, companyId, { title, ...(under ? { businessFunctionId: under } : {}) })) as Task;
+  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, setupRequestOf(title, "", ask));
+  return { task, request };
+}
+
+/** A setup task that asks the person to pick one of two subjects. */
+const question = (title = "What should this channel be about?") =>
+  setupTask(title, {
+    verb: "decide",
+    options: [
+      { key: "how-things-work", label: "How things work", detail: "Engineering, nature, history" },
+      { key: "ai-news", label: "AI news", detail: "" },
+    ],
+  });
+
+/** A setup task that asks the person to go and do something no agent can do. */
+const chore = (title = "Verify your phone number on YouTube") => setupTask(title, { verb: "do", instruction: "Open youtube.com/verify_phone_number and verify a phone number.", confirmLabel: "I verified it" });
+
+const theFunction = () => json<BusinessFunction>("GET", `/business-functions/${functionId}`);
+const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const respond = (id: string, answer: { optionIds?: string[]; otherText?: string }) => ctx.request("POST", `${base()}/interactions/${id}/respond`, { answers: [{ questionId: "answer", ...answer }] });
+const accept = (id: string, note?: string) => ctx.request("POST", `${base()}/interactions/${id}/accept`, note === undefined ? {} : { note });
+const reject = (id: string, reason = "") => ctx.request("POST", `${base()}/interactions/${id}/reject`, { reason });
+
+describe("answering a setup task", () => {
+  it("takes the option a question offers and closes the task with that option and the person's words", async () => {
+    const { task, request } = await question();
+    const res = await respond(request.id, { optionIds: ["how-things-work"], otherText: "Start with bridges." });
+    expect(res.status).toBe(200);
+    // The request keeps the option id, so the agent that acts on the answer never parses the sentence.
+    expect(await res.json()).toMatchObject({ status: "answered", result: { answers: [{ questionId: "answer", optionIds: ["how-things-work"] }] } });
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "How things work. Start with bridges." });
+  });
+
+  it("refuses an option the question never offered, and an answer that says nothing at all", async () => {
+    const { task, request } = await question();
+    const wrong = await respond(request.id, { optionIds: ["something-else"] });
+    expect(wrong.status).toBe(400);
+    expect((await wrong.json()).error.details.field).toBe("optionIds");
+    const empty = await respond(request.id, {});
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).error.details.field).toBe("otherText");
+    // Neither one closed the task or the request.
+    expect((await taskRow(task.id)).status).not.toBe("done");
+    const list = await json<{ items: TaskInteraction[] }>("GET", `/tasks/${task.id}/interactions`);
+    expect(list.items[0]?.status).toBe("pending");
+  });
+
+  /** UX spec 5.6: the person's own words are an answer. The options are the help on offer. */
+  it("takes a question answered in the person's own words", async () => {
+    const { task, request } = await question();
+    expect((await respond(request.id, { otherText: "Short explainers about how engines work." })).status).toBe(200);
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "Short explainers about how engines work." });
+  });
+
+  it("takes the confirmation a chore asks for, with the label as the answer when the person said nothing", async () => {
+    const { task, request } = await chore();
+    const res = await accept(request.id);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "accepted", delivery: "not_applicable" });
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "I verified it" });
+  });
+
+  /** The resolution is what the person said. The button label is not part of the answer. */
+  it("keeps the person's words as the answer to a chore", async () => {
+    const { task, request } = await chore();
+    expect((await accept(request.id, "Track Hindsight, Mem0, Zep and Letta.")).status).toBe(200);
+    expect((await taskRow(task.id)).resolution).toBe("Track Hindsight, Mem0, Zep and Letta.");
+  });
+
+  /** The team carries on without it. The answer says so, and the function starts. */
+  it("takes a decline on a chore, closes the task as skipped, and starts the function", async () => {
+    const { task, request } = await chore("Connect Slack");
+    expect((await reject(request.id, "We do not use Slack.")).status).toBe(200);
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "Skipped. We do not use Slack." });
+    expect((await theFunction()).status).toBe("running");
+  });
+
+  /** Left pending, the inbox lists the account as owed and a new ask for the same account is refused. */
+  it("declines the sign-in a connect task carries, so nothing reads the account as still owed", async () => {
+    const { task, request } = await chore("Connect Slack");
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    const signIn = await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Slack", purpose: "Publish the card where sellers read.", origins: ["https://slack.com"] }, by, { taskId: task.id });
+    expect(signIn?.status).toBe("pending");
+
+    expect((await reject(request.id)).status).toBe(200);
+    const view = await json<AccessRequestView>("GET", "/access-requests");
+    expect(view.items.find((row) => row.id === signIn!.id)).toMatchObject({ status: "declined", decidedBy: by });
+  });
+
+  /** A saved sign-in closes the connect task and its request, and the function starts on that close. */
+  it("closes the connect task and its request when the sign-in is saved, and starts the function", async () => {
+    const { task, request } = await chore("Connect Slack");
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    const signIn = await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Slack", purpose: "Publish the card where sellers read.", origins: ["https://slack.com"] }, by, { taskId: task.id });
+    await ctx.services.accessRequests.decide(companyId, signIn!.id, { status: "connected" }, by);
+
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "Connected Slack." });
+    const list = await json<{ items: TaskInteraction[] }>("GET", `/tasks/${task.id}/interactions`);
+    expect(list.items[0]).toMatchObject({ id: request.id, status: "accepted" });
+    expect((await theFunction()).status).toBe("running");
+  });
+
+  it("refuses a decline on a question", async () => {
+    const { task, request } = await question();
+    expect((await reject(request.id)).status).toBe(400);
+    expect((await taskRow(task.id)).status).not.toBe("done");
+  });
+
+  it("refuses a second answer to a request already answered", async () => {
+    const { request } = await chore();
+    expect((await accept(request.id)).status).toBe(200);
+    expect((await accept(request.id)).status).toBe(409);
+  });
+
+  /** What the answer unblocks: the function runs once nobody owes it anything. */
+  it("starts the function on the last answer, and leaves it setting up while one setup task is still owed", async () => {
+    const first = await question();
+    const second = await chore();
+    expect((await theFunction()).status).toBe("setting_up");
+
+    expect((await respond(first.request.id, { optionIds: ["ai-news"] })).status).toBe(200);
+    expect((await theFunction()).status).toBe("setting_up");
+
+    expect((await accept(second.request.id)).status).toBe(200);
+    expect((await theFunction()).status).toBe("running");
+  });
+
+  /** An open task of the function with no setup request on it is owed to nobody. */
+  it("counts only setup requests as owed", async () => {
+    const { request } = await chore();
+    await createTask(ctx, companyId, { title: "Read what this company already pays for", businessFunctionId: functionId });
+    expect((await accept(request.id)).status).toBe(200);
+    expect((await theFunction()).status).toBe("running");
+  });
+
+  it("leaves a function that is already running alone, and answers a setup task under no function", async () => {
+    await ctx.request("PATCH", `${base()}/business-functions/${functionId}`, { status: "running" });
+    const { request } = await chore();
+    expect((await accept(request.id)).status).toBe(200);
+    expect((await theFunction()).status).toBe("running");
+
+    const loose = await setupTask("Sign the lease", { verb: "do", instruction: "Sign it.", confirmLabel: "Signed" }, null);
+    expect((await accept(loose.request.id)).status).toBe(200);
+    expect(await taskRow(loose.task.id)).toMatchObject({ status: "done", resolution: "Signed" });
+  });
+
+  it("is not found for a request in another company", async () => {
+    const { request } = await chore();
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    expect((await ctx.request("POST", `/api/v1/companies/${other.id}/interactions/${request.id}/accept`, {})).status).toBe(404);
+  });
+});

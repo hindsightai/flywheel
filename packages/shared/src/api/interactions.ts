@@ -84,7 +84,10 @@ export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).defaul
 export const InteractionRespond = z.object({ answers: z.array(Answer).min(1).max(10) }).meta({ id: "InteractionRespond" });
 export type InteractionRespond = z.infer<typeof InteractionRespond>;
 
-export const InteractionAccept = z.object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional() }).meta({ id: "InteractionAccept" });
+/** `note` is the person's own words beside a yes. A setup confirmation keeps them as its answer. */
+export const InteractionAccept = z
+  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional() })
+  .meta({ id: "InteractionAccept" });
 export type InteractionAccept = z.infer<typeof InteractionAccept>;
 
 export const InteractionReject = z.object({ reason: z.string().trim().max(4000).default("") }).meta({ id: "InteractionReject" });

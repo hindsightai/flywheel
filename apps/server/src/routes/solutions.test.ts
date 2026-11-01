@@ -1,9 +1,10 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, agentWakeupRequests, businessFunctions, cases, documentRevisions, documents, pipelineStages, pipelines, routines, rules, tasks } from "@hindsight-os/db";
+import { accessRequests, agents, agentWakeupRequests, businessFunctions, documentRevisions, documents, pipelineStages, pipelines, routines, rules, taskInteractions, tasks } from "@hindsight-os/db";
 import { SOLUTIONS } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { isConnectRequest, setupRequestsOf } from "../test/setup-requests";
 
 let ctx: TestContext;
 let companyId: string;
@@ -60,7 +61,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(body.routineIds).toHaveLength(7);
     expect(body.documentIds).toHaveLength(5);
     // Four the person owes, and two the team starts on its own.
-    expect(body.caseIds).toHaveLength(6);
+    expect(body.taskIds).toHaveLength(6);
+    expect(body.caseIds).toBeUndefined();
     // The six standard guardrails and the one rule the entry declares.
     expect(body.ruleIds).toHaveLength(7);
     expect(typeof body.teamId).toBe("string");
@@ -127,52 +129,57 @@ describe("an answered setup", () => {
   const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 
   /**
-   * The answer to every question, then the connect item closed one of three ways. The questions go first, so
-   * the connect item is the last thing owed and its close is what starts the function.
+   * The answer to every question, then the connect task closed one of three ways. The questions go first, so
+   * the connect task is the last thing owed and its close is what starts the function.
    */
-  type Close = "declined" | "signed-in" | "resolved";
+  type Close = "declined" | "signed-in" | "confirmed";
   const setUpAndClose = async (close: Close) => {
     const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    const actor = { kind: "user" as const, id: ctx.operator.id };
-    const items = await Promise.all((made.caseIds as string[]).map((id) => ctx.services.pipelines.getCase(companyId, id)));
-    const isConnect = (item: (typeof items)[number]) => item.asks?.verb === "do" && item.asks.confirmLabel === "I connected it";
-    const questions = items.filter((item) => item.asks && !isConnect(item));
-    const connects = items.filter(isConnect);
-    const begun = items.filter((item) => !item.asks);
+    const base = `/api/v1/companies/${companyId}`;
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    const questions = owed.filter(({ request }) => !isConnectRequest(request));
+    const connects = owed.filter(({ request }) => isConnectRequest(request));
+    const begun = (await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.assigneeKind, "agent")))).map((task) => task.id);
     expect(connects.length).toBeGreaterThan(0);
     expect(begun.length).toBeGreaterThan(0);
-    const workTaskOf = (item: (typeof items)[number]) => item.tasks.find((link) => link.role === "work")!.taskId;
     const countDone = async () => {
       let total = 0;
-      for (const item of begun) total += (await listCommentsForTask(ctx.db, companyId, workTaskOf(item))).filter((comment) => comment.body === SETUP_DONE).length;
+      for (const id of begun) total += (await listCommentsForTask(ctx.db, companyId, id)).filter((comment) => comment.body === SETUP_DONE).length;
       return total;
     };
     const statusesAndWakes = async () =>
       Promise.all(
-        begun.map(async (item) => {
-          const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, workTaskOf(item)));
-          const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, workTaskOf(item)));
+        begun.map(async (id) => {
+          const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, id));
+          const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, id));
           return { status: task!.status, wakes: wakes.length };
         }),
       );
     // Both first tasks read the answers, so they wait in the backlog and nobody is woken for them.
     const held = begun.map(() => ({ status: "backlog", wakes: 0 }));
     expect(await statusesAndWakes()).toEqual(held);
-    for (const item of questions) {
-      await ctx.services.pipelines.answer(companyId, item.id, { confirmed: true, note: "Mem0, Zep, Letta" }, actor);
+    for (const { request } of questions) {
+      const answer =
+        request.kind === "questions"
+          ? await ctx.request("POST", `${base}/interactions/${request.id}/respond`, { answers: [{ questionId: "answer", otherText: "Mem0, Zep, Letta" }] })
+          : await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: "Mem0, Zep, Letta" });
+      expect(answer.status).toBe(200);
       expect(await statusesAndWakes()).toEqual(held);
     }
-    for (const [index, item] of connects.entries()) {
-      if (close === "declined") await ctx.services.pipelines.answer(companyId, item.id, { declined: true, note: "" }, actor);
-      if (close === "resolved") await ctx.services.pipelines.resolve(companyId, item.id, "Connected it.", actor);
+    for (const [index, { request, task }] of connects.entries()) {
+      if (close === "declined") expect((await ctx.request("POST", `${base}/interactions/${request.id}/reject`, { reason: "" })).status).toBe(200);
+      if (close === "confirmed") expect((await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: "Connected it." })).status).toBe(200);
       if (close === "signed-in") {
-        const [ask] = await ctx.db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.caseId, item.id)));
-        await ctx.services.accessRequests.decide(companyId, ask!.id, { status: "connected" }, actor);
+        const [ask] = await ctx.db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.taskId, task.id)));
+        await ctx.services.accessRequests.decide(companyId, ask!.id, { status: "connected" }, { kind: "user", id: ctx.operator.id });
       }
       if (index < connects.length - 1) expect(await statusesAndWakes()).toEqual(held);
     }
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(fn?.status).toBe("running");
+    // Every setup task is done, and nothing is still owed.
+    expect(await setupRequestsOf(ctx, companyId, made.businessFunctionId)).toEqual([]);
+    for (const { task } of owed) expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]?.status, task.title).toBe("done");
     // Each task moves to todo, and that one change wakes the agent that holds it.
     expect(await statusesAndWakes()).toEqual(begun.map(() => ({ status: "todo", wakes: 1 })));
     // A task that was held gets no setup comment as well: it would say the same thing twice.
@@ -181,9 +188,9 @@ describe("an answered setup", () => {
 
   /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */
   it("starts the function's held tasks when the last answer starts the function", () => setUpAndClose("declined"));
-  /** A sign-in closes the last connect item. The function starts on that close, so its tasks start on it too. */
-  it("starts the function's held tasks when a sign-in closes the last item", () => setUpAndClose("signed-in"));
-  it("starts the function's held tasks when a resolve closes the last item", () => setUpAndClose("resolved"));
+  /** A sign-in closes the last connect task. The function starts on that close, so its tasks start on it too. */
+  it("starts the function's held tasks when a sign-in closes the last connect task", () => setUpAndClose("signed-in"));
+  it("starts the function's held tasks when the person confirms the last connect task", () => setUpAndClose("confirmed"));
 });
 
 /**
@@ -200,8 +207,9 @@ describe("every installed text is filled", () => {
     for (const row of await ctx.db.select().from(documents).where(eq(documents.companyId, companyId))) texts.push(row.title);
     for (const row of await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.companyId, companyId))) texts.push(row.body);
     for (const row of await ctx.db.select().from(routines).where(eq(routines.companyId, companyId))) texts.push(row.name, row.description, row.instructions, row.taskTitle);
-    for (const row of await ctx.db.select().from(cases).where(eq(cases.companyId, companyId))) texts.push(row.title, row.description ?? "");
     for (const row of await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId))) texts.push(row.title, row.description ?? "");
+    // The setup requests carry the question and its options, which the person reads.
+    for (const row of await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))) texts.push(row.title, JSON.stringify(row.payload));
     for (const row of await ctx.db.select().from(rules).where(eq(rules.companyId, companyId))) texts.push(row.text);
     for (const id of pipelineIds) for (const row of await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, id))) texts.push(row.name, row.description);
     return texts.filter((text) => text.includes("{{"));

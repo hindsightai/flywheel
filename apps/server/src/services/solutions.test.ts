@@ -1,9 +1,10 @@
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, agents, businessFunctions, caseTaskLinks, cases, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
-import { CaseAnswer, ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
+import { accessRequests, agentWakeupRequests, agents, businessFunctions, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
+import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
+import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../test/setup-requests";
 import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
 
 let ctx: TestContext;
@@ -33,7 +34,7 @@ async function counts() {
     functions: (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId))).length,
     agents: (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).length,
     routines: (await ctx.db.select().from(routines).where(eq(routines.companyId, companyId))).length,
-    cases: (await ctx.db.select().from(cases).where(eq(cases.companyId, companyId))).length,
+    tasks: (await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId))).length,
   };
 }
 
@@ -80,13 +81,13 @@ describe("picking a solution", () => {
    * verification are not board steps. An agent does those under the business login. So the person supplies the
    * one credential no agent has, and answers the three questions nobody else can.
    */
-  it("leaves one team, one function, five agents, seven routines and six work items", async () => {
-    // Six work items: the three questions, the one account to connect, and the two lines of work that start
+  it("leaves one team, one function, five agents, seven routines and six tasks", async () => {
+    // Six tasks: the three questions, the one account to connect, and the two lines of work that start
     // with no answer at all.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 5, routines: 7, cases: 6 });
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 5, routines: 7, tasks: 6 });
     expect(made.agentIds).toHaveLength(5);
     expect(made.routineIds).toHaveLength(7);
-    expect(made.caseIds).toHaveLength(6);
+    expect(made.taskIds).toHaveLength(6);
     expect(made.documentIds).toHaveLength(5);
   });
 
@@ -119,19 +120,30 @@ describe("picking a solution", () => {
     }
   });
 
-  it("owes four work items to a person: the one credential and the three questions", async () => {
-    const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
-    expect(rows.filter((row) => row.asks !== null)).toHaveLength(4);
-    const owed = rows.filter((row) => row.asks !== null).map((row) => row.title).sort();
-    expect(owed).toEqual(["Connect Google", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
-    // Every work item names the function, which is what the Waiting on a person queue groups by.
+  it("owes four tasks to a person: the one credential and the three questions", async () => {
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect Google", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
+    // A setup task is the person's. No agent holds it, and it waits in todo for the answer.
+    for (const { task } of owed) expect([task.assigneeKind, task.assigneeId, task.status], task.title).toEqual([null, null, "todo"]);
+    // Every task names the function, which is what the Waiting on you queue groups by.
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     for (const row of rows) expect(row.businessFunctionId).toBe(made.businessFunctionId);
   });
 
-  it("asks each question with a verb a screen can draw", async () => {
-    const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.title, "Connect Google")));
-    expect(rows[0]?.asks).toMatchObject({ verb: "do", confirmLabel: "I connected it" });
-    expect(rows[0]?.description).toContain("We never see the password");
+  /** A decide is a question with the ask's options. A do is a confirmation with the ask's button and a decline. */
+  it("asks each question with a request a screen can draw", async () => {
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    const connect = owed.find(({ task }) => task.title === "Connect Google")!;
+    expect(isConnectRequest(connect.request)).toBe(true);
+    expect(connect.request).toMatchObject({ kind: "confirmation", requestedByAgentId: null, payload: { setup: true, acceptLabel: "I connected it", rejectLabel: "Decline" } });
+    expect(connect.task.description).toContain("We never see the password");
+    const about = owed.find(({ task }) => task.title === "What is the channel about, and in what format?")!;
+    expect(about.request.kind).toBe("questions");
+    const question = (about.request.payload as { questions: { id: string; allowOther: boolean; options: unknown[] }[] }).questions[0];
+    expect(question).toMatchObject({ id: "answer", allowOther: true });
+    expect(question?.options.length).toBeGreaterThan(0);
+    // One request per setup task, and none on the work the team starts by itself.
+    expect(owed).toHaveLength(4);
   });
 
   /**
@@ -140,11 +152,11 @@ describe("picking a solution", () => {
    * The ask is what opens the browser at that page, and it names the work item, so saving the login closes
    * the work item. A slot with no page is a choice first, so it gets the work item and no ask.
    */
-  it("raises one access request per connector slot that names a sign-in page, each naming its work item", async () => {
+  it("raises one access request per connector slot that names a sign-in page, each naming its task", async () => {
     const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
-    const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
-    const titleOf = (caseId: string | null) => rows.find((row) => row.id === caseId)?.title ?? null;
-    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.caseId)])).toEqual([["Google", ["https://accounts.google.com"], "Connect Google"]]);
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const titleOf = (taskId: string | null) => rows.find((row) => row.id === taskId)?.title ?? null;
+    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.taskId), ask.caseId])).toEqual([["Google", ["https://accounts.google.com"], "Connect Google", null]]);
     for (const ask of asks) expect(ask.status).toBe("pending");
   });
 
@@ -373,11 +385,11 @@ describe("picking a solution", () => {
  * gives the person a screen that cannot say which half is missing.
  */
 describe("a pick that fails part way through", () => {
-  it("leaves no team, no agents, no function, no routines and no work items", async () => {
+  it("leaves no team, no agents, no function, no routines and no tasks", async () => {
     // The pipeline key is taken, so the pick fails at step 4, after the team and all six hires are written.
     await ctx.services.pipelines.createPipeline(companyId, { key: "generated-genius-ai", name: "Taken", description: "", intakeForm: [], stages: [] }, null);
     await expect(pick()).rejects.toThrow(/pipeline with that key already exists/);
-    expect(await counts()).toEqual({ teams: 0, functions: 0, agents: 0, routines: 0, cases: 0 });
+    expect(await counts()).toEqual({ teams: 0, functions: 0, agents: 0, routines: 0, tasks: 0 });
     expect(await ctx.db.select().from(pipelines).where(eq(pipelines.companyId, companyId))).toHaveLength(1);
     // The skills are written before the pipeline, so the rollback is what takes them back out.
     expect(await ctx.services.skills.list(companyId, null)).toEqual([]);
@@ -396,7 +408,7 @@ describe("a pick that fails part way through", () => {
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
     await pick();
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 10, routines: 14, cases: 12 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 10, routines: 14, tasks: 12 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
   });
 
@@ -417,7 +429,7 @@ describe("a pick that fails part way through", () => {
  * P4.3 Task 3.2: two solutions, one company.
  *
  * One company, two teams, two functions and one rail. One makes a video somebody watches before it goes out.
- * The other chases one invoice until the money arrives. The work of both lives in `cases`.
+ * The other chases one invoice until the money arrives. The work of both lives in `tasks`.
  */
 describe("a case solution beside the video one", () => {
   let video: SolutionInstantiated;
@@ -433,19 +445,19 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, seven agents, eleven routines and thirteen work items", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, cases: 13 });
+  it("leaves two teams, two functions, seven agents, eleven routines and thirteen tasks", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 7, routines: 11, tasks: 13 });
     expect(cash.agentIds).toHaveLength(2);
     expect(cash.routineIds).toHaveLength(4);
     // The mission, the three declared documents and the answers.
     expect(cash.documentIds).toHaveLength(5);
     // Two asks, four connector slots and one piece of work that needs nobody's answer.
-    expect(cash.caseIds).toHaveLength(7);
+    expect(cash.taskIds).toHaveLength(7);
   });
 
-  /** Both functions' work items are rows in `cases`, each naming the function that owns it. */
-  it("keeps the work of both functions in cases, under the function that owns it", async () => {
-    const rows = await ctx.db.select().from(cases).where(eq(cases.companyId, companyId));
+  /** Both functions' work is rows in `tasks`, each naming the function that owns it. */
+  it("keeps the work of both functions in tasks, under the function that owns it", async () => {
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
     expect(mine(video.businessFunctionId)).toBe(6);
     expect(mine(cash.businessFunctionId)).toBe(7);
@@ -454,9 +466,9 @@ describe("a case solution beside the video one", () => {
     for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
   });
 
-  /** A slot with no sign-in page is a choice of tools. The work item says pick, because there is nothing to connect yet. */
+  /** A slot with no sign-in page is a choice of tools. The task says pick, because there is nothing to connect yet. */
   it("asks the person to pick a tool where the slot names no product", async () => {
-    const rows = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, cash.businessFunctionId)));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, cash.businessFunctionId)));
     expect(rows.map((row) => row.title)).toEqual(expect.arrayContaining(["Connect HubSpot", "Pick where invoices are filed"]));
   });
 
@@ -584,19 +596,19 @@ describe("the rules a pick writes", () => {
  * the rows it left are counted. A figure in this table is what the solution declares, so a change to a
  * solution shows here as the figure that moved.
  */
-const TWELVE: [key: string, left: { agents: number; routines: number; cases: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
-  ["grow-organic-traffic", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 9, measures: 3, rules: 7, holds: 1, stages: 5, types: 1 }],
-  ["turn-visitors-into-customers", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 11, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 2, routines: 5, cases: 5, documents: 5, skills: 11, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
-  ["run-social-media", { agents: 5, routines: 4, cases: 4, documents: 5, skills: 11, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 3, routines: 3, cases: 4, documents: 4, skills: 9, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
-  ["answer-support-tickets", { agents: 4, routines: 4, cases: 4, documents: 4, skills: 10, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
-  ["keep-documentation-up-to-date", { agents: 4, routines: 4, cases: 4, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["process-vendor-invoices", { agents: 2, routines: 5, cases: 6, documents: 5, skills: 10, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
-  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, cases: 6, documents: 5, skills: 10, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
-  ["onboard-new-employees", { agents: 2, routines: 4, cases: 6, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 3, routines: 4, cases: 6, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
-  ["look-for-investment-opportunities", { agents: 3, routines: 4, cases: 5, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
+const TWELVE: [key: string, left: { agents: number; routines: number; tasks: number; documents: number; skills: number; measures: number; rules: number; holds: number; stages: number; types: number }][] = [
+  ["grow-organic-traffic", { agents: 4, routines: 4, tasks: 4, documents: 5, skills: 9, measures: 3, rules: 7, holds: 1, stages: 5, types: 1 }],
+  ["turn-visitors-into-customers", { agents: 3, routines: 3, tasks: 4, documents: 4, skills: 11, measures: 3, rules: 9, holds: 0, stages: 3, types: 1 }],
+  ["book-qualified-meetings", { agents: 2, routines: 5, tasks: 5, documents: 5, skills: 11, measures: 3, rules: 8, holds: 0, stages: 6, types: 1 }],
+  ["run-social-media", { agents: 5, routines: 4, tasks: 4, documents: 5, skills: 11, measures: 3, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 3, routines: 3, tasks: 4, documents: 4, skills: 9, measures: 4, rules: 8, holds: 1, stages: 4, types: 1 }],
+  ["answer-support-tickets", { agents: 4, routines: 4, tasks: 4, documents: 4, skills: 10, measures: 4, rules: 9, holds: 0, stages: 4, types: 1 }],
+  ["keep-documentation-up-to-date", { agents: 4, routines: 4, tasks: 4, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["process-vendor-invoices", { agents: 2, routines: 5, tasks: 6, documents: 5, skills: 10, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
+  ["screen-and-schedule-job-applicants", { agents: 3, routines: 5, tasks: 6, documents: 5, skills: 10, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
+  ["onboard-new-employees", { agents: 2, routines: 4, tasks: 6, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
+  ["watch-competitors", { agents: 3, routines: 4, tasks: 6, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["look-for-investment-opportunities", { agents: 3, routines: 4, tasks: 5, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
 ];
 
 /**
@@ -614,13 +626,13 @@ describe("picking each of the twelve", () => {
       const made = await ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
       expect(made.agentIds).toHaveLength(left.agents);
       expect(made.routineIds).toHaveLength(left.routines);
-      expect(made.caseIds).toHaveLength(left.cases);
+      expect(made.taskIds).toHaveLength(left.tasks);
       expect(made.documentIds).toHaveLength(left.documents);
       expect(made.skillIds).toHaveLength(left.skills);
       expect(made.measureIds).toHaveLength(left.measures);
       expect(made.kpiIds).toHaveLength(left.measures);
       expect(made.ruleIds).toHaveLength(left.rules);
-      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, cases: left.cases });
+      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, tasks: left.tasks });
 
       const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId));
       expect(stages).toHaveLength(left.stages);
@@ -729,7 +741,7 @@ describe("picking each of the twelve", () => {
  * The team works from the moment it is built, and produces from the moment setup is settled.
  *
  * A person who picks a solution has given the product their time. Before this, the pick hired five agents,
- * wrote seven routines, and then nothing ran: the BEGINS lines were cases nobody was assigned, and the first
+ * wrote seven routines, and then nothing ran: the BEGINS lines were work items nobody was assigned, and the first
  * cron was the next morning. The product showed a new person an empty board for twelve hours.
  */
 describe("the team starts working", () => {
@@ -741,7 +753,7 @@ describe("the team starts working", () => {
   it("gives every BEGINS line a task, on the agent whose role owns it", async () => {
     const begins = RUN_A_YOUTUBE_CHANNEL.startingWork.begins;
     expect(begins.length).toBeGreaterThan(0);
-    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent")));
     const hired = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     const nameOf = new Map(hired.map((agent) => [agent.id, agent.name]));
     expect(rows.map((row) => row.title).sort()).toEqual(begins.map((begin) => begin.title).sort());
@@ -765,17 +777,19 @@ describe("the team starts working", () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.createdByKind, row.title).toBe("system");
-    const detail = await ctx.services.tasks.getByIdentifier(companyId, rows[0]!.identifier);
+    const begun = rows.find((row) => row.assigneeKind === "agent")!;
+    const detail = await ctx.services.tasks.getByIdentifier(companyId, begun.identifier);
     expect(detail.createdBy?.kind).toBe("system");
     expect(detail.fromSolution).toEqual({ key: RUN_A_YOUTUBE_CHANNEL.key, name: RUN_A_YOUTUBE_CHANNEL.identity.name });
     expect(detail.origin).toEqual({ kind: "entry", solution: { key: RUN_A_YOUTUBE_CHANNEL.key, name: RUN_A_YOUTUBE_CHANNEL.identity.name }, via: [] });
   });
 
-  it("links each of those tasks to the work item it does", async () => {
-    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
-    const links = await ctx.db.select().from(caseTaskLinks);
-    expect(links).toHaveLength(rows.length);
-    for (const link of links) expect(link.role).toBe("work");
+  /** Install makes tasks and nothing else. No case holds any of this work. */
+  it("makes no case and no request on the work the team starts by itself", async () => {
+    const begun = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent")));
+    const owedOn = new Set((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.id));
+    for (const task of begun) expect(owedOn.has(task.id), task.title).toBe(false);
+    expect(made).not.toHaveProperty("caseIds");
   });
 
   /**
@@ -788,10 +802,7 @@ describe("the team starts working", () => {
     const before = await ctx.db.select().from(routineTriggers);
     for (const trigger of before) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
 
-    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
-    for (const row of open.filter((item) => item.asks !== null)) {
-      await ctx.services.pipelines.resolve(companyId, row.id, "Settled.", { kind: "user", id: operatorId });
-    }
+    await settleSetup(ctx, companyId, made.businessFunctionId);
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
 
     const after = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt, name: routines.name }).from(routineTriggers).innerJoin(routines, eq(routines.id, routineTriggers.routineId));
@@ -810,10 +821,12 @@ describe("the team starts working", () => {
     expect(answers?.title).toBe("What the person told the team");
   });
 
-  it("writes each answer into the answers document, under the question it answers", async () => {
-    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
-    const question = open.find((row) => row.asks !== null && (row.asks as { verb: string }).verb === "decide")!;
-    await ctx.services.pipelines.answer(companyId, question.id, CaseAnswer.parse({ note: "Business history, one minute each." }), { kind: "user", id: operatorId });
+  it("writes each answer into the answers document, under the question it answers, and closes its task", async () => {
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    const question = owed.find(({ request }) => request.kind === "questions")!;
+    await answerSetupRequest(ctx, companyId, question.request, "Business history, one minute each.");
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, question.task.id));
+    expect(task).toMatchObject({ status: "done", resolution: "Business history, one minute each." });
     const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
     const detail = await ctx.services.documents.get(companyId, docs.find((doc) => doc.key === "answers")!.id);
     expect(detail.currentRevision.body).toContain("## What is the channel about, and in what format?");
@@ -822,11 +835,10 @@ describe("the team starts working", () => {
 
   /** A function still setting up has answered nothing, so nothing is pulled forward. */
   it("leaves the schedules alone while the function is still setting up", async () => {
-    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
-    const first = open.find((item) => item.asks !== null);
+    const [first] = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(first).toBeDefined();
-    // One of two, so the function still owes the person the other one.
-    await ctx.services.pipelines.resolve(companyId, first!.id, "Settled.", { kind: "user", id: operatorId });
+    // One of four, so the function still owes the person the others.
+    await answerSetupRequest(ctx, companyId, first!.request);
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("setting_up");
     for (const trigger of await ctx.db.select().from(routineTriggers)) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
   });
@@ -841,14 +853,16 @@ describe("the team starts working", () => {
 describe("work that reads the answers", () => {
   const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
   const actor = () => ({ kind: "user" as const, id: operatorId });
+  const MISSION_TASK = "Write the mission and propose rules";
+  /** The BEGINS tasks: held by an agent, and not the lead's mission task. */
   const beginTasks = async (made: SolutionInstantiated) => {
-    const rows = await ctx.db.select({ task: tasks }).from(caseTaskLinks).innerJoin(cases, eq(cases.id, caseTaskLinks.caseId)).innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId)).where(eq(cases.businessFunctionId, made.businessFunctionId));
-    return rows.map((row) => row.task);
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.assigneeKind, "agent")));
+    return rows.filter((row) => row.title !== MISSION_TASK);
   };
   const wakesOf = (taskId: string) => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, taskId));
   const settle = async () => {
-    const open = await ctx.db.select().from(cases).where(and(eq(cases.companyId, companyId), eq(cases.status, "open")));
-    for (const row of open.filter((item) => item.asks !== null)) await ctx.services.pipelines.resolve(companyId, row.id, "Settled.", actor());
+    const fns = await ctx.db.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId));
+    for (const fn of fns) await settleSetup(ctx, companyId, fn.id);
   };
 
   it("holds both first tasks of watch-competitors in the backlog, with no wake, until setup is done", async () => {
@@ -889,7 +903,6 @@ describe("work that reads the answers", () => {
    * The lead reads what the person said and writes the mission's first version. It proposes the rules the person
    * stated. The last answer gives it that task, once.
    */
-  const MISSION_TASK = "Write the mission and propose rules";
   const missionTasks = async (made: SolutionInstantiated) => {
     const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, MISSION_TASK)));
@@ -911,10 +924,8 @@ describe("work that reads the answers", () => {
     expect(rows[0]?.description).toContain(made.businessFunctionId);
     expect(await wakesOf(rows[0]!.id)).toHaveLength(1);
 
-    // The person changes an answer. The function is already running, so the lead gets no second task.
-    const [answered] = await ctx.db.select().from(cases).where(and(eq(cases.businessFunctionId, made.businessFunctionId), eq(cases.status, "resolved")));
-    await ctx.services.pipelines.reopen(companyId, answered!.id, actor());
-    await ctx.services.pipelines.resolve(companyId, answered!.id, "Changed my mind.", actor());
+    // A second start finds the function running, so the lead gets no second task.
+    expect(await ctx.db.transaction((tx) => ctx.services.setup.startFunctionIfNothingOwed(tx, companyId, made.businessFunctionId))).toBe(false);
     expect((await missionTasks(made)).rows).toHaveLength(1);
   });
 

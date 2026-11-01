@@ -82,6 +82,22 @@ export async function lockPendingByCase(db: Executor, companyId: string, caseId:
   return row ?? null;
 }
 
+/**
+ * The pending sign-in a connect task carries, locked, so a decline on the task can close it.
+ *
+ * `for update`, and taken before the lock on the task's request. The decide route locks the sign-in first, so a
+ * decline on the task takes the two in the same order, and the two paths cannot deadlock.
+ */
+export async function lockPendingByTask(db: Executor, companyId: string, taskId: string): Promise<AccessRequestRow | null> {
+  const [row] = await db
+    .select()
+    .from(accessRequests)
+    .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.taskId, taskId), eq(accessRequests.status, "pending")))
+    .limit(1)
+    .for("update");
+  return row ?? null;
+}
+
 export async function updateAccessRequest(db: Executor, id: string, changes: Partial<NewAccessRequestRow>): Promise<AccessRequestRow | null> {
   const [row] = await db.update(accessRequests).set(changes).where(eq(accessRequests.id, id)).returning();
   return row ?? null;

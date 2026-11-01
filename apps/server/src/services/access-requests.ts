@@ -27,6 +27,7 @@ import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
 import type { ConnectorDirectService } from "./connector-direct";
 import type { PipelineService } from "./pipelines";
+import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
 
 /** What an ask answers. The case goes in Task 3.19. Until then the install still files connect cases. */
@@ -39,7 +40,7 @@ export interface AccessRequestDeps {
   db: Database;
   /** The Chief's conversation task, which is where a decision is said back to her. Null for a company with no Chief. */
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
-  tasks: Pick<TaskService, "addCommentInTx" | "doneWithin">;
+  tasks: Pick<TaskService, "addCommentInTx">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
   connectorDirect: Pick<ConnectorDirectService, "connect">;
   /** Which harnesses this instance can run, so the web switch is only written where the adapter has one. */
@@ -51,6 +52,8 @@ export interface AccessRequestDeps {
   >;
   /** P2.5: the connect work item an ask carries, closed by the answer that connects the account. */
   pipelines: Pick<PipelineService, "resolveCaseWithin">;
+  /** Part 3: the connect task an ask names closes with the answer, and the function may start. */
+  setup: Pick<SetupService, "signInDecidedWithin">;
 }
 
 /**
@@ -425,7 +428,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        */
       const resolution = input.status === "connected" ? `Connected ${row.account}.` : skippedResolution(`${row.account} is not connected.`);
       // Part 3: the connect task closes the same way. A task somebody closed by hand is left as it is.
-      if (row.taskId) await deps.tasks.doneWithin(tx, companyId, row.taskId, resolution, by);
+      if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, resolution, input.status === "connected", by);
       if (row.caseId) {
         try {
           await deps.pipelines.resolveCaseWithin(tx, companyId, row.caseId, resolution, by);

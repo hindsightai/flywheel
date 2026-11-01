@@ -401,7 +401,7 @@ export function startingMission(achieve: string[], strategy: string[]): string {
 
 // ---- STARTING WORK ----
 
-/** A question only a person can answer. It becomes a work item owed to a person. */
+/** A question only a person can answer. It becomes a task owed to a person, with a request to answer. */
 export const SolutionAsk = z
   .object({
     key: Slug,
@@ -415,7 +415,7 @@ export const SolutionAsk = z
   .meta({ id: "SolutionAsk" });
 export type SolutionAsk = z.infer<typeof SolutionAsk>;
 
-/** A tool the function needs. It becomes a work item owed to a person: somebody signs in once. */
+/** A tool the function needs. It becomes a task owed to a person: somebody signs in once. */
 /**
  * One tool that can fill a slot.
  *
@@ -461,7 +461,7 @@ export const SolutionConnection = z
   .meta({ id: "SolutionConnection" });
 export type SolutionConnection = z.infer<typeof SolutionConnection>;
 
-/** Work that starts with no answer. It becomes a work item nobody owes a person. May be empty. */
+/** Work that starts with no answer. It becomes a task on the agent of its role. May be empty. */
 export const SolutionBegin = z
   .object({
     key: Slug,
@@ -614,8 +614,11 @@ export const SolutionInstantiated = z
     skillIds: z.array(z.uuid()),
     routineIds: z.array(z.uuid()),
     documentIds: z.array(z.uuid()),
-    /** Every work item, including the ones that ask nobody. */
-    caseIds: z.array(z.uuid()),
+    /**
+     * Every task the install made: one per setup question, one per connection, one per BEGINS line, and the
+     * lead's mission task when the function asks the person nothing.
+     */
+    taskIds: z.array(z.uuid()),
     /** One per REPORTS line, and the KPI that reads each one. Neither has a fact yet. */
     measureIds: z.array(z.uuid()),
     kpiIds: z.array(z.uuid()),

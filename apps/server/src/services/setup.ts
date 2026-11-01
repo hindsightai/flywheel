@@ -1,0 +1,327 @@
+import { and, eq, notInArray, sql } from "drizzle-orm";
+import { businessFunctions, documents, routineTriggers, routines, taskInteractions, tasks, teams, type Executor } from "@hindsight-os/db";
+import type { Actor, InteractionStatus, SolutionAsk, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
+import { InteractionCreate, MISSION_DOCUMENT, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
+import type { RequestActor } from "../auth/current-actor";
+import { ValidationError } from "../errors";
+import type { Logger } from "../log";
+import { decideAccessRequest, lockPendingByTask, type AccessRequestRow } from "../repos/access-requests";
+import { findFunction, updateFunction } from "../repos/business-functions";
+import * as interactionRepo from "../repos/interactions";
+import { findTask, openTasksOfFunction } from "../repos/tasks";
+import { nextDueAt, type RoutineSchedule } from "./routine-schedule";
+
+/**
+ * Setup: the requests a new team makes of the person, and what happens when the last one is answered.
+ *
+ * An install makes one task per setup question and one per connection. Each task carries one request to the
+ * person, as a task interaction marked `setup`. The answer goes into "What the person told the team" and closes
+ * the task. When no setup task of the function is still open, the function starts.
+ */
+
+export const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
+
+/** Task 2.5: the lead's first task once the person has answered. The method is in the skill setting-the-mission. */
+export const MISSION_TASK_TITLE = "Write the mission and propose rules";
+
+/** The one question a `decide` ask becomes. The answer names it by this id. */
+export const SETUP_QUESTION_ID = "answer";
+
+function missionTaskDescription(businessFunctionId: string, pipelineId: string): string {
+  return [
+    'Read the document "What the person told the team". It holds every answer the person gave.',
+    `Write the first version of the document "${MISSION_DOCUMENT.title}" from those answers. Say what the team is trying to achieve and its strategy now.`,
+    `The document has ownerKind "pipeline", ownerId ${pipelineId} and key "${MISSION_DOCUMENT.key}". Put the reason for the change in the summary.`,
+    `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
+    "Propose a check the work needs only when no rule covers it. Do not repeat a rule the team already has.",
+    "Only the person makes a proposal a rule. Follow the skill setting-the-mission.",
+  ].join("\n\n");
+}
+
+/**
+ * The request a setup ask becomes, on its task.
+ *
+ * A `decide` is one question with the ask's options. The person may also answer in their own words, so the
+ * question allows free text. A `do` is a confirmation: the instruction, the confirm label, and a decline.
+ * The interaction service adds `setup: true` to the payload. That mark is how the answer path and the start find it.
+ */
+export function setupRequestOf(title: string, detail: string, ask: SolutionAsk["ask"]): InteractionCreate {
+  if (ask.verb === "decide") {
+    return InteractionCreate.parse({
+      kind: "questions",
+      title,
+      payload: {
+        questions: [
+          {
+            id: SETUP_QUESTION_ID,
+            prompt: detail || title,
+            selectionMode: "single",
+            required: true,
+            allowOther: true,
+            options: ask.options.map((option) => ({ id: option.key, label: option.label, ...(option.detail ? { description: option.detail } : {}) })),
+          },
+        ],
+      },
+    });
+  }
+  return InteractionCreate.parse({ kind: "confirmation", title, payload: { prompt: ask.instruction, details: detail, acceptLabel: ask.confirmLabel } });
+}
+
+/** True for a request an install made of the person. */
+export function isSetupRequest(row: Pick<interactionRepo.InteractionRow, "payload">): boolean {
+  return row.payload.setup === true;
+}
+
+interface QuestionPayload {
+  questions: { id: string; options: { id: string; label: string }[] }[];
+}
+
+/**
+ * The answer to one setup request, as the sentence the task closes with.
+ *
+ * A question takes one of the options it offered, or the person's own words, or both. A confirmation takes a yes,
+ * with the person's words when they gave some, or a decline. Any other verb on a setup request is refused.
+ */
+export function setupResolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
+  if (row.kind === "questions") {
+    if (status !== "answered") throw new ValidationError("A setup question cannot be declined. Answer it, or pick an option", { field: "answers" });
+    const payload = row.payload as unknown as QuestionPayload;
+    const question = payload.questions[0];
+    const answers = (result.answers ?? []) as { questionId: string; optionIds?: string[]; otherText?: string }[];
+    const answer = answers.find((item) => item.questionId === question?.id);
+    const note = (answer?.otherText ?? "").trim();
+    const picked = answer?.optionIds ?? [];
+    if (picked.length === 0) {
+      if (note === "") throw new ValidationError("Say what you want, or pick one of the options", { field: "otherText" });
+      return note;
+    }
+    const chosen = question?.options.find((option) => option.id === picked[0]);
+    if (!chosen || picked.length > 1) throw new ValidationError("That is not one of the options this setup question offers", { field: "optionIds", optionIds: picked });
+    return note ? `${chosen.label}. ${note}` : chosen.label;
+  }
+  if (row.kind === "confirmation") {
+    const payload = row.payload as { acceptLabel?: string };
+    if (status === "accepted") {
+      const note = typeof result.note === "string" ? result.note.trim() : "";
+      // The person's words are the answer. The button label stands in only when they said nothing.
+      return note || (payload.acceptLabel ?? "Done");
+    }
+    if (status === "rejected") return skippedResolution(typeof result.reason === "string" ? result.reason.trim() : "");
+    throw new ValidationError("Confirm that it is done, or decline it", { field: "status" });
+  }
+  throw new ValidationError("A setup request is a question or a confirmation", { kind: row.kind });
+}
+
+export interface SetupServiceDeps {
+  log: Logger;
+  tasks: {
+    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { silentAssign?: boolean; createdBy?: Actor }): Promise<Task>;
+    /** The same comment on the caller's transaction. It wakes the assignee and does not publish or retain. */
+    addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
+    /** backlog -> todo on the caller's transaction, with one wake for the agent that holds it. */
+    releaseFromBacklogWithin(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null): Promise<void>;
+    doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<boolean>;
+  };
+  /** The function's answers document, written in the same transaction as the close. */
+  documents: { appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> };
+  /** Closes the setup request a sign-in answered, and lifts the code it put on the task. */
+  interactions: { settleWithin(tx: Executor, companyId: string, id: string, status: "accepted" | "rejected", result: Record<string, unknown>, by: Actor): Promise<void> };
+  now?: () => Date;
+}
+
+export function createSetupService(deps: SetupServiceDeps) {
+  const { log } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  /**
+   * The answer, into the function's answers document.
+   *
+   * Work under no function, or a function with no answers document (made before this), writes nothing. A close
+   * with no actor writes nothing and logs it, so a future caller cannot drop an answer in silence.
+   */
+  async function recordAnswerWithin(tx: Executor, companyId: string, work: { id: string; title: string; businessFunctionId: string | null }, resolution: string, actor: RequestActor | null): Promise<void> {
+    if (!work.businessFunctionId) return;
+    if (!actor) {
+      log.warn("answer not recorded: no actor", { companyId, workId: work.id });
+      return;
+    }
+    const fn = await findFunction(tx, companyId, work.businessFunctionId);
+    if (!fn?.pipelineId) return;
+    const [doc] = await tx
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, fn.pipelineId), eq(documents.key, "answers")))
+      .limit(1);
+    if (!doc) return;
+    const stamp = now().toISOString().slice(0, 16).replace("T", " ");
+    await deps.documents.appendWithin(tx, companyId, doc.id, `## ${work.title}\n${resolution}\n\n_Answered ${stamp} UTC_`, `Answered: ${work.title}`, actor);
+  }
+
+  /**
+   * The function starts when nothing is owed to a person.
+   *
+   * A function installed from a solution is `setting_up`. It stays that way while any of its tasks still holds a
+   * pending setup request. The last answer moves it to `running`.
+   *
+   * It runs on the answering transaction, after the task closes. So the task just answered is already out of the
+   * count.
+   *
+   * The agents on the function's first tasks started before the answers existed. One comment per open task wakes
+   * each one. A task held in the backlog for the answers moves to todo instead, and that move is its one wake.
+   * The comment carries no author, because the person did not write it. So it goes to no channel and into no
+   * memory. It is on this transaction: the start and the wakes commit together, or neither does.
+   */
+  async function startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean> {
+    if (!businessFunctionId) return false;
+    const row = await findFunction(tx, companyId, businessFunctionId);
+    if (!row || row.status !== "setting_up") return false;
+    const [owed] = await tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .innerJoin(taskInteractions, eq(taskInteractions.taskId, tasks.id))
+      .where(
+        and(
+          eq(tasks.companyId, companyId),
+          eq(tasks.businessFunctionId, businessFunctionId),
+          notInArray(tasks.status, ["done", "cancelled"]),
+          eq(taskInteractions.status, "pending"),
+          sql`${taskInteractions.payload}->>'setup' = 'true'`,
+        ),
+      )
+      .limit(1);
+    if (owed) return false;
+    await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
+    await catchUpRoutines(tx, companyId, businessFunctionId);
+    for (const task of await openTasksOfFunction(tx, companyId, businessFunctionId)) {
+      // Work held until setup was done: the move to todo is its wake, so it gets no comment as well.
+      if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
+      else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
+    }
+    await assignMissionWithin(tx, companyId, businessFunctionId);
+    return true;
+  }
+
+  /**
+   * Task 2.5: the lead writes the mission and proposes rules from the person's answers.
+   *
+   * It runs once per function. The last answer calls it as the function starts, and a later answer finds the
+   * function running and does not come here. A function that asks the person nothing gets it at install.
+   * A function with no pipeline has no mission document, and a team with no lead has nobody to write it.
+   */
+  async function assignMissionWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
+    const [row] = await tx
+      .select({ pipelineId: businessFunctions.pipelineId, leadAgentId: teams.leadAgentId })
+      .from(businessFunctions)
+      .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
+      .limit(1);
+    if (!row?.pipelineId || !row.leadAgentId) {
+      // Nobody gets the mission task. The warning names the function, so the person can find the team.
+      log.warn("no mission task: the function has no pipeline or its team has no lead", { companyId, businessFunctionId, pipelineId: row?.pipelineId ?? null, leadAgentId: row?.leadAgentId ?? null });
+      return null;
+    }
+    return deps.tasks.createWithin(
+      tx,
+      companyId,
+      {
+        title: MISSION_TASK_TITLE,
+        description: missionTaskDescription(businessFunctionId, row.pipelineId),
+        status: "todo",
+        priority: 0,
+        assignee: { kind: "agent", id: row.leadAgentId },
+        parentTaskId: null,
+        projectId: null,
+        dueDate: null,
+        businessFunctionId,
+      },
+      null,
+      // The product wrote this task. The person did not, so the system signs it.
+      { createdBy: SYSTEM_ACTOR },
+    );
+  }
+
+  /** A day, in milliseconds. The window a starting function catches up over. */
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * A function that starts does today's work now, instead of waiting for tomorrow's first cron.
+   *
+   * A person answers the last setup question in the evening. Every routine's next time is then tomorrow
+   * morning, so the team sat still until 05:00. So each routine that would already have fired in the last 24
+   * hours is made due now, and the sweep picks it up on its next tick. A weekly routine is left alone.
+   *
+   * It only ever moves a time backwards. A routine already due stays due, and the sweep's own advance is
+   * untouched, so nothing here can push a schedule later or fire it twice.
+   */
+  async function catchUpRoutines(tx: Executor, companyId: string, businessFunctionId: string): Promise<void> {
+    const at = now();
+    const since = new Date(at.getTime() - DAY_MS);
+    const due = await tx
+      .select({ id: routineTriggers.id, schedule: routineTriggers.schedule, nextDueAt: routineTriggers.nextDueAt })
+      .from(routineTriggers)
+      .innerJoin(routines, eq(routines.id, routineTriggers.routineId))
+      .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), eq(routines.enabled, true), eq(routineTriggers.enabled, true)));
+    for (const trigger of due) {
+      const schedule = trigger.schedule as RoutineSchedule | null;
+      if (!schedule) continue;
+      if (trigger.nextDueAt !== null && trigger.nextDueAt.getTime() <= at.getTime()) continue;
+      const missed = nextDueAt(schedule, since);
+      if (!missed || missed.getTime() > at.getTime()) continue;
+      await tx.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, trigger.id));
+    }
+  }
+
+  /**
+   * Before the request is locked: the sign-in a declined connect task carries, locked first.
+   *
+   * The sign-in path locks the access request and then the request on the task. A decline takes the two in the
+   * same order, so the two paths cannot deadlock.
+   */
+  async function lockDeclineWithin(tx: Executor, companyId: string, interactionId: string): Promise<AccessRequestRow | null> {
+    const row = await interactionRepo.findInteraction(tx, companyId, interactionId);
+    if (!row || !isSetupRequest(row) || row.kind !== "confirmation") return null;
+    return lockPendingByTask(tx, companyId, row.taskId);
+  }
+
+  /**
+   * The person answered a setup request. It runs on the answer's transaction, before the request is written.
+   *
+   * The answer goes into "What the person told the team". The task closes with the answer as its resolution. A
+   * decline on a connect task declines its sign-in too, so nothing reads the account as still owed. Then the
+   * function starts, if this was the last thing anybody owed it.
+   */
+  async function answeredWithin(tx: Executor, row: interactionRepo.InteractionRow, status: InteractionStatus, result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<void> {
+    if (!isSetupRequest(row)) return;
+    const resolution = setupResolutionOf(row, status, result);
+    const task = await findTask(tx, row.companyId, row.taskId);
+    if (!task) return;
+    // The locked sign-in is still pending, so nobody decided it in between.
+    if (request && status === "rejected") await decideAccessRequest(tx, request.id, "declined", by, null);
+    // Before the task update: the answers document takes the company lock, and the company row comes first.
+    await recordAnswerWithin(tx, row.companyId, task, resolution, by);
+    await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
+    const started = await startFunctionIfNothingOwed(tx, row.companyId, task.businessFunctionId);
+    log.info("setup request answered", { companyId: row.companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, kind: row.kind, started });
+  }
+
+  /**
+   * A sign-in was saved or declined. The task it names closes, on the sign-in's transaction.
+   *
+   * When that task is a connect task, its setup request closes too and the answer is written like any other.
+   * Then the function starts, if this was the last thing anybody owed it.
+   */
+  async function signInDecidedWithin(tx: Executor, companyId: string, taskId: string, resolution: string, connected: boolean, by: Actor): Promise<void> {
+    const task = await findTask(tx, companyId, taskId);
+    if (!task) return;
+    const pending = await interactionRepo.findPendingForTask(tx, companyId, taskId);
+    const setup = pending && isSetupRequest(pending) ? pending : null;
+    if (setup && task.status !== "done" && task.status !== "cancelled") await recordAnswerWithin(tx, companyId, task, resolution, by);
+    await deps.tasks.doneWithin(tx, companyId, taskId, resolution, by);
+    if (setup) await deps.interactions.settleWithin(tx, companyId, setup.id, connected ? "accepted" : "rejected", { resolution }, by);
+    await startFunctionIfNothingOwed(tx, companyId, task.businessFunctionId);
+  }
+
+  return { recordAnswerWithin, startFunctionIfNothingOwed, assignMissionWithin, lockDeclineWithin, answeredWithin, signInDecidedWithin };
+}
+
+export type SetupService = ReturnType<typeof createSetupService>;

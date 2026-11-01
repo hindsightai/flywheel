@@ -16,6 +16,7 @@ import { findAgent } from "../repos/agents";
 import * as repo from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { findTask } from "../repos/tasks";
+import type { AccessRequestRow } from "../repos/access-requests";
 import type { GovernanceBlockers } from "./governance-blockers";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
@@ -28,6 +29,19 @@ export interface InteractionServiceDeps {
   /** `createWithin` and not `create`: the suggested tasks the operator ticked must commit with the accept. */
   tasks: Pick<TaskService, "createWithin">;
   governance: GovernanceBlockers;
+  /**
+   * Part 3: an answer to a setup request closes its task and may start the function. The setup service is built
+   * after this one, so the seam is filled in later. It does nothing until then.
+   */
+  setup?: SetupAnswerSeam;
+}
+
+/** What the setup service does when the person answers one of its requests. */
+export interface SetupAnswerSeam {
+  /** Before the request is locked: the sign-in a declined connect task carries. */
+  lockDeclineWithin(tx: Executor, companyId: string, interactionId: string): Promise<AccessRequestRow | null>;
+  /** After the request is locked and before it is written. It throws to refuse an answer that does not fit. */
+  answeredWithin(tx: Executor, row: repo.InteractionRow, status: "answered" | "accepted" | "rejected", result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<void>;
 }
 
 /** The two codes an open interaction can put on a task: a question asks for a choice, a confirmation for a yes or no. */
@@ -108,9 +122,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     onAccept?: (tx: Executor, row: repo.InteractionRow, by: Actor) => Promise<void>,
   ): Promise<TaskInteraction> {
     return db.transaction(async (tx) => {
+      const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
+      if (deps.setup) await deps.setup.answeredWithin(tx, row, status, result, by, request);
       if (onAccept) await onAccept(tx, row, by);
-      const delivery = await deliver(tx, row, by);
+      // A request the install made has no agent to wake. Nothing is owed a delivery.
+      const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
       const updated = (await repo.updateInteraction(tx, id, {
         status,
         result,
@@ -118,7 +135,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         resolvedById: by.id,
         resolvedAt: new Date(),
         delivery,
-        deliveryAttempts: 1,
+        deliveryAttempts: delivery === "not_applicable" ? 0 : 1,
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
@@ -153,6 +170,41 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       });
     },
 
+    /**
+     * Part 3: the request an install makes of the person, on the caller's transaction.
+     *
+     * No agent asked it, so no agent is woken by the answer. The payload carries `setup: true`.
+     */
+    async raiseSetupWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate): Promise<TaskInteraction> {
+      const row = await repo.insertInteraction(tx, {
+        id: newId(),
+        companyId,
+        taskId,
+        kind: input.kind,
+        status: "pending",
+        title: input.title,
+        payload: { ...(input.payload as unknown as Record<string, unknown>), setup: true },
+        requestedByAgentId: null,
+        sourceRunId: null,
+        idempotencyKey: null,
+        delivery: "not_applicable",
+      });
+      await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: null, actorId: null, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });
+      await deps.governance.recompute(tx, companyId, taskId);
+      return repo.toTaskInteraction(row);
+    },
+
+    /**
+     * A setup request that something else answered, such as a saved sign-in. It closes with no wake and no hook.
+     */
+    async settleWithin(tx: Executor, companyId: string, id: string, status: "accepted" | "rejected", result: Record<string, unknown>, by: Actor): Promise<void> {
+      const row = await repo.lockInteraction(tx, companyId, id);
+      if (!row || row.status !== "pending") return;
+      await repo.updateInteraction(tx, id, { status, result, resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), delivery: "not_applicable" });
+      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
+      await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: ["question_pending", "confirmation_pending"], resolvedBy: "operator" });
+    },
+
     async list(companyId: string, taskId: string): Promise<TaskInteractionList> {
       if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
       return { items: (await repo.listInteractionsForTask(db, companyId, taskId)).map(repo.toTaskInteraction) };
@@ -166,7 +218,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         companyId,
         id,
         "accepted",
-        { ...(input.selectedOptionIds ? { selectedOptionIds: input.selectedOptionIds } : {}), ...(input.selectedClientKeys ? { selectedClientKeys: input.selectedClientKeys } : {}) },
+        {
+          ...(input.selectedOptionIds ? { selectedOptionIds: input.selectedOptionIds } : {}),
+          ...(input.selectedClientKeys ? { selectedClientKeys: input.selectedClientKeys } : {}),
+          ...(input.note ? { note: input.note } : {}),
+        },
         by,
         createSuggested(input.selectedClientKeys),
       ),
