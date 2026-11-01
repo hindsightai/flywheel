@@ -28,6 +28,7 @@ import type { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { createAdapterRegistry, type AdapterRegistry } from "./adapters/registry";
 import { createProviderRegistry, type ProviderRegistry } from "./environments/registry";
 import { agentSurfaceGuard } from "./auth/agent-surface";
+import { taskIdentifierResolver } from "./auth/task-identifiers";
 import { agentActionAuditor } from "./auth/agent-audit";
 import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
 import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
@@ -794,6 +795,8 @@ export function createApp({ config, deps, services = createServices({ config, de
    * recorded. A row per `GET /agents/me/tasks` would bury the actions. It is mounted ahead of the guard, so a
    * write the guard refuses is recorded too.
    */
+  // Run six: an agent names a task by its identifier. The call is sent on with the task's id, ahead of the audit.
+  app.use("/api/v1/*", taskIdentifierResolver(deps.db, principal, (request) => app.fetch(request)));
   app.use("/api/v1/*", agentActionAuditor(deps.db, principal, deps.log));
   app.use("/api/v1/*", agentSurfaceGuard(principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
