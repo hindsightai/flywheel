@@ -1,7 +1,7 @@
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
 import { describeError } from "@hindsight-os/shared";
 import { z } from "zod";
-import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks, RecallHit } from "./banks";
+import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks, MentalModel, RecallHit } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface RealHindsightOptions {
@@ -45,6 +45,18 @@ const StatsBody = z.object({
 });
 const ConfigBody = z.object({ config: z.record(z.string(), z.unknown()) });
 const TotalBody = z.object({ total: z.number().int().nonnegative() });
+const MentalModelBody = z.object({
+  id: z.string(),
+  name: z.string(),
+  source_query: z.string().nullish(),
+  content: z.string().nullish(),
+  tags: z.array(z.string()).nullish(),
+  last_refreshed_at: z.string().nullish(),
+});
+const MentalModelListBody = z.object({ items: z.array(MentalModelBody) });
+const CreatedModelBody = z.object({ mental_model_id: z.string().nullish(), operation_id: z.string() });
+const OperationBody = z.object({ operation_id: z.string() });
+const HistoryBody = z.array(z.object({ previous_content: z.string().nullish(), changed_at: z.string() }));
 const RecallBody = z.object({ results: z.array(z.object({ id: z.string(), text: z.string(), type: z.string().nullish() })) });
 
 /**
@@ -178,6 +190,69 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       );
     },
 
+    async createMentalModel(bankId, input) {
+      const body = await call("createMentalModel", bankId, (signal) =>
+        sdk.createMentalModel({
+          client,
+          signal,
+          path: path(bankId),
+          body: {
+            ...(input.id !== undefined ? { id: input.id } : {}),
+            name: input.name,
+            source_query: input.sourceQuery,
+            tags: input.tags,
+            max_tokens: input.maxTokens,
+            trigger: { refresh_after_consolidation: input.trigger.refreshAfterConsolidation },
+          },
+        }),
+      );
+      const created = parse("createMentalModel", bankId, CreatedModelBody, body);
+      const id = created.mental_model_id ?? input.id;
+      if (!id) throw new HindsightError({ operation: "createMentalModel", bankId, message: "Hindsight createMentalModel returned no model id" });
+      return { id, operationId: created.operation_id };
+    },
+
+    async getMentalModel(bankId, id) {
+      const body = await call("getMentalModel", bankId, (signal) =>
+        sdk.getMentalModel({ client, signal, path: { bank_id: bankId, mental_model_id: id }, query: { detail: "content" } }),
+      );
+      return toMentalModel(parse("getMentalModel", bankId, MentalModelBody, body));
+    },
+
+    async listMentalModels(bankId, options = {}) {
+      const tags = options.tags ? [...options.tags] : undefined;
+      const body = await call("listMentalModels", bankId, (signal) =>
+        sdk.listMentalModels({
+          client,
+          signal,
+          path: path(bankId),
+          query: { detail: "content", limit: 100, ...(tags && tags.length > 0 ? { tags, tags_match: "all" as const } : {}) },
+        }),
+      );
+      return parse("listMentalModels", bankId, MentalModelListBody, body).items.map(toMentalModel);
+    },
+
+    async refreshMentalModel(bankId, id) {
+      const body = await call("refreshMentalModel", bankId, (signal) =>
+        sdk.refreshMentalModel({ client, signal, path: { bank_id: bankId, mental_model_id: id } }),
+      );
+      return { operationId: parse("refreshMentalModel", bankId, OperationBody, body).operation_id };
+    },
+
+    async getMentalModelHistory(bankId, id) {
+      const body = await call("getMentalModelHistory", bankId, (signal) =>
+        sdk.getMentalModelHistory({ client, signal, path: { bank_id: bankId, mental_model_id: id } }),
+      );
+      return parse("getMentalModelHistory", bankId, HistoryBody, body).map((entry) => ({
+        previousContent: entry.previous_content ?? null,
+        changedAt: isoOrNull(entry.changed_at) ?? entry.changed_at,
+      }));
+    },
+
+    async deleteMentalModel(bankId, id) {
+      await call("deleteMentalModel", bankId, (signal) => sdk.deleteMentalModel({ client, signal, path: { bank_id: bankId, mental_model_id: id } }));
+    },
+
     async recall(bankId, query): Promise<RecallHit[]> {
       const body = await call("recall", bankId, (signal) =>
         sdk.recallMemories({
@@ -231,6 +306,17 @@ function parse<T>(operation: string, bankId: string, schema: z.ZodType<T>, body:
   if (parsed.success) return parsed.data;
   const issues = parsed.error.issues.map((i) => `${i.path.map(String).join(".") || "(root)"}: ${i.message}`).join("; ");
   throw new HindsightError({ operation, bankId, message: `Hindsight ${operation} returned an unexpected body: ${issues}`, cause: parsed.error });
+}
+
+function toMentalModel(m: z.infer<typeof MentalModelBody>): MentalModel {
+  return {
+    id: m.id,
+    name: m.name,
+    sourceQuery: m.source_query ?? null,
+    tags: m.tags ?? [],
+    content: m.content ?? null,
+    lastRefreshedAt: isoOrNull(m.last_refreshed_at),
+  };
 }
 
 const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);

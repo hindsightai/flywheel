@@ -205,4 +205,105 @@ describe("createRealHindsight", () => {
     expect(calls[0]?.body).toEqual({ query: "Write the hook", tag_groups: [{ tags: ["agent:wren", "company"], match: "any_strict" }], max_tokens: 1500, budget: "mid" });
     expect(hits).toEqual([{ id: "m1", text: "The ICP dislikes jargon.", type: "world" }]);
   });
+  describe("mental models", () => {
+    const model = {
+      id: "what-works-battlecards",
+      bank_id: "hos-acme",
+      name: "What works",
+      source_query: "What makes a battlecard win?",
+      content: "Lead with the price.",
+      tags: ["team:battlecards"],
+      max_tokens: 800,
+      last_refreshed_at: "2026-10-31T09:00:00.5+00:00",
+    };
+
+    it("createMentalModel POSTs the name, source query, tags, token limit and trigger", async () => {
+      const { fetch, calls } = scriptedFetch([{ status: 200, body: { mental_model_id: "what-works-battlecards", operation_id: "op-1" } }]);
+      const created = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).createMentalModel("hos-acme", {
+        id: "what-works-battlecards",
+        name: "What works",
+        sourceQuery: "What makes a battlecard win?",
+        tags: ["team:battlecards"],
+        maxTokens: 800,
+        trigger: { refreshAfterConsolidation: true },
+      });
+      expect(created).toEqual({ id: "what-works-battlecards", operationId: "op-1" });
+      expect(calls[0]?.method).toBe("POST");
+      expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/mental-models");
+      expect(calls[0]?.body).toEqual({
+        id: "what-works-battlecards",
+        name: "What works",
+        source_query: "What makes a battlecard win?",
+        tags: ["team:battlecards"],
+        max_tokens: 800,
+        trigger: { refresh_after_consolidation: true },
+      });
+    });
+
+    it("getMentalModel reads the content, the name, the tags and the refresh time in UTC", async () => {
+      const { fetch, calls } = scriptedFetch([{ status: 200, body: model }]);
+      expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getMentalModel("hos-acme", "what-works-battlecards")).toEqual({
+        id: "what-works-battlecards",
+        name: "What works",
+        sourceQuery: "What makes a battlecard win?",
+        tags: ["team:battlecards"],
+        content: "Lead with the price.",
+        lastRefreshedAt: "2026-10-31T09:00:00.500Z",
+      });
+      expect(calls[0]?.method).toBe("GET");
+      expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/mental-models/what-works-battlecards");
+      expect(calls[0]?.url.searchParams.get("detail")).toBe("content");
+    });
+
+    it("listMentalModels filters by every tag and reads the items", async () => {
+      const { fetch, calls } = scriptedFetch([{ status: 200, body: { items: [model], total: 1, limit: 100, offset: 0 } }, { status: 200, body: { items: [], total: 0, limit: 100, offset: 0 } }]);
+      const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+      expect((await hs.listMentalModels("hos-acme", { tags: ["team:battlecards"] })).map((m) => m.id)).toEqual(["what-works-battlecards"]);
+      expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/mental-models");
+      expect(calls[0]?.url.searchParams.getAll("tags")).toEqual(["team:battlecards"]);
+      expect(calls[0]?.url.searchParams.get("tags_match")).toBe("all");
+      expect(await hs.listMentalModels("hos-acme")).toEqual([]);
+      expect(calls[1]?.url.searchParams.has("tags")).toBe(false);
+    });
+
+    it("refreshMentalModel POSTs to the refresh path and returns the operation", async () => {
+      const { fetch, calls } = scriptedFetch([{ status: 200, body: { operation_id: "op-2" } }]);
+      expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).refreshMentalModel("hos-acme", "what-works-battlecards")).toEqual({ operationId: "op-2" });
+      expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("POST /v1/default/banks/hos-acme/mental-models/what-works-battlecards/refresh");
+    });
+
+    it("getMentalModelHistory reads each earlier content and its time", async () => {
+      const { fetch, calls } = scriptedFetch([{ status: 200, body: [{ previous_content: "Lead with features.", changed_at: "2026-10-31T09:00:00+00:00" }, { previous_content: null, changed_at: "2026-10-30T09:00:00+00:00" }] }]);
+      expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getMentalModelHistory("hos-acme", "what-works-battlecards")).toEqual([
+        { previousContent: "Lead with features.", changedAt: "2026-10-31T09:00:00.000Z" },
+        { previousContent: null, changedAt: "2026-10-30T09:00:00.000Z" },
+      ]);
+      expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("GET /v1/default/banks/hos-acme/mental-models/what-works-battlecards/history");
+    });
+
+    it("deleteMentalModel sends DELETE to the model path", async () => {
+      const { fetch, calls } = scriptedFetch([{ status: 200, body: {} }]);
+      await expect(createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteMentalModel("hos-acme", "what-works-battlecards")).resolves.toBeUndefined();
+      expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("DELETE /v1/default/banks/hos-acme/mental-models/what-works-battlecards");
+    });
+
+    it("maps a 404 on every model call to HindsightError with status 404", async () => {
+      const notFound = { status: 404, body: { detail: "Mental model not found" } };
+      const { fetch } = scriptedFetch([notFound, notFound, notFound, notFound, notFound]);
+      const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+      const runs: [string, () => Promise<unknown>][] = [
+        ["getMentalModel", () => hs.getMentalModel("hos-acme", "nope")],
+        ["listMentalModels", () => hs.listMentalModels("hos-nope")],
+        ["refreshMentalModel", () => hs.refreshMentalModel("hos-acme", "nope")],
+        ["getMentalModelHistory", () => hs.getMentalModelHistory("hos-acme", "nope")],
+        ["deleteMentalModel", () => hs.deleteMentalModel("hos-acme", "nope")],
+      ];
+      for (const [operation, run] of runs) {
+        const err = await run().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(HindsightError);
+        expect(err).toMatchObject({ operation, status: 404 });
+        expect((err as Error).message).toBe(`Hindsight ${operation} failed with HTTP 404: Mental model not found`);
+      }
+    });
+  });
 });

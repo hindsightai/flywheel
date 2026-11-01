@@ -122,4 +122,74 @@ describe("createFakeHindsight", () => {
     expect(all.map((h) => h.text)).toEqual(["Hooks should name the viewer's problem.", "The ICP dislikes jargon."]);
     await expect(hs.recall("hos-nope", { query: "x", tagGroups: [], maxTokens: 10 })).rejects.toMatchObject({ operation: "recall", bankId: "hos-nope", status: 404 });
   });
+  it("stores a mental model with its name, source query, tags, token limit and trigger", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    const created = await hs.createMentalModel("hos-acme", {
+      id: "what-works-battlecards",
+      name: "What works",
+      sourceQuery: "What makes a battlecard win?",
+      tags: ["team:battlecards"],
+      maxTokens: 800,
+      trigger: { refreshAfterConsolidation: true },
+    });
+    expect(created.id).toBe("what-works-battlecards");
+    expect(hs.banks.get("hos-acme")?.models.get("what-works-battlecards")).toMatchObject({ maxTokens: 800, trigger: { refreshAfterConsolidation: true } });
+    expect(await hs.getMentalModel("hos-acme", "what-works-battlecards")).toEqual({
+      id: "what-works-battlecards",
+      name: "What works",
+      sourceQuery: "What makes a battlecard win?",
+      tags: ["team:battlecards"],
+      content: null,
+      lastRefreshedAt: null,
+    });
+    expect(await hs.countMentalModels("hos-acme")).toBe(1);
+  });
+
+  it("returns the content a test sets, the time of the last refresh and the history, most recent first", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    await hs.createMentalModel("hos-acme", { id: "m1", name: "What works", sourceQuery: "q", tags: ["team:battlecards"], maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
+    hs.setMentalModelContent("hos-acme", "m1", "Lead with features.");
+    hs.setMentalModelContent("hos-acme", "m1", "Lead with the price.");
+    const model = await hs.getMentalModel("hos-acme", "m1");
+    expect(model.content).toBe("Lead with the price.");
+    expect(model.lastRefreshedAt).not.toBeNull();
+    expect((await hs.getMentalModelHistory("hos-acme", "m1")).map((v) => v.previousContent)).toEqual(["Lead with features.", null]);
+    await hs.refreshMentalModel("hos-acme", "m1");
+    expect(hs.banks.get("hos-acme")?.models.get("m1")?.refreshes).toBe(1);
+    expect((await hs.getMentalModelHistory("hos-acme", "m1")).map((v) => v.previousContent)).toEqual(["Lead with the price.", "Lead with features.", null]);
+    expect((await hs.getMentalModel("hos-acme", "m1")).content).toBe("Lead with the price.");
+  });
+
+  it("lists the models that carry every requested tag, and deletes one", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    const base = { sourceQuery: "q", maxTokens: 500, trigger: { refreshAfterConsolidation: true } };
+    await hs.createMentalModel("hos-acme", { ...base, id: "a", name: "What works", tags: ["team:battlecards"] });
+    await hs.createMentalModel("hos-acme", { ...base, id: "b", name: "What we know about mem0", tags: ["team:battlecards", "competitor:mem0"] });
+    await hs.createMentalModel("hos-acme", { ...base, id: "c", name: "What works", tags: ["team:video"] });
+    expect((await hs.listMentalModels("hos-acme", { tags: ["team:battlecards"] })).map((m) => m.id)).toEqual(["a", "b"]);
+    expect((await hs.listMentalModels("hos-acme", { tags: ["competitor:mem0"] })).map((m) => m.id)).toEqual(["b"]);
+    expect(await hs.listMentalModels("hos-acme")).toHaveLength(3);
+    await hs.deleteMentalModel("hos-acme", "b");
+    expect((await hs.listMentalModels("hos-acme")).map((m) => m.id)).toEqual(["a", "c"]);
+  });
+
+  it("every model call 404s for an unknown model, like the real client", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    const runs: [string, () => Promise<unknown>][] = [
+      ["getMentalModel", () => hs.getMentalModel("hos-acme", "nope")],
+      ["refreshMentalModel", () => hs.refreshMentalModel("hos-acme", "nope")],
+      ["getMentalModelHistory", () => hs.getMentalModelHistory("hos-acme", "nope")],
+      ["deleteMentalModel", () => hs.deleteMentalModel("hos-acme", "nope")],
+      ["listMentalModels", () => hs.listMentalModels("hos-nope")],
+    ];
+    for (const [operation, run] of runs) {
+      const err = await run().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(HindsightError);
+      expect(err).toMatchObject({ operation, status: 404 });
+    }
+  });
 });

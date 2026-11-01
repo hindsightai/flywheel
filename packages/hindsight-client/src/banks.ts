@@ -38,6 +38,33 @@ export interface RetainItem {
   documentId: string | null;
   timestamp?: string | undefined;
 }
+/** What createMentalModel sends (`POST /mental-models`), camel-cased. */
+export interface MentalModelInput {
+  /** Lowercase letters, digits and hyphens. Hindsight allocates one when it is absent. */
+  id?: string | undefined;
+  name: string;
+  sourceQuery: string;
+  /** The model reads only the memories that carry these tags. */
+  tags: string[];
+  maxTokens: number;
+  trigger: { refreshAfterConsolidation: boolean };
+}
+/** A stored mental model (`MentalModelResponse`), the fields Hindsight-OS reads. */
+export interface MentalModel {
+  id: string;
+  name: string;
+  sourceQuery: string | null;
+  tags: string[];
+  /** Null until the first refresh writes it. */
+  content: string | null;
+  /** UTC ISO time of the last refresh that finished, or null. */
+  lastRefreshedAt: string | null;
+}
+/** One entry of a model's history: the content before a change, and when the change happened. */
+export interface MentalModelVersion {
+  previousContent: string | null;
+  changedAt: string;
+}
 export interface RecallQuery {
   query: string;
   tagGroups: { tags: string[]; match: "any_strict" | "all_strict" | "any" | "all" }[];
@@ -71,6 +98,18 @@ export interface HindsightBanks {
   countDocuments(bankId: string, tags: readonly string[]): Promise<number>;
   /** `POST /memories` with `async: false` unless `options.async`; every item carries the OS-stamped tags and scopes. */
   retain(bankId: string, items: RetainItem[], options?: { async?: boolean }): Promise<void>;
+  /** `POST /mental-models`; resolves when Hindsight accepts the model. The first content arrives with the refresh it queues. */
+  createMentalModel(bankId: string, input: MentalModelInput): Promise<{ id: string; operationId: string }>;
+  /** Throws HindsightError with status 404 for an unknown bank or model. */
+  getMentalModel(bankId: string, id: string): Promise<MentalModel>;
+  /** Models that carry every tag in `options.tags` (`tags_match: "all"`), or every model. */
+  listMentalModels(bankId: string, options?: { tags?: readonly string[] }): Promise<MentalModel[]>;
+  /** Queues a refresh; throws HindsightError with status 404 for an unknown model. */
+  refreshMentalModel(bankId: string, id: string): Promise<{ operationId: string }>;
+  /** Most recent first; throws HindsightError with status 404 for an unknown model. */
+  getMentalModelHistory(bankId: string, id: string): Promise<MentalModelVersion[]>;
+  /** Throws HindsightError with status 404 for an unknown model. */
+  deleteMentalModel(bankId: string, id: string): Promise<void>;
   /** `POST /memories/recall` with `tag_groups` (OR of any_strict leaves), `max_tokens`, `budget: "mid"`. */
   recall(bankId: string, query: RecallQuery): Promise<RecallHit[]>;
 }

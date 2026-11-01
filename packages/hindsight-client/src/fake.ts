@@ -1,5 +1,5 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, EnsureBankInput, HindsightBanks, RetainItem } from "./banks";
+import type { BankStats, EnsureBankInput, HindsightBanks, MentalModel, MentalModelInput, MentalModelVersion, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
@@ -7,10 +7,22 @@ export interface FakeBank {
   disposition: Disposition;
   /** One entry per document: its tags. */
   documents: string[][];
+  /** A count set by setMentalModels, added to the stored models by countMentalModels. */
   mentalModels: number;
+  /** The models createMentalModel stored, by id. */
+  models: Map<string, FakeMentalModel>;
   stats: BankStats;
   /** Every item retained into the bank, oldest first. */
   retained: RetainItem[];
+}
+
+export interface FakeMentalModel extends MentalModel {
+  maxTokens: number;
+  trigger: MentalModelInput["trigger"];
+  /** Most recent first, like Hindsight's history endpoint. */
+  history: MentalModelVersion[];
+  /** How many times refreshMentalModel ran on this model. */
+  refreshes: number;
 }
 
 export interface FakeCall {
@@ -28,6 +40,8 @@ export interface FakeHindsight extends HindsightBanks {
   /** Test helper: a document with these tags exists in the bank (creating the bank if needed). */
   addDocument(bankId: string, tags: readonly string[]): void;
   setMentalModels(bankId: string, count: number): void;
+  /** Test helper: writes a model's content as a refresh would, saving the earlier content in its history. */
+  setMentalModelContent(bankId: string, id: string, content: string): void;
   /** Test helper: what retain() stored in the bank, oldest first (a copy). */
   retained(bankId: string): RetainItem[];
 }
@@ -70,9 +84,35 @@ export function createFakeHindsight(): FakeHindsight {
       disposition: { skepticism: 3, literalism: 3, empathy: 3 },
       documents: [],
       mentalModels: 0,
+      models: new Map(),
       stats: emptyStats(),
       retained: [],
     };
+
+  let nextOperation = 1;
+  const operationId = () => `fake-op-${nextOperation++}`;
+  /** existing(), then the model, or the 404 HindsightError Hindsight raises for an unknown model. */
+  const existingModel = (operation: keyof HindsightBanks, bankId: string, id: string): FakeMentalModel => {
+    const model = existing(operation, bankId).models.get(id);
+    if (!model) throw new HindsightError({ operation, bankId, status: 404, message: `Hindsight ${operation} failed with HTTP 404: mental model ${id} not found` });
+    return model;
+  };
+  /** A copy without the fake's bookkeeping, as the real client returns it. */
+  const view = (model: FakeMentalModel): MentalModel => ({
+    id: model.id,
+    name: model.name,
+    sourceQuery: model.sourceQuery,
+    tags: [...model.tags],
+    content: model.content,
+    lastRefreshedAt: model.lastRefreshedAt,
+  });
+  /** Saves the content before the change, most recent first, and stamps the refresh time. */
+  const change = (model: FakeMentalModel, content: string | null) => {
+    const now = new Date().toISOString();
+    model.history.unshift({ previousContent: model.content, changedAt: now });
+    model.content = content;
+    model.lastRefreshedAt = now;
+  };
 
   return {
     banks,
@@ -84,6 +124,7 @@ export function createFakeHindsight(): FakeHindsight {
       banks.clear();
       calls.length = 0;
       unreachable = null;
+      nextOperation = 1;
     },
     addDocument(bankId, tags) {
       const bank = bankOrNew(bankId);
@@ -95,6 +136,11 @@ export function createFakeHindsight(): FakeHindsight {
       const bank = bankOrNew(bankId);
       bank.mentalModels = count;
       banks.set(bankId, bank);
+    },
+    setMentalModelContent(bankId, id, content) {
+      const model = banks.get(bankId)?.models.get(id);
+      if (!model) throw new Error(`fake: no mental model ${id} in ${bankId}`);
+      change(model, content);
     },
     retained(bankId) {
       return [...(banks.get(bankId)?.retained ?? [])];
@@ -118,7 +164,8 @@ export function createFakeHindsight(): FakeHindsight {
       return { ...existing("getBankStats", bankId).stats };
     },
     async countMentalModels(bankId) {
-      return existing("countMentalModels", bankId).mentalModels;
+      const bank = existing("countMentalModels", bankId);
+      return bank.mentalModels + bank.models.size;
     },
     async countDocuments(bankId, tags) {
       return existing("countDocuments", bankId).documents.filter((doc) => tags.every((tag) => doc.includes(tag))).length;
@@ -130,6 +177,44 @@ export function createFakeHindsight(): FakeHindsight {
       bank.stats.totalDocuments = bank.documents.length + bank.retained.filter((item) => item.documentId !== null).length;
       bank.stats.lastMemoryWriteAt = new Date().toISOString();
       banks.set(bankId, bank);
+    },
+    async createMentalModel(bankId, input) {
+      const bank = existing("createMentalModel", bankId);
+      const id = input.id ?? `fake-model-${bank.models.size + 1}`;
+      bank.models.set(id, {
+        id,
+        name: input.name,
+        sourceQuery: input.sourceQuery,
+        tags: [...input.tags],
+        content: null,
+        lastRefreshedAt: null,
+        maxTokens: input.maxTokens,
+        trigger: { ...input.trigger },
+        history: [],
+        refreshes: 0,
+      });
+      return { id, operationId: operationId() };
+    },
+    async getMentalModel(bankId, id) {
+      return view(existingModel("getMentalModel", bankId, id));
+    },
+    async listMentalModels(bankId, options = {}) {
+      const tags = options.tags ?? [];
+      return [...existing("listMentalModels", bankId).models.values()].filter((m) => tags.every((t) => m.tags.includes(t))).map(view);
+    },
+    /** A refresh keeps the content (the fake has no reflect), saves it in the history and stamps the time. */
+    async refreshMentalModel(bankId, id) {
+      const model = existingModel("refreshMentalModel", bankId, id);
+      model.refreshes += 1;
+      change(model, model.content);
+      return { operationId: operationId() };
+    },
+    async getMentalModelHistory(bankId, id) {
+      return existingModel("getMentalModelHistory", bankId, id).history.map((entry) => ({ ...entry }));
+    },
+    async deleteMentalModel(bankId, id) {
+      existingModel("deleteMentalModel", bankId, id);
+      banks.get(bankId)?.models.delete(id);
     },
     /** Substring recall: an item matches when its tags intersect any group (any_strict) and it shares a word with the query; newest first. */
     async recall(bankId, query) {
