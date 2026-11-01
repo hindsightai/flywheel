@@ -1,4 +1,6 @@
 import { buildCodexArgs, shouldResumeCodex } from "./args";
+import { createCodexLocalAdapter } from "./index";
+import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
 const mcp = { name: "hindsight_os", command: "/usr/bin/node", args: ["/x/hos-agent-mcp.mjs"], env: { HOS_API_URL: "http://hos.test", HOS_API_KEY: "k" } };
 
 describe("buildCodexArgs", () => {
@@ -117,3 +119,32 @@ describe("the shared directory", () => {
     expect(rootsIn({ bypassApprovalsAndSandbox: true }, "/w/_shared")).toBeNull();
   });
 });
+
+/** Task 8.1: Paperclip ran gpt-6-astra at medium, so a hire on it does too unless its config says otherwise. */
+describe("the reasoning effort", () => {
+  const effortOf = (config: Parameters<typeof buildCodexArgs>[0]["config"]) => buildCodexArgs({ config, mcp, cwd: "/w", session: null, forceFreshSession: false }).find((a) => a.startsWith("model_reasoning_effort="));
+  it("is medium on gpt-6-astra when the config names none", () => {
+    expect(effortOf({ model: "gpt-6-astra" })).toBe('model_reasoning_effort="medium"');
+  });
+  it("is the config's own when it names one", () => {
+    expect(effortOf({ model: "gpt-6-astra", reasoningEffort: "high" })).toBe('model_reasoning_effort="high"');
+  });
+  it("is left to the CLI on another model or no model", () => {
+    expect(effortOf({ model: "gpt-6.1-sol" })).toBeUndefined();
+    expect(effortOf({})).toBeUndefined();
+  });
+});
+
+describe("the model list", () => {
+  it("lists the Codex 0.166.0 models in the CLI's order, and defaults to gpt-6-astra", () => {
+    expect(CODEX_MODELS.map((m) => m.id)).toEqual(["gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
+    expect(CODEX_DEFAULT_MODEL).toBe("gpt-6-astra");
+    expect(CODEX_MODELS.every((m) => m.detail.length > 0)).toBe(true);
+  });
+  it("reaches the adapter's listModels and defaultModel", async () => {
+    const adapter = createCodexLocalAdapter();
+    expect(adapter.defaultModel).toBe("gpt-6-astra");
+    expect((await adapter.listModels!({})).map((m) => m.id)).toContain("gpt-6-astra");
+  });
+});
+

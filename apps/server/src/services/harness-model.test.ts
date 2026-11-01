@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "../adapters/codex-local/models";
 import { modelForHire } from "./harness-model";
 
 describe("the model a hire runs under a harness", () => {
@@ -21,5 +22,10 @@ describe("the model a hire runs under a harness", () => {
   });
   it("answers null when the role names no model and nobody picked one", () => {
     expect(modelForHire({ picked: null, role: "", known: ["gpt-5.6-sol"], fallback: "gpt-5.6-sol" })).toBeNull();
+  });
+  /** Task 8.1: a catalog install on Codex. Every role names opus or sonnet, and each gets gpt-6-astra. */
+  it("gives every catalog role gpt-6-astra under Codex when nobody picked a model", () => {
+    const known = CODEX_MODELS.map((m) => m.id);
+    for (const role of ["opus", "sonnet"]) expect(modelForHire({ picked: null, role, known, fallback: CODEX_DEFAULT_MODEL })).toBe("gpt-6-astra");
   });
 });

@@ -978,9 +978,9 @@ stage owner can be skipped, that a card has no tie to its goal, and that the tas
 
 ### Task 8.1: The model and the research record
 
-- [ ] The Codex model list matches Codex 0.166: GPT-6.1-Sol, GPT-6-Astra, GPT-6.1-Terra, GPT-6-Sol, GPT-6-Luna and
+- [x] The Codex model list matches Codex 0.166: GPT-6.1-Sol, GPT-6-Astra, GPT-6.1-Terra, GPT-6-Sol, GPT-6-Luna and
   the older GPT-5.6 models. The default is `gpt-6-astra`, as Paperclip runs it.
-- [ ] The Codex adapter records each web search (the query and the pages), each browsing call and its result. (V1)
+- [x] The Codex adapter records each web search (the query and the pages), each browsing call and its result. (V1)
 
 ### Task 8.2: The task page shows the work
 

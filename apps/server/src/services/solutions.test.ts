@@ -225,7 +225,7 @@ describe("picking a solution", () => {
     );
     const rows = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) expect(row.harness?.config).toMatchObject({ model: "gpt-5.6-terra" });
+    for (const row of rows) expect(row.harness?.config).toMatchObject({ model: "gpt-6-astra" });
   });
 
   it("fills the holes in the charter, and keeps the shared working rules", async () => {

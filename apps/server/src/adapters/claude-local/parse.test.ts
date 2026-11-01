@@ -110,4 +110,21 @@ describe("parseResetTime", () => {
     // 09:00 UTC has already gone at 12:51, so it rolls to tomorrow, which is the UTC reading and not the Denver one.
     expect(parseResetTime("resets 9:00am (Mars/Olympus)", now).toISOString()).toBe("2026-10-27T09:00:00.000Z");
   });
+
+  /** Task 8.1 (V1). The two lines are from run 01a18ade-29bd in run_logs. The result text is cut to 600 characters. */
+  it("records a WebSearch call and its result, and a block type it does not know under that type", () => {
+    const lines = readFileSync(new URL("./__fixtures__/web-search.jsonl", import.meta.url), "utf8");
+    const events: [string, Record<string, unknown>][] = [];
+    const p = createClaudeStreamParser((kind, data) => events.push([kind, data]));
+    for (const line of lines.split("\n")) p.feed(`${line}\n`);
+    expect(events.map((e) => e[0])).toEqual(["tool_use", "tool_result"]);
+    expect(events[0]![1]).toEqual({ tool: "WebSearch", id: "toolu_01BZgTAbbCqv4tBftMMhQP86", input: { query: "ASD-STE100 Simplified Technical English" } });
+    expect(String(events[1]![1].content)).toContain("https://en.wikipedia.org/wiki/Simplified_Technical_English");
+    events.length = 0;
+    p.feed('{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"x"},{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"q"}},{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}]}}\n');
+    expect(events).toEqual([
+      ["tool_use", { tool: "web_search", id: "srvtoolu_1", input: { query: "q" } }],
+      ["tool_use", { tool: "web_search_tool_result", input: { tool_use_id: "srvtoolu_1", content: [] } }],
+    ]);
+  });
 });

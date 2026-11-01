@@ -33,3 +33,11 @@ it("names the account ask beside the credential ask", () => {
   expect(describeToolCall("mcp__hindsight_os__hos_request_credential").label).toBe("Asked for a credential");
   expect(describeToolCall("hos_request_access")).toEqual({ label: "Asked for access to an account", known: true, raw: "hos_request_access" });
 });
+
+/** Task 8.1: the names the Codex parser gives a search, a page open, a command and a file change. */
+it("names the Codex research and work items", () => {
+  expect(describeToolCall("web_search").label).toBe("Searched the web");
+  expect(describeToolCall("web_open_page").label).toBe("Opened a web page");
+  expect(describeToolCall("command_execution").label).toBe("Ran a command");
+  expect(describeToolCall("file_change").label).toBe("Edited files");
+});

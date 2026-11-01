@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createCodexStreamParser, unwrapCodexError } from "./parse";
+import { createRolloutReader } from "./rollout";
 
 const fixture = readFileSync(new URL("./__fixtures__/events.jsonl", import.meta.url), "utf8");
 
@@ -105,5 +107,63 @@ describe("codex JSONL parser", () => {
     p.feed('{"type":"error","message":"{\\"type\\":\\"error\\",\\"status\\":400}"}\n{"type":"turn.failed","error":{"message":"{\\"type\\":\\"error\\",\\"status\\":400}"}}\n');
     // An envelope with no message inside it: the status still classifies, and the envelope stays the run's record (never a sentence; see runtime/detail).
     expect(p.result()).toMatchObject({ terminal: true, failureCode: "setup_invalid", failureMessage: '{"type":"error","status":400}' });
+  });
+
+  /**
+   * Task 8.1 (V1). The lines are from run 01a19878-0381 in run_logs: one MCP call, a search and a page open. The
+   * rollout fixture holds the same thread's `web_search_end` events, cut to two pages each.
+   */
+  describe("the research", () => {
+    const stream = readFileSync(new URL("./__fixtures__/web-search.jsonl", import.meta.url), "utf8");
+    const codexHome = fileURLToPath(new URL("./__fixtures__/codex-home", import.meta.url));
+
+    function run(pagesOf: Parameters<typeof createCodexStreamParser>[3]) {
+      const events: [string, Record<string, unknown>][] = [];
+      const p = createCodexStreamParser((kind, data) => events.push([kind, data]), "gpt-6-astra", null, pagesOf);
+      for (const line of stream.split("\n")) p.feed(`${line}\n`);
+      p.flush();
+      return events;
+    }
+
+    it("records a web search with its queries, and the pages the rollout holds for it", () => {
+      const rollout = createRolloutReader(codexHome);
+      const events = run((threadId, callId) => rollout.pagesOf(threadId, callId));
+      expect(events.map((e) => e[0])).toEqual(["system", "tool_use", "tool_result", "tool_use", "tool_result", "tool_use", "tool_result", "usage"]);
+      expect(events[3]![1]).toEqual({
+        tool: "web_search",
+        id: "exec-8a0b08de-2068-4050-992c-a553c17214d1",
+        input: {
+          query: "site:mem0.ai pricing Mem0 official",
+          queries: ["site:mem0.ai pricing Mem0 official", "site:help.getzep.com OR site:zep.ai pricing Zep official", "site:docs.letta.com OR site:letta.com pricing Letta official", "Hindsight by Vectorize GitHub official open source memory"],
+        },
+      });
+      const pages = (events[4]![1].content as { pages: { title: string | null; url: string }[] }).pages;
+      expect(pages.map((page) => page.url)).toEqual(["https://mem0.ai/pricing", "https://vectorize.io/blog/introducing-hindsight-agent-memory-that-works-like-human-memory"]);
+      expect(pages[0]!.title).toBe("AI Memory Pricing - LLM Memory Plans Starting Free | Mem0");
+    });
+
+    it("records a page open under its own name, with the URL", () => {
+      const rollout = createRolloutReader(codexHome);
+      const events = run((threadId, callId) => rollout.pagesOf(threadId, callId));
+      expect(events[5]![1]).toEqual({ tool: "web_open_page", id: "exec-20a5c65d-1e50-46bc-8994-497c9620f1d4", input: { url: "https://docs.mem0.ai/open-source/overview" } });
+      expect((events[6]![1].content as { pages: { url: string }[] }).pages[0]!.url).toBe("https://docs.mem0.ai/open-source/overview");
+    });
+
+    it("keeps the query when no rollout holds the pages, and emits no empty result", () => {
+      const events = run(null);
+      expect(events.map((e) => e[0])).toEqual(["system", "tool_use", "tool_result", "tool_use", "tool_use", "usage"]);
+      expect(events[3]![1]).toMatchObject({ tool: "web_search", input: { query: "site:mem0.ai pricing Mem0 official" } });
+      const missing = createRolloutReader("/nonexistent-codex-home");
+      expect(missing.pagesOf("01a19878-0dfb-78a2-a03c-f9c470aee3c0", "exec-8a0b08de-2068-4050-992c-a553c17214d1")).toBeNull();
+    });
+
+    /** Not from a real run: codex 0.166.0 printed no other item type in run_logs. The shape is exec_events.rs's todo_list. */
+    it("records an item type it does not know as a tool call under that type, and leaves reasoning out", () => {
+      const events: [string, Record<string, unknown>][] = [];
+      const p = createCodexStreamParser((kind, data) => events.push([kind, data]));
+      p.feed('{"type":"item.completed","item":{"id":"item_3","type":"todo_list","items":[{"text":"Read the task","completed":true}]}}\n');
+      p.feed('{"type":"item.completed","item":{"id":"item_4","type":"reasoning","text":"**Planning the search**"}}\n');
+      expect(events).toEqual([["tool_use", { tool: "todo_list", input: { items: [{ text: "Read the task", completed: true }] } }]]);
+    });
   });
 });

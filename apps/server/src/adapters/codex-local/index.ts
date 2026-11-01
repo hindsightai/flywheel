@@ -6,20 +6,11 @@ import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
 import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
+import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
 import { createCodexStreamParser, type CodexParseResult } from "./parse";
+import { codexHomeOf, createRolloutReader } from "./rollout";
 
-/**
- * The models the Codex CLI offers, in the order it lists them. The CLI calls all three "Older", which tells a
- * person nothing, so each detail says which one to pick.
- */
-export const CODEX_MODELS = [
-  { id: "gpt-5.6-sol", detail: "The largest. Slowest and most thorough." },
-  { id: "gpt-5.6-terra", detail: "Balanced. What most work runs on." },
-  { id: "gpt-5.6-luna", detail: "The fastest. For short, plain work." },
-];
-
-/** What a hire runs on unless somebody picks otherwise. The CLI's own default is sol; this is the product's. */
-export const CODEX_DEFAULT_MODEL = "gpt-5.6-terra";
+export { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
 
 
 const run = promisify(execFile);
@@ -123,7 +114,8 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
   async function runOnce(ctx: AdapterExecutionContext, config: CodexConfig, path: string, cwd: string, forceFreshSession: boolean, billing: RunBilling | null): Promise<{ r: SpawnResult; s: CodexParseResult }> {
     // The model the adapter asked for and the login that pays, so the usage it parses can be priced. Codex's
     // stream says neither.
-    const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config), billing);
+    const rollout = createRolloutReader(codexHomeOf(buildCodexEnv(process.env, ctx.env)));
+    const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config), billing, (threadId, callId) => rollout.pagesOf(threadId, callId));
     let sessionAnnounced = false;
     const resumed = shouldResumeCodex(ctx.session, cwd, forceFreshSession);
     // The charter is in the system prompt. So a charter change reaches the agent on its next new session.
@@ -149,6 +141,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
       onStderr: (chunk) => ctx.onLog("stderr", chunk),
       onSpawn: (pid) => ctx.onProcessStarted(pid),
     });
+    parser.flush();
     return { r, s: parser.result() };
   }
 

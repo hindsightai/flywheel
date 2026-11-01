@@ -93,6 +93,10 @@ const HARNESS: Record<string, string> = {
   apply_patch: "Edited files",
   update_plan: "Updated its plan",
   web_search: "Searched the web",
+  web_open_page: "Opened a web page",
+  command_execution: "Ran a command",
+  file_change: "Edited files",
+  todo_list: "Updated its checklist",
 };
 
 export interface ToolCallDescription {

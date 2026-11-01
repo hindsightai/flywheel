@@ -1,6 +1,7 @@
 import type { RunBilling, RunUsage } from "@hindsight-os/shared";
 import { parseResetTime, SETUP_REJECTED } from "../claude-local/parse";
 import type { AdapterFailureCode } from "../contract";
+import type { WebPage } from "./rollout";
 
 export interface CodexParseResult {
   sessionId: string | null;
@@ -61,6 +62,12 @@ const nonNegInt = (v: unknown): number | null => (typeof v === "number" && Numbe
  * `item.completed{item:{id,type,…}}`, `error{message}`, `turn.failed{error:{message}}`): `command_execution` carries
  * `command` and `aggregated_output`, `mcp_tool_call` carries `server`, `tool`, `arguments`, and `result`/`error`,
  * `file_change` carries `changes`, `agent_message` carries `text`, `error` carries `message`.
+ *
+ * Codex 0.166.0 adds `web_search`, read from run `01a19878-0381` in run_logs: `query` and `action`. A search has
+ * `action: {type: "search", queries: [...]}`. A page open has `action: {type: "other"}` and the page's URL in
+ * `query`. The item has `id` twice, and the second one, `exec-<uuid>`, is the `call_id` of the rollout's
+ * `web_search_end`. The browsing tool's `exec` calls do not reach this stream. The MCP calls inside them arrive as
+ * `mcp_tool_call`.
  */
 interface CodexItem {
   type?: string;
@@ -76,6 +83,22 @@ interface CodexItem {
   error?: unknown;
   changes?: unknown;
   output?: unknown;
+  id?: string;
+  query?: unknown;
+  action?: { type?: unknown; queries?: unknown; url?: unknown; pattern?: unknown };
+}
+
+/** Item types this parser reads on purpose. Any other type becomes a tool_use under its own name. */
+const KNOWN_ITEMS = new Set(["agent_message", "command_execution", "mcp_tool_call", "file_change", "web_search", "error", "reasoning"]);
+
+/** The tool name and input of a `web_search` item. A page open names the page; a search names its queries. */
+function webSearchCall(item: CodexItem): { tool: string; input: Record<string, unknown> } {
+  const query = typeof item.query === "string" ? item.query : "";
+  const action = item.action ?? {};
+  const url = typeof action.url === "string" ? action.url : /^https?:\/\//.test(query) ? query : null;
+  if (url && action.type !== "search") return { tool: "web_open_page", input: { url, ...(typeof action.pattern === "string" ? { pattern: action.pattern } : {}) } };
+  const queries = Array.isArray(action.queries) ? action.queries.filter((q): q is string => typeof q === "string") : [];
+  return { tool: "web_search", input: { query: queries[0] ?? query, ...(queries.length > 1 ? { queries } : {}) } };
 }
 
 /**
@@ -88,9 +111,23 @@ interface CodexItem {
  * `billing` is the same kind of fact and comes the same way. The stream never says who pays, so the adapter asks
  * `codex login status` and passes the answer to this parser. A subscription run then prices as `included` at zero.
  * Null means the login check did not answer, and pricing treats the run as it always did.
+ *
+ * `pagesOf` gives the pages of one web search, from the rollout file (rollout.ts). The stream does not carry them.
+ * The parser asks when the next record arrives, or at `flush()`, because codex writes the rollout line at about
+ * the time it prints the item. The tool_result follows its tool_use with no event between them, so the transcript
+ * pairs the two.
  */
-export function createCodexStreamParser(emit: Emit, model: string | null = null, billing: RunBilling | null = null) {
+export function createCodexStreamParser(emit: Emit, model: string | null = null, billing: RunBilling | null = null, pagesOf: ((threadId: string, callId: string) => WebPage[] | null) | null = null) {
   let buffer = "";
+  let pendingSearch: string | null = null;
+
+  function flushSearch(): void {
+    if (!pendingSearch) return;
+    const callId = pendingSearch;
+    pendingSearch = null;
+    const pages = pagesOf && state.sessionId ? pagesOf(state.sessionId, callId) : null;
+    if (pages) emit("tool_result", { content: { pages }, isError: false });
+  }
   const state: CodexParseResult = { sessionId: null, usage: null, summary: null, started: false, terminal: false, failureCode: null, failureMessage: null, retryNotBefore: null, records: 0 };
 
   function usageFrom(raw: unknown): RunUsage | null {
@@ -115,6 +152,7 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
 
   function handle(record: Record<string, unknown>): void {
     state.records += 1;
+    flushSearch();
     const type = record.type;
     if (type === "thread.started") {
       state.started = true;
@@ -131,9 +169,17 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
         emit("tool_use", { tool: item.type === "mcp_tool_call" ? (item.tool ?? item.name ?? "mcp") : item.type, server: item.server, input: item.command ?? item.arguments ?? item.changes ?? null });
         const output = item.aggregated_output ?? item.result ?? item.error ?? item.output;
         if (output !== undefined) emit("tool_result", { content: output, isError: item.error !== undefined && item.error !== null });
+      } else if (item.type === "web_search") {
+        emit("tool_use", { ...webSearchCall(item), ...(item.id ? { id: item.id } : {}) });
+        if (item.id) pendingSearch = item.id;
       } else if (item.type === "error" && typeof item.message === "string") {
         emit("system", { subtype: "item.error", message: item.message });
+      } else if (!KNOWN_ITEMS.has(item.type ?? "")) {
+        // A type this parser does not know yet. The record keeps it under its own name, so nothing is lost.
+        const { type, id: _id, ...rest } = item;
+        emit("tool_use", { tool: type ?? "unknown_item", input: rest });
       }
+      // `reasoning` stays out. It is the model's notes to itself, and the agent's messages already say what it does.
       return;
     }
     if (type === "turn.completed") {
@@ -169,6 +215,10 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
           // non-JSON line; the raw log keeps it
         }
       }
+    },
+    /** Emits what waits on a later record: the pages of the last web search. Call it once the stream ends. */
+    flush(): void {
+      flushSearch();
     },
     result(): CodexParseResult {
       return state;

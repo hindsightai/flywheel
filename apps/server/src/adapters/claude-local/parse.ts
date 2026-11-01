@@ -140,6 +140,12 @@ export function createClaudeStreamParser(emit: Emit) {
           state.summary = block.text;
           emit("assistant", { text: block.text });
         } else if (block.type === "tool_use") emit("tool_use", { tool: block.name, id: block.id, input: block.input });
+        else if (block.type !== "text" && block.type !== "thinking" && block.type !== "redacted_thinking") {
+          // A block this parser does not know, such as a server tool's call or result. The record keeps it under
+          // its own name. WebSearch and WebFetch are plain tool_use blocks and take the branch above.
+          const { type, name, id, input, ...rest } = block as { type: string; name?: string; id?: string; input?: unknown } & Record<string, unknown>;
+          emit("tool_use", { tool: name ?? type, ...(id ? { id } : {}), input: input ?? rest });
+        }
       }
       return;
     }

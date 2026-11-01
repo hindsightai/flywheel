@@ -1,6 +1,7 @@
 import type { AdapterExecutionContext } from "../contract";
 import { CODEX_DENIED_ARGS, CODEX_DENIED_CONFIG_KEYS, filterExtraArgs } from "../extra-args";
 import { codexMcpOverrides } from "../mcp-config";
+import { CODEX_DEFAULT_REASONING_EFFORT } from "./models";
 
 export interface CodexConfig {
   command?: string;
@@ -60,7 +61,9 @@ export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecuti
     if (input.sharedDir && sandbox === "workspace-write") args.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([input.sharedDir])}`);
   }
   if (config.model) args.push("-m", config.model);
-  if (config.reasoningEffort) args.push("-c", `model_reasoning_effort="${config.reasoningEffort}"`);
+  // The agent's own effort wins. Else the model's default from models.ts, so `gpt-6-astra` runs at medium.
+  const effort = config.reasoningEffort ?? (config.model ? CODEX_DEFAULT_REASONING_EFFORT[config.model] : undefined);
+  if (effort) args.push("-c", `model_reasoning_effort="${effort}"`);
   args.push(...codexMcpOverrides(input.mcp));
   args.push(...filterExtraArgs(config.extraArgs, CODEX_DENIED_ARGS, { configFlags: ["-c", "--config"], deniedConfigKeys: CODEX_DENIED_CONFIG_KEYS }));
   if (shouldResumeCodex(input.session, input.cwd, input.forceFreshSession)) args.push("resume", input.session!.id);
