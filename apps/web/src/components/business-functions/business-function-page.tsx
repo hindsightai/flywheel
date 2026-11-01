@@ -266,7 +266,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-[12px] font-medium text-foreground">{t("rulesHere")}</span>
                   {team ? (
-                    <Link href={`${teamHref(company.slug, team.team.slug)}#rules`} className="text-[12px] text-primary hover:underline">
+                    <Link href={`${teamHref(company.slug, team.team.slug, "settings")}#rules`} className="text-[12px] text-primary hover:underline">
                       {t("seeRules")}
                     </Link>
                   ) : null}

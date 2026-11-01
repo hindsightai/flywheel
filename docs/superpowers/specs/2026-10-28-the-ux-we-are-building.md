@@ -120,41 +120,59 @@ A task whose result stays inside the team never appears beside a deliverable in 
 
 ## 4. Information architecture
 
-The left rail, top to bottom:
+The left rail has two menus. The person decided both on 2026-11-01. The rail shows only what the person most
+wants to see. Configuration is in Settings.
+
+The top-level menu, on every page that is not inside a team:
 
 ```
+[Organization switcher]
+Search                    ⌘K
 Home
-Waiting on you                  <- count of tasks waiting on this person, across teams
-
+Waiting on you            3     <- count of tasks waiting on this person, across teams
+────────
 TEAMS
-  Video Production              <- a team, with a status dot
-    Dashboard
-    Waiting on you          13
-    Task Board              14
-    Published work          31
-    BUSINESS FUNCTIONS          <- a plain label, not a collapsible header
-      Generated Genius AI
-      Chris Latimer
-      DevRel
-      Melissa Droste     paused
-    Settings
-  Marketing
-  Add a team
+  ● Video Production            <- status dot and name; opens the team dashboard
+  ● Marketing
+  Add a team                    <- opens the catalog
 
-ORGANIZATION
-  Connectors
-  Audit
-  Settings
+Settings                        <- the organization's settings
+[account]
+```
+
+The team menu. Inside a team (`/c/<slug>/teams/<team>` and below) or on a business function page of the team,
+the rail shows this menu and nothing else:
+
+```
+← All teams                     <- goes to Home, and the top-level menu returns
+● Video Production              <- a heading, not a link
+────────
+Dashboard
+Waiting on a person       13
+Task Board                14
+Published work            31    <- only when the team shows a gallery
+────────
+BUSINESS FUNCTIONS              <- a plain label; only when the team has functions
+  Generated Genius AI
+  Melissa Droste     paused
+────────
+Settings                        <- the team's settings: rules, mission, routines
+
+[account]
 ```
 
 Rules for the rail:
 
-- Every item in a team's sub-nav uses one font size and one indent. No nested rails.
+- Every row uses one height, one font size and one indent. No nested rails.
+- A team in the top-level menu has no rows under it. Its rows are in the team menu.
 - Business functions are listed flat under a label. They do not get a collapsible group of their own.
-- Agents do not appear at team level. They appear on the business function page.
-- Connections do not appear at team level. They appear on the business function page and in Settings.
+- Agents, Connectors, Audit and the pages plugins add are in the organization's settings nav. Their URLs did not
+  change, and their pages draw the settings nav.
+- There is no New task row and no Recent tasks list.
 - There is no organization-level Deliverables item. A deliverable belongs to a function.
-- Rules live on the team page. See section 5.9.
+- Rules, the mission and the routines live on the team's settings page. See section 5.9.
+- Collapsed, the top-level menu shows icons for Search, Home, Waiting on you, each team and Settings. The team
+  menu shows icons for the back row, the four rows of work and Settings.
 
 ---
 
@@ -286,11 +304,14 @@ out rather than filling it with a guess.
 
 Tabs: connections, people, team details.
 
-Settings has no Stops tab. Rules live on the team page, section 5.9.
+Settings has no Stops tab. Rules live on the team's settings page, section 5.9.
+
+The organization's settings nav also lists Agents, Connectors, Audit and the pages plugins add.
 
 ### 5.9 The team page
 
-The team page is the Dashboard in the rail. Below the blocks of section 5.2 it holds four more, in this order.
+The team has two pages. The Dashboard holds the blocks of section 5.2, then blocks 3 and 4 below. The team's
+Settings page (`/c/<slug>/teams/<team>/settings`) holds blocks 1 and 2, then the team's routines.
 
 1. **Rules.** Every rule, in the person's words. Each rule shows where it came from. The source is the catalog
    entry, a guardrail, the person, or a proposal from the lead agent. A rule may carry a setting, such as "publish

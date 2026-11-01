@@ -209,7 +209,7 @@ describe("BusinessFunctionPage", () => {
     expect(line("Hold every video for my approval before it goes out.")).toHaveTextContent("The server holds this");
     expect(line("Ask me before you spend money or start a paid plan.")).toHaveTextContent("Checked by the agents and by review");
     expect(line("Keep my own slot.")).toHaveTextContent("Proposed");
-    expect(within(box).getByRole("link", { name: "See the rules" })).toHaveAttribute("href", "/c/acme/teams/video-production#rules");
+    expect(within(box).getByRole("link", { name: "See the rules" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings#rules");
   });
 
   it("says when no rule applies here", async () => {

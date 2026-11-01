@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { CircleAlert, Clock, Send, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { BusinessFunction, Task } from "@hindsight-os/shared";
@@ -10,11 +9,9 @@ import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { useRoutines } from "@/lib/api/routines";
 import { useArtifacts } from "@/lib/api/artifacts";
-import { lateRoutinesOf } from "@/lib/late-routines";
 import { teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { listsAsRows } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
-import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -26,9 +23,7 @@ import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamLearned } from "@/components/teams/team-learned";
-import { TeamMission } from "@/components/teams/team-mission";
 import { TeamProgress } from "@/components/teams/team-progress";
-import { TeamRules } from "@/components/teams/team-rules";
 import { WaitingCard } from "@/components/teams/waiting-card";
 import { stoppedAgents, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { WorkTable } from "@/components/teams/work-table";
@@ -41,7 +36,8 @@ const HANDED_ON_THE_DASHBOARD = 5;
  * One team, top to bottom, as UX spec section 5.2 orders it.
  *
  * Three counts, a cause bar when something is wrong, what waits on the person, one card per business
- * function, the published work, then the routines. The function cards are the heart of the screen: four of
+ * function, the published work, then whether the team gets better and what it learned. The mission, the
+ * rules and the routines are on the team's settings page (`TeamSettings`). The function cards are the heart of the screen: four of
  * them side by side, each with different numbers and a different approver, is what makes the model legible.
  */
 export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
@@ -50,8 +46,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const { work, types, isPending, error, refetch } = useTeamWork(company.id);
   const me = useMe();
   const agents = useAgents(company.id);
-  // The page header names the team, so an agent here is its name alone.
-  const agentLabel = useAgentLabel(company.id);
   const routines = useRoutines(company.id);
   const media = useDeliverableMedia(company.id);
   const handed = useArtifacts(company.id, {});
@@ -95,8 +89,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const requestsShown = requests.slice(0, WAITING_ON_THE_DASHBOARD);
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const handedOver = teamHandOvers(team, handed.data?.items ?? []);
-  const teamRoutines = routines.data?.items ?? [];
-  const late = lateRoutinesOf(teamRoutines, team.functions);
   const stopped = stoppedAgents(team, agents.data ?? []);
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], routines.data?.items);
   const typeLabel = (item: Task) => (item.deliverableTypeId ? types.get(item.deliverableTypeId)?.label : null) ?? t("untyped");
@@ -228,36 +220,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </ul>
         </section>
       ) : null}
-
-      <section className="flex flex-col gap-3">
-        <SectionLabel count={teamRoutines.length}>{t("routines")}</SectionLabel>
-        {late.length > 0 ? (
-          <Link href={`/c/${company.slug}/routines`} className="text-[13px] text-warning hover:underline">
-            {t("routinesMissed", { count: late.length })}
-          </Link>
-        ) : null}
-        {teamRoutines.length === 0 ? (
-          <EmptyState icon={Clock} title={t("noRoutines")} description={t("noRoutinesDetail")} />
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border bg-card">
-            {teamRoutines.map((routine) => (
-              <li key={routine.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                <div className="min-w-0">
-                  <div className="truncate text-[13px] text-foreground">{routine.name}</div>
-                  <div className="truncate text-[12px] text-muted-foreground">{(routine.agentId ? agentLabel({ id: routine.agentId, name: routine.agentName }) : null) ?? t("nobodyOwns")}</div>
-                </div>
-                <div className="shrink-0 text-[12px] text-muted-foreground">{routine.enabled ? t("routineActive") : t("routinePaused")}</div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {/* UX spec section 5.9 block 1. The function page links here with `#rules`. */}
-      <TeamRules functions={team.functions} />
-
-      {/* UX spec section 5.9 block 2. */}
-      <TeamMission functions={team.functions} />
 
       {/* UX spec section 5.9 block 3. */}
       <TeamProgress functions={team.functions} />

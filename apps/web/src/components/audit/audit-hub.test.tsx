@@ -5,7 +5,7 @@ import messages from "@/messages/en.json";
 import { activityHub, api, cmo, company, costBreakdown, costSummary, ids, me, run, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { COMPANY_ITEMS } from "@/components/nav-items";
+import { SETTINGS_ITEMS } from "@/components/nav-items";
 import { AuditHub } from "./audit-hub";
 
 const base = api(`/companies/${ids.company}`);
@@ -23,7 +23,7 @@ describe("AuditHub", () => {
     expect(screen.getByTestId("card-skeleton")).toBeInTheDocument();
   });
 
-  it("offers eight tabs as addresses, and sits in the sidebar as the company's audit", async () => {
+  it("offers eight tabs as addresses, and sits in the settings nav as the organization's audit", async () => {
     mockFetch(routes());
     renderWithProviders(<AuditHub />, { company: company() });
     expect(await screen.findByText("Runs today")).toBeInTheDocument();
@@ -31,8 +31,7 @@ describe("AuditHub", () => {
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Activity", "Runs", "Costs", "Budgets", "Timeline", "Agent actions", "Learnings", "Watch"]);
     expect(tabs[0]).toHaveAttribute("aria-current", "page");
     expect(tabs[2]).toHaveAttribute("href", "/?tab=costs");
-    expect(COMPANY_ITEMS.map((item) => item.id)).toEqual(["agents", "connectors", "audit", "settings"]);
-    expect(COMPANY_ITEMS.find((item) => item.id === "audit")?.segment).toBe("audit");
+    expect(SETTINGS_ITEMS.find((item) => item.id === "audit")).toMatchObject({ segment: "audit", settingsGroup: "company" });
   });
 
   it("shows today's tiles, the recent runs with who ran them, and the feed", async () => {

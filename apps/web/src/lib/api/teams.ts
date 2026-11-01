@@ -8,7 +8,7 @@ import { queryKeys } from "./keys";
 
 /** The company's teams, with who leads each and who is in it. */
 export function useTeams(companyId: string, options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: queryKeys.teams(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/teams`, { schema: TeamList, signal }), enabled: options.enabled ?? true });
+  return useQuery({ queryKey: queryKeys.teams(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/teams`, { schema: TeamList, signal }), enabled: (options.enabled ?? true) && companyId !== "" });
 }
 
 /**
@@ -21,6 +21,8 @@ export function useBusinessFunctions(companyId: string) {
   return useQuery({
     queryKey: queryKeys.businessFunctions(companyId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions`, { schema: BusinessFunctionList, signal }),
+    // The rail reads the teams before the organization resolves. An empty id is never a real one.
+    enabled: companyId !== "",
   });
 }
 

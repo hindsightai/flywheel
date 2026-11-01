@@ -24,6 +24,8 @@ import {
   Globe,
   Building2,
   LayoutDashboard,
+  Send,
+  SquareKanban,
   type LucideIcon,
 } from "lucide-react";
 
@@ -57,8 +59,8 @@ export type NavId =
   | "instanceSettings"
   | "instancePlugins";
 
-/** `rail` is the two rows above the teams; `company` is the block below them; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
-export type NavGroup = "rail" | "company" | "folded" | "settings";
+/** `rail` is the two rows above the teams; `folded` is reachable from the palette and from inside other pages; `settings` is the settings area's own nav. */
+export type NavGroup = "rail" | "folded" | "settings";
 
 export type SettingsGroup = "company" | "data" | "extend" | "instance";
 
@@ -84,49 +86,36 @@ export const RAIL_ITEMS: readonly NavItem[] = [
   { id: "needsYou", icon: CircleAlert, group: "rail", segment: "waiting" },
 ];
 
-/**
- * The block under the teams. A deliverable belongs to a function, so there is no company-level deliverables row.
- * Agents is first: the person must find the agents they hired without typing the URL.
- */
-export const COMPANY_ITEMS: readonly NavItem[] = [
-  { id: "agents", icon: Bot, group: "company", segment: "agents" },
-  { id: "connectors", icon: Plug, group: "company", segment: "connectors" },
-  { id: "audit", icon: Activity, group: "company", segment: "audit" },
-  { id: "settings", icon: Settings, group: "company", segment: "settings" },
-];
-
-export type TeamNavId = "teamDashboard" | "teamWaiting" | "teamBoard" | "teamPublished" | "teamRoutines";
+/** The rows under one team, as UX spec section 4 draws the team menu. Settings sits apart, below the functions. */
+export type TeamNavId = "teamDashboard" | "teamWaiting" | "teamBoard" | "teamPublished";
 
 /** Which number the row carries. Null for a row that carries none. */
-export type TeamNavCount = "waiting" | "board" | "published" | "late";
+export type TeamNavCount = "waiting" | "board" | "published";
 
 /**
- * One row under a team.
+ * One row of the team menu.
  *
- * Every team gets the same five rows, so the rows are data and the team supplies the path. A row is dropped
+ * Every team gets the same four rows, so the rows are data and the team supplies the path. A row is dropped
  * when the traits say its page is absent: `needsGallery` takes Published work away from a team whose
- * functions review no output, or declare no type that leaves the company. The rail hides such a page rather
- * than linking to an empty one.
+ * functions review no output, or declare no type that leaves the organization. The menu hides such a page
+ * rather than linking to an empty one.
  */
 export interface TeamNavItem {
   /** Also the `nav.<id>` message key. */
   id: TeamNavId;
-  /** Appended to the team's path, or used as the company path when `teamScoped` is false. */
+  icon: LucideIcon;
+  /** Appended to the team's path. */
   segment: string;
-  /** False for a row that opens a company-wide page. Routines is one: the routines page lists the whole organization. */
-  teamScoped: boolean;
   count: TeamNavCount | null;
-  /** True for a row the rail drops when no function in the team draws a gallery. */
+  /** True for a row the menu drops when no function in the team draws a gallery. */
   needsGallery: boolean;
 }
 
 export const TEAM_ITEMS: readonly TeamNavItem[] = [
-  { id: "teamDashboard", segment: "", teamScoped: true, count: null, needsGallery: false },
-  { id: "teamWaiting", segment: "waiting", teamScoped: true, count: "waiting", needsGallery: false },
-  { id: "teamBoard", segment: "board", teamScoped: true, count: "board", needsGallery: false },
-  { id: "teamPublished", segment: "published", teamScoped: true, count: "published", needsGallery: true },
-  // Task 8.3: the count is the team's routines that missed their time.
-  { id: "teamRoutines", segment: "routines", teamScoped: false, count: "late", needsGallery: false },
+  { id: "teamDashboard", icon: LayoutDashboard, segment: "", count: null, needsGallery: false },
+  { id: "teamWaiting", icon: CircleAlert, segment: "waiting", count: "waiting", needsGallery: false },
+  { id: "teamBoard", icon: SquareKanban, segment: "board", count: "board", needsGallery: false },
+  { id: "teamPublished", icon: Send, segment: "published", count: "published", needsGallery: true },
 ];
 
 /** Pages with a route and a palette entry but no rail slot. Each is reached from the palette or from inside a page. */
@@ -144,9 +133,17 @@ export const FOLDED_ITEMS: readonly NavItem[] = [
   { id: "costs", icon: Coins, group: "folded", segment: "audit?tab=costs" },
 ];
 
-/** The settings area's left nav. Three former sidebar entries (tools, environments, secrets) live here now. */
+/**
+ * The settings area's left nav.
+ *
+ * Agents, Connectors and Audit moved here from the rail on 2026-11-01. Their routes did not change. The rail
+ * shows what the person wants to see, and configuration is in Settings.
+ */
 export const SETTINGS_ITEMS: readonly NavItem[] = [
   { id: "settings", icon: Settings, group: "settings", segment: "settings", settingsGroup: "company" },
+  { id: "agents", icon: Bot, group: "settings", segment: "agents", settingsGroup: "company" },
+  { id: "connectors", icon: Plug, group: "settings", segment: "connectors", settingsGroup: "company" },
+  { id: "audit", icon: Activity, group: "settings", segment: "audit", settingsGroup: "company" },
   { id: "secrets", icon: KeyRound, group: "settings", segment: "settings/secrets", settingsGroup: "company" },
   { id: "environments", icon: Server, group: "settings", segment: "settings/environments", settingsGroup: "company" },
   { id: "tools", icon: ShieldCheck, group: "settings", segment: "settings/tools", settingsGroup: "company" },
@@ -161,11 +158,8 @@ export const SETTINGS_ITEMS: readonly NavItem[] = [
 
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["company", "data", "extend", "instance"];
 
-/**
- * Every page the palette can jump to, rail first. Each page is listed once: `settings` is in the organization
- * block and in the settings nav, and the first one wins.
- */
-export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...COMPANY_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS].filter(
+/** Every page the palette can jump to, rail first. Each page is listed once, and the first one wins. */
+export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...FOLDED_ITEMS, ...SETTINGS_ITEMS].filter(
   (item, index, all) => all.findIndex((other) => other.id === item.id) === index,
 );
 
@@ -174,7 +168,19 @@ export const companyHref = (slug: string, segment: string): string => (segment.s
 /** A team's own path, and the rows under it. */
 export const teamHref = (slug: string, teamSlug: string, segment = ""): string => (segment === "" ? `/c/${slug}/teams/${teamSlug}` : `/c/${slug}/teams/${teamSlug}/${segment}`);
 
-export const teamNavHref = (slug: string, teamSlug: string, item: TeamNavItem): string => (item.teamScoped ? teamHref(slug, teamSlug, item.segment) : companyHref(slug, item.segment));
+/**
+ * The team a path is inside, as the rail reads it.
+ *
+ * `/c/<slug>/teams/<teamSlug>` and every page below it name the team. `/c/<slug>/f/<functionSlug>` names a
+ * business function, and the caller finds the team that holds it. Any other path is not inside a team.
+ */
+export function teamOfPath(slug: string, pathname: string): { teamSlug: string } | { functionSlug: string } | null {
+  const team = pathname.match(new RegExp(`^/c/${slug}/teams/([^/?#]+)`));
+  if (team) return { teamSlug: team[1]! };
+  const fn = pathname.match(new RegExp(`^/c/${slug}/f/([^/?#]+)`));
+  if (fn) return { functionSlug: fn[1]! };
+  return null;
+}
 
 /** One business function's page. Functions are listed flat under a plain label, so this is a row like any other. */
 export const functionHref = (slug: string, functionSlug: string): string => `/c/${slug}/f/${functionSlug}`;
@@ -186,8 +192,13 @@ export const catalogHref = (organizationSlug: string, category?: string): string
 /** One deliverable task, open for review. Pass its identifier, such as MEDA-387. */
 export const reviewHref = (slug: string, taskIdentifier: string): string => `/c/${slug}/review/${taskIdentifier}`;
 
+/** The segments whose pages draw the settings nav: Settings, Agents, Connectors, Audit and the plugin pages (`p`). */
+export const SETTINGS_AREA_SEGMENTS: readonly string[] = ["settings", "agents", "connectors", "audit", "p"];
+
 /** True on every page of an organization's settings area, where the settings menu stands in for the rail (P8). */
 export function inSettings(slug: string, pathname: string): boolean {
-  const root = companyHref(slug, "settings");
-  return pathname === root || pathname.startsWith(`${root}/`);
+  return SETTINGS_AREA_SEGMENTS.some((segment) => {
+    const root = companyHref(slug, segment);
+    return pathname === root || pathname.startsWith(`${root}/`);
+  });
 }

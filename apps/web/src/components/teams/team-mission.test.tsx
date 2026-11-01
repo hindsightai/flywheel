@@ -5,7 +5,7 @@ import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { pipelineId } from "@/components/pipelines/test-fixtures";
 import { stagedFunction, teamRoutes } from "@/components/teams/test-fixtures";
-import { TeamDashboard } from "./team-dashboard";
+import { TeamSettings } from "./team-settings";
 import { TeamMission } from "./team-mission";
 
 const missionId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01";
@@ -75,10 +75,10 @@ const renderMission = (revisions?: DocumentRevision[]) => {
 const historyRow = async (n: number) => (await screen.findByText(`Revision ${n}`, { selector: "[data-testid='mission-history'] *" })).closest("li") as HTMLElement;
 
 describe("TeamMission", () => {
-  it("shows the mission on the team page, under its headings", async () => {
+  it("shows the mission on the team settings page, under its headings", async () => {
     const { routes } = missionRoutes();
     mockFetch([...routes, ...teamRoutes({ functions: [stagedFunction()] })]);
-    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
     const block = await screen.findByTestId("team-mission");
     expect(within(block).getByRole("heading", { name: "Mission" })).toBeInTheDocument();
     expect(await within(block).findByText("Strategy 3.")).toBeInTheDocument();

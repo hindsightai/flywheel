@@ -5,7 +5,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { businessFunction, oneOfEach, routine, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
+import { businessFunction, oneOfEach, sreFunction, team, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
 import { ShellProvider } from "./shell-context";
 import { Sidebar } from "./sidebar";
 
@@ -21,192 +21,215 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   ...teamRoutes(extra),
 ];
 
-describe("Sidebar", () => {
+const renderSidebar = (pathname: string, extra: Parameters<typeof teamRoutes>[0] = {}) => {
+  mockFetch(routes(extra));
+  globalThis.__hosTestPathname = pathname;
+  return renderWithProviders(
+    <ShellProvider>
+      <Sidebar slug="acme" />
+      <PaletteState />
+    </ShellProvider>,
+    { company: company() },
+  );
+};
+
+/** The functions route, answered with these functions in place of the default one. */
+const withFunctions = (...items: ReturnType<typeof businessFunction>[]) => [
+  ...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)),
+  { path: api(`/companies/${company().id}/business-functions`), body: { items } },
+];
+
+const nav = () => screen.getByRole("navigation", { name: "Navigation" });
+
+describe("Sidebar, the top-level menu", () => {
   beforeEach(() => {
     resetRecentTasksCache();
     window.localStorage.clear();
   });
 
-  it("draws the rail the spec draws: Home, Waiting on you, the teams with their functions, then the company", async () => {
-    mockFetch(routes());
-    globalThis.__hosTestPathname = "/c/acme/connectors";
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
+  it("draws Search, Home, Waiting on you, the teams by name, Add a team and Settings, in that order", async () => {
+    renderSidebar("/c/acme/overview");
     expect(await screen.findByText("Acme Video")).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(nav).findByRole("link", { name: "Video Production" })).toBeInTheDocument();
-    const links = within(nav).getAllByRole("link").map((link) => link.getAttribute("href"));
-    expect(links).toEqual([
-      "/c/acme/overview",
-      "/c/acme/waiting",
-      "/c/acme/teams/video-production",
-      "/c/acme/teams/video-production",
-      "/c/acme/teams/video-production/waiting",
-      "/c/acme/teams/video-production/board",
-      "/c/acme/teams/video-production/published",
-      "/c/acme/routines",
-      "/c/acme/f/generated-genius-ai",
-      // The last row of the teams block, which the UX spec's rail draws as "Add a team". It opens the catalog,
-      // because picking a solution is what makes a team.
-      "/catalog/acme",
-      "/c/acme/agents",
-      "/c/acme/connectors",
-      "/c/acme/audit",
-      "/c/acme/settings",
-    ]);
-    expect(within(nav).getByText("Teams")).toBeInTheDocument();
-    expect(within(nav).getByText("Business functions")).toBeInTheDocument();
-    expect(within(nav).getByText("Organization")).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Connectors" })).toHaveAttribute("aria-current", "page");
-    // The rows the rail used to carry are reached from the palette and from inside pages.
-    expect(within(nav).getByRole("link", { name: "Agents" })).toHaveAttribute("href", "/c/acme/agents");
-    for (const gone of ["Inbox", "Tasks", "Projects", "Skills", "Browser"]) expect(within(nav).queryByRole("link", { name: gone })).toBeNull();
+    expect(await within(nav()).findByRole("link", { name: "Video Production" })).toBeInTheDocument();
+    const links = within(nav()).getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links).toEqual(["/c/acme/overview", "/c/acme/waiting", "/c/acme/teams/video-production", "/catalog/acme", "/c/acme/settings"]);
+    expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(within(nav()).getByText("Teams")).toBeInTheDocument();
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
     expect(await screen.findByRole("button", { name: /Account menu/ })).toBeInTheDocument();
   });
 
-  it("counts what the person owes beside Waiting on you, and beside the team's Waiting on you", async () => {
-    mockFetch(routes());
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    // The team's row draws once the teams load, after the organization's row.
-    const [organization, team] = await waitFor(() => {
-      const rows = within(nav).getAllByRole("link", { name: /Waiting on you/ });
-      expect(rows).toHaveLength(2);
-      return rows;
-    });
-    expect(organization).toHaveAttribute("href", "/c/acme/waiting");
-    expect(await within(organization!).findByText("1")).toBeInTheDocument();
-    expect(team).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
-    expect(team).toHaveTextContent("1");
-    expect(within(nav).queryByRole("link", { name: /Needs you|Waiting on a person/ })).toBeNull();
+  it("has no New task row, and ⌘⇧N opens nothing", async () => {
+    renderSidebar("/c/acme/overview");
+    expect(await within(nav()).findByRole("link", { name: "Video Production" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New task" })).toBeNull();
+    await userEvent.setup().keyboard("{Meta>}{Shift>}n{/Shift}{/Meta}");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("counts the team's late routines beside Routines", async () => {
-    mockFetch(routes({ routines: [routine({ late: true, lateSince: "2026-10-30T03:02:16.000Z" }), routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc9", name: "Studio reading" })] }));
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    const row = await within(nav).findByRole("link", { name: /Routines/ });
-    expect(row).toHaveAttribute("href", "/c/acme/routines");
+  it("lists each team by name with a status dot, and draws no rows or functions under it", async () => {
+    renderSidebar("/c/acme/overview");
+    const row = await within(nav()).findByRole("link", { name: "Video Production" });
+    expect(row.querySelector("[aria-hidden]")).toHaveClass("rounded-full");
+    for (const gone of ["Dashboard", "Waiting on a person", "Task Board", "Published work", "Routines", "Generated Genius AI"]) {
+      expect(within(nav()).queryByRole("link", { name: new RegExp(gone) })).toBeNull();
+    }
+    expect(within(nav()).queryByText("Business functions")).toBeNull();
+  });
+
+  it("leaves Agents, Connectors, Audit, the plugin pages and Recent tasks out of the rail", async () => {
+    rememberRecentTask(company().id, { identifier: "ACME-1", title: "Write the script" });
+    renderSidebar("/c/acme/overview");
+    expect(await within(nav()).findByRole("link", { name: "Video Production" })).toBeInTheDocument();
+    for (const gone of ["Agents", "Connectors", "Audit", "Write the script"]) expect(within(nav()).queryByRole("link", { name: gone })).toBeNull();
+    for (const gone of ["Organization", "Recent tasks"]) expect(within(nav()).queryByText(gone)).toBeNull();
+    expect(screen.queryByTestId("recent-tasks")).toBeNull();
+    expect(screen.queryByTestId("plugin-nav")).toBeNull();
+  });
+
+  it("counts what the person owes beside Waiting on you", async () => {
+    renderSidebar("/c/acme/overview");
+    const row = within(nav()).getByRole("link", { name: /Waiting on you/ });
+    expect(row).toHaveAttribute("href", "/c/acme/waiting");
     expect(await within(row).findByText("1")).toBeInTheDocument();
   });
 
   /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
   it("counts a held deliverable and a question as 2, and leaves out the sent-back deliverable", async () => {
-    mockFetch(routes(oneOfEach()));
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    // The team's row draws once the teams load, after the organization's row.
-    const [organization, team] = await waitFor(() => {
-      const rows = within(nav).getAllByRole("link", { name: /Waiting on you/ });
-      expect(rows).toHaveLength(2);
-      return rows;
-    });
-    expect(await within(organization!).findByText("2")).toBeInTheDocument();
-    expect(team).toHaveTextContent("2");
+    renderSidebar("/c/acme/overview", oneOfEach());
+    expect(await within(within(nav()).getByRole("link", { name: /Waiting on you/ })).findByText("2")).toBeInTheDocument();
+  });
+
+  it("opens the palette from Search", async () => {
+    renderSidebar("/c/acme/overview");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByTestId("palette-open")).toHaveTextContent("true");
+  });
+
+  it("is the icon rail when collapsed: Search, Home, Waiting on you, one icon per team, Settings", async () => {
+    window.localStorage.setItem("hos-sidebar", "collapsed");
+    renderSidebar("/c/acme/overview");
+    expect(await within(nav()).findByRole("link", { name: "Video Production" })).toHaveAttribute("title", "Video Production");
+    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["Home", "Waiting on you", "Video Production", "Settings"]);
+    expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(nav().parentElement).toHaveClass("w-14");
+  });
+});
+
+describe("Sidebar, the team menu", () => {
+  beforeEach(() => {
+    resetRecentTasksCache();
+    window.localStorage.clear();
+  });
+
+  it("shows only the team menu inside a team: back, the name, four rows with counts, the functions, Settings", async () => {
+    renderSidebar("/c/acme/teams/video-production");
+    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+    expect(within(nav()).queryByRole("link", { name: "Video Production" })).toBeNull();
+    const links = within(nav()).getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links).toEqual([
+      "/c/acme/overview",
+      "/c/acme/teams/video-production",
+      "/c/acme/teams/video-production/waiting",
+      "/c/acme/teams/video-production/board",
+      "/c/acme/teams/video-production/published",
+      "/c/acme/f/generated-genius-ai",
+      "/c/acme/teams/video-production/settings",
+    ]);
+    expect(within(nav()).getByRole("link", { name: "All teams" })).toHaveAttribute("href", "/c/acme/overview");
+    expect(within(nav()).getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("Waiting on a person1");
+    expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1");
+    expect(within(nav()).getByText("Business functions")).toBeInTheDocument();
+    // The top-level menu is gone: no Search, no Home, no TEAMS list, no Waiting on you.
+    expect(within(nav()).queryByRole("button", { name: "Search" })).toBeNull();
+    expect(within(nav()).queryByText("Teams")).toBeNull();
+    expect(within(nav()).queryByRole("link", { name: /Waiting on you/ })).toBeNull();
+    expect(within(nav()).queryByRole("link", { name: "Add a team" })).toBeNull();
+    expect(within(nav()).queryByRole("link", { name: "Routines" })).toBeNull();
+  });
+
+  it("counts the open tasks beside Task Board", async () => {
+    renderSidebar("/c/acme/teams/video-production/board");
+    const row = await within(nav()).findByRole("link", { name: /Task Board/ });
+    expect(row).toHaveAttribute("aria-current", "page");
+    expect(row.textContent).toMatch(/^Task Board\d*$/);
+  });
+
+  it("shows its team's menu on a business function page", async () => {
+    renderSidebar("/c/acme/f/generated-genius-ai");
+    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+    expect(within(nav()).getByRole("link", { name: /Generated Genius AI/ })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings");
+    expect(within(nav()).queryByText("Teams")).toBeNull();
+  });
+
+  it("marks Settings on the team settings page", async () => {
+    renderSidebar("/c/acme/teams/video-production/settings");
+    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+    expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
   });
 
   /** Spec section 3: a function that was never going to fill a gallery gets no row for one. */
   it("drops Published work when no function in the team declares a deliverable type", async () => {
-    mockFetch([...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)), { path: api(`/companies/${company().id}/business-functions`), body: { items: [sreFunction()] } }]);
+    mockFetch(withFunctions(sreFunction()));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     renderWithProviders(
       <ShellProvider>
         <Sidebar slug="acme" />
       </ShellProvider>,
       { company: company() },
     );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(nav).findByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
-    expect(within(nav).queryByRole("link", { name: "Published work" })).toBeNull();
+    expect(await within(nav()).findByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
+    expect(within(nav()).queryByRole("link", { name: /Published work/ })).toBeNull();
   });
 
   /**
-   * Task 2.3: the rail hides a page the traits say is absent.
+   * Task 2.3: the menu hides a page the traits say is absent.
    *
-   * The function still declares a short video type, so only `reviewableOutput` can take the row away. The
-   * function beside it answers the same question yes and keeps its row.
+   * The function still declares a short video type, so only `reviewableOutput` can take the row away.
    */
   it("drops Published work when the function reviews no output", async () => {
     const reviewsNothing = withTrait(businessFunction(), "reviewableOutput", false);
-    mockFetch([
-      ...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)),
-      { path: api(`/companies/${company().id}/business-functions`), body: { items: [reviewsNothing] } },
-    ]);
+    mockFetch(withFunctions(reviewsNothing));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     renderWithProviders(
       <ShellProvider>
         <Sidebar slug="acme" />
       </ShellProvider>,
       { company: company() },
     );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(nav).findByRole("link", { name: /Generated Genius AI/ })).toBeInTheDocument();
-    expect(within(nav).queryByRole("link", { name: /Published work/ })).toBeNull();
-    // The type still leaves the company, so the trait is the only reason the row is gone.
+    expect(await within(nav()).findByRole("link", { name: /Generated Genius AI/ })).toBeInTheDocument();
+    expect(within(nav()).queryByRole("link", { name: /Published work/ })).toBeNull();
+    // The type still leaves the organization, so the trait is the only reason the row is gone.
     expect(reviewsNothing.deliverableTypes.some((type) => type.isDeliverable)).toBe(true);
   });
 
-  it("keeps Published work for a function that reviews its output", async () => {
-    mockFetch(routes());
+  it("marks a paused function", async () => {
+    mockFetch(withFunctions(businessFunction({ status: "paused" })));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     renderWithProviders(
       <ShellProvider>
         <Sidebar slug="acme" />
       </ShellProvider>,
       { company: company() },
     );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(nav).findByRole("link", { name: /Published work/ })).toHaveAttribute("href", "/c/acme/teams/video-production/published");
-  });
-
-  it("marks a paused function in the rail", async () => {
-    mockFetch([
-      ...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)),
-      { path: api(`/companies/${company().id}/business-functions`), body: { items: [businessFunction({ status: "paused" })] } },
-    ]);
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(nav).findByRole("link", { name: /Generated Genius AI/ })).toHaveTextContent("paused");
+    expect(await within(nav()).findByRole("link", { name: /Generated Genius AI/ })).toHaveTextContent("paused");
   });
 
   /** D14: "Video Production" over "Video Production Shorts" read the team's name twice. The row keeps the rest. */
-  it("drops the team's words from a function named after it, and keeps the team's full name in its title", async () => {
-    mockFetch([
-      ...routes().filter((route) => route.path !== api(`/companies/${company().id}/business-functions`)),
-      { path: api(`/companies/${company().id}/business-functions`), body: { items: [businessFunction({ name: "Video Production Shorts" }), sreFunction()] } },
-    ]);
+  it("drops the team's words from a function named after it", async () => {
+    mockFetch(withFunctions(businessFunction({ name: "Video Production Shorts" }), sreFunction()));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     renderWithProviders(
       <ShellProvider>
         <Sidebar slug="acme" />
       </ShellProvider>,
       { company: company() },
     );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(nav).findByRole("link", { name: "Shorts" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
-    expect(within(nav).queryByRole("link", { name: "Video Production Shorts" })).toBeNull();
-    expect(within(nav).getByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Video Production" })).toHaveAttribute("title", "Video Production");
+    expect(await within(nav()).findByRole("link", { name: "Shorts" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    expect(within(nav()).queryByRole("link", { name: "Video Production Shorts" })).toBeNull();
+    expect(within(nav()).getByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
   });
 
   /** The team's words end at a space. Team "Video" over "Videos weekly" once rendered "s weekly". */
@@ -217,59 +240,22 @@ describe("Sidebar", () => {
         (route) => route.path.toString().includes("/teams") || route.path.toString().includes("/business-functions"),
       ),
     ]);
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     renderWithProviders(
       <ShellProvider>
         <Sidebar slug="acme" />
       </ShellProvider>,
       { company: company() },
     );
-    const nav = screen.getByRole("navigation", { name: "Navigation" });
-    expect(await within(nav).findByRole("link", { name: "Videos weekly" })).toBeInTheDocument();
-    expect(within(nav).queryByRole("link", { name: "s weekly" })).toBeNull();
+    expect(await within(nav()).findByRole("link", { name: "Videos weekly" })).toBeInTheDocument();
+    expect(within(nav()).queryByRole("link", { name: "s weekly" })).toBeNull();
   });
 
-  it("opens the palette from Search and the task dialog from New task", async () => {
-    mockFetch([...routes(), { path: api(`/companies/${company().id}/agents`), body: { items: [] } }, { path: api(`/companies/${company().id}/projects`), body: { items: [] } }]);
-    const user = userEvent.setup();
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-        <PaletteState />
-      </ShellProvider>,
-      { company: company() },
-    );
-    await user.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByTestId("palette-open")).toHaveTextContent("true");
-    await user.click(screen.getByRole("button", { name: "New task" }));
-    expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "What needs doing" })).toBeInTheDocument();
-  });
-
-  it("lists the viewer's recent tasks, newest first", () => {
-    mockFetch(routes());
-    rememberRecentTask(company().id, { identifier: "ACME-1", title: "Write the script" });
-    rememberRecentTask(company().id, { identifier: "ACME-2", title: "Cut the trailer" });
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    const recents = within(screen.getByTestId("recent-tasks")).getAllByRole("link");
-    expect(recents.map((link) => link.getAttribute("href"))).toEqual(["/c/acme/tasks/ACME-2", "/c/acme/tasks/ACME-1"]);
-    expect(recents[0]).toHaveTextContent("Cut the trailer");
-  });
-
-  it("is the icon rail below md and when collapsed, every section still named by its title", () => {
-    mockFetch(routes());
+  it("is the icon rail when collapsed: back, the four rows, Settings", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    expect(screen.getByRole("link", { name: "Connectors" })).toHaveAttribute("title", "Connectors");
-    expect(screen.getByRole("navigation", { name: "Navigation" }).parentElement).toHaveClass("w-14");
+    renderSidebar("/c/acme/teams/video-production");
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Published work" })).toBeInTheDocument());
+    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["All teams", "Dashboard", "Waiting on a person", "Task Board", "Published work", "Settings"]);
+    expect(within(nav()).queryByRole("heading")).toBeNull();
   });
 });

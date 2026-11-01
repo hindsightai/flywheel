@@ -2,7 +2,6 @@ import { screen } from "@testing-library/react";
 import { api, company, ids } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { PluginNav } from "./plugin-nav";
 import { PluginPage } from "./plugin-page";
 import { plugin, pluginKey } from "./test-fixtures";
 
@@ -30,25 +29,5 @@ describe("PluginPage", () => {
     renderWithProviders(<PluginPage pluginKey={pluginKey} pageKey="home" />, { company: company() });
     expect(await screen.findByText("No such page")).toBeInTheDocument();
     expect(screen.queryByTestId("plugin-frame")).not.toBeInTheDocument();
-  });
-});
-
-describe("PluginNav", () => {
-  it("adds the pages plugins declared for the sidebar, for this company, in their order", async () => {
-    const second = plugin({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f99", pluginKey: "acme.reports", displayName: "Reports", ui: [{ kind: "page", key: "weekly", displayName: "Weekly report", entry: "weekly.html", entityTypes: [], nav: "company", order: 5, url: "/_plugins/acme.reports/ui/weekly.html" }, { kind: "page", key: "hidden", displayName: "Hidden", entry: "h.html", entityTypes: [], nav: null, order: 1, url: "/_plugins/acme.reports/ui/h.html" }] });
-    mockFetch([{ path: `${base}/plugins`, body: { items: [plugin(), second] } }]);
-    renderWithProviders(<PluginNav slug="acme" collapsed={false} />, { company: company() });
-    const nav = await screen.findByTestId("plugin-nav");
-    const links = nav.querySelectorAll("a");
-    expect([...links].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Weekly report", "/c/acme/p/acme.reports/weekly"],
-      ["Hello", `/c/acme/p/${pluginKey}/home`],
-    ]);
-  });
-
-  it("renders nothing outside a company", () => {
-    mockFetch([]);
-    const { container } = renderWithProviders(<PluginNav slug="acme" collapsed={false} />);
-    expect(container).toBeEmptyDOMElement();
   });
 });

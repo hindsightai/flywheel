@@ -33,6 +33,13 @@ describe("SidebarWithInbox", () => {
     globalThis.__hosTestPathname = "/c/acme/tasks";
   });
 
+  it.each(["/c/acme/agents", "/c/acme/connectors/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f00", "/c/acme/audit", "/c/acme/p/acme.hello/home"])("hides the rail on a wide screen on %s, which draws the settings nav", async (pathname) => {
+    globalThis.__hosTestPathname = pathname;
+    mockFetch(routes());
+    renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
+    expect(await screen.findByTestId("shell-rail")).toHaveClass("md:hidden");
+  });
+
   it("shows the rail outside settings", async () => {
     globalThis.__hosTestPathname = "/c/acme/tasks";
     mockFetch(routes());

@@ -84,6 +84,7 @@ a{color:inherit;text-decoration:none}
 .sub-nav .ri.fn.dim{color:var(--faint)}
 .sub-nav .ri.fn.dim:hover{color:var(--muted)}
 
+.sep{border-top:1px solid var(--line);margin:6px 8px}
 .main{min-width:0}
 .topbar{background:var(--card);border-bottom:1px solid var(--line);padding:0 26px;height:54px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
 .crumb{font-size:12.5px;color:var(--faint);display:flex;align-items:center;gap:7px}
@@ -497,37 +498,28 @@ a{color:inherit;text-decoration:none}
   <nav class="rail" aria-label="Navigation">
     <div class="co"><i>V</i><b>Vectorize</b><svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 3.5l3 3M5 9.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
 
-    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 7l6-5 6 5v6a1 1 0 01-1 1H3a1 1 0 01-1-1V7z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Home</button>
-    <button class="ri" data-go="review"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8v3.6M8 11.1v.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Waiting on you<span class="pill">15</span></button>
-
-    <div class="rh">TEAMS</div>
-
-    <button class="ri open" id="vt-toggle" aria-expanded="true">
-      <svg class="caret" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span class="dot" style="background:var(--ok)"></span>Video Production
-    </button>
-    <div class="sub-nav" id="vt-sub">
+    <!--
+      The team menu (UX spec section 4). Inside a team the rail shows this menu and nothing else.
+      Outside a team the top-level menu shows: Search, Home, Waiting on you, TEAMS (one row per team: dot and name),
+      Add a team, then Settings at the foot. Agents, Connectors and Audit are in the organization's settings nav.
+    -->
+    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 8H3.5M7.5 4L3.5 8l4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>All teams</button>
+    <div class="ri" style="color:var(--ink);font-weight:600;cursor:default"><span class="dot" style="background:var(--ok)"></span>Video Production</div>
+    <div class="sep"></div>
+    <div id="vt-sub" style="display:flex;flex-direction:column;gap:2px">
       <button class="ri on" data-go="team">Dashboard</button>
-      <button class="ri" data-go="review">Waiting on you<span class="ct">15</span></button>
+      <button class="ri" data-go="review">Waiting on a person<span class="ct">15</span></button>
       <button class="ri" data-go="board">Task Board<span class="ct">14</span></button>
       <button class="ri" data-go="deliv">Published work<span class="ct">31</span></button>
-
-      <div class="sub-lbl">BUSINESS FUNCTIONS</div>
-      <button class="ri fn" data-go="bf"><span class="nm">Generated Genius AI</span></button>
-      <button class="ri fn" data-go="bfli"><span class="nm">Chris Latimer</span></button>
-      <button class="ri fn" data-go="bfdr"><span class="nm">DevRel</span></button>
-      <button class="ri fn dim"><span class="nm">Melissa Droste</span><span class="ct">paused</span></button>
-
-      <button class="ri" data-go="gov" style="margin-top:10px">Settings</button>
+      <div class="sep"></div>
+      <div class="rh" style="padding-top:8px">BUSINESS FUNCTIONS</div>
+      <button class="ri" data-go="bf">Generated Genius AI</button>
+      <button class="ri" data-go="bfli">Chris Latimer</button>
+      <button class="ri" data-go="bfdr">DevRel</button>
+      <button class="ri" style="color:var(--faint)">Melissa Droste<span class="ct">paused</span></button>
+      <div class="sep"></div>
+      <button class="ri" data-go="gov">Settings</button>
     </div>
-
-    <button class="ri"><svg class="caret" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="dot" style="background:var(--ok)"></span>Marketing<span class="ct">3</span></button>
-    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Add a team</button>
-
-    <div class="rh">ORGANIZATION</div>
-    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 9.5L4 12a2.8 2.8 0 004 4l2.5-2.5M9.5 6.5L12 4a2.8 2.8 0 00-4-4L5.5 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" transform="translate(0,1)"/></svg>Connectors</button>
-    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3h11M2.5 8h11M2.5 13h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Audit</button>
-    <button class="ri"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M14.5 8h-2M3.5 8h-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Settings</button>
   </nav>
 
   <div class="main">
@@ -1872,12 +1864,6 @@ a{color:inherit;text-decoration:none}
       var f=e.target.closest('.fp, button'); if(!f || f===row) return;
       row.querySelectorAll('.fp, button').forEach(function(b){ b.classList.toggle('on', b===f); });
     });
-  });
-  var t=document.getElementById('vt-toggle'), sub=document.getElementById('vt-sub');
-  t.addEventListener('click',function(){
-    var open=t.classList.toggle('open');
-    t.setAttribute('aria-expanded',String(open));
-    sub.style.display=open?'':'none';
   });
   go('team');
 })();

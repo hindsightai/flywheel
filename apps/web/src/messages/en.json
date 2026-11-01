@@ -24,7 +24,6 @@
   },
   "nav": {
     "sidebar": "Navigation",
-    "companySection": "Organization",
     "overview": "Home",
     "agents": "Agents",
     "skills": "Skills",
@@ -48,10 +47,8 @@
     "supervisor": "Supervisor",
     "instanceSettings": "Instance settings",
     "instancePlugins": "Instance plugins",
-    "newTask": "New task",
     "search": "Search",
     "workSection": "Work",
-    "recentSection": "Recent tasks",
     "breadcrumb": "Breadcrumb",
     "settingsGroups": {
       "company": "Organization",
@@ -71,11 +68,11 @@
     "teamsSection": "Teams",
     "businessFunctions": "Business functions",
     "addTeam": "Add a team",
+    "allTeams": "All teams",
     "teamDashboard": "Dashboard",
-    "teamWaiting": "Waiting on you",
+    "teamWaiting": "Waiting on a person",
     "teamBoard": "Task Board",
     "teamPublished": "Published work",
-    "teamRoutines": "Routines",
     "paused": "paused",
     "settingUp": "setup"
   },
@@ -642,14 +639,6 @@
         "run_finished": "the browser finished its run",
         "failed": "the browser failed"
       }
-    },
-    "quick": {
-      "title": "New task",
-      "description": "Say what you want done. The first line is the title.",
-      "field": "What needs doing",
-      "placeholder": "What needs doing? The first line is the title…",
-      "more": "More options",
-      "send": "Create task"
     },
     "newDialog": {
       "heading": "Create task",

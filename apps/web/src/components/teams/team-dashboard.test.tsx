@@ -11,7 +11,6 @@ import {
   kpiReading,
   measureIds,
   oneOfEach,
-  routine,
   sreFunction,
   stagedFunction,
   teamRoutes,
@@ -331,21 +330,15 @@ describe("TeamDashboard hand-overs", () => {
   });
 });
 
-describe("TeamDashboard routines that missed their time", () => {
-  const renderWith = (routines: ReturnType<typeof routine>[]) => {
-    mockFetch([{ path: api("/me"), body: me() }, { path: api(`/companies/${ids.company}/routines`), body: { items: routines } }, ...teamRoutes({ routines })]);
-    return renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-  };
-
-  it("says how many of the team's routines missed their time, and links the routines page", async () => {
-    renderWith([routine({ late: true, lateSince: "2026-10-30T03:02:16.000Z" }), routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fc9", name: "Studio reading" })]);
-    const line = await screen.findByRole("link", { name: "1 routine missed its time" });
-    expect(line).toHaveAttribute("href", "/c/acme/routines");
-  });
-
-  it("draws no such line when every routine is on time", async () => {
-    renderWith([routine()]);
+describe("TeamDashboard and the team settings page", () => {
+  it("leaves the mission, the rules and the routines to the team settings page", async () => {
+    render();
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(screen.queryByText(/missed (its|their) time/)).toBeNull();
+    expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
+    expect(screen.getByTestId("team-progress")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-mission")).toBeNull();
+    expect(screen.queryByTestId("team-rules")).toBeNull();
+    expect(screen.queryByText("Routines")).toBeNull();
+    expect(screen.queryByText("No routines run yet")).toBeNull();
   });
 });

@@ -62,14 +62,14 @@ export function WaitingCard({ slug, request, functionName, className }: { slug: 
  * One rule an agent proposed, which waits for you.
  *
  * Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. The card shows the
- * rule, the agent's reason and who proposed it. The person accepts or removes it in the Rules block of the team page,
- * so the card links there.
+ * rule, the agent's reason and who proposed it. The person accepts or removes it in the Rules block of the team's
+ * settings page, so the card links there.
  */
 export function WaitingRuleCard({ slug, rule, functionName }: { slug: string; rule: WaitingRule; functionName: string | null }) {
   const t = useTranslations("waiting");
   const label = useAgentLabel(useCompany().id);
   const agentName = rule.agentId ? label({ id: rule.agentId, name: rule.agentName }) : null;
-  const href = rule.teamSlug ? `/c/${slug}/teams/${rule.teamSlug}#rules` : `/c/${slug}/teams`;
+  const href = rule.teamSlug ? `/c/${slug}/teams/${rule.teamSlug}/settings#rules` : `/c/${slug}/teams`;
   return (
     <article data-testid="waiting-rule" className="relative flex min-w-0 flex-col gap-2 rounded-lg border border-warning/40 bg-card p-3">
       <div className="flex items-start justify-between gap-2">

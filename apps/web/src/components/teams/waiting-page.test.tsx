@@ -135,7 +135,7 @@ describe("WaitingPage", () => {
     expect(within(card).getByText("Never name a customer in a card.")).toBeInTheDocument();
     expect(within(card).getByText("The person said so in the setup answers.")).toBeInTheDocument();
     expect(within(card).getByText("Proposed rule")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/teams/video-production#rules");
+    expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/teams/video-production/settings#rules");
     expect(within(screen.getByRole("region", { name: "To answer" })).getByTestId("waiting-rule")).toBe(card);
     expect(screen.getByText("1 thing waits on you")).toBeInTheDocument();
   });

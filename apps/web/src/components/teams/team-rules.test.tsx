@@ -4,7 +4,7 @@ import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { businessFunction, functionIds, rule, ruleIds, rulesOf, rulesPath, solution, sreFunction, teamRoutes } from "@/components/teams/test-fixtures";
-import { TeamDashboard } from "./team-dashboard";
+import { TeamSettings } from "./team-settings";
 import { TeamRules } from "./team-rules";
 
 const rulesUrl = api(`/companies/${ids.company}/rules`);
@@ -104,9 +104,9 @@ const renderRules = (start: Rule[], functions = [businessFunction()], extra: Moc
 const rowOf = async (text: string) => (await screen.findByText(text, { selector: "p" })).closest("[data-testid='rule']") as HTMLElement;
 
 describe("TeamRules", () => {
-  it("lists the rules on the team page, each with where it came from", async () => {
+  it("lists the rules on the team settings page, each with where it came from", async () => {
     mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes({ rules: [fromEntry, guardrail, fromPerson] })]);
-    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
     const block = await screen.findByTestId("team-rules");
     expect(within(block).getByRole("heading", { name: "Rules" })).toBeInTheDocument();
     expect(await within(block).findByText("Never name a competing memory product in a post.")).toBeInTheDocument();
