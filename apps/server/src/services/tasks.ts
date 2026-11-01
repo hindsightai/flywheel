@@ -654,6 +654,22 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * Run six, fault 10: a new deliverable carries what its filer knows of the subject, and no drafted part.
+   *
+   * The Writer filed each card with the whole card on it, before the Watcher read the competitor's pages. A new
+   * deliverable starts in the first stage. When another agent owns that stage, the filer gives the required fields
+   * only. The stages write the rest in order. An empty value is no value: Codex sends every field.
+   */
+  async function refuseDraftedFields(tx: Executor, companyId: string, type: DeliverableTypeRow, fields: Record<string, unknown>, first: { name: string; ownerAgentId: string | null }): Promise<void> {
+    const declared = (type.fields as DeliverableField[] | null) ?? [];
+    const required = declared.filter((field) => field.required).map((field) => field.name);
+    const extra = Object.entries(fields).filter(([name, value]) => !required.includes(name) && value !== null && value !== undefined && value !== "").map(([name]) => name);
+    if (extra.length === 0) return;
+    const owner = first.ownerAgentId ? ((await findAgent(tx, companyId, first.ownerAgentId))?.name ?? "its owner") : "its owner";
+    throw new ValidationError(`A new ${type.label} starts in ${first.name}, which belongs to ${owner}. File it with its required fields only: ${required.join(", ")}. Write ${extra.join(", ")} in a later stage.`, { fields: extra.map((name) => ({ path: `fields.${name}`, message: "Written in a later stage" })) });
+  }
+
+  /**
    * The field values an agent's `update_task` writes on a task, merged over the values the task holds.
    *
    * Bug of 2026-11-01: the Writer reworked a battlecard after a send-back, and the server refused its new field
@@ -664,6 +680,14 @@ export function createTaskService(deps: TaskServiceDeps) {
     const filer = task.createdByKind === "agent" && task.createdById === agentId;
     const holder = task.assigneeKind === "agent" && task.assigneeId === agentId;
     if (!filer && !holder) throw new ForbiddenError("Only the agent that filed this task or holds it can change its fields.", { field: "fields" });
+    // Run six, fault 10: in a stage that another agent owns and holds, the filer waits for its own stage.
+    if (!holder && task.stageId) {
+      const stage = await findStage(tx, task.stageId);
+      if (stage?.ownerAgentId && task.assigneeKind === "agent" && task.assigneeId === stage.ownerAgentId) {
+        const owner = (await findAgent(tx, companyId, stage.ownerAgentId))?.name ?? "its owner";
+        throw new ForbiddenError(`${stage.name} belongs to ${owner}, who holds this task. Write its fields when the task reaches your stage.`, { field: "fields", stage: stage.name });
+      }
+    }
     if (isClosed(task.status)) throw new ConflictError("This task is finished. Its fields do not change.", { taskId: task.id });
     if (await approvePendingOnTask(tx, companyId, task.id)) {
       throw new ConflictError("This task waits on the person's approval. Its fields do not change until they decide.", { taskId: task.id });
@@ -689,6 +713,11 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!identity || typeof value !== "string" || value.trim() === "") return null;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${companyId}:${type.id}:${value.trim().toLowerCase()}`}))`);
     return repo.findTaskOfIdentity(tx, companyId, type.id, identity, value);
+  }
+
+  async function findStage(tx: Executor, stageId: string) {
+    const [row] = await tx.select().from(pipelineStages).where(eq(pipelineStages.id, stageId)).limit(1);
+    return row ?? null;
   }
 
   /** A pipeline's stages, first stage first. */
@@ -762,6 +791,7 @@ export function createTaskService(deps: TaskServiceDeps) {
      */
     const fn = work.type && work.businessFunctionId ? await findFunction(tx, companyId, work.businessFunctionId) : null;
     const first = fn?.pipelineId ? (await stagesOf(tx, fn.pipelineId))[0] : undefined;
+    if (first?.ownerAgentId && actor?.kind === "agent" && actor.id !== first.ownerAgentId && work.type) await refuseDraftedFields(tx, companyId, work.type, work.fields, first);
     const assigneeActor: Actor | null = first?.ownerAgentId ? { kind: "agent", id: first.ownerAgentId } : input.assignee;
     const identifier = await allocateIdentifier(tx, companyId, input.projectId);
     const id = newId();

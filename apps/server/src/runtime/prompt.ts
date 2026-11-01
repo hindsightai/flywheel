@@ -534,6 +534,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
         lines.push("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.");
         lines.push("- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.");
         lines.push("- A new deliverable starts in the first stage, with that stage's owner.");
+        // Run six: the Writer wrote each whole card before the Watcher's stage. The server refuses the extra fields.
+        lines.push("- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.");
         lines.push("- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.");
       }
       // A document is work product. Only a task of a declared type reaches Published work, and only done on one
@@ -544,7 +546,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       const files = (d: { filedBy?: string | null | undefined }) => !d.filedBy || role === null || d.filedBy === role;
       for (const type of fn.functionId ? (fn.deliverables ?? []).filter(files) : []) {
         const fields = type.fields.map((f) => (f.required ? `${f.name} (required)` : f.name)).join(", ");
-        lines.push(`- This function sends out ${JSON.stringify(type.label)}. File one per finished piece with create_task with businessFunctionId ${fn.functionId}, deliverableTypeId ${type.id} and its fields.`);
+        lines.push(`- This function sends out ${JSON.stringify(type.label)}. File one per ${stages.length > 0 ? "piece" : "finished piece"} with create_task with businessFunctionId ${fn.functionId}, deliverableTypeId ${type.id} and its fields.`);
         if (fields) lines.push(`  Fields: ${fields}.`);
         lines.push(`  When it is ready to ${type.completedBy ?? "go out"}, mark its task done with update_task. A rule may hold it for the person first.`);
       }

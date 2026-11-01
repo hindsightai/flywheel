@@ -118,7 +118,9 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     // A filer files its own team's deliverable with no delegation claim. A task for another agent is delegation.
     const forSelf = body.assigneeAgentId === undefined || body.assigneeAgentId === p.agentId;
     const files = forSelf && body.deliverableTypeId !== undefined && (await filesTypeOfItsTeam(deps.db, p.companyId, p.agentId, body.deliverableTypeId));
-    if (!files) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
+    // A child for a stage of its team's function goes to the owner the stage names. That is no delegation either.
+    const forStage = !files && (await deps.agentApi.filesForStageOfItsTeam(p, body));
+    if (!files && !forStage) await deps.trust.requireClaims(p, ["delegation:tasks:create"]);
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
     // The body says where the new task hangs, so every place it names is checked too: a subtask of a task the operator
     // never listed, or in another project, is outside the boundary however it was reached.

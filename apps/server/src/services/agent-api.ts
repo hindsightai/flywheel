@@ -344,6 +344,24 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     // ---- The action routes the MCP tools call (Task 12). Every write carries the run id, so the executor counts it as an effect. ----
 
+    /**
+     * Run six, fault 3: whether this create files a child for a stage of a function the agent's team runs.
+     *
+     * The prompt tells every stage owner to file a child task with `forStage` for work another stage owns. A catalog
+     * worker role has no delegation claim, so the Writer's child for the Review stage was refused. The stage names
+     * the assignee, so the agent hands out no work of its own choice. The route asks no claim for such a child.
+     * An assignee other than the stage owner is still refused by `ownerOfStageFor`.
+     */
+    async filesForStageOfItsTeam(p: BoundAgent, input: CreateTaskInput): Promise<boolean> {
+      if (!input.forStage) return false;
+      const parentTaskId = input.parentTaskId === undefined ? p.taskId : input.parentTaskId;
+      const functionId = await functionOfNewTask(p, input, parentTaskId);
+      const fn = functionId ? await findFunction(db, p.companyId, functionId) : null;
+      if (!fn?.pipelineId || !fn.teamId) return false;
+      const agent = await findAgent(db, p.companyId, p.agentId);
+      return agent?.teamId === fn.teamId;
+    },
+
     async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task & { reused?: true }> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const parentTaskId = input.deliverableTypeId && !input.parentTaskId ? await parentOfUnit(p) : input.parentTaskId === undefined ? p.taskId : input.parentTaskId;

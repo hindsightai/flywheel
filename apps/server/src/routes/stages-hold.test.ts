@@ -49,7 +49,7 @@ beforeEach(async () => {
     name: "Battlecards",
     slug: "battlecards",
     pipelineId: made.id,
-    deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }] }],
+    deliverableTypes: [{ key: "battlecard", label: "Battlecard", isDeliverable: true, fields: [{ name: "competitor", kind: "text", required: true, identity: true }, { name: "where-we-win", kind: "text", required: false }] }],
   });
   functionId = fn.id;
   cardTypeId = fn.deliverableTypes[0]!.id;
@@ -101,6 +101,37 @@ describe("a newly filed card", () => {
     const refused = await move(card.id, { stageKey: "drafted" }, key);
     expect(refused.status).toBe(403);
     expect(await messageOf(refused)).toBe("You filed this task in this run. Watched belongs to Watcher, so the task waits for Watcher's run.");
+  });
+});
+
+/**
+ * Run six, fault 10: the Writer wrote each full card in its setup run, before the Watcher's research. A new card
+ * starts in Watched with the Watcher. The filer gives what it knows of the subject, and each stage writes its part.
+ */
+describe("the drafting comes after the research", () => {
+  it("refuses a field beyond the required ones from a filer that does not own the first stage", async () => {
+    const { key } = await writerOnSetup();
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Battlecard: Mem0", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0", "where-we-win": "Recall." } }, key);
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("A new Battlecard starts in Watched, which belongs to Watcher. File it with its required fields only: competitor. Write where-we-win in a later stage.");
+  });
+
+  it("takes an empty optional field, because Codex sends every field", async () => {
+    const { key } = await writerOnSetup();
+    const card = await fileCard(key, "Mem0", { fields: { competitor: "Mem0", "where-we-win": null } });
+    expect(card.stageId).toBe(stage("watched").id);
+  });
+
+  it("refuses the filer's field change while another agent holds the card's stage, and takes it in the filer's stage", async () => {
+    const { key } = await writerOnSetup();
+    const card = await fileCard(key, "Mem0");
+    const early = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { fields: { "where-we-win": "Recall." } }, key);
+    expect(early.status).toBe(403);
+    expect(await messageOf(early)).toBe("Watched belongs to Watcher, who holds this task. Write its fields when the task reaches your stage.");
+    const onCard = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, card.id)).id);
+    expect((await move(card.id, { stageKey: "drafted", note: "Read the pages." }, onCard)).status).toBe(200);
+    const drafted = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { fields: { "where-we-win": "Recall." } }, key);
+    expect(drafted.status, await drafted.clone().text()).toBe(200);
   });
 });
 
@@ -198,6 +229,33 @@ describe("a child task for work a stage owns", () => {
     expect(res.status, await res.clone().text()).toBe(201);
     const child = (await res.json()) as Task;
     expect(child.parentTaskId).toBe(card.id);
+  });
+
+  /**
+   * Run six: a catalog worker role may not use the "Agent" tool, so its install revokes `delegation:tasks:create`.
+   * The prompt still tells every stage owner to file a child for another stage's work. The Writer's `create_task`
+   * with `forStage: "Review"` was refused twice. The stage names the assignee, so the child is no delegation.
+   */
+  it("files a child for a stage of its team's function without the delegation claim", async () => {
+    await ctx.services.trust.patch(companyId, writer.id, { canAssignTasks: false });
+    const { key } = await writerOnSetup();
+    const card = await fileCard(key, "Mem0");
+    const onCard = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review the Mem0 card", description: "Read the card.", forStage: "Review", assigneeAgentId: null, businessFunctionId: functionId }, onCard);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as Task).assignee).toEqual({ kind: "agent", id: analyst.id });
+    // Work no stage names is still delegation.
+    const plain = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the pricing page", parentTaskId: card.id }, onCard);
+    expect(plain.status).toBe(403);
+  });
+
+  it("refuses a stage child without the claim to an agent outside the function's team", async () => {
+    const outsider = (await hireAgent(ctx, companyId, { role: "engineer", name: "Outsider" })) as Agent;
+    await ctx.services.trust.patch(companyId, outsider.id, { canAssignTasks: false });
+    const task = (await createTask(ctx, companyId, { title: "Goal", businessFunctionId: functionId })) as Task;
+    const onTask = boundAgent(outsider.apiKey.token, (await startRun(ctx, companyId, outsider.id, task.id)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review it", forStage: "Review" }, onTask);
+    expect(res.status).toBe(403);
   });
 
   it("refuses a stage the function does not have, and names the stages it has", async () => {
