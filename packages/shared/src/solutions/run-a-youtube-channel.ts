@@ -272,6 +272,8 @@ const definition: SolutionInput = {
   skills: [
     // Task 2.5: the lead writes the mission from the answers and proposes rules.
     { slug: "setting-the-mission", roles: ["producer"] },
+    // Task 4.6: the Producer runs a test of one choice and writes the result. The Editor sets the choice on each video.
+    { slug: "testing-a-strategy", roles: ["producer", "editor"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...VIDEO_SKILLS.map((slug) => ({ slug, roles: [...VIDEO_ROLES] })),
   ],

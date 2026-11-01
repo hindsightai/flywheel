@@ -96,12 +96,12 @@ describe("picking a solution", () => {
   /**
    * P4.1: the SKILLS lines.
    *
-   * Twelve skills. Eight come from the general catalog and teach a method. Four ship with this solution and
+   * Thirteen skills. Nine come from the general catalog and teach a method. Four ship with this solution and
    * teach the trade, so they are not in the catalog every company gets. Every instance of a named role holds
    * the skill.
    */
-  it("installs the twelve skills it declares and gives each one to every instance of the roles it names", async () => {
-    expect(made.skillIds).toHaveLength(12);
+  it("installs the thirteen skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(13);
     const held = await ctx.services.skills.audit(companyId);
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
@@ -109,10 +109,12 @@ describe("picking a solution", () => {
 
     expect([...bySlug.keys()].sort()).toEqual([
       "accounts-and-vault", "delegation-and-handoffs", "memory-protocol", "metrics-and-ledger", "motion-design",
-      "operating-principles", "review-protocol", "script-craft", "setting-the-mission", "visual-review", "working-a-deliverable", "youtube-channel-playbook",
+      "operating-principles", "review-protocol", "script-craft", "setting-the-mission", "testing-a-strategy", "visual-review", "working-a-deliverable", "youtube-channel-playbook",
     ]);
     // Task 2.5: only the lead writes the mission, so only the lead holds the skill that teaches how.
     expect(holders("setting-the-mission")).toEqual(["Producer"]);
+    // Task 4.6: the lead runs a test of one choice, and the Editor sets the choice on each video.
+    expect(holders("testing-a-strategy")).toEqual(["Editor", "Producer"]);
     // The seven every role gets, including the playbook this solution ships.
     expect(holders("operating-principles")).toEqual(["Editor", "Producer", "Publisher", "Researcher", "Reviewer"]);
     expect(holders("youtube-channel-playbook")).toHaveLength(5);

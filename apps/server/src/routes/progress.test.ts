@@ -141,6 +141,26 @@ describe("GET .../business-functions/{id}/progress", () => {
     ]);
   });
 
+  /** Task 4.6: a strategy test. Two values of one choice, one week each, come back as two medians. */
+  it("compares two values of thumbnail-style run one week each", async () => {
+    const views = await measureOf("count");
+    const weekOne = [400, 500, 600, 700];
+    const weekTwo = [900, 1_100, 1_300];
+    for (const [index, value] of weekOne.entries()) {
+      await read(views.id, value, `2026-10-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`, { taskId: await deliverable(`Face ${index}`), dimensions: { "thumbnail-style": "face" } });
+    }
+    for (const [index, value] of weekTwo.entries()) {
+      await read(views.id, value, `2026-10-${String(index + 8).padStart(2, "0")}T12:00:00.000Z`, { taskId: await deliverable(`Text ${index}`), dimensions: { "thumbnail-style": "text" } });
+    }
+
+    const { res, body } = await progress("?from=2026-10-01&to=2026-10-14&choice=thumbnail-style");
+    expect(res.status).toBe(200);
+    expect(body.measures.find((measure) => measure.measureId === views.id)!.choices).toEqual([
+      { value: "face", median: 550, sampleSize: 4 },
+      { value: "text", median: 1_100, sampleSize: 3 },
+    ]);
+  });
+
   it("lets an agent of the organization read it", async () => {
     const agent = (await hireAgent(ctx, companyId, { role: "general", name: "Reader" })) as { apiKey: { token: string } };
     const { res } = await progress("", companyId, asAgent(agent.apiKey.token));

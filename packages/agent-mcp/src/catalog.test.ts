@@ -23,6 +23,7 @@ describe("tool catalog", () => {
       "create_project",
       "propose_rule",
       "record_reading",
+      "read_progress",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -491,5 +492,35 @@ describe("update_task", () => {
   it("any other failure is passed on as it arrived", async () => {
     const missing = new ApiCallError(404, { error: { code: "not_found", message: "Task not found", requestId: "r" } });
     await expect(update.call(z.object(update.input).parse({ status: "done" }), failing(missing), env)).rejects.toBe(missing);
+  });
+});
+
+/** Task 4.6: an agent reads the medians per value of one choice to compare two values of it. */
+describe("read_progress", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const progress = CATALOG.find((t) => t.name === "read_progress")!;
+  const read = async (input: Record<string, unknown>) => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof progress.call>[1];
+    await progress.call(z.object(progress.input).parse(input), api, env);
+    return calls;
+  };
+
+  it("reads the function's progress route, and writes nothing", async () => {
+    expect(progress.sideEffect).toBe("read");
+    expect(await read({ businessFunctionId: "f1" })).toEqual([{ method: "GET", path: "/api/v1/companies/c1/business-functions/f1/progress", body: undefined }]);
+  });
+
+  it("passes the choice and the window", async () => {
+    expect(await read({ businessFunctionId: "f1", choice: "hook", from: "2026-10-01", to: "2026-10-14" })).toEqual([
+      { method: "GET", path: "/api/v1/companies/c1/business-functions/f1/progress?from=2026-10-01&to=2026-10-14&choice=hook", body: undefined },
+    ]);
+  });
+
+  it("refuses a window that is not a day", () => {
+    expect(z.object(progress.input).safeParse({ businessFunctionId: "f1", from: "last week" }).success).toBe(false);
   });
 });

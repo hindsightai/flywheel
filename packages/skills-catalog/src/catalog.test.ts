@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "setting-the-mission", "suggesting-improvements", "supervising-the-company", "working-a-deliverable"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "setting-the-mission", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -71,6 +71,29 @@ describe("the shipped skills", () => {
     expect(body).toContain("Counted by the server today");
     expect(body).toContain("Never keep a table of numbers in a document.");
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
+  });
+
+  /**
+   * Task 4.6: a team tests two values of one choice and writes the result into the mission. The skill teaches
+   * the method. It holds no result an agent could copy, and no statistic the server does not give.
+   */
+  it("teach testing a strategy as a method, with no sample to copy", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "testing-a-strategy")!;
+    expect(String(skill.frontmatter.version)).toBe("1");
+    const body = skill.files[0]!.body;
+    for (const tool of ["read_progress", "record_reading", "upsert_document", "propose_rule"]) expect(body, tool).toContain(tool);
+    expect(body).toContain("Keep everything else the same.");
+    expect(body).toContain("It gives no other statistic.");
+    expect(body).toContain("What we are testing");
+    expect(body).toContain("What we learned");
+    expect(body).toContain("Do not propose it as a rule.");
+    expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
+  });
+
+  /** The YouTube entry gives the skill to its lead, who writes the result, and to the Editor, who sets the choice. */
+  it("give testing-a-strategy to the YouTube lead and the Editor", () => {
+    const declared = SOLUTIONS["run-a-youtube-channel"]!.skills.find((skill) => skill.slug === "testing-a-strategy");
+    expect(declared?.roles).toEqual(["producer", "editor"]);
   });
 
   /** Nothing in the shipped set names the product it was modelled on, and nothing names the memory system. */
@@ -177,10 +200,11 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  it("goes to at least one role, and the twelve each declare between four and twelve", () => {
+  /** Task 4.6 gave the YouTube entry its thirteenth skill, testing-a-strategy. */
+  it("goes to at least one role, and the twelve each declare between four and thirteen", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(4);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(12);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(13);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
       // Every role holds the operating principles. It is what the rest of the skills assume.

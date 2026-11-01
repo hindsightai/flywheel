@@ -18,6 +18,8 @@ export interface ToolDescriptor<Shape extends z.ZodRawShape = z.ZodRawShape> {
 }
 
 const Id = z.string().min(1);
+/** A calendar day, as the progress route takes it. */
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 /** The roles the product knows; a role is the only thing the model has to decide, exactly as for a hire made by hand. */
 const AgentRole = z.enum(AGENT_ROLES);
@@ -186,6 +188,19 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [],
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/facts", { measureKey: a.measureKey, value: a.value, readAt: a.readAt, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.sampleSize !== undefined ? { sampleSize: a.sampleSize } : {}) }),
+  }),
+  define({
+    name: "read_progress",
+    title: "Read progress",
+    description:
+      "Read your function's numbers per day and the changes made to the team, with their reasons. Give businessFunctionId. Give from and to as days, such as 2026-10-01, or leave them out for the last 30 days. Give choice: the name of a choice field of your deliverable type. Then each number also gives the median per value of that choice and its sample size. The sample size counts the newest reading of each deliverable.",
+    input: { businessFunctionId: Id, choice: z.string().min(1).max(60).optional(), from: Day.optional(), to: Day.optional() },
+    claims: [],
+    sideEffect: "read",
+    call: (a, api, env) => {
+      const query = new URLSearchParams({ ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}), ...(a.choice ? { choice: a.choice } : {}) }).toString();
+      return api("GET", company(env, `/business-functions/${a.businessFunctionId}/progress${query ? `?${query}` : ""}`));
+    },
   }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);
