@@ -24,7 +24,7 @@ import { FunctionCard } from "@/components/teams/function-card";
 import { SetupProgress } from "@/components/teams/setup-progress";
 import { TeamLearned } from "@/components/teams/team-learned";
 import { TeamProgress } from "@/components/teams/team-progress";
-import { WaitingCard } from "@/components/teams/waiting-card";
+import { WaitingCard, WaitingRuleCard } from "@/components/teams/waiting-card";
 import { stoppedAgents, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { WorkTable } from "@/components/teams/work-table";
 
@@ -84,8 +84,12 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
   const approver = me.data?.user?.displayName ?? t("you");
   const functionOf = (id: string | null) => team.functions.find((fn) => fn.id === id) ?? null;
-  // What waits on you, oldest first, as the server sent it. Four of them, and the rest behind "See all".
-  const requests = team.waiting.flatMap((group) => group.questions.map((request) => ({ request, functionName: group.businessFunctionName })));
+  // What waits on you, oldest first, as the server sent it. The rules an agent proposed follow the requests, as on the
+  // Waiting page, because the count above adds them. Four of them, and the rest behind "See all".
+  const requests = team.waiting.flatMap((group) => [
+    ...group.questions.map((request) => ({ kind: "request" as const, id: request.id, request, functionName: group.businessFunctionName })),
+    ...group.rules.map((rule) => ({ kind: "rule" as const, id: rule.id, rule, functionName: group.businessFunctionName })),
+  ]);
   const requestsShown = requests.slice(0, WAITING_ON_THE_DASHBOARD);
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
   const handedOver = teamHandOvers(team, handed.data?.items ?? []);
@@ -135,9 +139,13 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         {requests.length === 0 ? <EmptyState icon={Clock} title={t("nothingWaiting")} description={t("nothingWaitingDetail")} /> : null}
         {requestsShown.length === 0 ? null : (
           <div data-testid="waiting-grid" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {requestsShown.map((row) => (
-              <WaitingCard key={row.request.id} slug={company.slug} request={row.request} functionName={row.functionName} />
-            ))}
+            {requestsShown.map((row) =>
+              row.kind === "request" ? (
+                <WaitingCard key={`request-${row.id}`} slug={company.slug} request={row.request} functionName={row.functionName} />
+              ) : (
+                <WaitingRuleCard key={`rule-${row.id}`} slug={company.slug} rule={row.rule} functionName={row.functionName} />
+              ),
+            )}
           </div>
         )}
       </section>

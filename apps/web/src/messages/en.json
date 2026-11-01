@@ -470,6 +470,8 @@
     "noTasksTouched": "This run touched no task.",
     "loadingTask": "Loading the task",
     "searchedWeb": "Searched the web: {query}",
+    "searchedInPage": "Searched in a web page: {pattern}",
+    "pagesRead": "Pages read",
     "stepCount": "{count, plural, one {# step} other {# steps}}",
     "stepTool": "Tool",
     "stepInput": "Input",
@@ -602,6 +604,7 @@
       "created": "created this task",
       "status_changed": "changed the status",
       "transitioned": "moved it to another stage",
+      "sentBack": "sent it back to {stage}",
       "reopened": "reopened this task",
       "priority_changed": "changed the priority",
       "assigned": "changed the assignee",
@@ -741,7 +744,15 @@
     "hideRail": "Hide properties",
     "showRail": "Show properties",
     "run": {
-      "worked": "Worked"
+      "worked": "Worked",
+      "elsewhere": "{agent}, on {task}: {changes}",
+      "elsewhereOnly": "{agent}, on {task}",
+      "elsewhereSchedule": "{agent}, on a schedule: {changes}",
+      "elsewhereScheduleOnly": "{agent}, on a schedule",
+      "change": {
+        "updated": "updated this task",
+        "document_revised": "revised a document of this task"
+      }
     },
     "rail": {
       "work": "Work",
@@ -2438,6 +2449,10 @@
       "run_not_active": "the run had already stopped",
       "assignment_blocked": "the agent may not assign tasks",
       "not_project_lead": "only the project's lead may do this",
+      "not_a_finishing_stage": "the task is not in a stage it goes out from",
+      "nothing_to_review": "the routine's run filed no work, so nothing goes to a person for review",
+      "held": "a rule holds this act until a person approves it",
+      "waits_on_person": "the person still owes an answer on the task",
       "unauthorized": "the agent's key was not accepted",
       "internal": "the server failed"
     },

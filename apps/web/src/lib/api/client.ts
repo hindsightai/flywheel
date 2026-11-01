@@ -83,12 +83,22 @@ export async function apiFetch<T = void>(path: string, options: ApiRequestOption
   return parsed.data;
 }
 
+/** The general code for a status, for a refusal whose own code the shared list does not name. */
+const STATUS_CODES: Partial<Record<number, ApiErrorCode>> = { 400: "validation_failed", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict" };
+
 async function toApiClientError(res: Response, method: string, path: string): Promise<ApiClientError> {
   const json: unknown = await res.json().catch(() => undefined);
   const parsed = ApiError.safeParse(json);
   if (parsed.success) {
     const { code, message, requestId, details } = parsed.data.error;
     return new ApiClientError({ code, message, status: res.status, requestId, ...(details ? { details } : {}) });
+  }
+  // A code the shared list does not name still carries the server's sentence. Run six: "nothing_to_review" was not
+  // in the list, so the person read "failed with 409" in place of the reason.
+  const error = json !== null && typeof json === "object" ? (json as { error?: { message?: unknown; requestId?: unknown; details?: unknown } }).error : undefined;
+  if (error && typeof error.message === "string" && error.message.trim()) {
+    const details = error.details !== null && typeof error.details === "object" && !Array.isArray(error.details) ? (error.details as Record<string, unknown>) : undefined;
+    return new ApiClientError({ code: STATUS_CODES[res.status] ?? "internal", message: error.message, status: res.status, ...(typeof error.requestId === "string" ? { requestId: error.requestId } : {}), ...(details ? { details } : {}) });
   }
   // A non-JSON failure: typically the Next rewrite answering for an unreachable server.
   return new ApiClientError({ code: "unexpected_response", status: res.status, message: `${method} ${API_PREFIX}${path} failed with ${res.status}` });

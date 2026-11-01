@@ -75,19 +75,26 @@ export function groupEvents(events: RunEvent[]): Block[] {
 type ToolBlock = Extract<Block, { kind: "tool" }>;
 export type Step = Exclude<Block, ToolBlock> | { kind: "steps"; tools: ToolBlock[]; key: string };
 
-/** Tool calls in a row become one step. A message or a system line ends the step. */
+/**
+ * Tool calls in a row become one step. A message or a system line ends the step. Web calls in a row are a step of
+ * their own, so the pages they read sit on one line.
+ */
 export function groupSteps(blocks: Block[]): Step[] {
   const steps: Step[] = [];
   for (const block of blocks) {
     const last = steps[steps.length - 1];
     if (block.kind !== "tool") steps.push(block);
-    else if (last?.kind === "steps") last.tools.push(block);
+    else if (last?.kind === "steps" && isWebStep(last.tools[0]!.tool) === isWebStep(block.tool)) last.tools.push(block);
     else steps.push({ kind: "steps", tools: [block], key: `s-${block.key}` });
   }
   return steps;
 }
 
 const WEB_SEARCH: readonly string[] = ["web_search", "WebSearch"];
+/** Every call that reads the web. Its result names the pages it read. */
+const WEB_STEPS: readonly string[] = [...WEB_SEARCH, "web_browse", "web_find_in_page", "web_open_page"];
+
+export const isWebStep = (tool: string): boolean => WEB_STEPS.includes(bareToolName(tool));
 
 /** The address a page open went to, when it is an http or https address. */
 export function openedPage(tool: string, input: unknown): string | null {
@@ -113,6 +120,32 @@ export function searchQueries(input: unknown): string[] {
 export interface ResultPage {
   url: string;
   title: string | null;
+}
+
+/** The words for a page in a list: its title, or the host of its address. */
+export function pageName(page: ResultPage): string {
+  if (page.title) return page.title;
+  try {
+    return new URL(page.url).host;
+  } catch {
+    return page.url;
+  }
+}
+
+/** The pages a run of web calls read, in order, each once. A page open with no result still names the page it opened. */
+export function stepPages(tools: readonly { tool: string; input: unknown; result: unknown }[]): ResultPage[] {
+  const pages: ResultPage[] = [];
+  const add = (page: ResultPage) => {
+    if (!pages.some((known) => known.url === page.url)) pages.push(page);
+  };
+  for (const tool of tools) {
+    if (!isWebStep(tool.tool)) continue;
+    const found = resultPages(tool.result);
+    found.forEach(add);
+    const opened = openedPage(tool.tool, tool.input);
+    if (opened && found.length === 0) add({ url: opened, title: null });
+  }
+  return pages;
 }
 
 /** The pages a search returned. Only http and https addresses become links. */
@@ -159,6 +192,8 @@ function useToolLabel() {
       const queries = searchQueries(tool.input);
       return queries.length > 0 ? t("searchedWeb", { query: queries.join(", ") }) : describeToolCall(tool.tool).label;
     }
+    const pattern = bareToolName(tool.tool) === "web_find_in_page" ? record(tool.input)?.pattern : undefined;
+    if (typeof pattern === "string" && pattern.trim()) return t("searchedInPage", { pattern: pattern.trim() });
     return describeToolCall(tool.tool).label;
   };
 }
@@ -185,25 +220,16 @@ export function stepLabel(tools: ToolBlock[], label: (tool: ToolBlock) => string
 }
 
 /** One call: its sentence, and when opened, the tool's name, the pages it found, its input and its result. */
-function ToolStep({ tool }: { tool: ToolBlock }) {
+function ToolStep({ tool, bare = false }: { tool: ToolBlock; bare?: boolean }) {
   const t = useTranslations("runs");
   const label = useToolLabel();
-  const pages = isWebSearch(tool.tool) ? resultPages(tool.result) : [];
+  const pages = isWebStep(tool.tool) ? resultPages(tool.result) : [];
   const result = readableResult(tool.result);
-  const page = openedPage(tool.tool, tool.input);
   return (
-    <details className="rounded-[10px] border border-border/60">
+    <details className={bare ? undefined : "rounded-[10px] border border-border/60"}>
       {/* The sentence, not the name the model used: "Listed the goals", with the raw name one hover away. */}
       <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground" title={tool.tool}>
         {label(tool)}
-        {page ? (
-          <>
-            {" · "}
-            <a href={page} target="_blank" rel="noreferrer noopener" className="text-primary hover:underline">
-              {page}
-            </a>
-          </>
-        ) : null}
         {tool.isError ? ` · ${t("toolFailed")}` : ""}
       </summary>
       <dl className="flex flex-col gap-1 px-3 pb-3 text-[12px]">
@@ -242,18 +268,12 @@ function ToolStep({ tool }: { tool: ToolBlock }) {
 
 /** Calls in a row as one line that names what they did. It opens to each call. One call stands alone. */
 function StepGroup({ tools }: { tools: ToolBlock[] }) {
-  const t = useTranslations("runs");
   const label = useToolLabel();
+  if (isWebStep(tools[0]!.tool)) return <WebStepGroup tools={tools} />;
   if (tools.length === 1) return <ToolStep tool={tools[0]!} />;
-  const failed = tools.some((tool) => tool.isError);
-  const words = stepLabel(tools, label, (queries) => (queries.length > 0 ? t("searchedWeb", { query: queries.join(", ") }) : describeToolCall("web_search").label));
   return (
     <details className="rounded-[10px] border border-border/60">
-      <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground">
-        {words}
-        <span className="tabular-nums"> · {t("stepCount", { count: tools.length })}</span>
-        {failed ? ` · ${t("toolFailed")}` : ""}
-      </summary>
+      <StepSummary tools={tools} label={label} />
       <ol className="flex flex-col gap-2 px-3 pb-3">
         {tools.map((tool) => (
           <li key={tool.key}>
@@ -262,6 +282,58 @@ function StepGroup({ tools }: { tools: ToolBlock[] }) {
         ))}
       </ol>
     </details>
+  );
+}
+
+function StepSummary({ tools, label }: { tools: ToolBlock[]; label: (tool: ToolBlock) => string }) {
+  const t = useTranslations("runs");
+  const failed = tools.some((tool) => tool.isError);
+  const words = stepLabel(tools, label, (queries) => (queries.length > 0 ? t("searchedWeb", { query: queries.join(", ") }) : describeToolCall("web_search").label));
+  return (
+    <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground">
+      {words}
+      <span className="tabular-nums"> · {t("stepCount", { count: tools.length })}</span>
+      {failed ? ` · ${t("toolFailed")}` : ""}
+    </summary>
+  );
+}
+
+/**
+ * Web calls in a row as one step, as Paperclip shows them: the line that says what the agent did, and under it the
+ * pages it read, each a link. The line opens to each call. Only http and https addresses become links.
+ */
+function WebStepGroup({ tools }: { tools: ToolBlock[] }) {
+  const t = useTranslations("runs");
+  const label = useToolLabel();
+  const pages = stepPages(tools);
+  return (
+    <div data-testid="web-step" className="rounded-[10px] border border-border/60">
+      {tools.length === 1 ? (
+        <ToolStep tool={tools[0]!} bare />
+      ) : (
+        <details>
+          <StepSummary tools={tools} label={label} />
+          <ol className="flex flex-col gap-2 px-3 pb-3">
+            {tools.map((tool) => (
+              <li key={tool.key}>
+                <ToolStep tool={tool} />
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      {pages.length > 0 ? (
+        <ul aria-label={t("pagesRead")} className="flex flex-wrap gap-x-3 gap-y-0.5 px-3 pb-2 text-[12px]">
+          {pages.map((page) => (
+            <li key={page.url} className="min-w-0 max-w-full truncate">
+              <a href={page.url} target="_blank" rel="noreferrer noopener" title={page.url} className="text-primary hover:underline">
+                {pageName(page)}
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 

@@ -78,6 +78,10 @@ export const ApiErrorCode = z.enum([
   "held",
   /** 409: an agent tried to close a task while the person still owes an answer on it. */
   "waits_on_person",
+  /** 409: a send-out from a stage that does not finish the work. The sentence names the stage the task is in and the stages it goes out from. */
+  "not_a_finishing_stage",
+  /** 409: a routine's run filed no work, so nothing goes to a person for review. The agent marks the task done. */
+  "nothing_to_review",
   /**
    * 409: a person declined an offer to change a rule that the product is not making.
    *

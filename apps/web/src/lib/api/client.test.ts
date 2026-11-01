@@ -48,6 +48,23 @@ describe("apiFetch", () => {
     expect(down.details).toEqual({ operation: "getBankStats", bankId: "hos-acme" });
   });
 
+  /** Run six: the server refuses a send-out from the wrong stage, and the person reads the server's sentence. */
+  it("keeps the server's sentence for a send-out from a stage that does not finish the work", async () => {
+    const sentence = "This task is in Drafting. It goes out from Published only. Move it on through the stages first.";
+    mockFetch([{ method: "PATCH", path: "/api/v1/companies/1/tasks/2", status: 409, body: apiError("not_a_finishing_stage", sentence, { stage: "Drafting" }) }]);
+    const err = (await apiFetch("/companies/1/tasks/2", { method: "PATCH", body: {}, schema: Company }).catch((e: unknown) => e)) as ApiClientError;
+    expect(err.code).toBe("not_a_finishing_stage");
+    expect(err.message).toBe(sentence);
+  });
+
+  it("keeps the server's sentence for a code the shared list does not name, with the status's general code", async () => {
+    mockFetch([{ method: "POST", path: "/api/v1/companies/1/tasks", status: 409, body: apiError("a_code_from_later", "The task already has a card of this kind.") }]);
+    const err = (await apiFetch("/companies/1/tasks", { method: "POST", body: {}, schema: Company }).catch((e: unknown) => e)) as ApiClientError;
+    expect(err.code).toBe("conflict");
+    expect(err.status).toBe(409);
+    expect(err.message).toBe("The task already has a card of this kind.");
+  });
+
   it("maps a non-JSON failure to unexpected_response with the status", async () => {
     mockFetch([{ path: "/api/v1/health", status: 500 }]);
     const err = (await apiFetch("/health", { schema: HealthResponse }).catch((e: unknown) => e)) as ApiClientError;

@@ -182,8 +182,10 @@ describe("LiveRunBlock", () => {
       expect(within(transcript).getByText("The price is right.")).toBeInTheDocument();
       // The summary is on top once. The transcript leaves it out.
       expect(within(block).getAllByText("Done.")).toHaveLength(1);
-      const group = within(transcript).getByText(/Read the task's context, listed the documents, searched the web: mem0 pricing/);
-      expect(group).toHaveTextContent("3 steps");
+      // A web call is a step of its own, so the pages it read sit on its line. The two other calls make one step.
+      const group = within(transcript).getByText(/Read the task's context, listed the documents/);
+      expect(group).toHaveTextContent("2 steps");
+      expect(group).not.toHaveTextContent("searched the web");
       const fold = group.closest("details") as HTMLDetailsElement;
       expect(fold).not.toHaveAttribute("open");
       await user.click(group);
@@ -201,13 +203,15 @@ describe("LiveRunBlock", () => {
       mockFetch(finished());
       renderWithProviders(<LiveRunBlock run={run()} task={taskDetail()} companyId={ids.company} slug="acme" />);
       const block = await screen.findByRole("article", { name: "Finished" });
-      await user.click(await within(block).findByText(/searched the web: mem0 pricing/));
-      const search = within(block).getByText("Searched the web: mem0 pricing");
+      const search = await within(block).findByText("Searched the web: mem0 pricing");
+      // The pages show under the step line before it opens.
+      const read = within(block).getByRole("list", { name: "Pages read" });
+      expect(within(read).getByRole("link", { name: "Mem0 pricing" })).toHaveAttribute("href", "https://mem0.ai/pricing");
       await user.click(search);
       const details = search.closest("details") as HTMLDetailsElement;
       expect(within(details).getByRole("link", { name: "Mem0 pricing" })).toHaveAttribute("href", "https://mem0.ai/pricing");
       // Only a web address becomes a link.
-      expect(within(details).queryByRole("link", { name: "Not a page" })).toBeNull();
+      expect(within(block).queryByRole("link", { name: "Not a page" })).toBeNull();
     });
 
     it("shows a tool it does not know by its name, with its input", async () => {

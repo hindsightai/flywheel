@@ -81,6 +81,7 @@ export const queryKeys = {
   runEvents: (companyId: string, runId: string) => ["company", companyId, "runs", "detail", runId, "events"] as const,
   runLog: (companyId: string, runId: string, offset: number) => ["company", companyId, "runs", "detail", runId, "log", offset] as const,
   taskRuns: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "runs"] as const,
+  taskRunsElsewhere: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "runs", "elsewhere"] as const,
   taskBlockers: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "blockers"] as const,
   queuedComments: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "queued-comments"] as const,
   agentRuns: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "runs"] as const,

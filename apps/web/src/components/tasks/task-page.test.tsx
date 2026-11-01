@@ -35,6 +35,7 @@ const shared = (): MockRoute[] => [
   { path: api("/me"), body: me() },
   { method: "PUT", path: `${base}/tasks/${ids.task1}/read`, status: 204 },
   { path: `${base}/tasks/${ids.task1}/runs`, body: { items: [], nextCursor: null } },
+  { path: `${base}/tasks/${ids.task1}/runs/elsewhere`, body: { items: [] } },
   { path: new RegExp(`${base}/artifacts\\?taskId=${ids.task1}$`), body: { items: [], groups: [], total: 0 } },
 ];
 
@@ -621,6 +622,61 @@ describe("TaskPage", () => {
       expect(within(block).getByText("Read the task's context")).toBeInTheDocument();
       expect(calls.some((c) => c.url.includes(`/runs/${ids.run1}/events`))).toBe(true);
       expect(within(block).getByRole("link", { name: "Open the full run" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
+    });
+
+    /**
+     * Run six: the Writer revised BATTLE-10 from a run on BATTLE-7, and a timer run touched it too. The card's
+     * page showed neither, so the person could not see who changed the card or how.
+     */
+    describe("runs from other tasks", () => {
+      const fromBattle7 = { ...run({ id: ids.run2, taskId: ids.task2, createdAt: "2026-10-18T11:20:00.000Z" }), task: { id: ids.task2, identifier: "ACME-2", title: "Record voiceover", fromRoutine: false }, changes: [{ kind: "updated" as const, at: "2026-10-18T11:30:00.000Z" }, { kind: "document_revised" as const, at: "2026-10-18T11:31:00.000Z" }, { kind: "updated" as const, at: "2026-10-18T11:32:00.000Z" }] };
+      const timer = { ...run({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4fe2", taskId: null, scope: "company", invocationSource: "timer", createdAt: "2026-10-18T12:25:00.000Z" }), task: null, changes: [{ kind: "commented" as const, at: "2026-10-18T12:30:00.000Z" }] };
+      const routes = (extra: MockRoute[] = []) => [
+        ...shared().filter((r) => !String(r.path).endsWith("/elsewhere")),
+        ...liveTask(),
+        { path: `${base}/tasks/${ids.task1}/runs/elsewhere`, body: { items: [timer, fromBattle7] } },
+        ...extra,
+      ];
+
+      it("places each run at its first change here, as a run line with a note of where it ran and what it changed", async () => {
+        mockFetch(routes());
+        open();
+        const list = await screen.findByRole("list", { name: "Thread" });
+        const notes = await within(list).findAllByTestId("elsewhere-note");
+        expect(notes.map((note) => note.textContent)).toEqual(["Wren Ito, on ACME-2: updated this task, revised a document of this task", "Wren Ito, on a schedule: commented"]);
+        expect(within(notes[0]!).getByRole("link", { name: "ACME-2" })).toHaveAttribute("href", "/c/acme/tasks/ACME-2");
+        const rows = within(list).getAllByRole("listitem");
+        // The thread is 10:00, 11:00 and 12:00. The run from ACME-2 changed this task at 11:30, the timer run at 12:30.
+        expect(rows).toHaveLength(5);
+        expect(within(row(rows, 2)).getByTestId("elsewhere-note")).toBe(notes[0]);
+        expect(row(rows, 2)).toHaveTextContent("Worked");
+        expect(row(rows, 2)).toHaveTextContent("20s");
+        expect(within(row(rows, 4)).getByTestId("elsewhere-note")).toBe(notes[1]);
+      });
+
+      it("opens a run from another task into its transcript, with the link to the full run", async () => {
+        const user = userEvent.setup();
+        mockFetch(routes([{ path: new RegExp(`${base}/runs/${ids.run2}/events`), body: { items: [runEvent({ runId: ids.run2, data: { text: "I revised the card on BATTLE-10." } })], nextAfter: null } }]));
+        open();
+        const list = await screen.findByRole("list", { name: "Thread" });
+        await within(list).findAllByTestId("elsewhere-note");
+        const rows = within(list).getAllByRole("listitem");
+        const line = within(row(rows, 2)).getByRole("button", { name: /Worked/ });
+        expect(line).toHaveAttribute("aria-expanded", "false");
+        await user.click(line);
+        const block = await within(row(rows, 2)).findByRole("article", { name: "Finished" });
+        expect(await within(block).findByText("I revised the card on BATTLE-10.")).toBeInTheDocument();
+        expect(within(block).getByRole("region", { name: "Transcript" })).toBeInTheDocument();
+        expect(within(block).getByRole("link", { name: "Open the full run" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run2}`);
+      });
+
+      it("shows the thread when the list of runs from other tasks fails to load", async () => {
+        mockFetch([...shared().filter((r) => !String(r.path).endsWith("/elsewhere")), ...liveTask(), { path: `${base}/tasks/${ids.task1}/runs/elsewhere`, status: 500, body: apiError("internal", "The server failed") }]);
+        open();
+        const list = await screen.findByRole("list", { name: "Thread" });
+        expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+        expect(within(list).queryByTestId("elsewhere-note")).toBeNull();
+      });
     });
 
     /**

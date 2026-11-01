@@ -90,9 +90,64 @@ describe("RunTranscript", () => {
     mockFetch([{ path: `${base}/runs/${ids.run1}/events?after=0&limit=1000`, body: { items: opened, nextAfter: 2 } }]);
     renderWithProviders(<RunTranscript run={run()} companyId={ids.company} blockedReason={null} />);
     const section = await screen.findByRole("region", { name: "Transcript" });
-    const link = await within(section).findByRole("link", { name: "https://docs.mem0.ai/open-source/overview" });
+    // With no result, the page list names the page it opened by its host.
+    const link = within(await within(section).findByRole("list", { name: "Pages read" })).getByRole("link", { name: "docs.mem0.ai" });
     expect(link).toHaveAttribute("href", "https://docs.mem0.ai/open-source/overview");
     expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  /**
+   * Run six: only a search showed its pages. A browse, a find in a page and a page open read pages too, and the
+   * transcript showed none of them. Each web call's result is `{ pages }`, paired to its call by id.
+   */
+  describe("the pages each web call read", () => {
+    const pages = (...list: [string | null, string][]) => ({ pages: list.map(([title, url]) => ({ title, url, snippet: null })) });
+    const call = (seq: number, tool: string, id: string, input: unknown) => runEvent({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7${String(seq).padStart(3, "0")}`, seq, kind: "tool_use", data: { tool, id, input } });
+    const answer = (seq: number, id: string, content: unknown) => runEvent({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7${String(seq).padStart(3, "0")}`, seq, kind: "tool_result", data: { id, content, isError: false } });
+    const show = async (items: ReturnType<typeof runEvent>[]) => {
+      mockFetch([{ path: `${base}/runs/${ids.run1}/events?after=0&limit=1000`, body: { items, nextAfter: items.length } }]);
+      renderWithProviders(<RunTranscript run={run()} companyId={ids.company} blockedReason={null} />);
+      const section = await screen.findByRole("region", { name: "Transcript" });
+      return await within(section).findByRole("list", { name: "Pages read" });
+    };
+    const links = (list: HTMLElement) => within(list).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
+
+    it.each([
+      ["web_search", { query: "letta pricing" }, "Searched the web: letta pricing"],
+      ["web_browse", {}, "Read web pages"],
+      ["web_find_in_page", { pattern: "October" }, "Searched in a web page: October"],
+      ["web_open_page", { url: "https://www.letta.com/pricing" }, "Opened a web page"],
+    ])("lists the pages a %s call read as links, by title", async (tool, input, words) => {
+      const list = await show([call(1, tool, "exec-1", input), answer(2, "exec-1", pages(["Pricing | Letta Docs", "https://www.letta.com/pricing"], [null, "https://mem0.ai/blog/"]))]);
+      expect(links(list)).toEqual([
+        ["Pricing | Letta Docs", "https://www.letta.com/pricing"],
+        ["mem0.ai", "https://mem0.ai/blog/"],
+      ]);
+      expect(within(screen.getByTestId("web-step")).getAllByText(words).length).toBeGreaterThan(0);
+    });
+
+    it("puts web calls in a row on one step line with every page once, and keeps other calls off it", async () => {
+      const list = await show([
+        call(1, "web_open_page", "exec-1", { url: "https://mem0.ai" }),
+        answer(2, "exec-1", pages(["Mem0", "https://mem0.ai/"], ["Mem0 pricing", "https://mem0.ai/pricing"])),
+        call(3, "web_browse", "exec-2", {}),
+        answer(4, "exec-2", pages(["Pricing | Letta Docs", "https://www.letta.com/pricing"], ["Mem0", "https://mem0.ai/"])),
+        call(5, "web_find_in_page", "exec-3", { pattern: "October" }),
+        answer(6, "exec-3", pages(["Managing Time in AI Memory", "https://mem0.ai/blog/managing-time-in-ai-memory"])),
+        call(7, "hos_add_comment", "item_14", { body: "Done." }),
+        answer(8, "item_14", { ok: true }),
+      ]);
+      expect(screen.getAllByTestId("web-step")).toHaveLength(1);
+      expect(links(list).map(([name]) => name)).toEqual(["Mem0", "Mem0 pricing", "Pricing | Letta Docs", "Managing Time in AI Memory"]);
+      const step = screen.getByTestId("web-step");
+      expect(within(step).getByText(/Opened a web page, read web pages, searched in a web page: October/)).toHaveTextContent("3 steps");
+      expect(step).not.toHaveTextContent("Added a comment");
+    });
+
+    it("makes no link of an address that is not http or https", async () => {
+      const list = await show([call(1, "web_browse", "exec-1", {}), answer(2, "exec-1", pages(["Script", "javascript:alert(1)"], ["Zep", "https://www.getzep.com/pricing/"]))]);
+      expect(links(list)).toEqual([["Zep", "https://www.getzep.com/pricing/"]]);
+    });
   });
 
   describe("a failed run", () => {

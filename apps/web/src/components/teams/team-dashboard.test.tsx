@@ -75,6 +75,19 @@ describe("TeamDashboard", () => {
     for (const card of cards) expect(card.parentElement).toBe(grid);
   });
 
+  /** Run six: the tile said 1 and the panel said nothing waits, because the panel left out the proposed rule. */
+  it("lists a proposed rule in the waiting panel, so the panel and the tile show the same count", async () => {
+    const rule = { id: "01a19270-0000-7000-8000-0000000000a1", kind: "rule" as const, text: "Never name a customer in a card.", reason: "The person said so in the setup answers.", agentId: ids.writer, agentName: "Wren Ito", teamSlug: "video-production", since: "2026-10-31T03:08:00.000Z" };
+    render({ groups: [waitingGroup({ questions: [ask(1)], rules: [rule] })] });
+    const card = await screen.findByTestId("waiting-rule");
+    expect(within(card).getByText("Never name a customer in a card.")).toBeInTheDocument();
+    const grid = screen.getByTestId("waiting-grid");
+    expect(within(grid).getAllByTestId("waiting-card")).toHaveLength(1);
+    expect(within(grid).getAllByTestId("waiting-rule")).toHaveLength(1);
+    expect(waitingTile()).toHaveTextContent("2");
+    expect(screen.queryByText("Nothing waits on you")).toBeNull();
+  });
+
   /** The work product is in the same company and never counts as published. */
   it("counts a deliverable as published and leaves the work product out", async () => {
     render({ tasks: [deliverable(), workProduct({ status: "done", completedAt: "2026-10-28T09:00:00.000Z" })] });

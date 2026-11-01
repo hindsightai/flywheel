@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LiveRuns, Run, RunTaskIds, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsight-os/shared";
+import { LiveRuns, Run, RunElsewhereList, RunTaskIds, RunEventList, RunList, RunLogChunk, WakeupResult, WatchdogDecision, type RunStatus, type WatchdogDecisionCreate } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -49,6 +49,10 @@ export function fetchRunLog(companyId: string, runId: string, offset: number, li
 }
 export function fetchTaskRuns(companyId: string, taskId: string, signal?: AbortSignal): Promise<RunList> {
   return apiFetch(`/companies/${companyId}/tasks/${taskId}/runs`, { schema: RunList, ...(signal ? { signal } : {}) });
+}
+/** The runs that changed the task while they ran on another task, or on none. Newest first. */
+export function fetchTaskRunsElsewhere(companyId: string, taskId: string, signal?: AbortSignal): Promise<RunElsewhereList> {
+  return apiFetch(`/companies/${companyId}/tasks/${taskId}/runs/elsewhere`, { schema: RunElsewhereList, ...(signal ? { signal } : {}) });
 }
 export function cancelRun(companyId: string, runId: string): Promise<Run> {
   return apiFetch(`/companies/${companyId}/runs/${runId}/cancel`, { method: "POST", schema: Run });
@@ -116,6 +120,15 @@ export function useTaskRuns(companyId: string, taskId: string, options: { enable
     queryKey: queryKeys.taskRuns(companyId, taskId),
     queryFn: ({ signal }) => fetchTaskRuns(companyId, taskId, signal),
     enabled: options.enabled ?? true,
+    refetchInterval: (query) => (query.state.data?.items.some((run) => isLiveStatus(run.status)) ? 5000 : false),
+  });
+}
+
+/** The runs from other tasks that changed this one. It refetches while one of them is live, as the task's own runs do. */
+export function useTaskRunsElsewhere(companyId: string, taskId: string) {
+  return useQuery({
+    queryKey: queryKeys.taskRunsElsewhere(companyId, taskId),
+    queryFn: ({ signal }) => fetchTaskRunsElsewhere(companyId, taskId, signal),
     refetchInterval: (query) => (query.state.data?.items.some((run) => isLiveStatus(run.status)) ? 5000 : false),
   });
 }

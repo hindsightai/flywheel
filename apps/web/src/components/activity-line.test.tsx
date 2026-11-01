@@ -72,6 +72,20 @@ describe("activity line", () => {
     expect(document.body.textContent).toContain("$0.41");
   });
 
+  /** Run six: a send-back read as "moved it to another stage", so the thread did not say a person had sent the card back. */
+  it("reads a send-back as the person sending it back to the stage, with the note", async () => {
+    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Review", toStage: "Drafting", fromStageId: ids.task1, toStageId: ids.task2, note: "Name the source of the price.", sentBack: true })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("sent it back to Drafting")).toBeInTheDocument();
+    expect(screen.getByText("Name the source of the price.")).toBeInTheDocument();
+    expect(await screen.findByText("Local Operator")).toBeInTheDocument();
+    expect(screen.queryByText("moved it to another stage")).toBeNull();
+  });
+
+  it("keeps the plain verb for a move forward", () => {
+    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Drafting", toStage: "Review", note: "" })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("moved it to another stage")).toBeInTheDocument();
+  });
+
   it("names the one thing each governance and tool kind carries, and never a secret's value", () => {
     const cases: [string, Record<string, unknown>, string][] = [
       ["approval_requested", { title: "Spend $200 on ads" }, "Spend $200 on ads"],

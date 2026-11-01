@@ -46,7 +46,15 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
   const change = activityChange(activity);
 
   let detail: React.ReactNode = null;
+  // A send-back names the stage it went back to: "Chris sent it back to Drafting". Any other move keeps the plain verb.
+  const backTo = activity.kind === "transitioned" && activity.data.sentBack === true ? asString(activity.data.toStage) : null;
+  const verb: string = backTo ? t("sentBack", { stage: backTo }) : t(activity.kind);
   switch (activity.kind) {
+    case "transitioned": {
+      const note = backTo ? asString(activity.data.note) : null;
+      detail = note ? <span className="text-foreground">{note}</span> : null;
+      break;
+    }
     case "status_changed": {
       const before = TaskStatus.safeParse(change.before);
       const after = TaskStatus.safeParse(change.after);
@@ -130,7 +138,7 @@ export function ActivityLine({ activity, companyId, projectKeys, time = "absolut
   return (
     <div data-activity-kind={activity.kind} className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] leading-[17px] text-muted-foreground">
       <span className="font-medium text-foreground">{actor}</span>
-      <span>{t(activity.kind)}</span>
+      <span>{verb}</span>
       {detail}
       {time === "absolute" ? (
         <time dateTime={activity.createdAt} className="ml-auto tabular-nums">

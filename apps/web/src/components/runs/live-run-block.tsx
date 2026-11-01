@@ -33,7 +33,7 @@ export function useElapsed(since: string | null, running: boolean): string {
  * the controls, the run's summary, and how the work was done: the agent's messages and its steps. A live run
  * streams them. The raw output sits in its own fold below, and a link opens the full run page.
  */
-export function LiveRunBlock({ run, task, companyId, slug }: { run: Run; task: TaskDetail; companyId: string; slug: string }) {
+export function LiveRunBlock({ run, task, companyId, slug, showTaskReason = true }: { run: Run; task: TaskDetail; companyId: string; slug: string; showTaskReason?: boolean | undefined }) {
   const t = useTranslations("runs");
   const label = useActorLabel(companyId);
   // Before the agents list resolves the name is unknown; "Agent is working" still reads as a sentence.
@@ -87,7 +87,7 @@ export function LiveRunBlock({ run, task, companyId, slug }: { run: Run; task: T
           <RunControls run={run} companyId={companyId} />
         </span>
       </header>
-      {task.blockedReason && (run.status === "failed" || run.status === "scheduled_retry" || run.status === "running") ? <BlockedReasonLine reason={task.blockedReason} /> : null}
+      {showTaskReason && task.blockedReason && (run.status === "failed" || run.status === "scheduled_retry" || run.status === "running") ? <BlockedReasonLine reason={task.blockedReason} /> : null}
       {/*
         The agent's own account of what it did and why, which it writes at the end of every run. It was being
         stored and never shown: the block said "Finished · 1 comment · $0.00" over a fold labelled "Run output",

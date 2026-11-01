@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Artifact, Run, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
+import type { Artifact, Run, RunElsewhere, TaskComment, TaskDetail, ThreadItem } from "@hindsight-os/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,7 +26,8 @@ import {
 } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { useMe } from "@/lib/api/me";
-import { isLiveStatus, useRun, useTaskRuns } from "@/lib/api/runs";
+import { Link } from "@/i18n/navigation";
+import { isLiveStatus, useRun, useTaskRuns, useTaskRunsElsewhere } from "@/lib/api/runs";
 import { useDeleteComment, usePatchComment, usePatchTask, useReactToComment, useThread } from "@/lib/api/tasks";
 import { formatMoney } from "@/lib/format";
 import { ActivityLine, useProjectKeys } from "@/components/activity-line";
@@ -45,7 +46,7 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { TaskRequests } from "@/components/tasks/task-requests";
 
-type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; artifact: Artifact };
+type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
 
 /** A line the runtime wrote. It has no actor. */
 const isRuntimeLine = (entry: Entry): boolean => "item" in entry && entry.item.type === "activity" && entry.item.activity.actor === null;
@@ -77,13 +78,18 @@ function threadItemAt(item: ThreadItem): string {
   return item.interaction.createdAt;
 }
 
-/** Runs and handed-over documents slot into the thread at their creation time; the `run_started`/`run_finished` rows are dropped because the block carries the same facts. */
-export function mergeEntries(items: ThreadItem[], runs: Run[], artifacts: Artifact[]): Entry[] {
+/**
+ * Runs and handed-over documents slot into the thread at their creation time; the `run_started`/`run_finished` rows are
+ * dropped because the block carries the same facts. A run from another task slots in at its first change to this task,
+ * because that change is what it did here. A run that is also one of this task's own runs is shown once, as its own.
+ */
+export function mergeEntries(items: ThreadItem[], runs: Run[], artifacts: Artifact[], elsewhere: readonly RunElsewhere[] = []): Entry[] {
   const shown = new Set(runs.map((run) => run.id));
   const entries: Entry[] = items
     .filter((item) => item.type !== "activity" || !((item.activity.kind === "run_started" || item.activity.kind === "run_finished") && shown.has(String(item.activity.data.runId ?? ""))))
     .map((item) => ({ at: threadItemAt(item), item }));
   for (const run of runs) entries.push({ at: run.createdAt, run });
+  for (const run of elsewhere) if (!shown.has(run.id)) entries.push({ at: run.changes[0]?.at ?? run.createdAt, elsewhere: run });
   for (const artifact of artifacts) entries.push({ at: artifact.createdAt, artifact });
   return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
@@ -136,17 +142,19 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
   const t = useTranslations("task");
   const thread = useThread(companyId, task.id);
   const runs = useTaskRuns(companyId, task.id);
+  // A run on another task that changed this one. When the list fails to load, the thread shows without it.
+  const elsewhere = useTaskRunsElsewhere(companyId, task.id);
   const artifacts = useArtifacts(companyId, { taskId: task.id });
   const me = useMe();
   const projectKeys = useProjectKeys(companyId);
   const label = useActorLabel(companyId);
   // Before the early returns: a hook runs on every render or on none.
-  const endRef = useOpenOnLatest((thread.data?.items.length ?? 0) + (runs.data?.items.length ?? 0));
+  const endRef = useOpenOnLatest((thread.data?.items.length ?? 0) + (runs.data?.items.length ?? 0) + (elsewhere.data?.items.length ?? 0));
 
   if (thread.isPending) return <CardSkeleton className="h-40" />;
   if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
   const runItems = runs.data?.items ?? [];
-  const entries = mergeEntries(thread.data.items, runItems, artifacts.data?.items ?? []);
+  const entries = mergeEntries(thread.data.items, runItems, artifacts.data?.items ?? [], elsewhere.data?.items ?? []);
   const liveRun = runItems.some((run) => isLiveStatus(run.status));
   const own = (comment: TaskComment) => comment.author?.kind === "user" && comment.author.id === me.data?.user.id;
   const assigneeName = task.assignee ? label(task.assignee) : null;
@@ -172,6 +180,10 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
             ) : "run" in entry ? (
               <li key={`run-${entry.run.id}`}>
                 <RunEntry run={entry.run} task={task} companyId={companyId} slug={slug} />
+              </li>
+            ) : "elsewhere" in entry ? (
+              <li key={`elsewhere-${entry.elsewhere.id}`}>
+                <RunEntry run={entry.elsewhere} task={task} companyId={companyId} slug={slug} note={<ElsewhereNote run={entry.elsewhere} companyId={companyId} slug={slug} />} />
               </li>
             ) : "artifact" in entry ? (
               <li key={`artifact-${entry.artifact.id}`}>
@@ -307,8 +319,42 @@ function DescriptionEntry({ task, companyId }: { task: TaskDetail; companyId: st
   );
 }
 
-/** One run as one line: the glyph, "Worked", how long, what it cost. It opens into the full block, and only then loads the run's events. Live runs are open. */
-function RunEntry({ run, task, companyId, slug }: { run: Run; task: TaskDetail; companyId: string; slug: string }) {
+/** Stands in for the other task in the note, so the identifier can become a link. */
+const TASK_MARK = "\u0000";
+
+/**
+ * Where a run from another task ran, and what it changed here: "Writer, on BATTLE-7: updated this task". A run with no
+ * task of its own is a timer run, and the note says it ran on a schedule. Each kind of change is named once.
+ */
+function ElsewhereNote({ run, companyId, slug }: { run: RunElsewhere; companyId: string; slug: string }) {
+  const t = useTranslations("task.run");
+  const ta = useTranslations("tasks.activity");
+  const tr = useTranslations("runs");
+  const label = useActorLabel(companyId);
+  const agent = label({ kind: "agent", id: run.agentId }) ?? tr("agent");
+  const kinds = [...new Set(run.changes.map((change) => change.kind))];
+  const changes = kinds.map((kind) => (kind === "updated" || kind === "document_revised" ? t(`change.${kind}`) : ta(kind))).join(", ");
+  const task = run.task;
+  if (!task) return <p data-testid="elsewhere-note" className="-mt-1 px-2 text-[12px] leading-[17px] text-muted-foreground">{t(changes ? "elsewhereSchedule" : "elsewhereScheduleOnly", { agent, changes })}</p>;
+  // The identifier becomes a link where the sentence puts it, as the audit's sentences do.
+  const [before, after] = t(changes ? "elsewhere" : "elsewhereOnly", { agent, changes, task: TASK_MARK }).split(TASK_MARK);
+  return (
+    <p data-testid="elsewhere-note" className="-mt-1 px-2 text-[12px] leading-[17px] text-muted-foreground">
+      {before}
+      <Link href={`/c/${slug}/tasks/${task.identifier}`} className="font-mono text-primary hover:underline">
+        {task.identifier}
+      </Link>
+      {after}
+    </p>
+  );
+}
+
+/**
+ * One run as one line: the glyph, "Worked", how long, what it cost. It opens into the full block, and only then loads
+ * the run's events. Live runs are open. A run from another task carries a `note` under the line, and its block leaves
+ * out this task's reason sentence, which is about this task's own runs.
+ */
+function RunEntry({ run, task, companyId, slug, note }: { run: Run; task: TaskDetail; companyId: string; slug: string; note?: ReactNode }) {
   const t = useTranslations("task.run");
   const tr = useTranslations("runs.status");
   const live = isLiveStatus(run.status);
@@ -327,7 +373,8 @@ function RunEntry({ run, task, companyId, slug }: { run: Run; task: TaskDetail; 
         {run.billedCents !== null ? <span className="tabular-nums">· {formatMoney(run.billedCents)}</span> : null}
         <RelativeTime at={run.finishedAt ?? run.createdAt} ago className="ml-1" />
       </button>
-      {shown ? <LiveRunBlock run={run} task={task} companyId={companyId} slug={slug} /> : null}
+      {note}
+      {shown ? <LiveRunBlock run={run} task={task} companyId={companyId} slug={slug} showTaskReason={note === undefined} /> : null}
     </div>
   );
 }
