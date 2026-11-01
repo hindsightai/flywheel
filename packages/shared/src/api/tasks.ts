@@ -20,6 +20,10 @@ export const TaskIdentifier = z.string().regex(/^[A-Z]{2,6}-[1-9][0-9]*$/, "Use 
 export type TaskIdentifier = z.infer<typeof TaskIdentifier>;
 
 const TaskTitle = z.string().trim().min(1).max(200);
+/** A type's field values, by field name. The server checks them against the type's field list. */
+const TaskFields = z.record(z.string(), z.unknown());
+const WaitingOn = z.string().trim().min(1).max(200);
+const Resolution = z.string().trim().min(1).max(5000);
 const TaskDescription = z.string().max(50000);
 
 const taskShape = {
@@ -46,6 +50,20 @@ const taskShape = {
    * why Paperclip's list has a `Hide routine runs` control at all.
    */
   routineRunId: Id.nullable(),
+  /** Part 3: the business function this work belongs to. Null for a task under no function. */
+  businessFunctionId: Id.nullable(),
+  /** Part 3: the declared type of this work. A task of a deliverable type is a deliverable. */
+  deliverableTypeId: Id.nullable(),
+  /** The values of the type's fields. Empty for a task with no type. */
+  fields: TaskFields,
+  /** The stage of the function's pipeline the task is in, and when it entered it. */
+  stageId: Id.nullable(),
+  enteredStageAt: z.iso.datetime().nullable(),
+  /** The party outside the organization this work waits on, and since when. */
+  waitingOn: z.string().nullable(),
+  waitingSince: z.iso.datetime().nullable(),
+  /** One sentence that says how the work finished. */
+  resolution: z.string().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };
@@ -85,10 +103,16 @@ export const TaskCreate = z
     projectId: Id.nullable().default(null),
     parentTaskId: Id.nullable().default(null),
     dueDate: CalendarDate.nullable().default(null),
+    /** Part 3: the function, the type and the field values. A type alone names its function. */
+    businessFunctionId: Id.nullable().default(null),
+    deliverableTypeId: Id.nullable().default(null),
+    fields: TaskFields.default({}),
   })
   .meta({ id: "TaskCreate" });
 export type TaskCreate = z.infer<typeof TaskCreate>;
 export type TaskCreateInput = z.input<typeof TaskCreate>;
+/** What a server-side create takes. The work fields are optional, so a caller that files no work names none. */
+export type TaskCreateArgs = Omit<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields"> & Partial<Pick<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields">>;
 
 /** The identifier is immutable; moving a task to another project keeps it (spec §5). */
 export const TaskPatch = z
@@ -101,11 +125,34 @@ export const TaskPatch = z
     projectId: Id.nullable().optional(),
     parentTaskId: Id.nullable().optional(),
     dueDate: CalendarDate.nullable().optional(),
+    businessFunctionId: Id.nullable().optional(),
+    deliverableTypeId: Id.nullable().optional(),
+    /** Replaces every field value. The server checks the values against the type. */
+    fields: TaskFields.optional(),
+    /** Who outside the organization holds the work. Null ends the wait. */
+    waitingOn: WaitingOn.nullable().optional(),
+    /** How the work finished, in one sentence. A deliverable held for a person keeps it until it goes out. */
+    resolution: Resolution.nullable().optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
   .meta({ id: "TaskPatch" });
 export type TaskPatch = z.infer<typeof TaskPatch>;
+
+/** Part 3: move a task to a stage of its function. Name the stage by its key or by its id. */
+export const TaskMove = z
+  .object({
+    stageKey: z.string().trim().min(1).max(64).optional(),
+    stageId: Id.optional(),
+    /** What the stage the task leaves finished. */
+    note: z.string().max(2000).default(""),
+    /** Who outside the organization holds the work after the move. Null ends the wait. */
+    waitingOn: WaitingOn.nullable().optional(),
+  })
+  .strict()
+  .refine((move) => (move.stageKey === undefined) !== (move.stageId === undefined), "Give stageKey or stageId, and only one")
+  .meta({ id: "TaskMove" });
+export type TaskMove = z.infer<typeof TaskMove>;
 
 /** Query-string form of an actor: `agent:<id>` or `user:<id>`. Ids are minted lowercase, so the pattern is case-sensitive and renders cleanly into the OpenAPI `pattern`. */
 export const ActorParam = z
@@ -287,6 +334,9 @@ export const TaskActivityKind = z.enum([
   // ---- P10a the Chief of Staff ----
   // Added by 0053; first written when the Boss or the Chief edits a key result on the OKR board.
   "key_result_edited",
+  // ---- Part 3: the task holds what a case held. Added by 0021. ----
+  "transitioned",
+  "reopened",
 ]);
 export type TaskActivityKind = z.infer<typeof TaskActivityKind>;
 

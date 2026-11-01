@@ -68,10 +68,11 @@ const createTaskRoute = createRoute({
   summary: "Create a task; the identifier is allocated from the project or company counter",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: TaskCreate } } } },
   responses: {
+    200: taskJson("The deliverable already has a home task: that task, and no new one"),
     201: taskJson("Created"),
-    400: errorResponse("Validation failed"),
+    400: errorResponse("Validation failed, or a field the type does not declare"),
     403: errorResponse("The assignee takes no work assigned from outside"),
-    404: errorResponse("Company, project, goal, parent task, or assignee not found"),
+    404: errorResponse("Company, project, parent task, assignee, function or type not found"),
   },
 });
 
@@ -252,7 +253,8 @@ export function taskRoutes(deps: TaskRouteDeps) {
     const { companyId } = c.req.valid("param");
     const body = c.req.valid("json");
     await deps.trust.assertCanAssign(deps.db, companyId, body.assignee ?? null);
-    return c.json(await deps.tasks.create(companyId, body, await deps.currentActor(c)), 201);
+    const { reused, ...task } = await deps.tasks.create(companyId, body, await deps.currentActor(c));
+    return reused ? c.json(task, 200) : c.json(task, 201);
   });
   // Static segment before `{id}`.
   app.openapi(byIdentifierRoute, async (c) => {

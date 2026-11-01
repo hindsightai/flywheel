@@ -77,6 +77,9 @@ export interface CreateTaskInput {
   priority: number;
   projectId?: string | undefined;
   blockedByTaskIds: string[];
+  businessFunctionId?: string | undefined;
+  deliverableTypeId?: string | undefined;
+  fields?: Record<string, unknown> | undefined;
 }
 /** The `POST /agents/me/documents` body (routes/agent-me.ts UpsertDocumentBody). */
 export interface UpsertDocumentInput {
@@ -248,7 +251,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     // ---- The action routes the MCP tools call (Task 12). Every write carries the run id, so the executor counts it as an effect. ----
 
-    async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task> {
+    async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task & { reused?: true }> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const created = await deps.tasks.create(p.companyId, {
         title: input.title,
@@ -259,7 +262,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         projectId: input.projectId ?? null,
         parentTaskId: input.parentTaskId === undefined ? p.taskId : input.parentTaskId,
         dueDate: null,
+        businessFunctionId: input.businessFunctionId ?? null,
+        deliverableTypeId: input.deliverableTypeId ?? null,
+        fields: input.fields ?? {},
       }, actor);
+      // The home of a deliverable is answered as it is. Its relations are not changed by a second create.
+      if (created.reused) return created;
       for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);
       return created;
     },

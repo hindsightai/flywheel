@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { agents, caseTaskLinks, cases, routineRuns, routines, runs, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
@@ -25,6 +25,14 @@ export function toTask(row: TaskRow): Task {
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     blockedReason: toBlockedReason(row.blockedReasonCode, row.blockedReasonParams, row.blockedSince),
     routineRunId: row.routineRunId,
+    businessFunctionId: row.businessFunctionId,
+    deliverableTypeId: row.deliverableTypeId,
+    fields: row.fields,
+    stageId: row.stageId,
+    enteredStageAt: row.enteredStageAt ? row.enteredStageAt.toISOString() : null,
+    waitingOn: row.waitingOn,
+    waitingSince: row.waitingSince ? row.waitingSince.toISOString() : null,
+    resolution: row.resolution,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -54,6 +62,36 @@ export interface TaskChanges {
   parentTaskId?: string | null;
   dueDate?: string | null;
   completedAt?: Date | null;
+  businessFunctionId?: string | null;
+  deliverableTypeId?: string | null;
+  fields?: Record<string, unknown>;
+  stageId?: string | null;
+  enteredStageAt?: Date | null;
+  waitingOn?: string | null;
+  waitingSince?: Date | null;
+  resolution?: string | null;
+}
+
+/**
+ * The lasting home of one deliverable: the task of this type whose identity field holds this value.
+ *
+ * A cancelled task is no home. The value is compared trimmed and in any case. Null when there is none.
+ */
+export async function findTaskOfIdentity(db: Executor, companyId: string, deliverableTypeId: string, field: string, value: string): Promise<TaskRow | null> {
+  const [row] = await db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.companyId, companyId),
+        eq(tasks.deliverableTypeId, deliverableTypeId),
+        ne(tasks.status, "cancelled"),
+        sql`lower(btrim(${tasks.fields} ->> ${field})) = ${value.trim().toLowerCase()}`,
+      ),
+    )
+    .orderBy(asc(tasks.createdAt))
+    .limit(1);
+  return row ?? null;
 }
 
 /** Spec §6 list filters; every member is optional and they combine with AND. */

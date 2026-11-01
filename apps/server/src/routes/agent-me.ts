@@ -56,6 +56,10 @@ const CreateTaskBody = z.object({
   priority: TaskPriority.default(0),
   projectId: Id.optional(),
   blockedByTaskIds: z.array(Id).max(200).default([]),
+  /** Part 3: the function, the type and the field values of the work. */
+  businessFunctionId: Id.optional(),
+  deliverableTypeId: Id.optional(),
+  fields: z.record(z.string(), z.unknown()).default({}),
 });
 const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task"), ownerId: Id.optional(), key: DocumentKey, title: z.string().trim().min(1).max(200), body: z.string().max(500000), summary: z.string().trim().max(500).optional() });
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */
@@ -66,7 +70,7 @@ const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
 const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).nullable().default(null) });
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
 
-const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, or project not found") } });
+const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 200: { description: "The deliverable already has a home task: that task, and no new one", content: { "application/json": { schema: Task } } }, 201: { description: "Created", content: { "application/json": { schema: Task } } }, 400: errorResponse("Validation failed, or a field the type does not declare"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, project, function or type not found") } });
 const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the mission or the charter with no reason, or one too long"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, a mission and not its lead, or another agent's charter"), 404: errorResponse("Owner not found") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the company made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
 const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for a person: comment and move to in review", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
@@ -108,7 +112,8 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     if (body.parentTaskId) await deps.trust.assertInsideBoundary(p, { taskId: body.parentTaskId });
     if (body.projectId) await deps.trust.assertInsideBoundary(p, { projectId: body.projectId });
     for (const blockerId of body.blockedByTaskIds) await deps.trust.assertInsideBoundary(p, { taskId: blockerId });
-    return c.json(await deps.agentApi.createTask(p, body), 201);
+    const { reused, ...task } = await deps.agentApi.createTask(p, body);
+    return reused ? c.json(task, 200) : c.json(task, 201);
   });
   app.openapi(upsertDocumentRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

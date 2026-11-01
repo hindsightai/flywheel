@@ -80,6 +80,10 @@ export const taskActivityKind = hos.enum("task_activity_kind", [
   // ---- P10a the Chief of Staff ----
   // Added by 0053 and first written by application code: same one-transaction rule, so nothing in 0053 uses it.
   "key_result_edited",
+  // ---- Part 3: the task holds what a case held ----
+  // Added by 0021 and first written by application code: same one-transaction rule.
+  "transitioned",
+  "reopened",
 ]);
 export const hindsightEntityKind = hos.enum("hindsight_entity_kind", ["company", "agent", "task", "comment", "project", "document"]);
 export const hindsightKind = hos.enum("hindsight_kind", ["document", "memory", "operation", "attachment", "mental_model", "directive", "knowledge_page"]);
@@ -545,11 +549,29 @@ export const tasks = hos.table(
      * lets an audit line link back to the firing that caused it.
      */
     routineRunId: uuid("routine_run_id"),
+    /** Part 3: the business function this work belongs to. Null for a task under no function. */
+    businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
+    /** Part 3: the declared type of this work. A task whose type is a deliverable type is a deliverable. */
+    deliverableTypeId: uuid("deliverable_type_id").references((): AnyPgColumn => deliverableTypes.id, { onDelete: "set null" }),
+    /** The values of the type's fields. Checked against the type's field list on every write. */
+    fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default({}),
+    /** The stage of the function's pipeline the task is in. Null for a task in no stage. */
+    stageId: uuid("stage_id").references((): AnyPgColumn => pipelineStages.id, { onDelete: "set null" }),
+    enteredStageAt: tz("entered_stage_at"),
+    /** The party outside the organization this work waits on, and when the wait began. */
+    waitingOn: text("waiting_on"),
+    waitingSince: tz("waiting_since"),
+    /** One sentence that says how the work finished. */
+    resolution: text("resolution"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique("tasks_company_identifier_unique").on(t.companyId, t.identifier),
+    index("tasks_company_function_idx").on(t.companyId, t.businessFunctionId),
+    index("tasks_company_type_idx").on(t.companyId, t.deliverableTypeId),
+    /** A party and a time, or neither. A party with no time cannot be sorted by how long it waited. */
+    check("tasks_waiting_shape", sql`(${t.waitingOn} is null) = (${t.waitingSince} is null)`),
     index("tasks_company_status_idx").on(t.companyId, t.status),
     index("tasks_company_project_idx").on(t.companyId, t.projectId),
     index("tasks_parent_idx").on(t.parentTaskId),

@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
-import { taskActivity } from "@hindsight-os/db";
-import { boundAgent, createCompany, createProject, createTask, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
+import { taskActivity, tasks as tasksTable } from "@hindsight-os/db";
+import { boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -460,5 +460,153 @@ describe("the origin of a task", () => {
     const detail = await detailOf(task.id);
     expect(detail.origin).toBeNull();
     expect(detail.createdByRunId).toBe(run.id);
+  });
+});
+
+/** Part 3, Task 3.1: a task holds the function, the type and the field values a case held. */
+describe("a task that holds its type and fields", () => {
+  let functionId: string;
+  let cardTypeId: string;
+  let otherFunctionId: string;
+  beforeEach(async () => {
+    const teamId = (await createTeam(ctx, companyId)).id;
+    const made = await createBusinessFunction(ctx, companyId, {
+      teamId,
+      name: "Battlecards",
+      slug: "battlecards",
+      traits: { reviewableOutput: true },
+      deliverableTypes: [
+        {
+          key: "battlecard",
+          label: "Battlecard",
+          fields: [
+            { name: "competitor", kind: "text", required: true, identity: true },
+            { name: "pages", kind: "number" },
+          ],
+        },
+      ],
+    });
+    functionId = made.id;
+    cardTypeId = made.deliverableTypes[0]!.id;
+    otherFunctionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Newsletter", slug: "newsletter" })).id;
+  });
+  const taskRows = async () => ctx.db.select().from(tasksTable).where(eq(tasksTable.companyId, companyId));
+
+  it("a person creates a task with a function, a type and fields, and reads them back", async () => {
+    const { res, body } = await post({ title: "Mem0 battlecard", businessFunctionId: functionId, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0", pages: 2 } });
+    expect(res.status).toBe(201);
+    expect(body).toMatchObject({ businessFunctionId: functionId, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0", pages: 2 }, stageId: null, waitingOn: null, resolution: null });
+    const read = await (await ctx.request("GET", `${base()}/${body.id}`)).json();
+    expect(read).toMatchObject({ businessFunctionId: functionId, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0", pages: 2 } });
+  });
+
+  it("a type alone names its function", async () => {
+    const { res, body } = await post({ title: "Zep battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Zep" } });
+    expect(res.status).toBe(201);
+    expect(body.businessFunctionId).toBe(functionId);
+  });
+
+  it("an agent creates a task with a type and fields through create_task's route", async () => {
+    const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const own = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id } })) as { id: string };
+    const run = await startRun(ctx, companyId, writer.id, own.id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Letta battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Letta" } }, boundAgent(writer.apiKey.token, run.id));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body).toMatchObject({ businessFunctionId: functionId, deliverableTypeId: cardTypeId, fields: { competitor: "Letta" }, parentTaskId: own.id, createdBy: { kind: "agent", id: writer.id } });
+  });
+
+  it("a field the type does not declare gets 400 with the field's name", async () => {
+    const { res, body } = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0", price: 10 } });
+    expect(res.status).toBe(400);
+    expect(body.error.message).toContain("price");
+    expect(await taskRows()).toHaveLength(0);
+  });
+
+  it("a field on a task with no type gets 400 with the field's name", async () => {
+    const { res, body } = await post({ title: "A note", fields: { competitor: "Mem0" } });
+    expect(res.status).toBe(400);
+    expect(body.error.message).toContain("competitor");
+  });
+
+  it("a missing required field gets 400 with the field's name", async () => {
+    const { res, body } = await post({ title: "A battlecard", deliverableTypeId: cardTypeId, fields: {} });
+    expect(res.status).toBe(400);
+    expect(body.error.message).toBe("competitor is needed");
+  });
+
+  it("a value of the wrong kind gets 400 with the field's name", async () => {
+    const { res, body } = await post({ title: "A battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0", pages: "two" } });
+    expect(res.status).toBe(400);
+    expect(body.error.message).toBe("pages is a number");
+  });
+
+  it("a type of another function gets 400", async () => {
+    const { res } = await post({ title: "A battlecard", businessFunctionId: otherFunctionId, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    expect(res.status).toBe(400);
+  });
+
+  it("a second deliverable task with the same identity value returns the first, with 200 and no new row", async () => {
+    const first = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    expect(first.res.status).toBe(201);
+    const second = await post({ title: "Mem0 card again", deliverableTypeId: cardTypeId, fields: { competitor: "  mem0 " } });
+    expect(second.res.status).toBe(200);
+    expect(second.body.id).toBe(first.body.id);
+    expect(second.body.title).toBe("Mem0 battlecard");
+    expect(second.body.reused).toBeUndefined();
+    expect(await taskRows()).toHaveLength(1);
+  });
+
+  it("a done deliverable task is still the home of its value", async () => {
+    const first = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    expect((await patch(first.body.id, { status: "done" })).res.status).toBe(200);
+    const second = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    expect(second.res.status).toBe(200);
+    expect(second.body.id).toBe(first.body.id);
+  });
+
+  it("a cancelled deliverable task is no home, so a new one is made", async () => {
+    const first = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    expect((await patch(first.body.id, { status: "cancelled" })).res.status).toBe(200);
+    const second = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    expect(second.res.status).toBe(201);
+    expect(second.body.id).not.toBe(first.body.id);
+  });
+
+  it("a refresh is a child task under the home, and is a new row", async () => {
+    const home = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    const refresh = await post({ title: "Refresh the Mem0 card", parentTaskId: home.body.id, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    expect(refresh.res.status).toBe(201);
+    expect(refresh.body.parentTaskId).toBe(home.body.id);
+  });
+
+  it("an agent's second create of the same value returns the first, with 200", async () => {
+    const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const own = (await createTask(ctx, companyId, { title: "Write the cards", assignee: { kind: "agent", id: writer.id } })) as { id: string };
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, own.id)).id);
+    const first = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, key);
+    expect(first.status).toBe(201);
+    const second = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }, key);
+    expect(second.status).toBe(200);
+    expect((await second.json()).id).toBe((await first.json()).id);
+  });
+
+  it("a patch re-checks the fields against the type", async () => {
+    const { body } = await post({ title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
+    const bad = await patch(body.id, { fields: { pages: 3 } });
+    expect(bad.res.status).toBe(400);
+    expect(bad.body.error.message).toBe("competitor is needed");
+    const good = await patch(body.id, { fields: { competitor: "Mem0", pages: 3 } });
+    expect(good.res.status).toBe(200);
+    expect(good.body.fields).toEqual({ competitor: "Mem0", pages: 3 });
+  });
+
+  it("a patch names who outside holds the work, and since when", async () => {
+    const { body } = await post({ title: "Invoice 14" });
+    const waiting = await patch(body.id, { waitingOn: "Trellis Foods accounts payable" });
+    expect(waiting.body.waitingOn).toBe("Trellis Foods accounts payable");
+    expect(waiting.body.waitingSince).not.toBeNull();
+    const back = await patch(body.id, { waitingOn: null });
+    expect(back.body).toMatchObject({ waitingOn: null, waitingSince: null });
   });
 });

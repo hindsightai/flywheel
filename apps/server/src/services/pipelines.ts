@@ -55,9 +55,9 @@ import type {
   Task,
   TaskComment,
   TaskCommentCreate,
-  TaskCreate,
+  TaskCreateArgs,
 } from "@hindsight-os/shared";
-import { MISSION_DOCUMENT, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
+import { MISSION_DOCUMENT, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -65,6 +65,7 @@ import { openTasksOfFunction } from "../repos/tasks";
 import { decideAccessRequest, lockPendingByCase } from "../repos/access-requests";
 import { findDeliverableType, findFunction, updateFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
+import { identityFieldOf, validateDeliverableValues } from "./deliverable-fields";
 import { nextDueAt, type RoutineSchedule } from "./routine-schedule";
 import type { Logger } from "../log";
 
@@ -89,7 +90,7 @@ export interface PipelineServiceDeps {
   log: Logger;
   /** The task service's own transactional create: a case's work is an ordinary task. A note on the case is a comment on that task. */
   tasks: {
-    createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>;
+    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; createdBy?: Actor }): Promise<Task>;
     addComment(companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor): Promise<TaskComment>;
     /** The same comment on the caller's transaction. It wakes the assignee and does not publish or retain. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
@@ -122,27 +123,6 @@ export function validateFields(form: IntakeField[], fields: Record<string, unkno
   }
   // Fields the form does not name are dropped by the caller, not refused: a form that lost a field should
   // not make every case filed before the change unreadable.
-}
-
-/**
- * A work item's fields, checked against its type's own field list.
- *
- * The same rule as the intake form, over the six kinds a type declares. A missing required field is a 400 here
- * rather than a screen that renders nothing later, and the person filing the work item is the one who knows the
- * answer. `money` is checked as a number, because the amount is the part a screen does arithmetic on.
- */
-export function validateDeliverableValues(fields: DeliverableField[], values: Record<string, unknown>): void {
-  for (const field of fields) {
-    const at = { field: `fields.${field.name}` };
-    const value = values[field.name];
-    const missing = value === undefined || value === null || value === "";
-    if (field.required && missing) throw new ValidationError(`${field.name} is needed`, at);
-    if (missing) continue;
-    if ((field.kind === "number" || field.kind === "money") && typeof value !== "number") throw new ValidationError(`${field.name} is a number`, at);
-    if (field.kind === "boolean" && typeof value !== "boolean") throw new ValidationError(`${field.name} is true or false`, at);
-    if (field.kind === "date" && (typeof value !== "string" || Number.isNaN(Date.parse(value)))) throw new ValidationError(`${field.name} is a date`, at);
-    if ((field.kind === "text" || field.kind === "file") && typeof value !== "string") throw new ValidationError(`${field.name} is text`, at);
-  }
 }
 
 /**
@@ -739,16 +719,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    */
   async function catalogIdentityOf(tx: Executor, companyId: string, deliverableTypeId: string): Promise<string | undefined> {
     const type = await findDeliverableType(tx, companyId, deliverableTypeId);
-    if (!type?.businessFunctionId) return undefined;
-    const fn = await findFunction(tx, companyId, type.businessFunctionId);
-    const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
-    if (!solution) return undefined;
-    for (const declaredType of [solution.tracks, ...solution.produces]) {
-      if (declaredType.key !== type.key) continue;
-      const name = declaredType.fields.find((field) => field.identity)?.name;
-      if (name) return name;
-    }
-    return undefined;
+    return type ? identityFieldOf(tx, companyId, type) : undefined;
   }
 
   /**

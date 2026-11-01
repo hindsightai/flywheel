@@ -16,7 +16,7 @@ import type {
   RoutineTriggerCreate,
   RoutineTriggerPatch,
   Task,
-  TaskCreate,
+  TaskCreateArgs,
   TaskStatus,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -30,7 +30,7 @@ export interface RoutineServiceDeps {
   db: Database;
   log: Logger;
   /** The task service's own transactional create, so a materialised task is indistinguishable from any other. */
-  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task> };
+  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task> };
   now?: () => Date;
   /** For the public URL on a trigger. Absent in tests, where the path alone is what matters. */
   publicBaseUrl?: string | undefined;

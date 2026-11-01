@@ -1,4 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { newId, pipelineStages, pipelineTransitions, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type {
   Actor,
   SourceTrust,
@@ -9,10 +10,11 @@ import type {
   TaskComment,
   TaskCommentCreate,
   TaskCommentPatch,
-  TaskCreate,
+  TaskCreateArgs,
   TaskDetail,
   TaskList,
   TaskListQuery,
+  TaskMove,
   TaskOrigin,
   TaskPatch,
   TaskRelation,
@@ -23,7 +25,7 @@ import type {
   TaskThread,
   ThreadItem,
 } from "@hindsight-os/shared";
-import type { CommentReaction } from "@hindsight-os/shared";
+import type { CommentReaction, DeliverableField } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
@@ -31,6 +33,7 @@ import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, findAgentBySlug } from "../repos/agents";
+import { findDeliverableType, findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { openDeliverablesOfTask, openWorkItemsOfTask } from "../repos/cases-of-task";
 import { solutionOfTask } from "../repos/function-of-task";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
@@ -45,6 +48,7 @@ import * as comments from "../repos/task-comments";
 import * as relations from "../repos/task-relations";
 import * as repo from "../repos/tasks";
 import { validateActor } from "./actors";
+import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
@@ -87,6 +91,12 @@ export interface ChannelPublishSeam {
 const CLOSED: readonly TaskStatus[] = ["done", "cancelled"];
 
 const isClosed = (status: TaskStatus) => CLOSED.includes(status);
+
+interface WorkInput {
+  businessFunctionId: string | null;
+  deliverableTypeId: string | null;
+  fields: Record<string, unknown>;
+}
 
 interface ActivityEvent {
   kind: TaskActivityKind;
@@ -445,6 +455,44 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * The function, the type and the field values of one task, checked together.
+   *
+   * A type names its function, so a task given only a type gets the type's function. A type of another function
+   * is refused. The values are checked against the type's field list.
+   */
+  async function workOf(tx: Executor, companyId: string, input: WorkInput): Promise<WorkInput & { type: DeliverableTypeRow | null }> {
+    let businessFunctionId = input.businessFunctionId;
+    let type: DeliverableTypeRow | null = null;
+    if (input.deliverableTypeId) {
+      type = await findDeliverableType(tx, companyId, input.deliverableTypeId);
+      if (!type) throw new NotFoundError("Deliverable type not found in this organization", { field: "deliverableTypeId", deliverableTypeId: input.deliverableTypeId });
+      if (businessFunctionId && businessFunctionId !== type.businessFunctionId) {
+        throw new ValidationError("That deliverable type belongs to another business function", { field: "deliverableTypeId" });
+      }
+      businessFunctionId = type.businessFunctionId;
+    } else if (businessFunctionId && !(await findFunction(tx, companyId, businessFunctionId))) {
+      throw new NotFoundError("Business function not found in this organization", { field: "businessFunctionId", businessFunctionId });
+    }
+    validateTaskFields((type?.fields as DeliverableField[] | null) ?? [], input.fields, type !== null);
+    return { businessFunctionId, deliverableTypeId: type?.id ?? null, fields: input.fields, type };
+  }
+
+  /**
+   * The task that is already the home of this deliverable, or null.
+   *
+   * Run three filed a second Mem0 card. The lock makes a second create of the same value wait for the first to
+   * commit, so the second finds the first. It ends with the transaction.
+   */
+  async function homeOf(tx: Executor, companyId: string, type: DeliverableTypeRow | null, fields: Record<string, unknown>): Promise<repo.TaskRow | null> {
+    if (!type) return null;
+    const identity = await identityFieldOf(tx, companyId, type);
+    const value = identity ? fields[identity] : undefined;
+    if (!identity || typeof value !== "string" || value.trim() === "") return null;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${companyId}:${type.id}:${value.trim().toLowerCase()}`}))`);
+    return repo.findTaskOfIdentity(tx, companyId, type.id, identity, value);
+  }
+
+  /**
    * Everything a task create does inside its transaction: the assignee and parent checks, the identifier (last,
    * so a rejected request never consumes a number), the insert, the `created` activity, and the wake that an
    * assignment to an agent is. P1's onboarding calls this inside its own transaction, which is what makes the CEO
@@ -467,9 +515,16 @@ export function createTaskService(deps: TaskServiceDeps) {
    * `extra.silentAssign` skips only the `assigned` wake: a conversation the person starts gives the agent nothing to
    * answer yet, and the person speaks first. The `created` activity is written either way.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor } = {}): Promise<Task> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor } = {}): Promise<Task & { reused?: true }> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
+    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? null, deliverableTypeId: input.deliverableTypeId ?? null, fields: input.fields ?? {} });
+    // A deliverable has one lasting home. A refresh is a child task under it, so a child of the home is not the home.
+    const home = await homeOf(tx, companyId, work.type, work.fields);
+    if (home && home.id !== input.parentTaskId) {
+      log.info("task reused for the same deliverable", { companyId, taskId: home.id, identifier: home.identifier });
+      return { ...repo.toTask(home), reused: true };
+    }
     const identifier = await allocateIdentifier(tx, companyId, input.projectId);
     const id = newId();
     const assignee = actorPair(input.assignee);
@@ -491,10 +546,13 @@ export function createTaskService(deps: TaskServiceDeps) {
       createdByRunId: extra.createdBy ? null : (actor?.runId ?? null),
       completedAt: input.status === "done" ? new Date() : null,
       routineRunId: extra.routineRunId ?? null,
+      businessFunctionId: work.businessFunctionId,
+      deliverableTypeId: work.deliverableTypeId,
+      fields: work.fields,
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
-      data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId },
+      data: { identifier, status: input.status, priority: input.priority, assignee: input.assignee, projectId: input.projectId, ...(work.deliverableTypeId ? { deliverableTypeId: work.deliverableTypeId } : {}) },
     });
     if (input.assignee?.kind === "agent" && !isClosed(input.status) && !extra.silentAssign) {
       await deps.wakes.enqueue(tx, { companyId, agentId: input.assignee.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
@@ -525,7 +583,8 @@ export function createTaskService(deps: TaskServiceDeps) {
 
     createWithin,
 
-    async create(companyId: string, input: TaskCreate, actor: RequestActor): Promise<Task> {
+    /** A deliverable that already has a home answers that task, with `reused: true`. */
+    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
       return db.transaction((tx) => createWithin(tx, companyId, input, actor));
     },
@@ -587,6 +646,27 @@ export function createTaskService(deps: TaskServiceDeps) {
           changes.projectId = patch.projectId; // the identifier stays with the task (spec §5)
           events.push({ kind: "project_changed", data: { before: current.projectId, after: patch.projectId } });
         }
+        if (patch.businessFunctionId !== undefined || patch.deliverableTypeId !== undefined || patch.fields !== undefined) {
+          // The type and the values are checked together: a new type re-checks the values the task holds.
+          const typeId = patch.deliverableTypeId === undefined ? current.deliverableTypeId : patch.deliverableTypeId;
+          const functionId = patch.businessFunctionId === undefined ? (patch.deliverableTypeId === undefined ? current.businessFunctionId : null) : patch.businessFunctionId;
+          const work = await workOf(tx, companyId, { businessFunctionId: functionId, deliverableTypeId: typeId, fields: patch.fields ?? current.fields });
+          if (work.businessFunctionId !== current.businessFunctionId) {
+            changes.businessFunctionId = work.businessFunctionId;
+            // A stage belongs to the function's pipeline. A task that leaves the function leaves the stage too.
+            if (current.stageId) {
+              changes.stageId = null;
+              changes.enteredStageAt = null;
+            }
+          }
+          if (work.deliverableTypeId !== current.deliverableTypeId) changes.deliverableTypeId = work.deliverableTypeId;
+          if (JSON.stringify(work.fields) !== JSON.stringify(current.fields)) changes.fields = work.fields;
+        }
+        if (patch.waitingOn !== undefined && patch.waitingOn !== current.waitingOn) {
+          changes.waitingOn = patch.waitingOn;
+          changes.waitingSince = patch.waitingOn === null ? null : new Date();
+        }
+        if (patch.resolution !== undefined && patch.resolution !== current.resolution) changes.resolution = patch.resolution;
         if (patch.parentTaskId !== undefined && patch.parentTaskId !== current.parentTaskId) {
           if (patch.parentTaskId !== null) await validateParent(tx, companyId, id, patch.parentTaskId);
           changes.parentTaskId = patch.parentTaskId;

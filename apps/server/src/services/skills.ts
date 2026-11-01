@@ -37,7 +37,7 @@ import type {
   SkillTestRun,
   SkillWrite,
   Task,
-  TaskCreate,
+  TaskCreateArgs,
 } from "@hindsight-os/shared";
 import { FrontmatterError, parseSkillMarkdown, readSkillsRoot, shippedSkills, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
 import { join } from "node:path";
@@ -55,7 +55,7 @@ export interface SkillServiceDeps {
   /** The vault: a source names a credential by key and this reads the value, server-side only. */
   secrets: { readValue(companyId: string, key: string): Promise<string | null> };
   /** The task service's own transactional create, for test runs. */
-  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreate, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
+  tasks: { createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>; remove?(companyId: string, taskId: string, actor: RequestActor): Promise<void> };
   /** What the shipped catalog holds. Injected so a test can ship two skills and prove an update is seen. */
   catalog?: () => CatalogSkill[];
   now?: () => Date;
