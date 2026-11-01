@@ -692,12 +692,12 @@ the task; and the prompt and the skill do not say that a move to a stage hands t
 
 **Files:** create `apps/web/src/components/teams/team-progress.tsx`, test `team-progress.test.tsx`, a read route `GET /api/v1/companies/{companyId}/business-functions/{id}/progress` in `apps/server/src/routes/business-functions.ts`, test beside it
 
-- [ ] **Step 1: Failing server test.** The route returns, per measure, one point per day, and the changes in that
+- [x] **Step 1: Failing server test.** The route returns, per measure, one point per day, and the changes in that
   window: mission revisions (Task 2.3), rule changes (Task 1.2) and charter revisions (Task 2.8), each with its time
   and reason. Task 6.2 adds new deliverable types and routines to this list. Given a choice name, it also returns the median per
   value of that choice, with the sample size.
-- [ ] **Step 2: Failing web test.** One chart per measure, with a marker per change. A marker opens the reason.
-- [ ] **Step 3:** Implement both. Load the `dataviz` skill before the chart. Run the tests. Commit
+- [x] **Step 2: Failing web test.** One chart per measure, with a marker per change. A marker opens the reason.
+- [x] **Step 3:** Implement both. Load the `dataviz` skill before the chart. Run the tests. Commit
   `feat: is this team getting better`.
 
 ### Task 4.5: Work nobody asked for names its number
@@ -715,9 +715,9 @@ the task; and the prompt and the skill do not say that a move to a stage hands t
 
 **Files:** create `packages/skills-catalog/skills/testing-a-strategy/SKILL.md`, `packages/skills-catalog/src/catalog.test.ts`, the progress route of Task 4.4 and its test
 
-- [ ] **Step 1: Failing test.** Readings with the choice `thumbnail-style` at two values, one week each, come back
+- [x] **Step 1: Failing test.** Readings with the choice `thumbnail-style` at two values, one week each, come back
   from the progress route as two medians with their sample sizes.
-- [ ] **Step 2:** Teach the method in the skill: pick one choice, run two values for equal time, compare the medians
+- [x] **Step 2:** Teach the method in the skill: pick one choice, run two values for equal time, compare the medians
   and the sample sizes, then write the result and the next strategy into the mission with the reason. No example
   output. Add the skill to the YouTube entry. Commit `feat: a team tests a strategy`.
 
