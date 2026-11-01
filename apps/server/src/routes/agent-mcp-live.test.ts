@@ -148,11 +148,14 @@ describe("the stdio MCP server against a served app", () => {
       const tools = (await client.listTools()).tools.map((t) => t.name);
       for (const name of tools) expect(name).not.toMatch(/case/);
 
-      const filed = await client.callTool({ name: "hos_create_task", arguments: { title: "Mem0 battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0", "what-changed": "The first card." } } });
+      // Run six: a filer that does not own the first stage gives the required fields only. The stages write the rest.
+      const filed = await client.callTool({ name: "hos_create_task", arguments: { title: "Mem0 battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0" } } });
       expect(filed.isError).toBeFalsy();
       const card = JSON.parse(text(filed));
       expect(card).toMatchObject({ businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0" } });
       cardId = card.id;
+      // Run six: an agent sends a card out only from the stage it finishes in. A person moves it there here.
+      for (const stageKey of ["drafted", "review", "published"]) expect((await ctx.request("POST", `${base}/tasks/${card.id}/move`, { stageKey, note: "On." })).status).toBe(200);
 
       // The rule of this entry holds every card for the person. The refusal says so in a sentence.
       const done = await client.callTool({ name: "hos_update_task", arguments: { taskId: card.id, status: "done", resolution: "The Mem0 card is ready for sellers." } });

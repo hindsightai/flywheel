@@ -103,6 +103,8 @@ describe("GET .../overview", () => {
     await ctx.services.rules.create(companyId, { businessFunctionId: made.businessFunctionId, text: "Hold every card for my approval.", act: "send_out_deliverable" }, actor);
     const stopAt = async (competitor: string) => {
       const card = await json<{ id: string }>("POST", "/tasks", { title: `${competitor} battlecard`, deliverableTypeId: battlecard.id, fields: { competitor, "what-changed": "The first card." } });
+      // Run six: an agent sends a card out only from the stage it finishes in. The person moves it there.
+      for (const stageKey of ["drafted", "review", "published"]) await ctx.request("POST", `${base()}/tasks/${card.id}/move`, { stageKey, note: "On." });
       const refused = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, boundAgent(writer.apiKey.token, run.id));
       return ((await refused.json()) as { error: { details: { requestId: string } } }).error.details.requestId;
     };
