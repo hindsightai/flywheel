@@ -77,14 +77,15 @@ export async function ensureCharter(db: Database, companyId: string, agentId: st
 /**
  * A new revision of the charter, and the column with it. The caller holds the company lock.
  *
- * Nothing is written when the text is the current text.
+ * Nothing is written when the text is the current text, and the answer is null. Otherwise the answer is the new
+ * revision, so the caller can retain the change after its commit.
  */
-export async function reviseCharterWithin(tx: Executor, companyId: string, agentId: string, body: string, actor: Actor & { runId?: string | undefined }, summary: string | null): Promise<void> {
+export async function reviseCharterWithin(tx: Executor, companyId: string, agentId: string, body: string, actor: Actor & { runId?: string | undefined }, summary: string | null): Promise<{ doc: repo.DocumentRow; revision: repo.RevisionRow } | null> {
   const found = await ensureCharterWithin(tx, companyId, agentId);
   const doc = await repo.lockDocument(tx, companyId, found.id);
   if (!doc) throw new Error("charter document vanished under its own lock");
   const current = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
-  if (current && current.body === body) return;
+  if (current && current.body === body) return null;
   const revision = await repo.insertRevision(tx, {
     id: newId(),
     companyId,
@@ -99,4 +100,5 @@ export async function reviseCharterWithin(tx: Executor, companyId: string, agent
   const after = await repo.setCurrentRevision(tx, doc.id, revision.id);
   if (!after) throw new Error("charter document vanished under its own lock");
   await keepCharterInStep(tx, after, body);
+  return { doc: after, revision };
 }

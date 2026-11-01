@@ -18,6 +18,7 @@ export * from "./api/stages";
 export * from "./api/teams";
 export * from "./api/business-functions";
 export * from "./api/facts";
+export * from "./api/memory";
 export * from "./api/progress";
 export * from "./api/kpis";
 export * from "./api/waiting";

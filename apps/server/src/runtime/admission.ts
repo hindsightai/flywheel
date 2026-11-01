@@ -85,7 +85,15 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
   if (!s.harnessConfigured) {
     return { kind: "refuse", code: "no_harness", params: agentParams, keep: false, agentLevel: true };
   }
-  if (s.task) {
+  if (s.task && s.wake.reason === "look_back") {
+    /*
+     * Part 5: the look-back runs on a closed task. That is its point: the deliverable is done, and the agent says
+     * what went wrong on it. The agent that worked it or filed it looks back. Any other agent's wake is stale.
+     */
+    if (s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
+    if (s.task.assigneeAgentId !== s.agent.id && s.task.authorAgentId !== s.agent.id) return { kind: "drop", why: "task_reassigned" };
+    if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };
+  } else if (s.task) {
     if (s.task.status === "done" || s.task.status === "cancelled") return { kind: "drop", why: "task_closed" };
     /*
      * The answer on a person's task reaches the agent that asked for it.

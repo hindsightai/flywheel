@@ -262,6 +262,55 @@ export function createTaskService(deps: TaskServiceDeps) {
       await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
+    if (closed.status === "done") await wakeForLookBack(tx, companyId, closed, actor);
+  }
+
+  /**
+   * Part 5, Task 5.3: what went wrong on a deliverable before it closed. A send-back is a person's
+   * `change_requested` decision on an approve request. A failed review is an agent's backward move with a note.
+   */
+  async function badOutcomesOf(tx: Executor, companyId: string, taskId: string): Promise<Array<{ kind: "send_back" | "failed_review"; note: string }>> {
+    const activity = await listActivityForTask(tx, companyId, taskId);
+    const sentBack = activity.filter((a) => a.kind === "approval_decided" && a.data.status === "change_requested");
+    const failed = activity.filter((a) => a.kind === "transitioned" && a.data.review === "fail");
+    if (sentBack.length === 0 && failed.length === 0) return [];
+    const notes = new Map((await listInteractionsForTask(tx, companyId, taskId)).map((row) => [row.id, typeof row.result?.note === "string" ? row.result.note : ""]));
+    const outcomes = [
+      ...sentBack.map((a) => ({ at: a.createdAt.getTime(), kind: "send_back" as const, note: notes.get(String(a.data.interactionId)) ?? "" })),
+      ...failed.map((a) => ({ at: a.createdAt.getTime(), kind: "failed_review" as const, note: typeof a.data.note === "string" ? a.data.note : "" })),
+    ];
+    return outcomes.sort((a, b) => a.at - b.at).map(({ kind, note }) => ({ kind, note }));
+  }
+
+  /**
+   * Part 5, Task 5.3: a deliverable closed after a send-back or a failed review. Its agent looks back.
+   *
+   * The assignee looks back when an agent holds the task. The agent that filed it looks back otherwise. A task
+   * that closed clean wakes nobody. The detail counts the bad outcomes, so a later close after a new send-back
+   * wakes the agent again.
+   */
+  async function wakeForLookBack(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+    if (!(await isDeliverableTask(tx, companyId, closed))) return;
+    const outcomes = await badOutcomesOf(tx, companyId, closed.id);
+    if (outcomes.length === 0) return;
+    const agentId = closed.assigneeKind === "agent" && closed.assigneeId ? closed.assigneeId : closed.createdByKind === "agent" ? closed.createdById : null;
+    if (!agentId) return;
+    await deps.wakes.enqueue(tx, {
+      companyId,
+      agentId,
+      taskId: closed.id,
+      reason: "look_back",
+      detail: `${closed.id}:${outcomes.length}`,
+      requestedBy: actor,
+      payload: {
+        lookBack: {
+          identifier: closed.identifier,
+          sendBacks: outcomes.filter((o) => o.kind === "send_back").length,
+          failedReviews: outcomes.filter((o) => o.kind === "failed_review").length,
+          notes: outcomes.filter((o) => o.note.trim() !== "").map((o) => ({ kind: o.kind, note: o.note.trim().slice(0, 2000) })),
+        },
+      },
+    });
   }
 
   /**

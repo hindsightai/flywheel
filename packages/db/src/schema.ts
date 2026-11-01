@@ -98,6 +98,8 @@ export const wakeReason = hos.enum("wake_reason", [
   "supervision",
   /** Someone other than the assignee closed the task while a deliverable filed from it is open. Added by 0009. */
   "task_closed_by_other",
+  /** Part 5: a deliverable closed after a send-back or a failed review. Its agent looks back. Added by wake_look_back. */
+  "look_back",
 ]);
 export const wakeStatus = hos.enum("wake_status", ["pending", "claimed", "coalesced", "deferred", "refused", "done"]);
 export const runStatus = hos.enum("run_status", ["queued", "running", "completed", "failed", "cancelled", "scheduled_retry"]);

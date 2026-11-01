@@ -420,7 +420,8 @@
       "recovery": "After restart",
       "question_answered": "Answered",
       "task_closed_by_other": "Task closed",
-      "supervision": "Supervisor sweep"
+      "supervision": "Supervisor sweep",
+      "look_back": "Look-back"
     },
     "loadMoreRuns": "Load more runs",
     "loadingMore": "Loading…",
@@ -2535,6 +2536,10 @@
       "recordFact": {
         "done": "{agent} recorded a number",
         "tried": "{agent} tried to record a number"
+      },
+      "recordLookback": {
+        "done": "{agent} looked back on a task",
+        "tried": "{agent} tried to look back on a task"
       }
     },
     "refusal": ". Refused: {reason}.",

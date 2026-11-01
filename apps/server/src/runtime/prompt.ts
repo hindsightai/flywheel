@@ -139,6 +139,7 @@ const WAKE_WORDS: Record<WakeReason, string> = {
   supervision: "You were woken to supervise. What looks stuck is listed below; the company is one call away (company_status).",
   // Nothing enqueues this reason any more. The database enum keeps it, so the words stay plain.
   task_closed_by_other: "Someone else closed this task.",
+  look_back: "This deliverable is done. It was sent back or failed a review first. Look back on it.",
 };
 
 /** One interaction the operator has resolved, as the prompt renders it: what the agent asked, and what the person did with it. */
@@ -339,6 +340,34 @@ export function missionBody(body: string, options: { cutNote?: string; keepTitle
   return result;
 }
 
+/**
+ * Part 5, Task 5.3: the look-back. The agent says what went wrong, why, and what it will do differently.
+ *
+ * The notes are quoted, because a person or a reviewer wrote them. The section asks for a charter change only
+ * when the lesson is a better way to do the agent's part.
+ */
+function lookBackSection(input: PromptInput, payload: Record<string, unknown>): string[] {
+  const lookBack = typeof payload.lookBack === "object" && payload.lookBack !== null ? (payload.lookBack as Record<string, unknown>) : {};
+  const identifier = typeof lookBack.identifier === "string" && lookBack.identifier ? lookBack.identifier : (input.task?.identifier ?? "This deliverable");
+  const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const sendBacks = count(lookBack.sendBacks);
+  const failedReviews = count(lookBack.failedReviews);
+  const lines = ["", "## Look back on this deliverable", `${identifier} is done. Send-backs by a person: ${sendBacks}. Failed reviews: ${failedReviews}.`];
+  const notes = arr(lookBack.notes).filter((n): n is Record<string, unknown> => typeof n === "object" && n !== null && typeof (n as Record<string, unknown>).note === "string");
+  for (const n of notes) lines.push(n.kind === "failed_review" ? "A reviewer wrote:" : "A person wrote:", fence(String(n.note)));
+  const record = input.tools === "mcp" ? "Call record_lookback with whatWentWrong, why and nextTime." : "POST /api/v1/agents/me/lookbacks with taskId $HOS_TASK_ID, whatWentWrong, why and nextTime.";
+  lines.push(
+    "Answer three questions about your own work. Read the thread first.",
+    "1. What went wrong?",
+    "2. Why did it go wrong?",
+    "3. What will you do differently next time?",
+    `${record} Give the facts: what the person or the reviewer asked for, and what you did.`,
+    "Is the lesson a better way to do your part? Then change your charter too, and put the reason in the summary.",
+    "Do not change the task. It is done and it went out.",
+  );
+  return lines;
+}
+
 export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const lines: string[] = [];
   const t = input.task;
@@ -397,6 +426,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     else lines.push("", "## A person sent a deliverable back", `A person asked for a change to ${String(sentBack.identifier ?? "a deliverable")} before it is published. Make the change, then mark the task done with update_task. The person sees it again.`);
     if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The person wrote:", fence(sentBack.note));
   }
+  // Part 5, Task 5.3: a deliverable closed after a bad outcome. The look-back is why the run exists.
+  if (input.wakeReason === "look_back") lines.push(...lookBackSection(input, payload));
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));
   if (input.answers.length > 0) {
     // Directly under the wake reason, above everything older: for a `question_answered` run this is why the run exists.

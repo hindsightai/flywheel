@@ -203,6 +203,12 @@ export async function listActiveForAgent(db: Executor, companyId: string, agentI
 }
 
 /** Runs on the task with this invocation source (the executor caps `continuation` at MAX_CONTINUATIONS). */
+/** Part 5: whether the agent ever ran on the task. A look-back is for a task the agent worked. */
+export async function agentRanOnTask(db: Executor, companyId: string, taskId: string, agentId: string): Promise<boolean> {
+  const [row] = await db.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.agentId, agentId))).limit(1);
+  return row !== undefined;
+}
+
 export async function countRunsForTaskBySource(db: Executor, companyId: string, taskId: string, source: WakeReason): Promise<number> {
   const [row] = await db.select({ n: count() }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.invocationSource, source)));
   return row?.n ?? 0;

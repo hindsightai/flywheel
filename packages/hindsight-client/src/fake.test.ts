@@ -140,7 +140,7 @@ describe("createFakeHindsight", () => {
       id: "what-works-battlecards",
       name: "What works",
       sourceQuery: "What makes a battlecard win?",
-      tags: ["team:battlecards"],
+      tags: ["fn:battlecards"],
       maxTokens: 800,
       trigger: { refreshAfterConsolidation: true },
     });
@@ -150,7 +150,7 @@ describe("createFakeHindsight", () => {
       id: "what-works-battlecards",
       name: "What works",
       sourceQuery: "What makes a battlecard win?",
-      tags: ["team:battlecards"],
+      tags: ["fn:battlecards"],
       content: null,
       lastRefreshedAt: null,
     });
@@ -160,7 +160,7 @@ describe("createFakeHindsight", () => {
   it("returns the content a test sets, the time of the last refresh and the history, most recent first", async () => {
     const hs = createFakeHindsight();
     await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
-    await hs.createMentalModel("hos-acme", { id: "m1", name: "What works", sourceQuery: "q", tags: ["team:battlecards"], maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
+    await hs.createMentalModel("hos-acme", { id: "m1", name: "What works", sourceQuery: "q", tags: ["fn:battlecards"], maxTokens: 500, trigger: { refreshAfterConsolidation: true } });
     hs.setMentalModelContent("hos-acme", "m1", "Lead with features.");
     hs.setMentalModelContent("hos-acme", "m1", "Lead with the price.");
     const model = await hs.getMentalModel("hos-acme", "m1");
@@ -177,10 +177,10 @@ describe("createFakeHindsight", () => {
     const hs = createFakeHindsight();
     await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
     const base = { sourceQuery: "q", maxTokens: 500, trigger: { refreshAfterConsolidation: true } };
-    await hs.createMentalModel("hos-acme", { ...base, id: "a", name: "What works", tags: ["team:battlecards"] });
-    await hs.createMentalModel("hos-acme", { ...base, id: "b", name: "What we know about mem0", tags: ["team:battlecards", "competitor:mem0"] });
-    await hs.createMentalModel("hos-acme", { ...base, id: "c", name: "What works", tags: ["team:video"] });
-    expect((await hs.listMentalModels("hos-acme", { tags: ["team:battlecards"] })).map((m) => m.id)).toEqual(["a", "b"]);
+    await hs.createMentalModel("hos-acme", { ...base, id: "a", name: "What works", tags: ["fn:battlecards"] });
+    await hs.createMentalModel("hos-acme", { ...base, id: "b", name: "What we know about mem0", tags: ["fn:battlecards", "competitor:mem0"] });
+    await hs.createMentalModel("hos-acme", { ...base, id: "c", name: "What works", tags: ["fn:video"] });
+    expect((await hs.listMentalModels("hos-acme", { tags: ["fn:battlecards"] })).map((m) => m.id)).toEqual(["a", "b"]);
     expect((await hs.listMentalModels("hos-acme", { tags: ["competitor:mem0"] })).map((m) => m.id)).toEqual(["b"]);
     expect(await hs.listMentalModels("hos-acme")).toHaveLength(3);
     await hs.deleteMentalModel("hos-acme", "b");

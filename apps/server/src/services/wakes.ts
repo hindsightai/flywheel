@@ -106,7 +106,8 @@ export function createWakeService(deps: WakeServiceDeps) {
           if (taskIsOpen) await blockers.block(tx, { companyId: input.companyId, taskId: input.taskId, cause: "deferred", params: { agent: agent.name }, wakeId: row.id, runId: running.id });
           return { kind: "deferred", wake: toWakeupRequest(row) };
         }
-        const pending = await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId);
+        // Part 5: a look-back is never folded into another wake. That wake's reason would drop it on the closed task.
+        const pending = input.reason === "look_back" ? null : await findPendingWakeForTask(tx, input.companyId, input.agentId, input.taskId);
         if (pending) {
           const row = await insertWake(tx, { ...baseRow(input, "coalesced"), coalescedIntoId: pending.id, resolvedAt: new Date() });
           if (!row) return { kind: "duplicate" };
@@ -171,8 +172,11 @@ export function createWakeService(deps: WakeServiceDeps) {
      * was waiting is forgotten.
      */
     async promoteDeferred(tx: Executor, rows: WakeRow[]): Promise<void> {
-      const [first, ...rest] = rows; // oldest first: listDeferredForTask orders by created_at
+      // Oldest first: listDeferredForTask orders by created_at. Part 5: a look-back survives instead, because its
+      // reason is the one that admission lets run on a closed task.
+      const first = rows.find((row) => row.reason === "look_back") ?? rows[0];
       if (!first) return;
+      const rest = rows.filter((row) => row.id !== first.id);
       let payload = first.payload;
       for (const row of rest) {
         payload = mergePayload(payload, row.payload);

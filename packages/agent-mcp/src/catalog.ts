@@ -189,6 +189,20 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/facts", { measureKey: a.measureKey, value: a.value, readAt: a.readAt, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.sampleSize !== undefined ? { sampleSize: a.sampleSize } : {}) }),
   }),
+  /*
+   * Part 5, Task 5.3: a deliverable closed after a send-back or a failed review. The agent that worked it says
+   * what went wrong, why, and what it will do differently. Memory keeps one look-back per task and agent.
+   */
+  define({
+    name: "record_lookback",
+    title: "Record a look-back",
+    description:
+      "Record what you learned from a deliverable that was sent back or failed a review before it went out. Give whatWentWrong: what the person or the reviewer asked for. Give why: the cause in your own work. Give nextTime: what you will do differently. Give facts, not feelings. You can look back only on a task you worked or filed. A second look-back on the same task replaces the first.",
+    input: { taskId: Id.optional(), whatWentWrong: z.string().min(1).max(2000), why: z.string().min(1).max(2000), nextTime: z.string().min(1).max(2000) },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api, env) => api("POST", "/api/v1/agents/me/lookbacks", { taskId: taskId(env, a.taskId), whatWentWrong: a.whatWentWrong, why: a.why, nextTime: a.nextTime }),
+  }),
   define({
     name: "read_progress",
     title: "Read progress",

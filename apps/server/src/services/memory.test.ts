@@ -164,15 +164,15 @@ describe("retainEvent", () => {
   const company = async () => (await ctx.db.query.companies.findFirst({ where: (t, { eq: is }) => is(t.id, companyId) }))!;
 
   it("adds kind:<kind>, sends the entities, and a second retain with the same id replaces the first", async () => {
-    const event = { company: await company(), documentId: "verdict:t1:r1", kind: "verdict" as const, content: "A person approved it.", context: "a person's verdict", tags: ["company", "team:battlecards"], entities: ["competitor:mem0"] };
+    const event = { company: await company(), documentId: "verdict:t1:r1", kind: "verdict" as const, content: "A person approved it.", context: "a person's verdict", tags: ["company", "fn:battlecards"], entities: ["competitor:mem0"] };
     await ctx.services.memory.retainEvent(event);
     await ctx.services.memory.retainEvent({ ...event, content: "A person approved it, after a second look." });
     const items = ctx.hindsight.retained(bankId).filter((i) => i.documentId === "verdict:t1:r1");
     expect(items).toHaveLength(1);
     expect(items[0]).toEqual({
       content: "A person approved it, after a second look.",
-      tags: ["company", "team:battlecards", "kind:verdict"],
-      scopes: [["company"], ["team:battlecards"]],
+      tags: ["company", "fn:battlecards", "kind:verdict"],
+      scopes: [["company"], ["fn:battlecards"]],
       context: "a person's verdict",
       documentId: "verdict:t1:r1",
       entities: ["competitor:mem0"],
@@ -215,12 +215,12 @@ describe("events of a deliverable", () => {
   const asWriter = async (taskId: string) => boundAgent(agentKey, (await startRun(ctx, companyId, agentId, taskId)).id);
   const asReviewer = async (taskId: string) => boundAgent(reviewer.apiKey.token, (await startRun(ctx, companyId, reviewer.id, taskId)).id);
 
-  it("a comment on a card carries team:<function slug> and the entity competitor:mem0", async () => {
+  it("a comment on a card carries fn:<function slug> and the entity competitor:mem0", async () => {
     const card = await aCard();
     const id = (await (await comment(card.id, "Name the pricing.")).json()).id as string;
     const item = await retainedAs(`comment:${id}`);
-    expect(item?.tags).toEqual(expect.arrayContaining(["agent:writer", "company", "team:battlecards", `task:${card.identifier}`, "kind:feedback"]));
-    expect(item?.scopes).toEqual(expect.arrayContaining([["team:battlecards"]]));
+    expect(item?.tags).toEqual(expect.arrayContaining(["agent:writer", "company", "fn:battlecards", `task:${card.identifier}`, "kind:feedback"]));
+    expect(item?.scopes).toEqual(expect.arrayContaining([["fn:battlecards"]]));
     expect(item?.entities).toEqual(["competitor:mem0"]);
   });
 
@@ -232,7 +232,7 @@ describe("events of a deliverable", () => {
     const requestId = String((await held.json()).error.details.requestId);
     expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
     const first = await retainedAs(`verdict:${card.id}:r1`);
-    expect(first).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "team:battlecards", `task:${card.identifier}`, "kind:verdict"]), entities: ["competitor:mem0"] });
+    expect(first).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "fn:battlecards", `task:${card.identifier}`, "kind:verdict"]), entities: ["competitor:mem0"] });
     expect(first?.content).toContain("sent back for a change");
     expect(first?.content).toContain("Name the pricing.");
 
@@ -245,7 +245,7 @@ describe("events of a deliverable", () => {
     expect(retainedWith(`verdict:${card.id}:`)).toHaveLength(2);
 
     const published = await retainedAs(`deliverable:${card.id}:v1`);
-    expect(published).toMatchObject({ tags: expect.arrayContaining(["team:battlecards", `task:${card.identifier}`, "kind:published"]), entities: ["competitor:mem0"] });
+    expect(published).toMatchObject({ tags: expect.arrayContaining(["fn:battlecards", `task:${card.identifier}`, "kind:published"]), entities: ["competitor:mem0"] });
     expect(published?.content).toContain("competitor: Mem0");
     expect(published?.content).toContain("The Mem0 card is ready.");
     expect(retainedWith(`deliverable:${card.id}:`)).toHaveLength(1);
@@ -279,7 +279,7 @@ describe("events of a deliverable", () => {
     const card = await aCard();
     expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done", resolution: "Checked the sources." }, await asReviewer(card.id))).status).toBe(200);
     const review = await retainedAs(`review:${card.id}:r1`);
-    expect(review).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "team:battlecards", `task:${card.identifier}`, "kind:review"]), entities: ["competitor:mem0"] });
+    expect(review).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "fn:battlecards", `task:${card.identifier}`, "kind:review"]), entities: ["competitor:mem0"] });
     expect(review?.content).toContain("passed");
     expect(review?.content).toContain("Checked the sources.");
   });
@@ -321,7 +321,7 @@ describe("events of a deliverable", () => {
       const editor = await asReviewer(card.id);
       expect((await move(card.id, { stageKey: "draft", note: "The pricing is two years old." }, editor)).status).toBe(200);
       const failed = await retainedAs(`review:${card.id}:r1`);
-      expect(failed).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "team:battlecards", "kind:review"]), entities: ["competitor:mem0"] });
+      expect(failed).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "fn:battlecards", "kind:review"]), entities: ["competitor:mem0"] });
       expect(failed?.content).toContain("failed and went back to Draft");
       expect(failed?.content).toContain("The pricing is two years old.");
 
@@ -343,6 +343,79 @@ describe("events of a deliverable", () => {
     });
   });
 
+  /** Part 5, Task 5.3: a card that closed after a bad outcome wakes its agent to look back. */
+  describe("the look-back", () => {
+    const lookBacks = async (forAgent = agentId) => (await ctx.services.wakes.list(companyId, forAgent)).items.filter((w) => w.reason === "look_back");
+
+    it("a card sent back by a person, then approved, wakes its writer with look_back on that card", async () => {
+      await holdEveryCard();
+      const card = await aCard();
+      const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).json()).error.details.requestId);
+      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
+      expect(await lookBacks()).toHaveLength(0);
+      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(409);
+      expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(200);
+      const woken = await lookBacks();
+      expect(woken).toHaveLength(1);
+      expect(woken[0]).toMatchObject({ taskId: card.id, payload: { lookBack: { identifier: card.identifier, sendBacks: 1, failedReviews: 0, notes: [{ kind: "send_back", note: "Name the pricing." }] } } });
+    });
+
+    it("a card that closed clean wakes nobody to look back", async () => {
+      const card = await aCard();
+      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(200);
+      expect(await lookBacks()).toHaveLength(0);
+      expect(await lookBacks(reviewer.id)).toHaveLength(0);
+    });
+
+    it("a card that failed review, then passed, wakes the agent that holds it", async () => {
+      const made = (await (await ctx.request("POST", `${base()}/pipelines`, { key: "cards", name: "Cards", stages: [{ key: "draft", name: "Draft", position: 0 }, { key: "review", name: "Review", position: 1 }] })).json()) as Pipeline;
+      const [draft, review] = [made.stages.find((st) => st.key === "draft")!, made.stages.find((st) => st.key === "review")!];
+      await ctx.request("PUT", `${base()}/pipelines/${made.id}/transitions`, { transitions: [{ fromStageId: draft.id, toStageId: review.id }, { fromStageId: review.id, toStageId: draft.id }] });
+      expect((await ctx.request("PATCH", `${base()}/business-functions/${functionId}`, { pipelineId: made.id })).status).toBe(200);
+      const card = await aCard();
+      const move = async (body: Record<string, unknown>, headers: Record<string, string>) => expect((await ctx.request("POST", `${base()}/tasks/${card.id}/move`, body, headers)).status).toBe(200);
+      const writer = await asWriter(card.id);
+      await move({ stageKey: "draft" }, writer);
+      await move({ stageKey: "review", note: "Drafted." }, writer);
+      const editor = await asReviewer(card.id);
+      await move({ stageKey: "draft", note: "The pricing is two years old." }, editor);
+      await move({ stageKey: "review", note: "Fixed the pricing." }, writer);
+      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, editor)).status).toBe(200);
+      const woken = await lookBacks();
+      expect(woken).toHaveLength(1);
+      expect(woken[0]).toMatchObject({ taskId: card.id, payload: { lookBack: { sendBacks: 0, failedReviews: 1, notes: [{ kind: "failed_review", note: "The pricing is two years old." }] } } });
+      expect(await lookBacks(reviewer.id)).toHaveLength(0);
+    });
+
+    it("the writer's look-back is retained once as lookback:<task>:<agent>, with kind, fn tag and entity", async () => {
+      const card = await aCard();
+      const body = { taskId: card.id, whatWentWrong: "The pricing tier was missing.", why: "I did not read the pricing page.", nextTime: "I read the pricing page first." };
+      const res = await ctx.request("POST", "/api/v1/agents/me/lookbacks", body, asAgent(agentKey));
+      expect(res.status).toBe(201);
+      expect(await res.json()).toEqual({ taskId: card.id, documentId: `lookback:${card.id}:${agentId}` });
+      const item = await retainedAs(`lookback:${card.id}:${agentId}`);
+      expect(item).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "fn:battlecards", `task:${card.identifier}`, "kind:lookback"]), entities: ["competitor:mem0"] });
+      expect(item?.content).toContain("What went wrong: The pricing tier was missing.");
+      expect(item?.content).toContain("Why: I did not read the pricing page.");
+      expect(item?.content).toContain("Next time: I read the pricing page first.");
+      // A second look-back on the same task replaces the first.
+      expect((await ctx.request("POST", "/api/v1/agents/me/lookbacks", { ...body, nextTime: "I read the pricing page and quote it." }, asAgent(agentKey))).status).toBe(201);
+      await settle();
+      const kept = retainedWith(`lookback:${card.id}:`);
+      expect(kept).toHaveLength(1);
+      expect(kept[0]!.content).toContain("I read the pricing page and quote it.");
+    });
+
+    it("an agent that did not work or file the task is refused with 403, and nothing is retained", async () => {
+      const card = await aCard();
+      const outsider = await hireAgent(ctx, companyId, { role: "engineer", name: "Outsider" });
+      const res = await ctx.request("POST", "/api/v1/agents/me/lookbacks", { taskId: card.id, whatWentWrong: "a", why: "b", nextTime: "c" }, asAgent(outsider.apiKey.token));
+      expect(res.status).toBe(403);
+      await settle();
+      expect(retainedWith("lookback:")).toHaveLength(0);
+    });
+  });
+
   it("a reading for a card is retained as reading:<fact id> with the measure, the value, the time and the choices", async () => {
     await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "win-rate", name: "Win rate", source: "agent", from: "The CRM", readAtClock: "07:00" }));
     const card = await aCard();
@@ -351,7 +424,7 @@ describe("events of a deliverable", () => {
     expect(res.status).toBe(201);
     const fact = (await res.json()) as { id: string };
     const item = await retainedAs(`reading:${fact.id}`);
-    expect(item).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "team:battlecards", `task:${card.identifier}`, "kind:result"]), entities: ["competitor:mem0"], timestamp: readAt });
+    expect(item).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "fn:battlecards", `task:${card.identifier}`, "kind:result"]), entities: ["competitor:mem0"], timestamp: readAt });
     expect(item?.content).toContain("Win rate");
     expect(item?.content).toContain("42");
     expect(item?.content).toContain(readAt);
@@ -406,5 +479,19 @@ describe("changes", () => {
     await ctx.services.documents.revise(companyId, notes.id, { body: "b", summary: "more" }, actor());
     await settle();
     expect(retainedWith(`change:${notes.id}:`)).toHaveLength(0);
+  });
+
+  it("a person's charter edit through the agent PATCH is retained as a change, with no reason given", async () => {
+    expect((await ctx.request("PATCH", `${base()}/agents/${agentId}`, { charter: "Write hooks under ten words." })).status).toBe(200);
+    const charter = (await ctx.services.documents.list(companyId, "agent", agentId)).find((d) => d.key === "charter")!;
+    const n = (await ctx.services.documents.get(companyId, charter.id)).currentRevision.revisionNumber;
+    const item = await retainedAs(`change:${charter.id}:r${n}`);
+    expect(item?.tags).toEqual(expect.arrayContaining(["agent:writer", "company", "kind:change"]));
+    expect(item?.content).toContain("Write hooks under ten words.");
+    expect(item?.content).toContain("Reason: No reason was given.");
+    // The same text again writes no revision, so nothing more is retained.
+    expect((await ctx.request("PATCH", `${base()}/agents/${agentId}`, { charter: "Write hooks under ten words." })).status).toBe(200);
+    await settle();
+    expect(retainedWith(`change:${charter.id}:`)).toHaveLength(1);
   });
 });

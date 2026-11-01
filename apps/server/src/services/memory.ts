@@ -1,12 +1,14 @@
 import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks, RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, MISSION_DOCUMENT, deriveAgentScope } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, MISSION_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, eq } from "drizzle-orm";
+import { ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, listAgents, toApiStatus, type AgentRow } from "../repos/agents";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import type { DocumentRow, RevisionRow } from "../repos/documents";
+import { agentRanOnTask } from "../repos/runs";
 import { countActivityMarked } from "../repos/task-activity";
 import { findTask, type TaskRow } from "../repos/tasks";
 import { bankIdFor } from "./companies";
@@ -21,7 +23,7 @@ export interface MemoryServiceDeps {
 /**
  * Part 5: what kind of event a memory records. The bank and the mental models filter on `kind:<kind>`.
  *
- * `correction` and `lookback` have no caller yet. Task 5.3 and Task 5.6 write them.
+ * `correction` has no caller yet. Task 5.6 writes it.
  */
 export type EventKind = "feedback" | "answer" | "verdict" | "review" | "published" | "change" | "result" | "supervisor" | "correction" | "lookback";
 
@@ -97,11 +99,11 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     }
   }
 
-  /** `team:<function slug>` for a task or document under a function. */
+  /** `fn:<function slug>` for a task or document under a function. `team:` names a lead agent's scope. */
   async function teamTagOf(executor: Executor, companyId: string, functionId: string | null): Promise<string[]> {
     if (!functionId) return [];
     const fn = await findFunction(executor, companyId, functionId);
-    return fn ? [`team:${fn.slug}`] : [];
+    return fn ? [`fn:${fn.slug}`] : [];
   }
 
   /** `<identity field>:<value lowercased>` for a deliverable task whose identity field holds a value. */
@@ -151,6 +153,32 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
+     * Part 5, Task 5.3: an agent's look-back, `lookback:<task id>:<agent id>`, in the agent's own scope.
+     *
+     * The agent may look back only on a task it worked or filed. It worked a task it holds, or one it ran on.
+     * A Hindsight failure is logged and the agent still gets its answer.
+     */
+    async recordLookback(companyId: string, agentId: string, input: LookbackRecord): Promise<Lookback> {
+      const task = await findTask(db, companyId, input.taskId);
+      if (!task) throw new NotFoundError("Task not found", { taskId: input.taskId });
+      const holds = task.assigneeKind === "agent" && task.assigneeId === agentId;
+      const filed = task.createdByKind === "agent" && task.createdById === agentId;
+      if (!holds && !filed && !(await agentRanOnTask(db, companyId, task.id, agentId))) {
+        throw new ForbiddenError("You can look back only on a task you worked or filed.", { code: "not_your_task", taskId: task.id });
+      }
+      const agent = await findAgent(db, companyId, agentId);
+      const documentId = `lookback:${task.id}:${agentId}`;
+      const content = [
+        `Look-back on ${task.identifier} (${task.title}) by ${agent?.name ?? "an agent"}.`,
+        `What went wrong: ${cut(input.whatWentWrong)}`,
+        `Why: ${cut(input.why)}`,
+        `Next time: ${cut(input.nextTime)}`,
+      ].join("\n");
+      await retainTaskEvent({ companyId, taskId: task.id, agentId, documentId, kind: "lookback", content, context: `look-back on ${task.identifier}` });
+      return { taskId: task.id, documentId };
+    },
+
+    /**
      * A deliverable went out: `deliverable:<task id>:v<n>`, where n counts the times this task went out.
      *
      * The content is the task's title, its fields and its resolution. It runs after the commit, so the count
@@ -187,12 +215,12 @@ export function createMemoryService(deps: MemoryServiceDeps) {
         let tags = ["company"];
         if (doc.ownerKind === "pipeline") {
           const fns = await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, doc.companyId), eq(businessFunctions.pipelineId, doc.ownerId)));
-          tags = [...tags, ...fns.map((fn) => `team:${fn.slug}`)];
+          tags = [...tags, ...fns.map((fn) => `fn:${fn.slug}`)];
         } else if (doc.ownerKind === "agent") {
           const agent = await findAgent(db, doc.companyId, doc.ownerId);
           if (!agent) return;
           const fns = agent.teamId ? await db.select({ slug: businessFunctions.slug }).from(businessFunctions).where(and(eq(businessFunctions.companyId, doc.companyId), eq(businessFunctions.teamId, agent.teamId))) : [];
-          tags = [...new Set([...(await scopeFor(doc.companyId, agent.id)).readTags, ...fns.map((fn) => `team:${fn.slug}`)])];
+          tags = [...new Set([...(await scopeFor(doc.companyId, agent.id)).readTags, ...fns.map((fn) => `fn:${fn.slug}`)])];
         }
         const reason = revision.summary?.trim() ? revision.summary.trim() : "No reason was given.";
         const content = [`${doc.title} changed (revision ${revision.revisionNumber}).`, `Reason: ${reason}`, "", cut(revision.body)].join("\n");

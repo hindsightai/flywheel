@@ -56,6 +56,7 @@ import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
 import { factRoutes } from "./routes/facts";
+import { lookbackRoutes } from "./routes/lookbacks";
 import { kpiRoutes } from "./routes/kpis";
 import { harnessRoutes } from "./routes/harnesses";
 import { healthRoutes, type HealthDeps } from "./routes/health";
@@ -331,6 +332,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: Actor) => Promise<void>) | null } = { current: null };
   // Task 3.16: a hire waits only when a rule holds it. The rules and the request store are built below.
   const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
+  // Memory underneath (spec §7a): recall at run start, and each event retained once. Nothing of it is on screen.
+  // Built before the agents, so a person's charter edit goes to memory too.
+  const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const agents = createAgentService({
     db: deps.db,
     hindsight: deps.hindsight,
@@ -344,12 +348,11 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
     afterHire: afterHireRef,
     hireHolds: hireHoldsRef,
+    memory,
   });
   // One place decides which governance cause a task shows, so requests and budgets never fight over the task's
   // single open blocker; each service registers its provider when it is built.
   const governance = createGovernanceBlockers({ blockers });
-  // Memory underneath (spec §7a): recall at run start, feedback and verdict retains. Nothing of it is on screen.
-  const memory = createMemoryService({ db: deps.db, hindsight: deps.hindsight, log: deps.log });
   const tasksRef: { current: Pick<TaskService, "createWithin"> | null } = { current: null };
   // The rule hold service is built after the tasks, so the seam holds nothing until it is filled in below.
   const holdsRef: TaskHoldSeam = { guardTaskWithin: async () => null };
@@ -752,7 +755,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { principal, currentActor, auth, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, memory, kpis, rules, ruleHolds, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -809,6 +812,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", teamRoutes({ teams }));
   app.route("/", businessFunctionRoutes({ businessFunctions, progress }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
+  app.route("/", lookbackRoutes({ memory, principal }));
   app.route("/", kpiRoutes({ kpis, facts }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));

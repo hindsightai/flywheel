@@ -23,6 +23,7 @@ describe("tool catalog", () => {
       "create_project",
       "propose_rule",
       "record_reading",
+      "record_lookback",
       "read_progress",
       "api_request",
     ]);
@@ -522,5 +523,34 @@ describe("read_progress", () => {
 
   it("refuses a window that is not a day", () => {
     expect(z.object(progress.input).safeParse({ businessFunctionId: "f1", from: "last week" }).success).toBe(false);
+  });
+});
+
+/** Part 5, Task 5.3: the look-back after a bad outcome. */
+describe("record_lookback", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const lookback = CATALOG.find((t) => t.name === "record_lookback")!;
+  const record = () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof lookback.call>[1];
+    return { calls, api };
+  };
+
+  it("posts the three answers for the bound task at the agent door", async () => {
+    expect(lookback.sideEffect).toBe("write");
+    const { calls, api } = record();
+    await lookback.call(z.object(lookback.input).parse({ whatWentWrong: "The pricing tier was missing.", why: "I did not read the pricing page.", nextTime: "I read the pricing page first." }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/lookbacks", body: { taskId: "t1", whatWentWrong: "The pricing tier was missing.", why: "I did not read the pricing page.", nextTime: "I read the pricing page first." } }]);
+  });
+
+  it("takes another task by id, and needs all three answers", async () => {
+    const { calls, api } = record();
+    await lookback.call(z.object(lookback.input).parse({ taskId: "t9", whatWentWrong: "a", why: "b", nextTime: "c" }), api, env);
+    expect(calls[0]!.body).toMatchObject({ taskId: "t9" });
+    expect(z.object(lookback.input).safeParse({ whatWentWrong: "a", why: "b" }).success).toBe(false);
+    expect(z.object(lookback.input).safeParse({ whatWentWrong: "", why: "b", nextTime: "c" }).success).toBe(false);
   });
 });
