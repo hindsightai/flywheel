@@ -66,7 +66,7 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; mcpConfigPath: st
   if (config.maxTurns && config.maxTurns > 0) args.push("--max-turns", String(config.maxTurns));
   if (config.maxBudgetUsd && config.maxBudgetUsd > 0) args.push("--max-budget-usd", String(config.maxBudgetUsd));
   // Paperclip skips the system prompt on resume to save tokens (execute.ts:871-876); the conversation already has it.
-  // The charter is in the system prompt. So a charter change reaches the agent on its next new session.
+  // A changed charter reaches a resumed session in its message instead (adapters/charter.ts).
   if (input.systemPrompt && !resume) args.push("--append-system-prompt", input.systemPrompt);
   // Everything the agent is meant to reach has to be named here: in print mode there is nobody to answer a prompt,
   // so an un-allowed tool is a denied tool, and `acceptEdits` covers file edits alone. A live 2.1.269 run answered

@@ -15,8 +15,11 @@ export interface AdapterExecutionContext {
   env: Record<string, string>;
   /** The MCP server the harness should load (absolute command and args; the env above is passed to it). */
   mcp: { name: string; command: string; args: string[]; env: Record<string, string> };
-  /** A previous session on this (agent, task), when the harness supports resuming. */
-  session: { id: string; cwd: string | null } | null;
+  /**
+   * A previous session on this (agent, task), when the harness supports resuming. `systemPromptChanged` is true when
+   * the charter differs from the one the session last received, so a resume carries it again (run six).
+   */
+  session: { id: string; cwd: string | null; systemPromptChanged?: boolean } | null;
   /**
    * Where this run works unless its own configuration names somewhere else. Resolved by the executor so no adapter
    * has to decide, because the one that decided for itself fell back to the server's own directory and put an agent

@@ -281,10 +281,29 @@ describe("result contract", () => {
     await run();
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null });
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: false });
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id, forceFreshSession: true });
     await run();
     expect(ctx.fakeAdapter.calls.at(-1)?.session).toBeNull();
+  });
+  /** Run six, fault 5: the Writer's charter changed, and its next run resumed a session that held the old one. */
+  it("tells a resumed session that the charter changed, once, after a change since the session last saw it", async () => {
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { charter: "Be kind." });
+    const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
+    ctx.fakeAdapter.behave({ sessionId: "sess-1" });
+    await run();
+    const wake = () => ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
+    await wake();
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: false });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { charter: "Be kind. Check every comparative win." });
+    await wake();
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: true });
+    expect(ctx.fakeAdapter.calls.at(-1)?.systemPrompt).toContain("Check every comparative win.");
+    await wake();
+    await run();
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null, systemPromptChanged: false });
   });
   it("a failed run that was offered a session to resume and came back without one drops the stored session", async () => {
     const t = await createTask(ctx, companyId, { title: "T", assignee: me(), status: "todo" });
@@ -293,7 +312,7 @@ describe("result contract", () => {
     ctx.fakeAdapter.behave({ failWith: "adapter_failed", failMessage: "No conversation found with session ID: sess-1" });
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
     await run();
-    expect(ctx.fakeAdapter.calls.at(-1)?.session).toEqual({ id: "sess-1", cwd: null }); // the resume was attempted
+    expect(ctx.fakeAdapter.calls.at(-1)?.session).toMatchObject({ id: "sess-1", cwd: null }); // the resume was attempted
     expect((await latestRun(t.id)).status).toBe("failed");
     ctx.fakeAdapter.behave({});
     await ctx.request("POST", `/api/v1/companies/${companyId}/agents/${agentId}/wakeup`, { taskId: t.id });
@@ -386,7 +405,7 @@ describe("result contract", () => {
     expect(rows.some((row) => row.owner !== null)).toBe(true);
     const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun!.id);
     expect(call!.prompt).toContain(`- Stages: ${rows.map((row) => (row.owner ? `${row.name} (${row.owner})` : row.name)).join(" → ")}\n`);
-    expect(call!.prompt).toContain("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.\n- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.\n- A new deliverable starts in the first stage, with that stage's owner.\n- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.\n");
+    expect(call!.prompt).toContain("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.\n- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.\n- A new deliverable starts in the first stage, with that stage's owner.\n- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.\n- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.\n");
   });
   /**
    * Task 2.3: the mission leads every run of the function.

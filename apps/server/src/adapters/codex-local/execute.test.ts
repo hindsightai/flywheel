@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CHARTER_CHANGED } from "../charter";
 import { makeContext } from "../test-support";
 import { billingOf, createCodexLocalAdapter } from "./index";
 
@@ -51,6 +52,25 @@ describe("codex_local execute", () => {
     expect(seen.argv).not.toContain("resume");
     expect(seen.stdin).toBe("You are Wren.\n\nWrite the hook");
   });
+  /**
+   * Run six, fault 5: the Writer added "Check every comparative win" to its charter. Its next run resumed a thread
+   * from before the change, and the charter is only in a thread's first message. A resume now carries the charter
+   * when it changed since the thread last saw it.
+   */
+  it("a resumed thread gets the charter again when it changed, and only then", async () => {
+    const changedRecord = join(mkdtempSync(join(tmpdir(), "fake-codex-")), "record.json");
+    const changed = makeContext({ systemPrompt: "You are Wren.", prompt: "Write the hook", config: { command: fakeCodex }, session: { id: "thr_1", cwd: null, systemPromptChanged: true }, env: { FAKE_CODEX_RECORD: changedRecord } });
+    expect(await createCodexLocalAdapter().execute(changed)).toMatchObject({ failureCode: null, result: { resumeAttempted: true } });
+    const seen = JSON.parse(readFileSync(changedRecord, "utf8")) as { argv: string[]; stdin: string };
+    expect(seen.argv).toContain("resume");
+    expect(seen.stdin).toBe(`${CHARTER_CHANGED}\n\nYou are Wren.\n\nWrite the hook`);
+
+    const sameRecord = join(mkdtempSync(join(tmpdir(), "fake-codex-")), "record.json");
+    const same = makeContext({ systemPrompt: "You are Wren.", prompt: "Write the hook", config: { command: fakeCodex }, session: { id: "thr_1", cwd: null, systemPromptChanged: false }, env: { FAKE_CODEX_RECORD: sameRecord } });
+    await createCodexLocalAdapter().execute(same);
+    expect((JSON.parse(readFileSync(sameRecord, "utf8")) as { stdin: string }).stdin).toBe("Write the hook");
+  });
+
   it("asks the CLI how it is signed in, so a ChatGPT login books the run as a subscription", async () => {
     const ctx = makeContext({ config: { command: fakeCodex } });
     const r = await createCodexLocalAdapter().execute(ctx);

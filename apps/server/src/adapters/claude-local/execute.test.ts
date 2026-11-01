@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CHARTER_CHANGED } from "../charter";
 import { makeContext } from "../test-support";
 import { createClaudeLocalAdapter } from "./index";
 
@@ -28,6 +29,15 @@ describe("claude_local execute", () => {
     expect(seen.env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(ctx.sessions).toEqual([{ sessionId: SESSION, model: "claude-fable-5-1" }]);
     expect(ctx.events.map((e) => e.kind)).toEqual(["system", "assistant", "tool_use", "tool_result", "assistant", "usage"]);
+  });
+  /** Run six, fault 5: a resumed session gets no system prompt, so a changed charter goes in the message. */
+  it("a resumed session gets the charter in its message when the charter changed", async () => {
+    const record = join(mkdtempSync(join(tmpdir(), "fake-claude-")), "record.json");
+    const ctx = makeContext({ prompt: "Write the hook", systemPrompt: "You are Wren.", config: { command: fakeClaude }, session: { id: "11111111-1111-4111-8111-111111111111", cwd: null, systemPromptChanged: true }, env: { FAKE_CLAUDE_RECORD: record } });
+    expect(await createClaudeLocalAdapter().execute(ctx)).toMatchObject({ failureCode: null, result: { resumeAttempted: true } });
+    const seen = JSON.parse(readFileSync(record, "utf8")) as { argv: string[]; stdin: string };
+    expect(seen.argv).toContain("--resume");
+    expect(seen.stdin).toBe(`${CHARTER_CHANGED}\n\nYou are Wren.\n\nWrite the hook`);
   });
   it("an auth failure in the stream is auth_required", async () => {
     const ctx = makeContext({ config: { command: fakeClaude }, env: { FAKE_CLAUDE_FIXTURE: authFixture, FAKE_CLAUDE_EXIT: "1" } });

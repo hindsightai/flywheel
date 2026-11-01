@@ -4,6 +4,7 @@ import type { AdapterExecutionContext, AdapterModule } from "../contract";
 import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { writeClaudeMcpConfig } from "../mcp-config";
 import { spawnWithStreams, type SpawnResult } from "../spawn";
+import { withChangedCharter } from "../charter";
 import { buildClaudeArgs, buildClaudeEnv, resolveClaudeBinary, shouldResumeClaude, type ClaudeBinaryOptions, type ClaudeConfig } from "./args";
 import { createClaudeStreamParser, type ClaudeParseResult } from "./parse";
 
@@ -82,7 +83,8 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
     const r = await spawnWithStreams({
       command: path,
       args: buildClaudeArgs({ config, mcpConfigPath, systemPrompt: ctx.systemPrompt, session: ctx.session, cwd, forceFreshSession }),
-      stdin: ctx.prompt,
+      // A resumed session gets no system prompt. A changed charter goes in the message instead (run six).
+      stdin: shouldResumeClaude(ctx.session, cwd, forceFreshSession) && ctx.session?.systemPromptChanged ? withChangedCharter(ctx.systemPrompt, ctx.prompt) : ctx.prompt,
       cwd,
       env: buildClaudeEnv(process.env, ctx.env, config),
       signal: ctx.signal,

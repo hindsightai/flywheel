@@ -8,6 +8,7 @@ import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
 import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
 import { createCodexStreamParser, type CodexParseResult } from "./parse";
+import { withChangedCharter } from "../charter";
 import { codexHomeOf, createRolloutReader } from "./rollout";
 
 export { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
@@ -118,8 +119,8 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config), billing, (threadId, callId) => rollout.pagesOf(threadId, callId));
     let sessionAnnounced = false;
     const resumed = shouldResumeCodex(ctx.session, cwd, forceFreshSession);
-    // The charter is in the system prompt. So a charter change reaches the agent on its next new session.
-    const prompt = ctx.systemPrompt && !resumed ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt;
+    // The charter leads a new thread. A resumed thread gets it again only when it changed (run six).
+    const prompt = !resumed ? (ctx.systemPrompt ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt) : ctx.session?.systemPromptChanged ? withChangedCharter(ctx.systemPrompt, ctx.prompt) : ctx.prompt;
     const r = await spawnWithStreams({
       command: path,
       args: buildCodexArgs({ config, mcp: ctx.mcp, cwd, sharedDir: ctx.sharedDir, session: ctx.session, forceFreshSession }),

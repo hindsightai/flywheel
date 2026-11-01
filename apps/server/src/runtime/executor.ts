@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
 import { agentAbilities, MISSION_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
@@ -14,7 +15,7 @@ import { deliverableOfTask, functionOfTask, leadOfPipeline, leadsATeam, pipeline
 import { listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
 import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
-import { deleteSession, findSession, upsertSession } from "../repos/sessions";
+import { deleteSession, findSession, lastSystemPromptHashOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { findTask, listChildren, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
@@ -194,7 +195,11 @@ export function createExecutor(deps: ExecutorDeps) {
         return;
       }
       const session = run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
-      const result = await adapter.execute({
+      // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
+      const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
+      const offered = session && session.harness === harness.kind ? session : null;
+      const systemPromptChanged = offered ? (await lastSystemPromptHashOf(db, agent.id, offered.sessionId)) !== systemPromptHash : false;
+      const executed = await adapter.execute({
         runId,
         companyId: run.companyId,
         agent: { id: agent.id, slug: agent.slug, name: agent.name, harness: harness.kind },
@@ -204,7 +209,7 @@ export function createExecutor(deps: ExecutorDeps) {
         config: harness.config,
         env,
         mcp: agentMcpSpec(env, deps.config.agentMcpBin),
-        session: session && session.harness === harness.kind ? { id: session.sessionId, cwd: session.cwd } : null,
+        session: offered ? { id: offered.sessionId, cwd: offered.cwd, systemPromptChanged } : null,
         defaultCwd: ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId }),
         // Where work product crosses from one task to the next; a task's own directory is scratch.
         sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
@@ -222,6 +227,8 @@ export function createExecutor(deps: ExecutorDeps) {
         onProcessStarted: (pid) => deps.runs.markProcessStarted(runId, pid),
         onSession: (sessionId, model) => deps.runs.setSession(runId, sessionId, model),
       });
+      // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
+      const result = { ...executed, result: { ...executed.result, systemPromptHash } };
       // Paperclip: executionControlDeadlineAt = now + 60 s once the provider has settled; finalize must commit before it.
       await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
       await finalize(runId, result, producedOutput, controller.signal.aborted, environmentName);
