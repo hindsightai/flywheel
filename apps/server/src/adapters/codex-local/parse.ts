@@ -84,6 +84,7 @@ interface CodexItem {
   changes?: unknown;
   output?: unknown;
   id?: string;
+  status?: unknown;
   query?: unknown;
   action?: { type?: unknown; queries?: unknown; url?: unknown; pattern?: unknown };
 }
@@ -126,7 +127,7 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
     const callId = pendingSearch;
     pendingSearch = null;
     const pages = pagesOf && state.sessionId ? pagesOf(state.sessionId, callId) : null;
-    if (pages) emit("tool_result", { content: { pages }, isError: false });
+    if (pages) emit("tool_result", { id: callId, content: { pages }, isError: false });
   }
   const state: CodexParseResult = { sessionId: null, usage: null, summary: null, started: false, terminal: false, failureCode: null, failureMessage: null, retryNotBefore: null, records: 0 };
 
@@ -166,9 +167,13 @@ export function createCodexStreamParser(emit: Emit, model: string | null = null,
         state.summary = item.text;
         emit("assistant", { text: item.text });
       } else if (item.type === "command_execution" || item.type === "mcp_tool_call" || item.type === "file_change") {
-        emit("tool_use", { tool: item.type === "mcp_tool_call" ? (item.tool ?? item.name ?? "mcp") : item.type, server: item.server, input: item.command ?? item.arguments ?? item.changes ?? null });
+        // The id pairs the result with its call in the transcript.
+        const id = item.id ? { id: item.id } : {};
+        emit("tool_use", { tool: item.type === "mcp_tool_call" ? (item.tool ?? item.name ?? "mcp") : item.type, ...id, server: item.server, input: item.command ?? item.arguments ?? item.changes ?? null });
         const output = item.aggregated_output ?? item.result ?? item.error ?? item.output;
-        if (output !== undefined) emit("tool_result", { content: output, isError: item.error !== undefined && item.error !== null });
+        // Codex marks a tool that answered an error with `status: "failed"` and leaves `error` null.
+        const failed = (item.error !== undefined && item.error !== null) || item.status === "failed";
+        if (output !== undefined) emit("tool_result", { ...id, content: output, isError: failed });
       } else if (item.type === "web_search") {
         emit("tool_use", { ...webSearchCall(item), ...(item.id ? { id: item.id } : {}) });
         if (item.id) pendingSearch = item.id;

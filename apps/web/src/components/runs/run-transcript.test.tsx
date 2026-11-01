@@ -61,6 +61,40 @@ describe("RunTranscript", () => {
    * A failed run has to say why. Five runs failed in four minutes on a live company and the page showed a red pill
    * and nothing else, so the Boss had no way to tell a quota refusal from a crash.
    */
+  /** Part 8, Task 8.3: a result answers the call with its id. Without one, it answers the last open call, as before. */
+  describe("pairing a result with its call", () => {
+    const use = (seq: number, tool: string, id?: string) => runEvent({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8${String(seq).padStart(3, "0")}`, seq, kind: "tool_use", data: { tool, input: {}, ...(id ? { id } : {}) } });
+    const result = (seq: number, content: unknown, id?: string, isError = false) => runEvent({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8${String(seq).padStart(3, "0")}`, seq, kind: "tool_result", data: { content, isError, ...(id ? { id } : {}) } });
+    const tools = (blocks: ReturnType<typeof groupEvents>) => blocks.flatMap((b) => (b.kind === "tool" ? [{ tool: b.tool, result: b.result, isError: b.isError }] : []));
+
+    it("pairs a result with the call of the same id, when two calls are open", () => {
+      const blocks = groupEvents([use(1, "hos_list_tasks", "call_a"), use(2, "hos_me", "call_b"), result(3, "tasks", "call_a", true), result(4, "me", "call_b")]);
+      expect(tools(blocks)).toEqual([
+        { tool: "hos_list_tasks", result: "tasks", isError: true },
+        { tool: "hos_me", result: "me", isError: false },
+      ]);
+    });
+
+    it("pairs a result with no id with the last open call", () => {
+      const blocks = groupEvents([use(1, "hos_list_tasks"), result(2, "tasks")]);
+      expect(tools(blocks)).toEqual([{ tool: "hos_list_tasks", result: "tasks", isError: false }]);
+    });
+  });
+
+  /** Part 8, Task 8.3: a page the agent opened shows its address as a link. */
+  it("shows the page a web_open_page call opened as a link", async () => {
+    const opened = [
+      runEvent({ seq: 1, kind: "tool_use", data: { tool: "web_open_page", id: "exec-1", input: { url: "https://docs.mem0.ai/open-source/overview" } } }),
+      runEvent({ id: ids.event2, seq: 2, data: { text: "Read it." } }),
+    ];
+    mockFetch([{ path: `${base}/runs/${ids.run1}/events?after=0&limit=1000`, body: { items: opened, nextAfter: 2 } }]);
+    renderWithProviders(<RunTranscript run={run()} companyId={ids.company} blockedReason={null} />);
+    const section = await screen.findByRole("region", { name: "Transcript" });
+    const link = await within(section).findByRole("link", { name: "https://docs.mem0.ai/open-source/overview" });
+    expect(link).toHaveAttribute("href", "https://docs.mem0.ai/open-source/overview");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
   describe("a failed run", () => {
     it("says why it failed, and shows the harness's own words under the sentence", () => {
       mockFetch(routes());

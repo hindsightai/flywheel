@@ -23,6 +23,25 @@ describe("codex JSONL parser", () => {
   });
 
   /**
+   * Part 8, Task 8.3: a failed tool call reads as failed, and its result names the call it answers.
+   *
+   * Battlecards run five: `hos_list_tasks` answered a validation error. Codex marked the item `status: "failed"`
+   * with `error: null`, and the run event said isError false.
+   */
+  it("marks a failed MCP call as an error, and gives the call and its result the item's id", () => {
+    const events: [string, Record<string, unknown>][] = [];
+    const p = createCodexStreamParser((kind, data) => events.push([kind, data]));
+    p.feed('{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"hindsight_os","tool":"hos_list_tasks","arguments":{"projectId":"x"},"result":{"content":[{"type":"text","text":"{\\"error\\":{\\"code\\":\\"validation_failed\\"}}"}],"structured_content":null},"error":null,"status":"failed"}}\n');
+    p.feed('{"type":"item.completed","item":{"id":"item_2","type":"mcp_tool_call","server":"hindsight_os","tool":"hos_me","arguments":{},"result":{"content":[],"structured_content":null},"error":null,"status":"completed"}}\n');
+    expect(events.map(([kind, data]) => [kind, data.id, data.isError])).toEqual([
+      ["tool_use", "item_1", undefined],
+      ["tool_result", "item_1", true],
+      ["tool_use", "item_2", undefined],
+      ["tool_result", "item_2", false],
+    ]);
+  });
+
+  /**
    * The model was hardcoded null here, so every Codex run reached `priceUsage` unpriceable and a Codex-only
    * company could never trip its budget cap: one walk counted 26 Claude runs at $70.16 and ignored 153 Codex
    * runs. Codex's own stream never says which model ran, so the adapter's configured one is the only source.
@@ -147,6 +166,8 @@ describe("codex JSONL parser", () => {
       const events = run((threadId, callId) => rollout.pagesOf(threadId, callId));
       expect(events[5]![1]).toEqual({ tool: "web_open_page", id: "exec-20a5c65d-1e50-46bc-8994-497c9620f1d4", input: { url: "https://docs.mem0.ai/open-source/overview" } });
       expect((events[6]![1].content as { pages: { url: string }[] }).pages[0]!.url).toBe("https://docs.mem0.ai/open-source/overview");
+      // The pages answer the open by its id, so the transcript pairs the two.
+      expect(events[6]![1].id).toBe("exec-20a5c65d-1e50-46bc-8994-497c9620f1d4");
     });
 
     it("keeps the query when no rollout holds the pages, and emits no empty result", () => {

@@ -17,6 +17,8 @@ export interface CodexConfig {
   networkAccess?: boolean;
   bypassApprovalsAndSandbox?: boolean;
   reasoningEffort?: "low" | "medium" | "high";
+  /** The role's effort as a catalog install writes it, for every harness. `reasoningEffort` wins over it. */
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
   cwd?: string;
   extraArgs?: string[];
 }
@@ -61,8 +63,10 @@ export function buildCodexArgs(input: { config: CodexConfig; mcp: AdapterExecuti
     if (input.sharedDir && sandbox === "workspace-write") args.push("-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([input.sharedDir])}`);
   }
   if (config.model) args.push("-m", config.model);
-  // The agent's own effort wins. Else the model's default from models.ts, so `gpt-6-astra` runs at medium.
-  const effort = config.reasoningEffort ?? (config.model ? CODEX_DEFAULT_REASONING_EFFORT[config.model] : undefined);
+  // The agent's own effort wins, then the role's effort from the catalog. Codex has no level above high.
+  // Else the model's default from models.ts, so `gpt-6-astra` runs at medium.
+  const roleEffort = config.effort === "xhigh" || config.effort === "max" ? "high" : config.effort;
+  const effort = config.reasoningEffort ?? roleEffort ?? (config.model ? CODEX_DEFAULT_REASONING_EFFORT[config.model] : undefined);
   if (effort) args.push("-c", `model_reasoning_effort="${effort}"`);
   args.push(...codexMcpOverrides(input.mcp));
   args.push(...filterExtraArgs(config.extraArgs, CODEX_DENIED_ARGS, { configFlags: ["-c", "--config"], deniedConfigKeys: CODEX_DENIED_CONFIG_KEYS }));

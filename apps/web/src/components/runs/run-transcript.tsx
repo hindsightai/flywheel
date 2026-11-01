@@ -36,7 +36,7 @@ function WhyItFailed({ run }: { run: Run }) {
 /** The event kinds that reach the system group and have their own words; anything else is labelled as a system line. */
 const SYSTEM_KINDS: readonly string[] = ["system", "stderr", "adapter", "comment_delivered"];
 
-type Block = { kind: "text"; text: string; key: string } | { kind: "tool"; tool: string; input: unknown; result: unknown; isError: boolean; key: string } | { kind: "group"; label: string; items: RunEvent[]; key: string };
+type Block = { kind: "text"; text: string; key: string } | { kind: "tool"; tool: string; id: string | null; input: unknown; result: unknown; isError: boolean; key: string } | { kind: "group"; label: string; items: RunEvent[]; key: string };
 
 /** Assistant text as paragraphs; a tool_use and its tool_result as one collapsible row; stderr/system/adapter/watchdog grouped and collapsed. */
 export function groupEvents(events: RunEvent[]): Block[] {
@@ -52,9 +52,12 @@ export function groupEvents(events: RunEvent[]): Block[] {
       blocks.push({ kind: "text", text: String(e.data.text ?? ""), key: `t-${e.seq}-${e.id}` });
     } else if (e.kind === "tool_use") {
       flush();
-      blocks.push({ kind: "tool", tool: String(e.data.tool ?? ""), input: e.data.input, result: undefined, isError: false, key: `u-${e.seq}-${e.id}` });
+      blocks.push({ kind: "tool", tool: String(e.data.tool ?? ""), id: typeof e.data.id === "string" ? e.data.id : null, input: e.data.input, result: undefined, isError: false, key: `u-${e.seq}-${e.id}` });
     } else if (e.kind === "tool_result") {
-      const last = [...blocks].reverse().find((b) => b.kind === "tool" && b.result === undefined);
+      // Part 8: a result that names its call answers that call. One that names none answers the last open call.
+      const id = typeof e.data.id === "string" ? e.data.id : null;
+      const open = [...blocks].reverse().filter((b): b is Extract<Block, { kind: "tool" }> => b.kind === "tool" && b.result === undefined);
+      const last = (id ? open.find((b) => b.id === id) : undefined) ?? open[0];
       if (last && last.kind === "tool") {
         last.result = e.data.content;
         last.isError = e.data.isError === true;
@@ -85,6 +88,13 @@ export function groupSteps(blocks: Block[]): Step[] {
 }
 
 const WEB_SEARCH: readonly string[] = ["web_search", "WebSearch"];
+
+/** The address a page open went to, when it is an http or https address. */
+export function openedPage(tool: string, input: unknown): string | null {
+  if (bareToolName(tool) !== "web_open_page") return null;
+  const url = record(input)?.url;
+  return typeof url === "string" && /^https?:\/\//i.test(url) ? url : null;
+}
 
 export const isWebSearch = (tool: string): boolean => WEB_SEARCH.includes(bareToolName(tool));
 
@@ -180,11 +190,20 @@ function ToolStep({ tool }: { tool: ToolBlock }) {
   const label = useToolLabel();
   const pages = isWebSearch(tool.tool) ? resultPages(tool.result) : [];
   const result = readableResult(tool.result);
+  const page = openedPage(tool.tool, tool.input);
   return (
     <details className="rounded-[10px] border border-border/60">
       {/* The sentence, not the name the model used: "Listed the goals", with the raw name one hover away. */}
       <summary className="cursor-pointer px-3 py-2 text-[12px] text-muted-foreground" title={tool.tool}>
         {label(tool)}
+        {page ? (
+          <>
+            {" · "}
+            <a href={page} target="_blank" rel="noreferrer noopener" className="text-primary hover:underline">
+              {page}
+            </a>
+          </>
+        ) : null}
         {tool.isError ? ` · ${t("toolFailed")}` : ""}
       </summary>
       <dl className="flex flex-col gap-1 px-3 pb-3 text-[12px]">

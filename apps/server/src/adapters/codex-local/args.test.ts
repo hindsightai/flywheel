@@ -129,6 +129,14 @@ describe("the reasoning effort", () => {
   it("is the config's own when it names one", () => {
     expect(effortOf({ model: "gpt-6-astra", reasoningEffort: "high" })).toBe('model_reasoning_effort="high"');
   });
+  /** Task 8.3: a catalog install writes the role's effort as `effort`, the key the Claude adapter reads. */
+  it("takes the role's effort that a catalog install wrote, when the config names no reasoningEffort", () => {
+    expect(effortOf({ model: "gpt-6-astra", effort: "low" })).toBe('model_reasoning_effort="low"');
+    expect(effortOf({ model: "gpt-6.1-sol", effort: "high" })).toBe('model_reasoning_effort="high"');
+    expect(effortOf({ model: "gpt-6-astra", effort: "low", reasoningEffort: "high" })).toBe('model_reasoning_effort="high"');
+    // Codex has no level above high.
+    expect(effortOf({ model: "gpt-6.1-sol", effort: "max" })).toBe('model_reasoning_effort="high"');
+  });
   it("is left to the CLI on another model or no model", () => {
     expect(effortOf({ model: "gpt-6.1-sol" })).toBeUndefined();
     expect(effortOf({})).toBeUndefined();
