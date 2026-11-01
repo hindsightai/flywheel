@@ -489,25 +489,25 @@ The six ways a person must act, and where each lives:
 
 **Files:** `packages/db/src/schema.ts` (`facts.caseId`), migration `0023_facts_task_id.sql`, `apps/server/src/repos/facts.ts` (`COUNTS`), `services/facts.ts`, `packages/shared/src/api/facts.ts`; tests `services/facts.test.ts`, `routes/facts.test.ts`, `routes/kpis.test.ts`, `services/kpis.test.ts`
 
-- [ ] **Step 1:** Change case to task in the tests. Run them. Expect FAIL.
-- [ ] **Step 2:** Rename the column to `task_id`. `COUNTS` counts deliverable tasks done, the percent approved with no
+- [x] **Step 1:** Change case to task in the tests. Run them. Expect FAIL.
+- [x] **Step 2:** Rename the column to `task_id`. `COUNTS` counts deliverable tasks done, the percent approved with no
   change, and the median days from created to done.
-- [ ] **Step 3:** Run each test file, one at a time. Expect PASS. Commit `refactor: facts point at tasks`.
+- [x] **Step 3:** Run each test file, one at a time. Expect PASS. Commit `refactor: facts point at tasks`.
 
 ### Task 3.5: Slots and functions point at tasks
 
 **Files:** `commitment_slots.caseId` in the schema, migration `0024_slots_task_id.sql`, `repos/business-functions.ts:195`, `services/business-functions.ts:72,241-251`, `packages/shared/src/api/business-functions.ts`, `repos/tasks.ts:345`, `services/routines.ts:418`, `repos/function-of-task.ts`; tests `services/business-functions.test.ts`, the `routine-policy` tests, `repos/function-of-task.test.ts`
 
-- [ ] **Step 1:** Change the tests. A task's function is its own `businessFunctionId`. Run them. Expect FAIL.
-- [ ] **Step 2:** Implement. Run each test file. Expect PASS. Commit `refactor: slots and functions read tasks`.
+- [x] **Step 1:** Change the tests. A task's function is its own `businessFunctionId`. Run them. Expect FAIL.
+- [x] **Step 2:** Implement. Run each test file. Expect PASS. Commit `refactor: slots and functions read tasks`.
 
 ### Task 3.6: Sign-ins, search, export and plugins point at tasks
 
 **Files:** `access_requests.caseId` in the schema, migration `0025_access_task_id.sql`, `services/access-requests.ts`, `repos/access-requests.ts:74`, `services/search.ts`, `services/supervision.ts:539`, `services/portability.ts`, `services/portability-map.ts`, `plugins/service.ts:76`; tests `routes/access-requests.test.ts`, `routes/search.test.ts`, `routes/portability.test.ts`, the supervision and plugin tests
 
-- [ ] **Step 1:** Change the tests. The plugin API `cases.list` becomes `tasks.list` with a type filter. Run them.
+- [x] **Step 1:** Change the tests. The plugin API `cases.list` becomes `tasks.list` with a type filter. Run them.
   Expect FAIL.
-- [ ] **Step 2:** Implement. Run each test file. Expect PASS. Commit `refactor: sign-ins, search and export read tasks`.
+- [x] **Step 2:** Implement. Run each test file. Expect PASS. Commit `refactor: sign-ins, search and export read tasks`.
 
 ### Task 3.7: Install makes tasks
 
