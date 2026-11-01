@@ -884,6 +884,19 @@ Spec: `docs/superpowers/specs/2026-11-01-people-in-oss-and-cloud.md`. Open sourc
 sign-in. The cloud replaces the person, the organizations, the usage checks and the memory server through slots. The
 pattern copies open-source Hindsight (`hindsight-api-slim/hindsight_api/extensions/loader.py`).
 
+### Task 7.0: One test database per worker
+
+The server suite runs 193 files one at a time against one database, and truncates all 158 tables before each test.
+A full run takes more than 20 minutes on one core.
+
+**Files:** `apps/server/vitest.config.ts`, `apps/server/src/test/harness.ts`, a new global setup in `apps/server/src/test/`
+
+- [ ] **Step 1:** A global setup migrates one template database, `hindsight_os_test_template`, once per run.
+- [ ] **Step 2:** Each worker creates `hindsight_os_test_<worker id>` from the template, and uses only that database.
+  Turn `fileParallelism` back on.
+- [ ] **Step 3:** Run the full suite twice. Record the time before and after, and the number of tests, which must
+  not change. Commit `test: one database per test worker`.
+
 ### Task 7.1: The slots
 
 **Files:** create `packages/shared/src/slots.ts`, `apps/server/src/slots/` (loader and the defaults); modify
