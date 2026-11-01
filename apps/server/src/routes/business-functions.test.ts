@@ -1,5 +1,7 @@
 import type { CommitmentSlotRecord } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
+import { eq } from "drizzle-orm";
+import { deliverableTypes } from "@hindsight-os/db";
+import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -180,5 +182,64 @@ describe("GET and PATCH .../business-functions", () => {
       ["short-video", true],
     ]);
     expect((await ctx.request("POST", `${base()}/${made.id}/deliverable-types`, { key: "fact-sheet", label: "Again" })).status).toBe(409);
+  });
+});
+
+/**
+ * Part 6, Task 6.2: a team from nothing, its lead's key, and an agent that is not the lead.
+ *
+ * The lead is the one agent the entry hires. The other agent is hired by hand and leads no team.
+ */
+async function aTeamFromNothing(ctx: TestContext, companyId: string) {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "From nothing", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  const leadId = made.agentIds[0]!;
+  const lead = asAgent((await ctx.services.keys.issueForAgent(companyId, leadId, "test", "standing")).token);
+  const other = (await hireAgent(ctx, companyId, { role: "general", name: "Not the lead" })) as { id: string; apiKey: { token: string } };
+  return { made, leadId, lead, otherId: other.id, other: asAgent(other.apiKey.token) };
+}
+
+describe("the lead of a team declares a deliverable type", () => {
+  const summaryType = {
+    key: "summary",
+    label: "Summary",
+    fields: [
+      { name: "subject", kind: "text", required: true, identity: true },
+      { name: "angle", kind: "text", choice: true },
+    ],
+    reason: "The person asked for one summary a week.",
+  };
+
+  it("answers 201 for the lead, with the fields and the choice, and keeps the reason and the author", async () => {
+    const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
+    const res = await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, summaryType, lead);
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    const declared = body.deliverableTypes.find((type: { key: string }) => type.key === "summary");
+    expect(declared.fields).toEqual([
+      { name: "subject", kind: "text", required: true, identity: true, choice: false },
+      { name: "angle", kind: "text", required: false, identity: false, choice: true },
+    ]);
+    const [row] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, declared.id));
+    expect(row).toMatchObject({ reason: "The person asked for one summary a week.", createdByKind: "agent", createdById: leadId });
+  });
+
+  it("answers 403 for an agent that does not lead the function's team", async () => {
+    const { made, other } = await aTeamFromNothing(ctx, companyId);
+    const res = await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, summaryType, other);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Only the team lead shapes the team's work.");
+    expect(await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId))).toEqual([]);
+  });
+
+  it("answers 400 for the lead when it gives no reason", async () => {
+    const { made, lead } = await aTeamFromNothing(ctx, companyId);
+    const { reason: _reason, ...withoutReason } = summaryType;
+    expect((await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, withoutReason, lead)).status).toBe(400);
+  });
+
+  it("still lets a person declare one with no reason", async () => {
+    const { made } = await aTeamFromNothing(ctx, companyId);
+    const { reason: _reason, ...withoutReason } = summaryType;
+    expect((await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, withoutReason)).status).toBe(201);
   });
 });

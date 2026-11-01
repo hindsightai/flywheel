@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSlotDay, DeliverableTypeCreate, FunctionProgress, ProgressQuery } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { BusinessFunctionService } from "../services/business-functions";
 import type { ProgressService } from "../services/progress";
@@ -9,6 +10,7 @@ import { errorResponse } from "./responses";
 export interface BusinessFunctionRouteDeps {
   businessFunctions: BusinessFunctionService;
   progress: ProgressService;
+  currentActor: CurrentActorResolver;
 }
 
 const tags = ["Business functions"];
@@ -58,11 +60,12 @@ const r = {
     method: "post",
     path: "/api/v1/companies/{companyId}/business-functions/{id}/deliverable-types",
     tags,
-    summary: "A type this function tracks or produces, with its own field list",
+    summary: "A type this function tracks or produces, with its own field list. An agent must lead the function's team and give a reason",
     request: { params: CompanyScopedIdParam, ...body(DeliverableTypeCreate) },
     responses: {
       201: json("Business function", BusinessFunction),
       400: errorResponse("Validation failed"),
+      403: errorResponse("Only the team lead shapes the team's work"),
       404: notFound,
       409: errorResponse("A type with that key already exists in this function"),
     },
@@ -106,7 +109,7 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   });
   app.openapi(r.addType, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.businessFunctions.addDeliverableType(companyId, id, c.req.valid("json")), 201);
+    return c.json(await deps.businessFunctions.addDeliverableType(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 201);
   });
   app.openapi(r.slots, async (c) => {
     const { companyId, id } = c.req.valid("param");

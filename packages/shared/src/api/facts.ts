@@ -59,6 +59,8 @@ export const MeasureDefine = z
     origin: z.url().max(2048).nullable().default(null),
     readAtClock: ClockTime.nullable().default(null),
     timezone: z.string().trim().min(1).max(64).default("UTC"),
+    /** Part 6, Task 6.2: why the team needs the number. An agent must give one. The progress route lists it. */
+    reason: z.string().trim().min(1).max(1000).optional(),
   })
   .refine((measure) => measure.source !== "browser" || measure.origin !== null, {
     message: "A number read in the browser names the page it is read on",

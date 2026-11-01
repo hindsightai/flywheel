@@ -25,6 +25,9 @@ describe("tool catalog", () => {
       "record_reading",
       "record_lookback",
       "read_progress",
+      "declare_deliverable_type",
+      "create_routine",
+      "declare_measure",
       "api_request",
     ]);
     expect(new Set(CATALOG.map((t) => t.name)).size).toBe(CATALOG.length);
@@ -566,5 +569,96 @@ describe("record_lookback", () => {
     expect(calls[0]!.body).toMatchObject({ taskId: "t9" });
     expect(z.object(lookback.input).safeParse({ whatWentWrong: "a", why: "b" }).success).toBe(false);
     expect(z.object(lookback.input).safeParse({ whatWentWrong: "", why: "b", nextTime: "c" }).success).toBe(false);
+  });
+});
+
+/** Part 6, Task 6.2: the lead of a team shapes its work. Each tool names the function and gives a reason. */
+describe("the tools a team's lead shapes its work with", () => {
+  const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+  const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+  const callOf = async (name: string, input: Record<string, unknown>) => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<ReturnType<typeof tool>["call"]>[1];
+    await tool(name).call(z.object(tool(name).input).parse(input), api, env);
+    return calls;
+  };
+
+  it("each writes, says only the team lead may use it, and needs a reason", () => {
+    for (const name of ["declare_deliverable_type", "create_routine", "declare_measure"]) {
+      expect(tool(name).sideEffect, name).toBe("write");
+      expect(tool(name).description, name).toContain("Only the team lead may do this.");
+      expect(tool(name).description, name).toMatch(/reason/);
+      expect(Object.keys(tool(name).input), name).toContain("reason");
+      expect(Object.keys(tool(name).input), name).toContain("businessFunctionId");
+    }
+    expect(z.object(tool("declare_deliverable_type").input).safeParse({ businessFunctionId: "f1", key: "summary", label: "Summary" }).success).toBe(false);
+  });
+
+  it("declare_deliverable_type posts the type with its fields and choices to the function's route", async () => {
+    const calls = await callOf("declare_deliverable_type", {
+      businessFunctionId: "f1",
+      key: "summary",
+      label: "Summary",
+      fields: [{ name: "subject", kind: "text", required: true, identity: true }, { name: "angle", choice: true }],
+      reason: "The person asked for one summary a week.",
+    });
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/companies/c1/business-functions/f1/deliverable-types",
+        body: {
+          key: "summary",
+          label: "Summary",
+          fields: [
+            { name: "subject", kind: "text", required: true, identity: true, choice: false },
+            { name: "angle", kind: "text", required: false, identity: false, choice: true },
+          ],
+          completedBy: null,
+          reason: "The person asked for one summary a week.",
+        },
+      },
+    ]);
+  });
+
+  it("create_routine posts a scheduled routine for the agent it names", async () => {
+    const calls = await callOf("create_routine", {
+      businessFunctionId: "f1",
+      name: "Weekly summary",
+      instructions: "Write this week's summary.",
+      schedule: { cron: "0 9 * * 1", timezone: "America/Chicago" },
+      assignTo: "a2",
+      reason: "The person asked for it every Monday.",
+    });
+    expect(calls).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/companies/c1/routines",
+        body: {
+          name: "Weekly summary",
+          instructions: "Write this week's summary.",
+          taskTitle: "Weekly summary: {date}",
+          agentId: "a2",
+          businessFunctionId: "f1",
+          trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "America/Chicago" }, enabled: true },
+          reason: "The person asked for it every Monday.",
+        },
+      },
+    ]);
+  });
+
+  it("declare_measure posts a number read by an agent or on one page", async () => {
+    expect(await callOf("declare_measure", { businessFunctionId: "f1", key: "summaries-read", name: "Summaries read", source: "agent", reason: "The person wants to know who reads them." })).toEqual([
+      {
+        method: "POST",
+        path: "/api/v1/companies/c1/business-functions/f1/measures",
+        body: { key: "summaries-read", name: "Summaries read", unit: "count", source: "agent", from: "An agent of the team", origin: null, reason: "The person wants to know who reads them." },
+      },
+    ]);
+    const [browser] = await callOf("declare_measure", { businessFunctionId: "f1", key: "visits", name: "Visits", unit: "count", source: "browser", origin: "https://stats.example.test", reason: "The person reads it there." });
+    expect(browser?.body).toMatchObject({ source: "browser", origin: "https://stats.example.test", from: "stats.example.test" });
+    expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", source: "connector", reason: "r" }).success).toBe(false);
   });
 });

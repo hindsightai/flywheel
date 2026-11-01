@@ -201,3 +201,53 @@ describe("GET .../business-functions/{id}/progress", () => {
     expect(res.status).toBe(404);
   });
 });
+
+/**
+ * Part 6, Task 6.2: a team from nothing, its lead's key, and an agent that is not the lead.
+ *
+ * The lead is the one agent the entry hires. The other agent is hired by hand and leads no team.
+ */
+async function aTeamFromNothing(ctx: TestContext, companyId: string) {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "From nothing", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  const leadId = made.agentIds[0]!;
+  const lead = asAgent((await ctx.services.keys.issueForAgent(companyId, leadId, "test", "standing")).token);
+  const other = (await hireAgent(ctx, companyId, { role: "general", name: "Not the lead" })) as { id: string; apiKey: { token: string } };
+  return { made, leadId, lead, otherId: other.id, other: asAgent(other.apiKey.token) };
+}
+
+describe("the changes a team's lead makes to the shape of its work", () => {
+  it("lists the deliverable type, the routine and the measure, each with its reason and its author", async () => {
+    const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
+    const base = `/api/v1/companies/${companyId}`;
+    expect((await ctx.request("POST", `${base}/business-functions/${made.businessFunctionId}/deliverable-types`, { key: "summary", label: "Summary", fields: [{ name: "angle", choice: true }], reason: "The person asked for a summary." }, lead)).status).toBe(201);
+    expect(
+      (
+        await ctx.request(
+          "POST",
+          `${base}/routines`,
+          { name: "Weekly summary", taskTitle: "Weekly summary: {date}", agentId: leadId, businessFunctionId: made.businessFunctionId, trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "UTC" } }, reason: "The person wants it every Monday." },
+          lead,
+        )
+      ).status,
+    ).toBe(201);
+    expect((await ctx.request("POST", `${base}/business-functions/${made.businessFunctionId}/measures`, { key: "summaries-read", name: "Summaries read", source: "agent", from: "An agent of the team", reason: "The person wants to know who reads them." }, lead)).status).toBe(201);
+
+    const res = await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}/progress`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as FunctionProgress;
+    const author = { kind: "agent", id: leadId };
+    expect(body.changes.map(({ kind, title, reason, author: by }) => ({ kind, title, reason, author: by }))).toEqual(
+      expect.arrayContaining([
+        { kind: "deliverable_type", title: "Summary", reason: "The person asked for a summary.", author },
+        { kind: "routine", title: "Weekly summary", reason: "The person wants it every Monday.", author },
+        { kind: "measure", title: "Summaries read", reason: "The person wants to know who reads them.", author },
+      ]),
+    );
+    expect(body.changes.filter((change) => ["deliverable_type", "routine", "measure"].includes(change.kind))).toHaveLength(3);
+  });
+
+  it("leaves out the types, routines and measures the install wrote", async () => {
+    const { body } = await progress();
+    expect(body.changes.filter((change) => ["deliverable_type", "routine", "measure"].includes(change.kind))).toEqual([]);
+  });
+});

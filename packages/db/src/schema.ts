@@ -3947,6 +3947,8 @@ export const routines = hos.table(
     onMissed: routineOnMissed("on_missed").notNull().default("skip"),
     /** Skip a firing when no task of the routine's function changed since its last task. */
     skipWhenQuiet: boolean("skip_when_quiet").notNull().default(false),
+    /** Part 6, Task 6.2: why the routine was created after the install. Null for a routine the install wrote. */
+    reason: text("reason"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
@@ -4662,6 +4664,14 @@ export const deliverableTypes = hos.table(
     maxBytes: bigint("max_bytes", { mode: "number" }),
     /** True for a type named under PRODUCES: what leaves the company. False for a type the function only tracks. */
     isDeliverable: boolean("is_deliverable").notNull().default(true),
+    /**
+     * Part 6, Task 6.2: why the type was declared after the install. Null for a type the install wrote.
+     *
+     * The progress route lists a type with a reason as a change to the team.
+     */
+    reason: text("reason"),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("deliverable_types_function_key_uq").on(t.businessFunctionId, t.key)],
@@ -4768,6 +4778,10 @@ export const measures = hos.table(
     readAtClock: text("read_at_clock"),
     /** The zone that time of day is read in. The function's own promise supplies it; `UTC` when it has none. */
     timezone: text("timezone").notNull().default("UTC"),
+    /** Part 6, Task 6.2: why the measure was declared after the install. Null for a measure the install wrote. */
+    reason: text("reason"),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

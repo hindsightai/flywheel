@@ -1,5 +1,7 @@
 import { KpiDefine, MeasureDefine } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../test/fixtures";
+import { eq } from "drizzle-orm";
+import { measures } from "@hindsight-os/db";
+import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -71,5 +73,52 @@ describe("GET .../business-functions/{id}/kpis", () => {
     const res = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${functionId}/measures`);
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ items: [{ key: "video-views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }] });
+  });
+});
+
+/**
+ * Part 6, Task 6.2: a team from nothing, its lead's key, and an agent that is not the lead.
+ *
+ * The lead is the one agent the entry hires. The other agent is hired by hand and leads no team.
+ */
+async function aTeamFromNothing(ctx: TestContext, companyId: string) {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "From nothing", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  const leadId = made.agentIds[0]!;
+  const lead = asAgent((await ctx.services.keys.issueForAgent(companyId, leadId, "test", "standing")).token);
+  const other = (await hireAgent(ctx, companyId, { role: "general", name: "Not the lead" })) as { id: string; apiKey: { token: string } };
+  return { made, leadId, lead, otherId: other.id, other: asAgent(other.apiKey.token) };
+}
+
+describe("the lead of a team declares a measure", () => {
+  const declare = (businessFunctionId: string, body: Record<string, unknown>, headers?: Record<string, string>) =>
+    ctx.request("POST", `/api/v1/companies/${companyId}/business-functions/${businessFunctionId}/measures`, body, headers);
+  const views = { key: "summaries-read", name: "Summaries read", source: "agent", from: "An agent of the team", reason: "The person wants to know who reads them." };
+
+  it("answers 201 for the lead, keeps the reason, and the function reports the number", async () => {
+    const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
+    const res = await declare(made.businessFunctionId, views, lead);
+    expect(res.status).toBe(201);
+    const measure = await res.json();
+    expect(measure).toMatchObject({ key: "summaries-read", name: "Summaries read", source: "agent" });
+    const [row] = await ctx.db.select().from(measures).where(eq(measures.id, measure.id));
+    expect(row).toMatchObject({ reason: "The person wants to know who reads them.", createdByKind: "agent", createdById: leadId });
+    expect((await ctx.services.facts.listMeasures(companyId, made.businessFunctionId)).map((item) => item.key)).toEqual(["summaries-read"]);
+  });
+
+  it("answers 403 for an agent that does not lead the function's team, and 400 for the lead with no reason", async () => {
+    const { made, lead, other } = await aTeamFromNothing(ctx, companyId);
+    const refused = await declare(made.businessFunctionId, views, other);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.message).toBe("Only the team lead shapes the team's work.");
+    const { reason: _reason, ...withoutReason } = views;
+    expect((await declare(made.businessFunctionId, withoutReason, lead)).status).toBe(400);
+    expect(await ctx.services.facts.listMeasures(companyId, made.businessFunctionId)).toEqual([]);
+  });
+
+  it("refuses a browser number with no page, and a key the function already reports", async () => {
+    const { made, lead } = await aTeamFromNothing(ctx, companyId);
+    expect((await declare(made.businessFunctionId, { ...views, source: "browser" }, lead)).status).toBe(400);
+    expect((await declare(made.businessFunctionId, views, lead)).status).toBe(201);
+    expect((await declare(made.businessFunctionId, views, lead)).status).toBe(409);
   });
 });

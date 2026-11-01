@@ -3630,7 +3630,10 @@
       "rule_changed": "{author} changed a rule: {title}",
       "rule_accepted": "{author} accepted a rule: {title}",
       "rule_dropped": "{author} dropped a rule: {title}",
-      "charter": "{author} changed a charter: {title}."
+      "charter": "{author} changed a charter: {title}.",
+      "deliverable_type": "{author} declared a deliverable type: {title}.",
+      "routine": "{author} created a routine: {title}.",
+      "measure": "{author} declared a number: {title}."
     },
     "reason": "Reason: {reason}",
     "noReason": "No reason given.",

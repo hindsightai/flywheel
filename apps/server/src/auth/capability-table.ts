@@ -84,6 +84,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "business-functions", "agents:hire"],
   ["PATCH", "business-functions/{id}", "agents:hire"],
   ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],
+  // Part 6, Task 6.2: a number the function reports from now on. The same authority as a type.
+  ["POST", "business-functions/{id}/measures", "agents:hire"],
   /**
    * Rules: a person creates, changes, drops and accepts a rule with `approvals:decide`.
    *

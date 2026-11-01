@@ -1,10 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { newId, routineRuns, routineTriggers, tasks as tasksTable } from "@hindsight-os/db";
+import { newId, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
 import type { Routine, RoutineCreate, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { nextDueAt } from "../services/routine-schedule";
-import { createBusinessFunction, createCompany, createProject, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createProject, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { settleSetup } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -603,5 +604,71 @@ describe("routines.createWithin", () => {
     await expect(
       ctx.db.transaction((tx) => ctx.services.routines.createWithin(tx, companyId, definition({ trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 0 }, enabled: true } }), null)),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+/**
+ * Part 6, Task 6.2: a team from nothing, its lead's key, and an agent that is not the lead.
+ *
+ * The lead is the one agent the entry hires. The other agent is hired by hand and leads no team.
+ */
+async function aTeamFromNothing(ctx: TestContext, companyId: string) {
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "From nothing", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  const leadId = made.agentIds[0]!;
+  const lead = asAgent((await ctx.services.keys.issueForAgent(companyId, leadId, "test", "standing")).token);
+  const other = (await hireAgent(ctx, companyId, { role: "general", name: "Not the lead" })) as { id: string; apiKey: { token: string } };
+  return { made, leadId, lead, otherId: other.id, other: asAgent(other.apiKey.token) };
+}
+
+describe("the lead of a team creates a routine", () => {
+  const weekly = (businessFunctionId: string, agentId: string, over: Record<string, unknown> = {}) => ({
+    name: "Weekly summary",
+    taskTitle: "Weekly summary: {date}",
+    instructions: "Write this week's summary.",
+    agentId,
+    businessFunctionId,
+    trigger: { kind: "schedule", schedule: { kind: "cron", expression: "0 9 * * 1", timeZone: "America/Chicago" }, enabled: true },
+    reason: "The person asked for it every Monday.",
+    ...over,
+  });
+
+  it("answers 201 for the lead, keeps the reason, and fires on the schedule", async () => {
+    const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
+    // The person answers first, so the function runs and nothing holds the routine back.
+    await settleSetup(ctx, companyId, made.businessFunctionId, "Write a weekly summary.");
+    const res = await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, leadId), lead);
+    expect(res.status).toBe(201);
+    const routine = (await res.json()) as Created;
+    expect(routine).toMatchObject({ agentId: leadId, businessFunctionId: made.businessFunctionId, enabled: true });
+    const [row] = await ctx.db.select().from(routinesTable).where(eq(routinesTable.id, routine.id));
+    expect(row).toMatchObject({ reason: "The person asked for it every Monday.", createdByKind: "agent", createdById: leadId });
+
+    // The next time is the schedule's own next Monday at 09:00 in Chicago.
+    const [trigger] = await ctx.db.select().from(routineTriggers).where(eq(routineTriggers.routineId, routine.id));
+    const due = trigger?.nextDueAt as Date;
+    const expected = nextDueAt({ kind: "cron", expression: "0 9 * * 1", timeZone: "America/Chicago" }, new Date(due.getTime() - 60_000));
+    expect(due.getTime()).toBe(expected?.getTime());
+
+    // The sweep fires it when it is due, and not before. The run makes a task for the agent it names.
+    expect(await ctx.services.routines.sweep(new Date(due.getTime() - 60_000))).toEqual({ fired: 0 });
+    expect(await ctx.services.routines.sweep(new Date(due.getTime() + 1_000))).toEqual({ fired: 1 });
+    const assigned = await ctx.db.select().from(tasksTable).where(eq(tasksTable.assigneeId, leadId));
+    expect(assigned.some((task) => task.title.startsWith("Weekly summary: "))).toBe(true);
+  });
+
+  it("answers 403 for an agent that does not lead the function's team", async () => {
+    const { made, leadId, other } = await aTeamFromNothing(ctx, companyId);
+    const res = await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, leadId), other);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Only the team lead shapes the team's work.");
+    expect(await ctx.db.select().from(routinesTable).where(eq(routinesTable.businessFunctionId, made.businessFunctionId))).toEqual([]);
+  });
+
+  it("answers 400 for the lead with no reason, no function, or an agent off the team", async () => {
+    const { made, leadId, otherId, lead } = await aTeamFromNothing(ctx, companyId);
+    const { reason: _reason, ...withoutReason } = weekly(made.businessFunctionId, leadId);
+    expect((await ctx.request("POST", `${base()}/routines`, withoutReason, lead)).status).toBe(400);
+    expect((await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, leadId, { businessFunctionId: null }), lead)).status).toBe(400);
+    expect((await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, otherId), lead)).status).toBe(400);
   });
 });

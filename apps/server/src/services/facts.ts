@@ -7,10 +7,11 @@ import type { RequestActor } from "../auth/current-actor";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
-import { findDeliverableType } from "../repos/business-functions";
+import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findTask } from "../repos/tasks";
 import { choiceFieldsOf } from "./deliverable-fields";
+import { requireLeadWhenAgent } from "./team-lead";
 import type { MemoryService } from "./memory";
 
 export interface FactServiceDeps {
@@ -69,7 +70,7 @@ export function createFactService(deps: FactServiceDeps) {
   }
 
   /** One measure, from one REPORTS line. The key names it inside its function and may be used once. */
-  async function defineWithin(tx: Executor, companyId: string, functionId: string, input: MeasureDefine): Promise<Measure> {
+  async function defineWithin(tx: Executor, companyId: string, functionId: string, input: MeasureDefine, actor: RequestActor | null = null): Promise<Measure> {
     // The page is what makes `browser` provable, so a measure that declares `browser` names one. The table
     // carries the same check, and `MeasureDefine` refuses it too: the invariant holds at all three.
     if (input.source === "browser" && !input.origin) {
@@ -88,6 +89,10 @@ export function createFactService(deps: FactServiceDeps) {
         origin: input.origin,
         readAtClock: input.readAtClock,
         timezone: input.timezone,
+        // Part 6, Task 6.2: who declared it after the install, and why. The install passes no actor.
+        reason: input.reason ?? null,
+        createdByKind: actor?.kind ?? null,
+        createdById: actor?.id ?? null,
       });
       return repo.toMeasure(row);
     } catch (err) {
@@ -273,9 +278,12 @@ export function createFactService(deps: FactServiceDeps) {
       );
     },
 
-    async define(companyId: string, functionId: string, input: MeasureDefine): Promise<Measure> {
+    /** Part 6, Task 6.2: a person, or the lead of the function's team with a reason. */
+    async define(companyId: string, functionId: string, input: MeasureDefine, actor: RequestActor | null = null): Promise<Measure> {
       await requireCompany(companyId);
-      return db.transaction((tx) => defineWithin(tx, companyId, functionId, input));
+      if (!(await findFunction(db, companyId, functionId))) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
+      await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
+      return db.transaction((tx) => defineWithin(tx, companyId, functionId, input, actor));
     },
 
     async listMeasures(companyId: string, functionId: string): Promise<Measure[]> {

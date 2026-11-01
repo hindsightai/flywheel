@@ -44,6 +44,14 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
   "POST /api/v1/companies/:companyId/tasks/:id/comments", // add_comment, report_progress, suggest_tasks
 
   /**
+   * Part 6, Task 6.2: the lead of a team shapes its work. Each route refuses an agent that is not the lead of the
+   * function's team, and an agent that gives no reason.
+   */
+  "POST /api/v1/companies/:companyId/business-functions/:id/deliverable-types", // declare_deliverable_type
+  "POST /api/v1/companies/:companyId/routines", // create_routine
+  "POST /api/v1/companies/:companyId/business-functions/:id/measures", // declare_measure
+
+  /**
    * P3: the one number an agent writes.
    *
    * An agent reads the number and posts it; the route resolves an agent principal and decides the source from

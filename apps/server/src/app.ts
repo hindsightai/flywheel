@@ -813,11 +813,11 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", teamRoutes({ teams }));
-  app.route("/", businessFunctionRoutes({ businessFunctions, progress }));
+  app.route("/", businessFunctionRoutes({ businessFunctions, progress, currentActor }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", lookbackRoutes({ memory, principal }));
   app.route("/", learnedRoutes({ memory, principal }));
-  app.route("/", kpiRoutes({ kpis, facts }));
+  app.route("/", kpiRoutes({ kpis, facts, currentActor }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));

@@ -25,6 +25,7 @@ import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
 import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule } from "./routine-schedule";
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
+import { requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 export interface RoutineServiceDeps {
   db: Database;
@@ -316,6 +317,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         onOverlap,
         onMissed: input.onMissed ?? "skip",
         skipWhenQuiet: input.skipWhenQuiet ?? false,
+        // Part 6, Task 6.2: why the routine was created after the install. The progress route lists it.
+        reason: input.reason ?? null,
         createdByKind: actor?.kind ?? null,
         createdById: actor?.id ?? null,
       })
@@ -507,6 +510,12 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     /** Created with its first trigger in one transaction, so a routine is never a definition with no way to start. */
     async create(companyId: string, input: RoutineCreate, actor: RequestActor | null): Promise<{ routine: Routine; secret: string | null }> {
       await requireCompany(companyId);
+      // Part 6, Task 6.2: an agent creates a routine only as the lead of a function's team, for an agent of that team.
+      if (actor?.kind === "agent") {
+        if (!input.businessFunctionId) throw new ValidationError("Give the business function the routine runs for.", { field: "businessFunctionId" });
+        await requireLeadWhenAgent(db, companyId, input.businessFunctionId, actor, input.reason);
+        if (input.agentId) await requireOnTeam(db, companyId, input.businessFunctionId, input.agentId);
+      }
       // The schedule is validated by `insertTrigger`, which every path to a trigger goes through. Checking
       // it again here would be a second place to keep in step, and the one that gets forgotten.
       const { id, secret } = await db.transaction((tx) => createWithin(tx, companyId, input, actor));

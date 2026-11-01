@@ -173,6 +173,8 @@ export const RoutineCreate = z
     skipWhenQuiet: z.boolean().default(false),
     /** Created with its first trigger, so a routine is never a definition with no way to start. */
     trigger: RoutineTriggerCreate.nullable().default(null),
+    /** Part 6, Task 6.2: why the team needs the routine. An agent must give one. The progress route lists it. */
+    reason: z.string().trim().min(1).max(1000).optional(),
   })
   .meta({ id: "RoutineCreate" });
 export type RoutineCreate = z.infer<typeof RoutineCreate>;

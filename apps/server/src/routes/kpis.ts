@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { z } from "@hono/zod-openapi";
-import { KpiReadingList, MeasureList } from "@hindsight-os/shared";
+import { KpiReadingList, Measure, MeasureDefine, MeasureList } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";
 import type { KpiService } from "../services/kpis";
@@ -9,7 +10,8 @@ import { errorResponse } from "./responses";
 
 export interface KpiRouteDeps {
   kpis: KpiService;
-  facts: Pick<FactService, "listMeasures">;
+  facts: Pick<FactService, "listMeasures" | "define">;
+  currentActor: CurrentActorResolver;
 }
 
 const tags = ["KPIs"];
@@ -41,6 +43,27 @@ const measuresRoute = createRoute({
   responses: { 200: json("Measures", MeasureList), 400: errorResponse("Malformed id"), 404: notFound },
 });
 
+/**
+ * Part 6, Task 6.2: a number the team reports from now on.
+ *
+ * A person may declare one. An agent may declare one only as the lead of the function's team, with a reason.
+ * The progress route lists it as a change to the team.
+ */
+const declareMeasureRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/business-functions/{id}/measures",
+  tags,
+  summary: "Declare a number this function reports. An agent must lead the function's team and give a reason",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: MeasureDefine } } } },
+  responses: {
+    201: json("Measure", Measure),
+    400: errorResponse("Validation failed"),
+    403: errorResponse("Only the team lead shapes the team's work"),
+    404: notFound,
+    409: errorResponse("The function already reports a number with that key"),
+  },
+});
+
 export function kpiRoutes(deps: KpiRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(readingsRoute, async (c) => {
@@ -50,6 +73,10 @@ export function kpiRoutes(deps: KpiRouteDeps) {
   app.openapi(measuresRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await deps.facts.listMeasures(companyId, id) }, 200);
+  });
+  app.openapi(declareMeasureRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.facts.define(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 201);
   });
   return app;
 }

@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, FIELD_KINDS, MEASURE_UNITS, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -215,6 +215,89 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       const query = new URLSearchParams({ ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}), ...(a.choice ? { choice: a.choice } : {}) }).toString();
       return api("GET", company(env, `/business-functions/${a.businessFunctionId}/progress${query ? `?${query}` : ""}`));
     },
+  }),
+  /*
+   * Part 6, Task 6.2: the lead of a team shapes its work. Each call names the team's function and gives a reason.
+   * The server refuses an agent that is not the lead of that function's team, and the progress route lists the
+   * change with its reason.
+   */
+  define({
+    name: "declare_deliverable_type",
+    title: "Declare a deliverable type",
+    description:
+      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give each field the work needs. Mark one field as identity when it names which thing a task is about. Mark a field as choice when the team compares its values. Give completedBy when an act finishes one. Give the reason: what the person asked or what the work needs. Your prompt then names the type, its id and its fields.",
+    input: {
+      businessFunctionId: Id,
+      key: z.string().min(1).max(64),
+      label: z.string().min(1).max(120),
+      fields: z.array(z.object({ name: z.string().min(1).max(64), kind: z.enum(FIELD_KINDS).default("text"), required: z.boolean().default(false), identity: z.boolean().optional(), choice: z.boolean().optional() })).max(60).default([]),
+      completedBy: z.string().min(1).max(60).optional(),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api, env) =>
+      api("POST", company(env, `/business-functions/${a.businessFunctionId}/deliverable-types`), {
+        key: a.key,
+        label: a.label,
+        fields: a.fields.map((field) => ({ name: field.name, kind: field.kind, required: field.required, identity: field.identity ?? false, choice: field.choice ?? false })),
+        completedBy: a.completedBy ?? null,
+        reason: a.reason,
+      }),
+  }),
+  define({
+    name: "create_routine",
+    title: "Create a routine",
+    description:
+      "Create work that repeats on a schedule. Only the team lead may do this. Give businessFunctionId for your team's function. Give name and instructions: what one run does. Give schedule: five cron fields and a timezone. Give assignTo: the id of the agent of your team that does the work. Give the reason: what the person asked or what the work needs. Each run makes one task for that agent.",
+    input: {
+      businessFunctionId: Id,
+      name: z.string().min(1).max(120),
+      instructions: z.string().min(1).max(50000),
+      schedule: z.object({ cron: z.string().min(1).max(100), timezone: z.string().min(1).max(64).default("UTC") }),
+      assignTo: Id,
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api, env) =>
+      api("POST", company(env, "/routines"), {
+        name: a.name,
+        instructions: a.instructions,
+        taskTitle: `${a.name}: {date}`,
+        agentId: a.assignTo,
+        businessFunctionId: a.businessFunctionId,
+        trigger: { kind: "schedule", schedule: { kind: "cron", expression: a.schedule.cron, timeZone: a.schedule.timezone }, enabled: true },
+        reason: a.reason,
+      }),
+  }),
+  define({
+    name: "declare_measure",
+    title: "Declare a number",
+    description:
+      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give the reason: what the person asked or what the work needs. Then record each reading with record_reading, and name the key in moves.",
+    input: {
+      businessFunctionId: Id,
+      key: z.string().min(1).max(64),
+      name: z.string().min(1).max(120),
+      unit: z.enum(MEASURE_UNITS).default("count"),
+      source: z.enum(["agent", "browser"]),
+      origin: z.string().url().max(2048).optional(),
+      from: z.string().min(1).max(120).optional(),
+      reason: z.string().min(1).max(1000),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api, env) =>
+      api("POST", company(env, `/business-functions/${a.businessFunctionId}/measures`), {
+        key: a.key,
+        name: a.name,
+        unit: a.unit,
+        source: a.source,
+        from: a.from ?? (a.source === "browser" && a.origin ? new URL(a.origin).host : "An agent of the team"),
+        origin: a.source === "browser" ? (a.origin ?? null) : null,
+        reason: a.reason,
+      }),
   }),
   define({ name: "api_request", title: "API request", description: "A Hindsight OS API call under /api/v1 with your key. Your key reaches the routes these tools use; the operator's own routes answer operator_only.", input: { method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(1), body: z.record(z.string(), z.unknown()).optional() }, claims: ["api:call"], sideEffect: "write", call: (a, api) => api(a.method, a.path, a.body) }),
 ]);

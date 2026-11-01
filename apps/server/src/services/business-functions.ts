@@ -15,6 +15,8 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/business-functions";
+import type { RequestActor } from "../auth/current-actor";
+import { requireLeadWhenAgent } from "./team-lead";
 
 export interface BusinessFunctionServiceDeps {
   db: Database;
@@ -106,7 +108,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     return item;
   }
 
-  async function addType(tx: Executor, companyId: string, functionId: string, input: DeliverableTypeCreate): Promise<void> {
+  async function addType(tx: Executor, companyId: string, functionId: string, input: DeliverableTypeCreate, actor: RequestActor | null = null): Promise<void> {
     const names = input.fields.map((field) => field.name);
     if (new Set(names).size !== names.length) throw new ValidationError("A type names each field once", { field: "deliverableTypes.fields" });
     try {
@@ -120,6 +122,10 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         completedBy: input.completedBy,
         maxBytes: input.maxBytes,
         isDeliverable: input.isDeliverable,
+        // Part 6, Task 6.2: who declared it after the install, and why. The install passes no actor.
+        reason: input.reason ?? null,
+        createdByKind: actor?.kind ?? null,
+        createdById: actor?.id ?? null,
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictError(`This function already has a type called ${input.key}`, { field: "deliverableTypes.key" });
@@ -221,10 +227,12 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     },
 
     /** A type added to a function that is already running. The field list a running function has is its own. */
-    async addDeliverableType(companyId: string, functionId: string, input: DeliverableTypeCreate): Promise<BusinessFunction> {
+    /** Part 6, Task 6.2: a person, or the lead of the function's team with a reason. */
+    async addDeliverableType(companyId: string, functionId: string, input: DeliverableTypeCreate, actor: RequestActor | null = null): Promise<BusinessFunction> {
       await requireCompany(companyId);
       await one(companyId, functionId);
-      await db.transaction((tx) => addType(tx, companyId, functionId, input));
+      await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
+      await db.transaction((tx) => addType(tx, companyId, functionId, input, actor));
       return one(companyId, functionId);
     },
 
