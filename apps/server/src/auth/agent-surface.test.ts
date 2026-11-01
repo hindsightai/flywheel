@@ -81,11 +81,12 @@ describe("the operator surface is denied to an agent key by default", () => {
     expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/tool-connections`)).toBe(false);
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tool-invocations`)).toBe(false);
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tool-audit`)).toBe(false);
-    // A work item slot takes its identifier too. Run three: the Writer resolved `CASE-7` by name.
-    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/CASE-7/resolve`)).toBe(true);
-    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/${ID}/resolve`)).toBe(true);
-    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/case-7/resolve`)).toBe(false);
-    // Only the work item slot: a task slot still takes a uuid alone.
+    // Part 3: an agent works deliverables as tasks. No case route is on the list.
+    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/CASE-7/resolve`)).toBe(false);
+    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases/${ID}/resolve`)).toBe(false);
+    expect(isAgentAllowed("POST", `/api/v1/companies/${ID}/cases`)).toBe(false);
+    expect(AGENT_ALLOWLIST.some((line) => line.includes("/cases"))).toBe(false);
+    // A task slot takes a uuid alone.
     expect(isAgentAllowed("GET", `/api/v1/companies/${ID}/tasks/TASK-7`)).toBe(false);
     // Every entry parsed, so a typo in the list is a loud failure rather than a silently dead entry.
     expect(AGENT_ALLOWLIST.every((line) => /^(ALL|GET|POST|PUT|PATCH|DELETE) \/api\/v1\//.test(line))).toBe(true);
@@ -96,9 +97,9 @@ describe("the operator surface is denied to an agent key by default", () => {
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Probe" })) as { id: string; apiKey: { token: string } };
     const key = asAgent(agent.apiKey.token);
     // Run three: the Writer read a 403 here as a permission fault. The route is on the list; the argument is wrong.
-    const bad = await ctx.request("POST", `/api/v1/companies/${company.id}/cases/not-an-id!/resolve`, {}, key);
+    const bad = await ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/not-an-id!`, {}, key);
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toMatchObject({ error: { code: "bad_argument", message: "not-an-id! is not a work item id or identifier." } });
+    expect(await bad.json()).toMatchObject({ error: { code: "bad_argument", message: "not-an-id! is not an id." } });
     // A route that is not on the list stays the operator's, whatever its slots hold.
     const secrets = await ctx.request("POST", `/api/v1/companies/${company.id}/secrets`, {}, key);
     expect(secrets.status).toBe(403);

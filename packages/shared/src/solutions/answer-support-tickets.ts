@@ -11,7 +11,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * and the override wins. So the product, the help desk and the refund rules are not in this file.
  */
 /** The five skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "channel-playbook", "accounts-and-vault"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "channel-playbook", "accounts-and-vault"] as const;
 
 /** The three only the Lead gets. The Lead is the only role that gives work out and reads the numbers. */
 const LEAD_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger"] as const;

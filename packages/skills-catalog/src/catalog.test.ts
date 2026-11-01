@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "setting-the-mission", "suggesting-improvements", "supervising-the-company", "working-a-case"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "setting-the-mission", "suggesting-improvements", "supervising-the-company", "working-a-deliverable"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);

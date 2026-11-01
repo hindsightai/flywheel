@@ -107,7 +107,7 @@ describe("picking a solution", () => {
 
     expect([...bySlug.keys()].sort()).toEqual([
       "accounts-and-vault", "delegation-and-handoffs", "memory-protocol", "metrics-and-ledger", "motion-design",
-      "operating-principles", "review-protocol", "script-craft", "setting-the-mission", "visual-review", "working-a-case", "youtube-channel-playbook",
+      "operating-principles", "review-protocol", "script-craft", "setting-the-mission", "visual-review", "working-a-deliverable", "youtube-channel-playbook",
     ]);
     // Task 2.5: only the lead writes the mission, so only the lead holds the skill that teaches how.
     expect(holders("setting-the-mission")).toEqual(["Producer"]);
@@ -517,7 +517,7 @@ describe("a case solution beside the video one", () => {
     const bySlug = new Map(held.map((row) => [row.slug, row.agentIds]));
     const names = await ctx.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).filter((name) => name === "CRM watcher" || name === "Collector").sort();
-    expect(holders("working-a-case")).toEqual(["CRM watcher", "Collector"]);
+    expect(holders("working-a-deliverable")).toEqual(["CRM watcher", "Collector"]);
     expect(holders("hosted-browser")).toEqual(["Collector"]);
     expect(holders("metrics-and-ledger")).toEqual(["Collector"]);
   });

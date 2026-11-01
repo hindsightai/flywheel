@@ -4,7 +4,6 @@ import { DomainError, ForbiddenError } from "../errors";
 import { sentences } from "../services/sentences";
 import { parseBearer } from "./agent-keys";
 import type { PrincipalResolver } from "./current-actor";
-import { CASE_IDENTIFIER } from "../routes/params";
 
 /**
  * The operator surface is everything under `/api/v1` that is not on this list. An agent principal is refused there
@@ -53,22 +52,6 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
    */
   "POST /api/v1/companies/:companyId/facts",
 
-  /**
-   * P4.1: the five verbs that work a case.
-   *
-   * One read and four writes, the same five the `working-a-case` skill teaches. Each one is a case route whose
-   * rules live in `services/pipelines.ts`: the claim is refused when somebody holds it, the move is refused
-   * along an edge nobody drew, and the close is refused twice. The company guard has already refused an agent
-   * from another company. The operator's own review queue and the answer route stay off this list: both call
-   * `requireUser`, because a question put to a person is not answered by the team.
-   */
-  "GET /api/v1/companies/:companyId/cases/:caseId/context-pack", // read_case_context
-  "POST /api/v1/companies/:companyId/cases/:caseId/claim", // claim_case
-  "POST /api/v1/companies/:companyId/cases/:caseId/transition", // move_case
-  "POST /api/v1/companies/:companyId/cases/:caseId/blockers", // block_case
-  "POST /api/v1/companies/:companyId/cases/:caseId/resolve", // resolve_case
-  "POST /api/v1/companies/:companyId/cases", // file_case: a deliverable is a work item the agent files
-
   // ---- Not a catalog call, but a read P2 documents with a test, kept exactly as it was ----
   "GET /api/v1/companies/:companyId", // the agent's own company (the company guard allows no other)
   "GET /api/v1/companies/:companyId/documents/:id/revisions/#", // one revision of a document list_document_revisions already hands over
@@ -95,8 +78,6 @@ const ENTRIES: readonly Entry[] = AGENT_ALLOWLIST.map((line) => {
 const isSlot = (want: string): boolean => want.startsWith(":") || want === "#";
 
 function slotHolds(want: string, got: string): boolean {
-  // Run three: an agent names a work item by its identifier (`CASE-7`). Only the `:caseId` slot takes one.
-  if (want === ":caseId") return UUID.test(got) || CASE_IDENTIFIER.test(got);
   if (want === "#") return NUMBER.test(got);
   return UUID.test(got);
 }

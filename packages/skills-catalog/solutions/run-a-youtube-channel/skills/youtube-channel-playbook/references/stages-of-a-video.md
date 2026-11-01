@@ -34,4 +34,4 @@ One line goes in the release record for every publish. A slot that passed with n
 
 ## Moving a video
 
-Move it when the work of its stage is finished, with a note saying what finished. `working-a-case` teaches the tools.
+Move it when the work of its stage is finished, with a note saying what finished. `working-a-deliverable` teaches the tools.

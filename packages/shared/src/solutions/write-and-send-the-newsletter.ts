@@ -10,7 +10,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * and the override wins. So the subject, the list and the sending tool are not in this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "channel-playbook"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "channel-playbook"] as const;
 
 /** The three only the Editor gets. The Editor is the only role that gives work out and sends the issue. */
 const EDITOR_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "accounts-and-vault"] as const;

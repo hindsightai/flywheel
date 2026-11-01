@@ -10,7 +10,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * and the override wins. So the networks, the handles and the house voice are not in this file.
  */
 /** The four skills every role gets. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "channel-playbook"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "channel-playbook"] as const;
 
 /** The three only the Planner gets. The Planner is the only role that gives work out and asks the person. */
 const PLANNER_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger", "asking-the-operator"] as const;

@@ -10,7 +10,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * and the override wins. So the competitors, our prices and the deals we lost are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "battlecard-craft"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "battlecard-craft"] as const;
 
 /** The four more the Analyst gets, which makes eight. The Analyst decides the order and signs off. */
 const ANALYST_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "asking-the-operator"] as const;
@@ -165,10 +165,10 @@ const definition: SolutionInput = {
         "",
         "Write what a seller needs in a call: what they will hear, what is true, and what to say next.",
         "",
-        "A card is a Battlecard work item. File it with file_case when the card is written, with the whole card in",
-        "its description. While a competitor's card is open, file_case for that competitor updates it. After the",
-        "Analyst signs off, resolve it with resolve_case. That publishes it, after the person approves. A check that",
-        "changed no claim files nothing. Write one line per card in the card record.",
+        "A card is a Battlecard task. File it with create_task when the card is written, with the whole card in",
+        "its description. Each competitor has one card task. A refresh of a card is a child task under it. After the",
+        "Analyst signs off, mark the card task done with update_task. That sends it out, after the person approves.",
+        "A check that changed no claim files nothing. Write one line per card in the card record.",
       ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
@@ -276,7 +276,7 @@ const definition: SolutionInput = {
         ownerRole: "writer",
         afterSetup: true,
         instruction:
-          "Read \"What the person told the team\" for the competitors and for what a seller may say. Read the Watcher's baseline when it exists. Write one card per competitor. Say who they are, where they are strong and where we win. Name the objections a seller will hear and their pricing posture. Every claim carries the page and the date you read it. File one Battlecard work item per card with file_case, with the whole card in its description. Hand each card over and ask the Analyst to review it. After the sign-off, resolve each work item with resolve_case.",
+          "Read \"What the person told the team\" for the competitors and for what a seller may say. Read the Watcher's baseline when it exists. Write one card per competitor. Say who they are, where they are strong and where we win. Name the objections a seller will hear and their pricing posture. Every claim carries the page and the date you read it. File one Battlecard task per card with create_task, with the whole card in its description. Hand each card over and ask the Analyst to review it. After the sign-off, mark each card task done with update_task.",
       },
     ],
   },

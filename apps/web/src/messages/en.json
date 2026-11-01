@@ -1919,8 +1919,6 @@
     "claimLabel": {
       "api:call": "Call APIs",
       "api:discover": "Look up which APIs exist",
-      "cases:read": "Read work items",
-      "cases:write": "Write work items",
       "company:admin": "Administer the organization",
       "delegation:agents:create": "Hire agents",
       "delegation:tasks:assign": "Assign tasks",

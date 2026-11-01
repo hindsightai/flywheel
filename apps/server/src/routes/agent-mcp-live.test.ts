@@ -137,117 +137,43 @@ describe("the stdio MCP server against a served app", () => {
   }, 30_000);
 
   /**
-   * P4.1: the five verbs against a real pipeline.
+   * Part 3: an agent works a deliverable as a task.
    *
-   * Triage leads to Working and Working leads to Done, and nothing else is drawn. So the move to Working is
-   * allowed, the move from Triage straight to Done is refused, and the refusal names both stages. The claim,
-   * the block and the close land as the agent's own writes, which is what the case page then reads.
+   * The battlecards run on 2026-10-30 wrote three cards as documents and published nothing. Now the agent files
+   * the card with create_task, and done on it is the act the rule holds for the person.
    */
-  it("an agent claims a case, reads it, moves it along a drawn edge, is refused an undrawn one, blocks it and resolves it", async () => {
-    const base = `/api/v1/companies/${companyId}`;
-    const made = await (await ctx.request("POST", `${base}/pipelines`, {
-      key: "support",
-      name: "Support",
-      stages: [
-        { key: "triage", name: "Triage", position: 0 },
-        { key: "working", name: "Working", position: 1 },
-        { key: "done", name: "Done", position: 2, isTerminal: true },
-      ],
-    })).json();
-    const stage = (key: string) => made.stages.find((entry: { key: string }) => entry.key === key).id;
-    await ctx.request("PUT", `${base}/pipelines/${made.id}/transitions`, {
-      transitions: [
-        { fromStageId: stage("triage"), toStageId: stage("working") },
-        { fromStageId: stage("working"), toStageId: stage("done") },
-      ],
-    });
-    const filed = await (await ctx.request("POST", `${base}/pipelines/${made.id}/cases`, { title: "The printer is on fire" })).json();
-
-    const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
-    try {
-      const tools = (await client.listTools()).tools.map((t) => t.name);
-      expect(tools).toEqual(expect.arrayContaining(["hos_read_case_context", "hos_claim_case", "hos_move_case", "hos_block_case", "hos_resolve_case"]));
-
-      const claimed = await client.callTool({ name: "hos_claim_case", arguments: { caseId: filed.id } });
-      expect(claimed.isError).toBeFalsy();
-      expect(JSON.parse(text(claimed))).toMatchObject({ id: filed.id, claimedByAgentId: writer.id });
-
-      // A second claim is refused: the case is already held.
-      const again = await client.callTool({ name: "hos_claim_case", arguments: { caseId: filed.id } });
-      expect(again.isError).toBe(true);
-      expect(text(again)).toContain("already on that case");
-
-      const read = await client.callTool({ name: "hos_read_case_context", arguments: { caseId: filed.id } });
-      expect(read.isError).toBeFalsy();
-      const pack = JSON.parse(text(read));
-      expect(pack.pipeline).toMatchObject({ key: "support", stageName: "Triage", nextStages: ["Working"] });
-      expect(pack.events.map((event: { kind: string }) => event.kind)).toContain("claimed");
-
-      // P4.3: the move names the party outside this company, so the queue says who holds the work.
-      const moved = await client.callTool({ name: "hos_move_case", arguments: { caseId: filed.id, toStageId: stage("working"), note: "Triaged and reproduced.", waitingOn: "Trellis Foods facilities" } });
-      expect(moved.isError).toBeFalsy();
-      const after = JSON.parse(text(moved));
-      expect(after).toMatchObject({ stageName: "Working", waitingOn: "Trellis Foods facilities" });
-      expect(after.waitingSince).not.toBeNull();
-
-      // The edge nobody drew. The sentence names both stages, which is what the model needs to pick again.
-      const refused = await client.callTool({ name: "hos_move_case", arguments: { caseId: filed.id, toStageId: stage("triage") } });
-      expect(refused.isError).toBe(true);
-      expect(JSON.parse(text(refused)).error.message).toBe("Working does not lead to Triage");
-
-      const blocked = await client.callTool({ name: "hos_block_case", arguments: { caseId: filed.id, cause: "waiting on the part", detail: "The replacement fuser arrives on 3 November 2026." } });
-      expect(blocked.isError).toBeFalsy();
-      expect(JSON.parse(text(blocked)).blockers).toMatchObject([{ cause: "waiting on the part" }]);
-
-      const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId: filed.id, resolution: "Replaced the fuser and printed a test page." } });
-      expect(resolved.isError).toBeFalsy();
-      // P4.3: the close clears the wait. Finished work waits on nobody.
-      expect(JSON.parse(text(resolved))).toMatchObject({ status: "resolved", resolution: "Replaced the fuser and printed a test page.", waitingOn: null, waitingSince: null });
-    } finally {
-      await client.close();
-    }
-
-    // Every write is the agent's own, read back through the timeline the case page shows.
-    const events = (await (await ctx.request("GET", `${base}/cases/${filed.id}/events`)).json()).items;
-    expect(events.map((event: { kind: string }) => event.kind)).toEqual(["created", "claimed", "transitioned", "blocked", "resolved"]);
-    for (const event of events.slice(1)) expect(event.actor).toMatchObject({ kind: "agent", id: writer.id });
-  }, 30_000);
-
-  /**
-   * Spec section 3: an agent writes the type it was told to write.
-   *
-   * The battlecards run on 2026-10-30 wrote three cards as documents and published nothing. No tool filed a
-   * work item, so Published work stayed empty and the publish stop never asked anybody.
-   */
-  it("an agent files a deliverable work item and its resolve waits for a person's approval", async () => {
+  it("an agent files a deliverable task with create_task, and its done waits for a person's approval", async () => {
     const base = `/api/v1/companies/${companyId}`;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: ctx.operator.id });
     const types = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}`)).json()).deliverableTypes as Array<{ id: string; key: string }>;
     const battlecard = types.find((t) => t.key === "battlecard")!;
 
     const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
-    let caseId: string;
+    let cardId: string;
     try {
-      const filed = await client.callTool({ name: "hos_file_case", arguments: { title: "Mem0 battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0", "what-changed": "The first card." } } });
-      expect(filed.isError).toBeFalsy();
-      const item = JSON.parse(text(filed));
-      expect(item).toMatchObject({ businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, status: "open" });
-      caseId = item.id;
+      const tools = (await client.listTools()).tools.map((t) => t.name);
+      for (const name of tools) expect(name).not.toMatch(/case/);
 
-      // Run three: the Writer named the work item by its identifier. The rule hold gives the answer here.
-      const resolved = await client.callTool({ name: "hos_resolve_case", arguments: { caseId: item.identifier, resolution: "The Mem0 card is ready for sellers." } });
-      expect(resolved.isError).toBe(true);
-      expect(text(resolved)).not.toContain("operator_only");
-      expect(text(resolved)).toContain("waits for a person");
+      const filed = await client.callTool({ name: "hos_create_task", arguments: { title: "Mem0 battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0", "what-changed": "The first card." } } });
+      expect(filed.isError).toBeFalsy();
+      const card = JSON.parse(text(filed));
+      expect(card).toMatchObject({ businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0" } });
+      cardId = card.id;
+
+      // The rule of this entry holds every card for the person. The refusal says so in a sentence.
+      const done = await client.callTool({ name: "hos_update_task", arguments: { taskId: card.id, status: "done", resolution: "The Mem0 card is ready for sellers." } });
+      expect(done.isError).toBe(true);
+      expect(text(done)).not.toContain("operator_only");
+      expect(text(done)).toContain("waits for a person");
     } finally {
       await client.close();
     }
 
-    // The item stays open until a person approves. The approval is the person's, on the review queue.
-    const after = (await (await ctx.request("GET", `${base}/cases/${caseId!}`)).json()) as { status: string };
-    expect(after.status).toBe("open");
-    const approvals = (await (await ctx.request("GET", `${base}/approvals`)).json()).items as Array<{ status: string; effect: { kind: string; caseId: string } | null }>;
-    expect(approvals.filter((a) => a.status === "pending").map((a) => a.effect)).toEqual([{ kind: "publish_deliverable", caseId: caseId! }]);
+    // The card stays open until a person approves. The approval's yes sends it out.
+    const after = (await (await ctx.request("GET", `${base}/tasks/${cardId!}`)).json()) as { status: string };
+    expect(after.status).not.toBe("done");
+    const approvals = (await (await ctx.request("GET", `${base}/approvals`)).json()).items as Array<{ status: string; effect: { kind: string; taskId: string } | null }>;
+    expect(approvals.filter((a) => a.status === "pending").map((a) => a.effect)).toEqual([{ kind: "send_out", taskId: cardId! }]);
   }, 30_000);
 
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {

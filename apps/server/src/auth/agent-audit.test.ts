@@ -90,7 +90,7 @@ describe("the agent action auditor", () => {
     const onRunTask = (async () => ({ kind: "agent" as const, agentId: "a", companyId: "c", keyId: "k", claims: [], runId: "r", taskId: "run-task" })) as never;
     const task = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f01";
     await agentActionAuditor(db, onRunTask, silentLog)(context("POST", `/api/v1/companies/c/tasks/${task}/comments`), async () => {});
-    await agentActionAuditor(db, onRunTask, silentLog)(context("POST", "/api/v1/companies/c/cases/CASE-7/resolve"), async () => {});
+    await agentActionAuditor(db, onRunTask, silentLog)(context("POST", "/api/v1/agents/me/documents"), async () => {});
     expect(captured.map((row) => row.taskId)).toEqual([task, "run-task"]);
   });
 

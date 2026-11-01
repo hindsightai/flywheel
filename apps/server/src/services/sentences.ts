@@ -15,7 +15,7 @@ export const sentences = {
   operatorOnly: (method: string, path: string) => `${method} ${path} is the operator's: an agent key cannot call it.`,
   /** 400 from the agent surface guard: the route is on the allowlist, but one slot holds a value it cannot take. */
   badSlot: (slot: string, value: string) =>
-    `${value} is not ${slot === ":caseId" ? "a work item id or identifier" : slot === "#" ? "a positive whole number" : "an id"}.`,
+    `${value} is not ${slot === "#" ? "a positive whole number" : "an id"}.`,
   assignmentBlocked: (agent: string) => `${agent} does not take work assigned from outside.`,
   notRequester: () => "Only whoever asked for this can send it back for a decision.",
   notTheAsker: (agent: string) => `Only ${agent} can take its own question back.`,
@@ -41,8 +41,6 @@ export const sentences = {
 export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
   "api:call": "call the API",
   "api:discover": "browse the API",
-  "cases:read": "read cases",
-  "cases:write": "change cases",
   "company:admin": "administer the company",
   "delegation:agents:create": "hire agents",
   "delegation:tasks:assign": "hand tasks to other agents",

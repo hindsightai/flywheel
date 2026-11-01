@@ -13,7 +13,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * The four skills every role gets. Three are in the general catalog; `search-demand-research` ships with this
  * solution, because it teaches a trade and names it, which `CLAUDE.md` forbids in a general skill.
  */
-const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "search-demand-research"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "search-demand-research"] as const;
 
 /** The two only the Editor gets. The Editor is the only role that gives work out and reads the numbers. */
 const EDITOR_SKILLS = ["delegation-and-handoffs", "metrics-and-ledger"] as const;

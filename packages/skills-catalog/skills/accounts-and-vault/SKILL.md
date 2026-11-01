@@ -1,7 +1,7 @@
 ---
 name: accounts-and-vault
 description: "How to ask for an account or a credential the work needs, and how to work with one you never see."
-version: 1
+version: 2
 tags: [doctrine, access]
 requires: [operating-principles]
 ---
@@ -28,7 +28,7 @@ Say what the work reads from the account, and what goes unmeasured until it is c
 
 ## Never handle a value
 
-Do not put a credential in a comment, a document, a case note or a task description. Do not ask a person to type one into a question. Do not read one out of a file and repeat it.
+Do not put a credential in a comment, a document or a task description. Do not ask a person to type one into a question. Do not read one out of a file and repeat it.
 
 Write a value down once and it stays in the record. If you find one written down, say where it is and ask for it to be replaced.
 

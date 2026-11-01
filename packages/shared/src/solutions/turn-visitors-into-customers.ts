@@ -14,7 +14,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * and the override wins. So the pages, the traffic and the signup flow are not in this file.
  */
 /** The four skills every role gets. Three are in the general catalog; the fourth ships with this solution. */
-const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "running-an-experiment"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "running-an-experiment"] as const;
 
 /** The two only the Analyst gets. The Analyst is the only role that gives work out and asks the person. */
 const ANALYST_SKILLS = ["delegation-and-handoffs", "asking-the-operator"] as const;

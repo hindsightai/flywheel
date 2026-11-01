@@ -11,7 +11,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * and the override wins. So the equipment, the accounts and the first week plan are not in this file.
  */
 /** The five skills both roles get. Every one is in the general catalog and teaches a method. */
-const SHARED_SKILLS = ["operating-principles", "working-a-case", "memory-protocol", "accounts-and-vault", "asking-the-operator"] as const;
+const SHARED_SKILLS = ["operating-principles", "working-a-deliverable", "memory-protocol", "accounts-and-vault", "asking-the-operator"] as const;
 
 /** The four more the Lead gets, which makes nine. The Lead owns the checklist and the numbers. */
 const LEAD_SKILLS = ["delegation-and-handoffs", "review-protocol", "metrics-and-ledger", "channel-playbook"] as const;

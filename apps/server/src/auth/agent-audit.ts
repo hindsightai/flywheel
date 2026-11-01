@@ -54,7 +54,7 @@ export function agentActionAuditor(db: Database, principal: PrincipalResolver, l
         status,
         result: status >= 200 && status < 300 ? "allowed" : await codeOf(c),
         runId: who.runId,
-        // The task the action names. Else the task of the run. A case route names a case, so it gets the run's task.
+        // The task the action names. Else the task of the run.
         taskId: TASK_IN_PATH.exec(c.req.path)?.[1] ?? who.taskId,
       });
     } catch (cause) {

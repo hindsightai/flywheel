@@ -5,8 +5,6 @@
 export const CLAIMS = [
   "api:call",
   "api:discover",
-  "cases:read",
-  "cases:write",
   "company:admin",
   "delegation:agents:create",
   "delegation:tasks:assign",

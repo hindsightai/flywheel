@@ -21,7 +21,6 @@ describe("tool catalog", () => {
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",
-      "read_case_context", "claim_case", "move_case", "block_case", "resolve_case", "file_case",
       "propose_rule",
       "api_request",
     ]);
@@ -331,99 +330,57 @@ describe("the supervisor's act tools (P7)", () => {
 });
 
 /**
- * P4.1: the five verbs `working-a-case` teaches.
+ * Part 3, Task 3.8: an agent works a deliverable as a task.
  *
- * The paths are asserted here and the behaviour against a real pipeline is asserted in
- * `apps/server/src/routes/agent-mcp-live.test.ts`, which drives the stdio server over HTTP.
+ * There is no case tool any more. The task tools carry the type, the fields and the send-out.
  */
-describe("the case tools (P4.1)", () => {
+describe("deliverables as tasks", () => {
   const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-  const record = (fail?: unknown) => {
+  const record = () => {
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
-      if (fail) throw fail;
       return {};
     }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
     return { calls, api };
   };
   const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
 
-  it("each reaches its own company case route, and the claim carries this agent's id", async () => {
+  it("names no tool after a case", () => {
+    for (const t of CATALOG) expect(t.name, t.name).not.toMatch(/case/);
+    for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/\bcases?\b|_case\b|work item/i);
+  });
+
+  it("files a deliverable with create_task, with its function, its type and its fields", async () => {
     const { calls, api } = record();
-    const call = (name: string, args: Record<string, unknown>) => tool(name).call(z.object(tool(name).input).parse(args), api, env);
-    await call("read_case_context", { caseId: "k1" });
-    await call("claim_case", { caseId: "k1" });
-    await call("move_case", { caseId: "k1", toStageId: "s2", note: "Fact sheet is sourced." });
-    await call("block_case", { caseId: "k1", cause: "waiting on the customer" });
-    await call("resolve_case", { caseId: "k1", resolution: "The invoice was paid on 28 October 2026." });
+    const create = tool("create_task");
+    await create.call(z.object(create.input).parse({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } }), api, env);
     expect(calls).toEqual([
-      { method: "GET", path: "/api/v1/companies/c1/cases/k1/context-pack", body: undefined },
-      { method: "POST", path: "/api/v1/companies/c1/cases/k1/claim", body: { agentId: "a1" } },
-      { method: "POST", path: "/api/v1/companies/c1/cases/k1/transition", body: { toStageId: "s2", note: "Fact sheet is sourced." } },
-      { method: "POST", path: "/api/v1/companies/c1/cases/k1/blockers", body: { cause: "waiting on the customer", detail: "" } },
-      { method: "POST", path: "/api/v1/companies/c1/cases/k1/resolve", body: { resolution: "The invoice was paid on 28 October 2026." } },
+      { method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" }, parentTaskId: "t1" }) },
     ]);
-    expect(tool("read_case_context").sideEffect).toBe("read");
-    expect(tool("read_case_context").claims).toEqual(["cases:read"]);
-    for (const name of ["claim_case", "move_case", "block_case", "resolve_case"]) {
-      expect(tool(name).sideEffect, name).toBe("write");
-      expect(tool(name).claims, name).toEqual(["cases:write"]);
-    }
+    // A second filing of the same identity answers the task that is already there.
+    expect(create.description).toContain("no new task is made");
   });
 
-  it("a refused move throws the server's sentence, which names both stages", async () => {
-    const refused = new ApiCallError(400, { error: { code: "validation_failed", message: "Triage does not lead to Done", requestId: "r" } });
-    const { api } = record(refused);
-    const move = tool("move_case");
-    await expect(move.call(z.object(move.input).parse({ caseId: "k1", toStageId: "s3" }), api, env)).rejects.toThrow("Triage does not lead to Done");
-  });
-
-  it("a failure the server wrote no sentence for is passed on as it arrived", async () => {
-    const broken = new ApiCallError(500, null);
-    const { api } = record(broken);
-    const move = tool("move_case");
-    await expect(move.call(z.object(move.input).parse({ caseId: "k1", toStageId: "s3" }), api, env)).rejects.toBe(broken);
-  });
-
-  it("files a work item of a declared type under the function, on the company route", async () => {
-    const { calls, api } = record();
-    const file = tool("file_case");
-    await file.call(z.object(file.input).parse({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/companies/c1/cases", body: { title: "Mem0 battlecard", description: "", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } } }]);
-    expect(file.sideEffect).toBe("write");
-    expect(file.claims).toEqual(["cases:write"]);
-  });
-
-  /** The server answers 200 with `reused` when an open card of the same identity takes the new version. */
-  it("tells the agent that filing a card that is already open updates it", () => {
-    expect(tool("file_case").description).toContain("Filing a card that is already open updates it.");
-  });
-
-  it("a resolve that a rule holds throws the server's sentence", async () => {
-    const sentence = "Send out the card waits for a person. The rule says: Hold every card for my approval before it goes out. Your task shows the person this approval, and you are woken when they approve. Do not block your task for it. Go on with your other work items.";
-    const held = new ApiCallError(409, { error: { code: "held", message: sentence, requestId: "r" } });
-    const { api } = record(held);
-    const resolve = tool("resolve_case");
-    await expect(resolve.call(z.object(resolve.input).parse({ caseId: "k1", resolution: "Published the Mem0 card." }), api, env)).rejects.toThrow(sentence);
-  });
-
-  /** The battlecards run on 2026-10-31: told to "say so on your task and stop", the Writer blocked its task on one card and never sent the other two. */
-  it("tells the agent to go on with its other cases after a hold, and not to block its task", () => {
-    const description = tool("resolve_case").description;
-    expect(description).toContain("Do not block your task for it. Go on with your other cases.");
+  it("says that done on a deliverable sends it out, and that a rule may hold it", () => {
+    const description = tool("update_task").description;
+    expect(description).toContain("Marking a deliverable task done sends it out.");
+    expect(description).toContain("A rule may hold it for the person first.");
+    expect(description).toContain("Do not block the task for it.");
     expect(description).not.toContain("and stop");
   });
 
   /** The battlecards run on 2026-10-31: the Writer asked with request_approval, then resolved, and the person approved each card twice. */
-  it("tells the agent to send out a case by resolving it, not by asking for approval", () => {
-    expect(tool("request_approval").description).toContain("Do not use it to send out a case. Resolve the case with resolve_case");
+  it("tells the agent to send out a deliverable by marking it done, not by asking for approval", () => {
+    expect(tool("request_approval").description).toContain("Do not use it to send out a deliverable. Mark the deliverable task done with update_task.");
   });
 
-  it("a close with no sentence never leaves the tool", () => {
-    const resolve = z.object(tool("resolve_case").input);
-    expect(resolve.safeParse({ caseId: "k1", resolution: "" }).success).toBe(false);
-    expect(resolve.safeParse({ caseId: "k1" }).success).toBe(false);
+  it("reads the bound task with its type, fields, stage and resolution in one call", async () => {
+    const { calls, api } = record();
+    const context = tool("get_task_context");
+    await context.call(z.object(context.input).parse({}), api, env);
+    expect(calls.map((call) => call.path)).toEqual(["/api/v1/companies/c1/tasks/t1", "/api/v1/companies/c1/tasks/t1/thread", "/api/v1/companies/c1/documents?ownerKind=task&ownerId=t1"]);
+    expect(context.description).toContain("its type, its fields, its stage and its resolution");
   });
 });
 

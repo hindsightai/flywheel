@@ -4,7 +4,7 @@ describe("claims", () => {
   it("names every claim of the inventory namespace exactly once", () => {
     expect([...CLAIMS].sort()).toEqual(
       [
-        "api:call", "api:discover", "cases:read", "cases:write", "company:admin",
+        "api:call", "api:discover", "company:admin",
         "delegation:agents:create", "delegation:tasks:assign", "delegation:tasks:create", "dependencies:write",
         "discovery:agents:read", "discovery:projects:read", "discovery:tasks:read",
         "governance:approvals:comment", "governance:approvals:decide", "governance:approvals:read", "governance:approvals:request",

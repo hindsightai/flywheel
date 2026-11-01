@@ -32,8 +32,8 @@ const define = <Shape extends z.ZodRawShape>(d: ToolDescriptor<Shape>) => Object
 /**
  * The sentence a refusal carries, when the server wrote one.
  *
- * `services/pipelines.ts` refuses an undrawn move with "Triage does not lead to Done", which names the two
- * stages. `move_case` hands that sentence to the model. The envelope around it says `validation_failed`,
+ * `services/tasks.ts` refuses an undrawn move with "Triage does not lead to Done", which names the two
+ * stages. `move_task` hands that sentence to the model. The envelope around it says `validation_failed`,
  * which tells the model nothing about which move would have been allowed.
  */
 export function refusalSentence(err: unknown): string | null {
@@ -54,7 +54,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     return api("GET", company(env, `/tasks${p.size ? `?${p}` : ""}`));
   } }),
   define({ name: "get_task", title: "Get task", description: "A task with its parent, subtasks, relations, and checkout.", input: { taskId: Id }, claims: ["discovery:tasks:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/tasks/${a.taskId}`)) }),
-  define({ name: "get_task_context", title: "Task context", description: "The bound task with its thread and documents in one call.", input: { taskId: Id.optional() }, claims: ["discovery:tasks:read"], sideEffect: "read", call: async (a, api, env) => {
+  define({ name: "get_task_context", title: "Task context", description: "The bound task in one read: its type, its fields, its stage and its resolution, with its thread and documents.", input: { taskId: Id.optional() }, claims: ["discovery:tasks:read"], sideEffect: "read", call: async (a, api, env) => {
     const id = taskId(env, a.taskId);
     const [task, thread, documents] = await Promise.all([api("GET", company(env, `/tasks/${id}`)), api("GET", company(env, `/tasks/${id}/thread`)), api("GET", company(env, `/documents?ownerKind=task&ownerId=${id}`))]);
     return { task, thread, documents };
@@ -67,7 +67,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "get_project", title: "Get project", description: "One project.", input: { projectId: Id }, claims: ["discovery:projects:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/projects/${a.projectId}`)) }),
   define({ name: "create_task", title: "Create task", description: "Delegate: create a task (a subtask of yours by default) and optionally assign it to an agent; the assignee is woken. Give blockedByTaskIds when this work needs another task finished first. Give deliverableTypeId and fields when the task makes a deliverable: your prompt names each type, its id and its fields. Fill every required field. A deliverable with the same identity value already has a task. Then the answer is that task, and no new task is made.", input: { title: z.string().min(1).max(200), description: z.string().max(50000).default(""), assigneeAgentId: Id.optional(), parentTaskId: Id.optional().nullable(), priority: z.number().int().min(0).max(4).default(0), projectId: Id.optional(), blockedByTaskIds: z.array(Id).max(200).default([]), businessFunctionId: Id.optional(), deliverableTypeId: Id.optional(), fields: z.record(z.string(), z.unknown()).default({}) }, claims: ["delegation:tasks:create"], sideEffect: "write", call: (a, api, env) => api("POST", "/api/v1/agents/me/tasks", { ...a, parentTaskId: a.parentTaskId === undefined ? env.taskId : a.parentTaskId }) }),
   // Done on a deliverable task sends it out, and a rule may hold that. The 409 says the act waits for a person.
-  define({ name: "update_task", title: "Update task", description: "Change a task's title, description, status (todo, in_progress, in_review, done), or priority. Give resolution with done: one sentence that names what you did and what the reader now has. Marking a deliverable task done sends it out. When a person must approve that first, the refusal says so. The task then waits in review and shows the person the approval. You are woken when they approve. Do not block the task for it.", input: { taskId: Id.optional(), title: z.string().optional(), description: z.string().optional(), status: z.enum(["todo", "in_progress", "in_review", "done"]).optional(), priority: z.number().int().min(0).max(4).optional(), resolution: z.string().min(1).max(5000).optional() }, claims: [], sideEffect: "write", call: async (a, api, env) => {
+  define({ name: "update_task", title: "Update task", description: "Change a task's title, description, status (todo, in_progress, in_review, done), or priority. Give resolution with done: one sentence that names what you did and what the reader now has. Marking a deliverable task done sends it out. A rule may hold it for the person first. Then the refusal says so. The task then waits in review and shows the person the approval. You are woken when they approve. Do not block the task for it.", input: { taskId: Id.optional(), title: z.string().optional(), description: z.string().optional(), status: z.enum(["todo", "in_progress", "in_review", "done"]).optional(), priority: z.number().int().min(0).max(4).optional(), resolution: z.string().min(1).max(5000).optional() }, claims: [], sideEffect: "write", call: async (a, api, env) => {
     const { taskId: given, ...patch } = a;
     try {
       return await api("PATCH", company(env, `/tasks/${taskId(env, given)}`), patch);
@@ -113,7 +113,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   define({ name: "ask_user_questions", title: "Ask the operator", description: "Ask the operator up to ten multiple-choice questions and stop until they answer. Ask in words the person uses. No status codes or tool names.", input: { taskId: Id.optional(), title: z.string().min(1).max(200), questions: z.array(z.object({ id: z.string().min(1).max(64), prompt: z.string().min(1).max(4000), selectionMode: z.enum(["single", "multi"]).default("single"), allowOther: z.boolean().default(false), options: z.array(z.object({ id: z.string().min(1).max(64), label: z.string().min(1).max(200) })).max(20) })).min(1).max(10) }, claims: [], sideEffect: "write", call: (a, api, env) => api("POST", `/api/v1/agents/me/tasks/${taskId(env, a.taskId)}/interactions`, { kind: "questions", title: a.title, payload: { questions: a.questions } }) }),
   // `subject` is the thing itself, so the operator decides from the card. `hire`, `budget_override`, and `unrenderable`
   // are not offered: the first two are the server's own, and the third is what an omitted subject becomes.
-  define({ name: "request_approval", title: "Ask for approval", description: "Ask the operator to approve something before you do it. Send the thing itself (the post, the document, the action) so they can decide from the card. Do not use it to send out a case. Resolve the case with resolve_case: when a person must approve that first, the server asks them, and their yes sends it out.", input: { title: z.string().min(1).max(200), rationale: z.string().max(2000).default(""), subject: z.discriminatedUnion("kind", [
+  define({ name: "request_approval", title: "Ask for approval", description: "Ask the operator to approve something before you do it. Send the thing itself (the post, the document, the action) so they can decide from the card. Do not use it to send out a deliverable. Mark the deliverable task done with update_task. When a rule holds it for the person, the server asks them, and their yes sends it out.", input: { title: z.string().min(1).max(200), rationale: z.string().max(2000).default(""), subject: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("post"), body: z.string().max(20000), imageUrl: z.url().optional(), account: z.string().min(1).max(200), scheduledAt: z.string().optional() }),
     z.object({ kind: z.literal("document"), title: z.string().min(1).max(200), body: z.string().max(500000), previousBody: z.string().max(500000).optional(), documentId: Id.optional() }),
     z.object({ kind: z.literal("task_action"), action: z.string().min(1).max(500), taskIdentifier: z.string().min(1).max(32), taskTitle: z.string().min(1).max(200) }),
@@ -172,56 +172,6 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   // on 2026-10-24 opened four projects through this tool, named after metrics, with no dates, and twenty-eight
   // tasks went into them in one evening.
   define({ name: "create_project", title: "Create project", description: "Open a project for a bounded piece of work: when it starts and when it ends. Give a target date only when something outside this company fixes the day; leave it out when nothing does. An invented date is a promise the board then reports as real. Where you give one, it must be on or after the start date. Give parentProjectId to put it under a larger project; that nesting is one level deep. The key that prefixes its task identifiers is derived from the name unless you choose one (two to six letters, never digits). You lead it unless you name another agent.", input: { name: z.string().min(1).max(120), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A calendar date, YYYY-MM-DD"), targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A calendar date, YYYY-MM-DD").optional(), key: z.string().regex(/^[A-Z]{2,6}$/, "Two to six uppercase letters, no digits").optional(), parentProjectId: Id.optional(), leadAgentId: Id.optional() }, claims: ["delegation:tasks:create"], sideEffect: "write", call: (a, api) => api("POST", "/api/v1/agents/me/projects", a) }),
-  /*
-   * P4.1: the five verbs that work a case.
-   *
-   * Every one is a company case route, and every rule is in `services/pipelines.ts`: the claim is one
-   * conditional update, the move checks the edge, the block writes a row, and the close writes the
-   * resolution. Nothing here decides anything. A second copy of the edge check in this layer would be a
-   * second opinion for the server to disagree with.
-   *
-   * The claims say what the tool does. No case route checks a claim today, so these are a declaration and
-   * not a gate.
-   */
-  define({ name: "read_case_context", title: "Read a case", description: "Everything you need to work one case, in one read: the case, its pipeline and current stage, the stages it may move to, its timeline, its documents and its children. Read this before you claim it and before you move it. The stage ids this answers are the ones move_case takes.", input: { caseId: Id }, claims: ["cases:read"], sideEffect: "read", call: (a, api, env) => api("GET", company(env, `/cases/${a.caseId}/context-pack`)) }),
-  define({ name: "claim_case", title: "Claim a case", description: "Take a case, so no second agent starts the same work. A case somebody else already holds is refused. Claim it before you do anything to it.", input: { caseId: Id }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/cases/${a.caseId}/claim`), { agentId: env.agentId }) }),
-  /**
-   * The move, and the one refusal this tool shapes.
-   *
-   * A case moves only along an edge somebody drew. The server refuses any other move with a sentence that
-   * names both stages. The tool throws that sentence, so the model reads what was refused rather than a
-   * code it has to guess at.
-   */
-  define({ name: "move_case", title: "Move a case", description: "Move a case to the next stage. Give the note that says what the stage you are leaving finished. A case moves only along an edge somebody drew: read_case_context lists the stages it may move to. Any other move is refused, and the refusal names both stages. Move it when the work of the current stage is done. Give waitingOn when the move hands the work to somebody outside this company, named the way you would say it to a person: the queue then shows who holds it and since when. Send waitingOn as null on the move that takes it back.", input: { caseId: Id, toStageId: Id, note: z.string().max(2000).default(""), waitingOn: z.string().max(200).optional().nullable() }, claims: ["cases:write"], sideEffect: "write", call: async (a, api, env) => {
-    try {
-      return await api("POST", company(env, `/cases/${a.caseId}/transition`), { toStageId: a.toStageId, note: a.note, ...(a.waitingOn === undefined ? {} : { waitingOn: a.waitingOn }) });
-    } catch (err) {
-      const sentence = refusalSentence(err);
-      if (sentence) throw new Error(sentence);
-      throw err;
-    }
-  } }),
-  define({ name: "block_case", title: "Block a case", description: "Say what is in the way, so the case stops in the open and everybody can see why. Give the cause in a few words and the detail in a sentence a person can act on. Say in the detail what would clear it.", input: { caseId: Id, cause: z.string().min(1).max(60), detail: z.string().max(2000).default("") }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, `/cases/${a.caseId}/blockers`), { cause: a.cause, detail: a.detail }) }),
-  // `resolution` is required here and optional on the route. The tool is where the model is told to write the
-  // sentence; the server still accepts a close that carries none, because a person closing one by hand may.
-  // A deliverable's resolve is the act a rule holds. The 409 says the act waits for a person. The server links the
-  // approval to the agent's task, so the model does not block the task itself and goes on with its other cases.
-  define({ name: "resolve_case", title: "Resolve a case", description: "Finish a case with a sentence saying how it was finished. \"Done\" says nothing a reader can use. Name what you did and what the person asking for it now has. Resolving a deliverable sends it out. When a person must approve that first, the refusal says so. Your task then shows the approval to the person, and you are woken when they approve. Do not block your task for it. Go on with your other cases.", input: { caseId: Id, resolution: z.string().min(1).max(5000) }, claims: ["cases:write"], sideEffect: "write", call: async (a, api, env) => {
-    try {
-      return await api("POST", company(env, `/cases/${a.caseId}/resolve`), { resolution: a.resolution });
-    } catch (err) {
-      const sentence = refusalSentence(err);
-      if (sentence) throw new Error(sentence);
-      throw err;
-    }
-  } }),
-  /*
-   * Spec section 3: an agent writes the type it was told to write.
-   *
-   * A document is work product. Published work lists only work items of a type the solution declared, so the
-   * agent that makes a deliverable files one. The run prompt names the function id and each type id.
-   */
-  define({ name: "file_case", title: "File a work item", description: "File one work item under your business function. Give deliverableTypeId when the work is something the function sends out: your prompt names each type, its id and its fields. Fill every required field. The description is the deliverable itself, in full, as the reader receives it. Never a note about the work. File one per finished piece, then resolve_case sends it out. Filing a card that is already open updates it. The answer then carries reused: true. A check that changed nothing files nothing.", input: { title: z.string().min(1).max(200), description: z.string().max(50_000).default(""), businessFunctionId: Id, deliverableTypeId: Id.optional(), fields: z.record(z.string(), z.unknown()).default({}) }, claims: ["cases:write"], sideEffect: "write", call: (a, api, env) => api("POST", company(env, "/cases"), a) }),
   /*
    * Task 2.5: the lead proposes rules from the person's answers. The proposal waits in Waiting on you until the
    * person accepts it or removes it. The server refuses a proposal with no reason.

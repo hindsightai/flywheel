@@ -19,7 +19,7 @@ import { Solution, startingMission, type SolutionInput } from "../api/solutions"
  * one video moves through. The catalog already has a `channel-playbook`, which teaches Slack, Discord,
  * Teams and email. A Producer installed that one would read the wrong skill.
  */
-const SHARED_SKILLS = ["operating-principles", "review-protocol", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "metrics-and-ledger", "youtube-channel-playbook", "working-a-case"] as const;
+const SHARED_SKILLS = ["operating-principles", "review-protocol", "delegation-and-handoffs", "memory-protocol", "accounts-and-vault", "metrics-and-ledger", "youtube-channel-playbook", "working-a-deliverable"] as const;
 
 /**
  * The three skills the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
