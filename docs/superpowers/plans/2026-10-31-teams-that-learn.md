@@ -748,10 +748,10 @@ opens on the first measure even when it has no readings. A real signed-in Studio
 
 **Files:** `packages/hindsight-client/src/banks.ts`, `real.ts`, `fake.ts`, tests `real.unit.test.ts`, `fake.test.ts`
 
-- [ ] **Step 1: Failing tests.** The fake creates a model with a name, a source query, tags, a token limit and the
+- [x] **Step 1: Failing tests.** The fake creates a model with a name, a source query, tags, a token limit and the
   trigger `refresh_after_consolidation`. It returns the content, the history and the time of the last refresh. The
   real client sends each call to the library and maps a 404 to `HindsightError` with status 404.
-- [ ] **Step 2:** Add `createMentalModel`, `getMentalModel`, `listMentalModels`, `refreshMentalModel`,
+- [x] **Step 2:** Add `createMentalModel`, `getMentalModel`, `listMentalModels`, `refreshMentalModel`,
   `getMentalModelHistory`, `deleteMentalModel` to `HindsightBanks`. Run the tests. Expect PASS. Commit
   `feat(hindsight-client): mental models`.
 
@@ -759,7 +759,7 @@ opens on the first measure even when it has no readings. A real signed-in Studio
 
 **Files:** `apps/server/src/services/memory.ts`, its callers in `services/tasks.ts`, `services/supervision.ts`, the accept of an `approve` request in `services/interactions.ts` (Task 3.14), the deliverable send-out effect, the documents service, `services/facts.ts`; test `apps/server/src/services/memory.test.ts`
 
-- [ ] **Step 1: Failing tests.** Each event retains once, with this id and tag. A second call with the same id
+- [x] **Step 1: Failing tests.** Each event retains once, with this id and tag. A second call with the same id
   replaces it.
 
   | Event | Document id | Tag |
@@ -777,9 +777,9 @@ opens on the first measure even when it has no readings. A real signed-in Studio
 
   Each also carries `team:<function slug>`, and the deliverable's identity field as an entity, such as
   `competitor:mem0`. A round is the number of `approve` requests the task has had, this one included.
-- [ ] **Step 2:** Implement in `memory.ts` and call it from each path. A Hindsight failure is logged and never fails
+- [x] **Step 2:** Implement in `memory.ts` and call it from each path. A Hindsight failure is logged and never fails
   the person's write, as today.
-- [ ] **Step 3:** Run the tests. Expect PASS. Commit `feat(memory): every event once, with a stable id`.
+- [x] **Step 3:** Run the tests. Expect PASS. Commit `feat(memory): every event once, with a stable id`.
 
 ### Task 5.3: The look-back
 
