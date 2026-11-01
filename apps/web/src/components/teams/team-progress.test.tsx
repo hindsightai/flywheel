@@ -57,6 +57,23 @@ describe("TeamProgress", () => {
     expect(screen.getByTestId("progress-chart")).toHaveAccessibleName(/^Video engagement per day/);
   });
 
+  it("opens on the first measure that has readings in the window, not the first measure", async () => {
+    renderProgress(
+      progress({
+        measures: [
+          series({ measureId: measureIds.views, key: "video-views", name: "Video views", lastReadAt: null }, [null, null, null, null]),
+          series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [12, null, 30, 41]),
+        ],
+      }),
+    );
+    expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
+    const pills = within(screen.getByRole("group", { name: "Pick the number" }));
+    expect(pills.getByRole("button", { name: "Video engagement" })).toHaveAttribute("aria-pressed", "true");
+    // The number with no readings is still there to pick.
+    fireEvent.click(pills.getByRole("button", { name: "Video views" }));
+    expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
+  });
+
   it("draws a marker on the time axis for each change, and lists the changes as buttons", async () => {
     renderProgress();
     const chart = await screen.findByTestId("progress-chart");

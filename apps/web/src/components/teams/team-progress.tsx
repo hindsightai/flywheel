@@ -130,7 +130,9 @@ function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
       </div>
     );
   }
-  const measure = data.measures.find((candidate) => candidate.key === pickedKey) ?? data.measures[0]!;
+  // The chart opens on the first number that has readings in the window. A number with none draws an empty chart.
+  const firstRead = data.measures.find((candidate) => candidate.points.some((point) => point.readings > 0)) ?? data.measures[0]!;
+  const measure = data.measures.find((candidate) => candidate.key === pickedKey) ?? firstRead;
 
   return (
     <div className="flex flex-col gap-3">
