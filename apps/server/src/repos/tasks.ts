@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, caseTaskLinks, cases, routineRuns, routines, runs, taskRelations, tasks, type Executor } from "@hindsight-os/db";
+import { agents, routineRuns, routines, runs, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
@@ -372,19 +372,14 @@ export async function countOpenChildren(db: Executor, companyId: string, parentI
 }
 
 /**
- * The open tasks of every work item this function owns, held by an agent.
+ * The open tasks of this function, held by an agent.
  *
  * What a finished setup wakes. A task held by a person needs no wake: the person is the one who answered.
  */
 export async function openTasksOfFunction(db: Executor, companyId: string, businessFunctionId: string | null): Promise<TaskRow[]> {
   if (!businessFunctionId) return [];
-  const rows = await db
-    .select({ task: tasks })
-    .from(caseTaskLinks)
-    .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-    .innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId))
-    .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, businessFunctionId), eq(tasks.assigneeKind, "agent"), notInArray(tasks.status, ["done", "cancelled"])));
-  const seen = new Map<string, TaskRow>();
-  for (const row of rows) seen.set(row.task.id, row.task);
-  return [...seen.values()];
+  return db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), eq(tasks.assigneeKind, "agent"), notInArray(tasks.status, ["done", "cancelled"])));
 }

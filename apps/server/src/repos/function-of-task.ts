@@ -7,7 +7,7 @@ export interface FunctionOfTask {
   functionId: string;
   functionName: string;
   pipelineId: string | null;
-  /** The work item this task does. Null for a routine's task. */
+  /** The case this task does, until the prompt stops naming cases. Null for a task linked to no case. */
   caseId: string | null;
   caseIdentifier: string | null;
   /** The types this function sends out, as the solution declared them. An agent files a work item of one of these. */
@@ -34,18 +34,17 @@ export interface FunctionDeliverable {
 /**
  * Which business function a task works for.
  *
- * Three paths, tried in order. A work item's task is linked through `case_task_links`, and the work item names its
- * function. A routine's task carries `routine_run_id`, and the routine names its function. A task filed by hand
- * for a team agent finds the function its team owns.
+ * Three paths, tried in order. A task names its own function in `business_function_id`. A routine's task
+ * carries `routine_run_id`, and the routine names its function. A task filed by hand for a team agent finds the
+ * function its team owns.
  */
 export async function functionOfTask(db: Executor, companyId: string, taskId: string): Promise<FunctionOfTask | null> {
-  const [viaCase] = await db
-    .select({ functionId: cases.businessFunctionId, caseId: cases.id, caseIdentifier: cases.identifier })
-    .from(caseTaskLinks)
-    .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-    .where(and(eq(caseTaskLinks.taskId, taskId), eq(cases.companyId, companyId)))
+  const [own] = await db
+    .select({ functionId: tasks.businessFunctionId })
+    .from(tasks)
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
-  const [viaRoutine] = viaCase
+  const [viaRoutine] = own?.functionId
     ? []
     : await db
         .select({ functionId: routines.businessFunctionId })
@@ -57,7 +56,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   // Third path: a task filed by hand for a team agent. The agent sits on a team, and a team owns its functions.
   // Two functions on one team is a choice this cannot make, so it answers null and the prompt says nothing.
   const viaTeamRows =
-    viaCase || viaRoutine
+    own?.functionId || viaRoutine?.functionId
       ? []
       : await db
           .select({ functionId: businessFunctions.id })
@@ -67,7 +66,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
           .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
           .limit(2);
   const viaTeam = viaTeamRows.length === 1 ? viaTeamRows[0] : null;
-  const functionId = viaCase?.functionId ?? viaRoutine?.functionId ?? viaTeam?.functionId ?? null;
+  const functionId = own?.functionId ?? viaRoutine?.functionId ?? viaTeam?.functionId ?? null;
   if (!functionId) return null;
   const [fn] = await db
     .select({ name: businessFunctions.name, pipelineId: businessFunctions.pipelineId, solutionKey: businessFunctions.solutionKey })
@@ -84,7 +83,23 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   const filerOf = (key: string) => produces.find((type) => type.key === key)?.filedBy ?? null;
   const deliverables = types.map((t) => ({ id: t.id, label: t.label, completedBy: t.completedBy, filedBy: filerOf(t.key), fields: t.fields.map((f) => ({ name: f.name, required: f.required === true })) }));
   const counts = await countsOf(db, companyId, functionId);
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: viaCase?.caseId ?? null, caseIdentifier: viaCase?.caseIdentifier ?? null, deliverables, counts };
+  const ofCase = await caseOfTask(db, companyId, taskId);
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, caseId: ofCase?.caseId ?? null, caseIdentifier: ofCase?.caseIdentifier ?? null, deliverables, counts };
+}
+
+/**
+ * The case a task does, for the prompt line that names it. It plays no part in finding the function.
+ *
+ * The prompt and the waiting page still name cases. Task 3.9 removes this, and Task 3.19 drops the table.
+ */
+async function caseOfTask(db: Executor, companyId: string, taskId: string): Promise<{ caseId: string; caseIdentifier: string } | null> {
+  const [row] = await db
+    .select({ caseId: cases.id, caseIdentifier: cases.identifier })
+    .from(caseTaskLinks)
+    .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
+    .where(and(eq(caseTaskLinks.taskId, taskId), eq(cases.companyId, companyId)))
+    .limit(1);
+  return row ?? null;
 }
 
 /**
@@ -115,17 +130,16 @@ async function countsOf(db: Executor, companyId: string, functionId: string): Pr
 }
 
 /**
- * The catalog entry whose pick raised this task, through the work item the task does. Null when no entry did.
+ * The catalog entry whose pick raised this task, through the task's own function. Null when no entry did.
  *
  * B16: a task the system wrote names this entry in its opener, so the person does not read it as their own words.
  */
 export async function solutionOfTask(db: Executor, companyId: string, taskId: string): Promise<{ key: string; name: string } | null> {
   const [row] = await db
     .select({ solutionKey: businessFunctions.solutionKey })
-    .from(caseTaskLinks)
-    .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-    .innerJoin(businessFunctions, eq(businessFunctions.id, cases.businessFunctionId))
-    .where(and(eq(caseTaskLinks.taskId, taskId), eq(cases.companyId, companyId)))
+    .from(tasks)
+    .innerJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
   const solution = row?.solutionKey ? findSolution(row.solutionKey) : null;
   return solution ? { key: solution.key, name: solution.identity.name } : null;
@@ -151,7 +165,7 @@ const oneFunction = (id: string): CallScope => ({ functionIds: [id], key: `funct
  * Which business functions a tool call works for. An unknown function never lets a call through with fewer rules.
  *
  * In order:
- *   1. The work items the task does, when they all belong to one function.
+ *   1. The task's own function.
  *   2. The routine of the task.
  *   3. The calling agent's team. A team with one function gives that function. A team with two or more gives all
  *      of them, under the team's key.
@@ -160,24 +174,20 @@ const oneFunction = (id: string): CallScope => ({ functionIds: [id], key: `funct
  */
 export async function scopeOfCall(db: Executor, companyId: string, call: { agentId: string; taskId: string | null }): Promise<CallScope> {
   if (call.taskId) {
-    const viaCase = await db
-      .selectDistinct({ functionId: cases.businessFunctionId })
-      .from(caseTaskLinks)
-      .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-      .where(and(eq(caseTaskLinks.taskId, call.taskId), eq(cases.companyId, companyId)))
-      .limit(2);
-    // Work items of two functions: the server cannot choose one, so the team decides below.
-    if (viaCase.length === 1 && viaCase[0]!.functionId) return oneFunction(viaCase[0]!.functionId);
-    if (viaCase.length === 0) {
-      const [viaRoutine] = await db
-        .select({ functionId: routines.businessFunctionId })
-        .from(tasks)
-        .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
-        .innerJoin(routines, eq(routines.id, routineRuns.routineId))
-        .where(and(eq(tasks.id, call.taskId), eq(tasks.companyId, companyId)))
-        .limit(1);
-      if (viaRoutine?.functionId) return oneFunction(viaRoutine.functionId);
-    }
+    const [own] = await db
+      .select({ functionId: tasks.businessFunctionId })
+      .from(tasks)
+      .where(and(eq(tasks.id, call.taskId), eq(tasks.companyId, companyId)))
+      .limit(1);
+    if (own?.functionId) return oneFunction(own.functionId);
+    const [viaRoutine] = await db
+      .select({ functionId: routines.businessFunctionId })
+      .from(tasks)
+      .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+      .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+      .where(and(eq(tasks.id, call.taskId), eq(tasks.companyId, companyId)))
+      .limit(1);
+    if (viaRoutine?.functionId) return oneFunction(viaRoutine.functionId);
   }
   const [agent] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.id, call.agentId), eq(agents.companyId, companyId))).limit(1);
   if (agent?.teamId) {

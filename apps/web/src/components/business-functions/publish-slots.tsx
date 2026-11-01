@@ -41,7 +41,7 @@ export function PublishSlots({ companyId, functionId, commitment }: { companyId:
 function SlotStrip({ time, slot }: { time: string; slot: CommitmentSlotView | null }) {
   const t = useTranslations("businessFunction");
   const status = slot?.status ?? "open";
-  const detail = slot === null ? null : slot.status === "filled" ? slot.caseTitle : slot.reason;
+  const detail = slot === null ? null : slot.status === "filled" ? slot.taskTitle : slot.reason;
   return (
     <div
       data-testid="publish-slot"

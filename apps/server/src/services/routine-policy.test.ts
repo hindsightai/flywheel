@@ -1,5 +1,5 @@
-import { and, eq } from "drizzle-orm";
-import { businessFunctions, caseTaskLinks, cases, routineRuns, routineTriggers, tasks } from "@hindsight-os/db";
+import { and, eq, isNull } from "drizzle-orm";
+import { businessFunctions, routineRuns, routineTriggers, tasks } from "@hindsight-os/db";
 import { RoutineCreate, type RoutineRun } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -113,15 +113,13 @@ describe("what a routine does on a quiet day", () => {
     const quiet = await runNow(routineId);
     expect(quiet).toMatchObject({ outcome: "skipped", detail: "Nothing changed since the last run." });
 
-    // A task of one of the function's work items changes.
-    const [linked] = await ctx.db
+    // A task of the function that no routine made changes.
+    const [ofFunction] = await ctx.db
       .select({ id: tasks.id })
-      .from(caseTaskLinks)
-      .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-      .innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId))
-      .where(and(eq(cases.businessFunctionId, made.businessFunctionId)))
+      .from(tasks)
+      .where(and(eq(tasks.businessFunctionId, made.businessFunctionId), isNull(tasks.routineRunId)))
       .limit(1);
-    await ctx.db.update(tasks).set({ updatedAt: new Date(Date.now() + 1000) }).where(eq(tasks.id, linked!.id));
+    await ctx.db.update(tasks).set({ updatedAt: new Date(Date.now() + 1000) }).where(eq(tasks.id, ofFunction!.id));
     expect((await runNow(routineId)).outcome).toBe("materialised");
   });
 

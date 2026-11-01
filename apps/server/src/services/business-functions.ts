@@ -238,9 +238,9 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       await requireCompany(companyId);
       await one(companyId, functionId);
       if (input.status === "skipped" && input.reason.trim() === "") throw new ValidationError("A skipped slot says why", { field: "reason" });
-      if (input.status === "filled" && input.caseId === null) throw new ValidationError("A filled slot names its work item", { field: "caseId" });
-      // The foreign key checks the id alone, so a work item from another company is refused here.
-      if (input.caseId !== null && !(await repo.caseExists(db, companyId, input.caseId))) throw new NotFoundError("Case not found", { caseId: input.caseId });
+      if (input.status === "filled" && input.taskId === null) throw new ValidationError("A filled slot names its task", { field: "taskId" });
+      // The foreign key checks the id alone, so a task from another company is refused here.
+      if (input.taskId !== null && !(await repo.taskExists(db, companyId, input.taskId))) throw new NotFoundError("Task not found", { taskId: input.taskId });
       try {
         const row = await repo.insertCommitmentSlot(db, {
           id: newId(),
@@ -248,7 +248,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
           businessFunctionId: functionId,
           slotAt: new Date(input.slotAt),
           status: input.status,
-          caseId: input.caseId,
+          taskId: input.taskId,
           reason: input.reason,
         });
         return repo.toCommitmentSlot(row);
@@ -284,7 +284,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       return {
         day: chosen,
         timezone,
-        slots: rows.filter((row) => dayIn(timezone, row.slot.slotAt) === chosen).map((row) => ({ ...repo.toCommitmentSlot(row.slot), caseTitle: row.caseTitle })),
+        slots: rows.filter((row) => dayIn(timezone, row.slot.slotAt) === chosen).map((row) => ({ ...repo.toCommitmentSlot(row.slot), taskTitle: row.taskTitle })),
         since: totals.first ? totals.first.toISOString() : null,
         totals: { skipped: totals.byStatus.skipped, filled: totals.byStatus.filled },
       };

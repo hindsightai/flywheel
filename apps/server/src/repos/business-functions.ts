@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gte, inArray, lt, min } from "drizzle-orm";
-import { businessFunctions, cases, commitmentSlots, commitments, deliverableTypes, type Executor } from "@hindsight-os/db";
+import { businessFunctions, commitmentSlots, commitments, deliverableTypes, tasks, type Executor } from "@hindsight-os/db";
 import type { BusinessFunctionStatus, Commitment, CommitmentSlot, CommitmentSlotStatus, DeliverableField, DeliverableType, FunctionTraits } from "@hindsight-os/shared";
 
 export type BusinessFunctionRow = typeof businessFunctions.$inferSelect;
@@ -73,7 +73,7 @@ export function toCommitmentSlot(row: CommitmentSlotRow): CommitmentSlot {
     businessFunctionId: row.businessFunctionId,
     slotAt: row.slotAt.toISOString(),
     status: row.status,
-    caseId: row.caseId,
+    taskId: row.taskId,
     reason: row.reason,
     createdAt: row.createdAt.toISOString(),
   };
@@ -187,19 +187,19 @@ export async function listCommitmentSlots(db: Executor, companyId: string, funct
 }
 
 /**
- * The slots in a UTC window, with the title of the work item that filled each one.
+ * The slots in a UTC window, with the title of the task that filled each one.
  *
- * A skipped slot, or one whose case is gone, has no title. The join holds the company as well as the id, so a
- * slot can never show a title from another company's work item.
+ * A skipped slot, or one whose task is gone, has no title. The join holds the company as well as the id, so a
+ * slot can never show a title from another company's task.
  */
-export async function listCommitmentSlotsBetween(db: Executor, companyId: string, functionId: string, from: Date, to: Date): Promise<Array<{ slot: CommitmentSlotRow; caseTitle: string | null }>> {
+export async function listCommitmentSlotsBetween(db: Executor, companyId: string, functionId: string, from: Date, to: Date): Promise<Array<{ slot: CommitmentSlotRow; taskTitle: string | null }>> {
   const rows = await db
-    .select({ slot: commitmentSlots, caseTitle: cases.title })
+    .select({ slot: commitmentSlots, taskTitle: tasks.title })
     .from(commitmentSlots)
-    .leftJoin(cases, and(eq(cases.id, commitmentSlots.caseId), eq(cases.companyId, commitmentSlots.companyId)))
+    .leftJoin(tasks, and(eq(tasks.id, commitmentSlots.taskId), eq(tasks.companyId, commitmentSlots.companyId)))
     .where(and(eq(commitmentSlots.companyId, companyId), eq(commitmentSlots.businessFunctionId, functionId), gte(commitmentSlots.slotAt, from), lt(commitmentSlots.slotAt, to)))
     .orderBy(asc(commitmentSlots.slotAt));
-  return rows.map((row) => ({ slot: row.slot, caseTitle: row.caseTitle ?? null }));
+  return rows.map((row) => ({ slot: row.slot, taskTitle: row.taskTitle ?? null }));
 }
 
 /** How many slots of each status the function has written down, and when the first one was. One query, no rows loaded. */
@@ -214,8 +214,8 @@ export async function commitmentSlotTotals(db: Executor, companyId: string, func
   return { byStatus, first: earliest?.first ?? null };
 }
 
-/** Whether the company has a work item with this id. The slot's foreign key checks the id alone. */
-export async function caseExists(db: Executor, companyId: string, caseId: string): Promise<boolean> {
-  const [row] = await db.select({ id: cases.id }).from(cases).where(and(eq(cases.companyId, companyId), eq(cases.id, caseId))).limit(1);
+/** Whether the company has a task with this id. The slot's foreign key checks the id alone. */
+export async function taskExists(db: Executor, companyId: string, taskId: string): Promise<boolean> {
+  const [row] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
   return row !== undefined;
 }

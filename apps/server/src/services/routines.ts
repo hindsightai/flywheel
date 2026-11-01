@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, lte, ne, type SQL } from "drizzle-orm";
-import { agents, businessFunctions, caseTaskLinks, cases, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, runs, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, type SQL } from "drizzle-orm";
+import { agents, businessFunctions, newId, projects, routineRevisions, routineRuns, routineTriggers, routines, runs, tasks, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   Routine,
@@ -401,9 +401,9 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       }
     }
     /*
-     * A quiet day. "Changed" is a task of one of the function's work items with an update after the routine's last
-     * task. The routine's own tasks are not work items, so its own output does not count. A routine with no
-     * function has nothing to watch, so it never skips for quiet.
+     * A quiet day. "Changed" is a task of the function with an update after the routine's last task. A task a
+     * routine made does not count, so its own output is not a change. A routine with no function has nothing to
+     * watch, so it never skips for quiet.
      */
     if (row.skipWhenQuiet && row.businessFunctionId) {
       const [last] = await db
@@ -415,10 +415,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       if (last) {
         const [changed] = await db
           .select({ id: tasks.id })
-          .from(caseTaskLinks)
-          .innerJoin(cases, eq(cases.id, caseTaskLinks.caseId))
-          .innerJoin(tasks, eq(tasks.id, caseTaskLinks.taskId))
-          .where(and(eq(cases.companyId, companyId), eq(cases.businessFunctionId, row.businessFunctionId), gt(tasks.updatedAt, last.createdAt)))
+          .from(tasks)
+          .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, row.businessFunctionId), isNull(tasks.routineRunId), gt(tasks.updatedAt, last.createdAt)))
           .limit(1);
         if (!changed) return toRun(await record("skipped", "Nothing changed since the last run.", null), row.name, null);
       }
@@ -448,6 +446,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             parentTaskId: null,
             projectId: row.projectId,
             dueDate: null,
+            // The task works for the routine's function, so its function is known without the routine.
+            businessFunctionId: row.businessFunctionId,
           },
           options.actor,
           { routineRunId: runId },

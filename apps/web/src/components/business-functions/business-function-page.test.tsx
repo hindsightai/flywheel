@@ -82,7 +82,7 @@ describe("BusinessFunctionPage", () => {
           slots: [
             commitmentSlot(),
             commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f92", slotAt: "2026-10-28T16:00:00.000Z" }),
-            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f93", slotAt: "2026-10-28T19:00:00.000Z", status: "filled", caseId: deliverable().id, caseTitle: "Madam C.J. Walker", reason: "" }),
+            commitmentSlot({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f93", slotAt: "2026-10-28T19:00:00.000Z", status: "filled", taskId: deliverable().id, taskTitle: "Madam C.J. Walker", reason: "" }),
           ],
           since: "2026-10-19T13:00:00.000Z",
           totals: { skipped: 25, filled: 12 },

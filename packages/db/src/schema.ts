@@ -5244,8 +5244,8 @@ export const commitmentSlots = hos.table(
       .references(() => businessFunctions.id, { onDelete: "cascade" }),
     slotAt: tz("slot_at").notNull(),
     status: commitmentSlotStatus("status").notNull(),
-    /** What filled it. Null for a skipped slot, and null again if that case is later deleted. */
-    caseId: uuid("case_id").references(() => cases.id, { onDelete: "set null" }),
+    /** The task that filled it. Null for a skipped slot, and null again if that task is later deleted. */
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     reason: text("reason").notNull().default(""),
     createdAt: createdAt(),
   },

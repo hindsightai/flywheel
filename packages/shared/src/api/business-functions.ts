@@ -172,15 +172,15 @@ export const CommitmentSlot = z
     businessFunctionId: Id,
     slotAt: z.iso.datetime(),
     status: CommitmentSlotStatus,
-    caseId: Id.nullable(),
+    taskId: Id.nullable(),
     reason: z.string(),
     createdAt: z.iso.datetime(),
   })
   .meta({ id: "CommitmentSlot" });
 export type CommitmentSlot = z.infer<typeof CommitmentSlot>;
 
-/** One slot as the function page shows it: the slot, and the title of the work item that filled it. */
-export const CommitmentSlotView = CommitmentSlot.extend({ caseTitle: z.string().nullable() }).meta({ id: "CommitmentSlotView" });
+/** One slot as the function page shows it: the slot, and the title of the task that filled it. */
+export const CommitmentSlotView = CommitmentSlot.extend({ taskTitle: z.string().nullable() }).meta({ id: "CommitmentSlotView" });
 export type CommitmentSlotView = z.infer<typeof CommitmentSlotView>;
 
 /**
@@ -204,7 +204,7 @@ export const CommitmentSlotRecord = z
   .object({
     slotAt: z.iso.datetime(),
     status: CommitmentSlotStatus,
-    caseId: Id.nullable().default(null),
+    taskId: Id.nullable().default(null),
     reason: z.string().max(500).default(""),
   })
   .meta({ id: "CommitmentSlotRecord" });

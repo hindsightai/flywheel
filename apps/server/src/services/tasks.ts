@@ -497,7 +497,9 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor } = {}): Promise<Task & { reused?: true }> {
     await validateActor(tx, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
-    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? null, deliverableTypeId: input.deliverableTypeId ?? null, fields: input.fields ?? {} });
+    // A child names no function of its own, so it works for its parent's function. A type names its own function.
+    const parentFunctionId = !input.businessFunctionId && !input.deliverableTypeId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
+    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? parentFunctionId, deliverableTypeId: input.deliverableTypeId ?? null, fields: input.fields ?? {} });
     // A deliverable has one lasting home. A refresh is a child task under it, so a child of the home is not the home.
     const home = await homeOf(tx, companyId, work.type, work.fields);
     if (home && home.id !== input.parentTaskId) {

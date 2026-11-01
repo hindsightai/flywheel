@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
-import { agents, businessFunctions, caseTaskLinks, cases, tasks } from "@hindsight-os/db";
-import { CaseCreate } from "@hindsight-os/shared";
+import { and, asc, eq } from "drizzle-orm";
+import { agents, businessFunctions, tasks } from "@hindsight-os/db";
+import { TaskCreate, TaskPatch } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { functionOfTask } from "./function-of-task";
@@ -20,22 +20,45 @@ afterAll(() => ctx.close());
 const pick = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {} }, { kind: "user", id: ctx.operator.id });
 
 describe("the function a task works for", () => {
-  it("finds it through the work item a BEGINS task is linked to", async () => {
+  /** Part 3, Task 3.5: a task's function is its own `businessFunctionId`. */
+  it("finds it on the task itself, for a BEGINS task", async () => {
     const made = await pick();
     const [task] = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId)).orderBy(tasks.createdAt);
+    expect(task!.businessFunctionId).toBe(made.businessFunctionId);
     const found = await functionOfTask(ctx.db, companyId, task!.id);
     expect(found).toMatchObject({ functionId: made.businessFunctionId, pipelineId: made.pipelineId });
+    // The install still links a case to the task, and the prompt names it until Task 3.9.
     expect(found?.caseIdentifier).toMatch(/^CASE-\d+$/);
     // Only the type the entry sends out. A type the function only tracks is never a deliverable.
     expect(found?.deliverables.map((d) => [d.label, d.completedBy, d.filedBy])).toEqual([["Short video", "publish", "editor"]]);
   });
 
-  it("finds it through the routine a routine task came from", async () => {
+  it("finds it on a task a routine made, which carries the routine's function", async () => {
     const made = await pick();
     await ctx.db.update(businessFunctions).set({ status: "running" }).where(eq(businessFunctions.id, made.businessFunctionId));
     const run = await ctx.services.routines.runNow(companyId, made.routineIds[0]!, { kind: "user", id: ctx.operator.id });
+    const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!));
+    expect(row!.businessFunctionId).toBe(made.businessFunctionId);
     const found = await functionOfTask(ctx.db, companyId, run.taskId!);
     expect(found).toMatchObject({ functionId: made.businessFunctionId, caseId: null });
+  });
+
+  it("finds it through the routine when the task names no function", async () => {
+    const made = await pick();
+    await ctx.db.update(businessFunctions).set({ status: "running" }).where(eq(businessFunctions.id, made.businessFunctionId));
+    const run = await ctx.services.routines.runNow(companyId, made.routineIds[0]!, { kind: "user", id: ctx.operator.id });
+    await ctx.db.update(tasks).set({ businessFunctionId: null }).where(eq(tasks.id, run.taskId!));
+    expect(await functionOfTask(ctx.db, companyId, run.taskId!)).toMatchObject({ functionId: made.businessFunctionId });
+  });
+
+  it("finds it on a task filed with a function, and on a child that names none", async () => {
+    const made = await pick();
+    const operator = { kind: "user", id: ctx.operator.id } as const;
+    const parent = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Plan the week", businessFunctionId: made.businessFunctionId }), operator);
+    const child = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Draft Monday", parentTaskId: parent.id }), operator);
+    expect(child.businessFunctionId).toBe(made.businessFunctionId);
+    expect(await functionOfTask(ctx.db, companyId, parent.id)).toMatchObject({ functionId: made.businessFunctionId, caseId: null });
+    expect(await functionOfTask(ctx.db, companyId, child.id)).toMatchObject({ functionId: made.businessFunctionId, caseId: null });
   });
 
   /** A task filed by hand for a team agent carries the team's documents, because the agent's team owns one function. */
@@ -58,19 +81,19 @@ describe("the function a task works for", () => {
   /**
    * Task 6.6, B14: the function's counts, as the server takes them.
    *
-   * Three battlecards are published and two setup questions are answered. The count is of battlecards only.
+   * Three battlecard tasks are done. The setup tasks of the install are not battlecards, so the count is three.
    */
   it("carries the counts the server takes for the function", async () => {
     const operator = { kind: "user", id: ctx.operator.id } as const;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
-    const found = await functionOfTask(ctx.db, companyId, (await firstLinkedTask(made.businessFunctionId))!);
+    const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     const battlecard = found!.deliverables[0]!.id;
     for (const title of ["Paperclip", "Letta", "Zep"]) {
-      const card = await ctx.services.pipelines.createCase(companyId, CaseCreate.parse({ title, businessFunctionId: fn!.id, deliverableTypeId: battlecard, fields: { competitor: title, "what-changed": "Pricing" } }), operator);
-      await ctx.services.pipelines.resolve(companyId, card.id, "Published", operator);
+      const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title, businessFunctionId: fn!.id, deliverableTypeId: battlecard, fields: { competitor: title, "what-changed": "Pricing" } }), operator);
+      await ctx.services.tasks.patch(companyId, card.id, TaskPatch.parse({ status: "done" }), operator);
     }
-    const again = await functionOfTask(ctx.db, companyId, (await firstLinkedTask(made.businessFunctionId))!);
+    const again = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     expect(again?.counts).toEqual([
       { name: "Battlecards published", value: 3, unit: "count" },
       { name: "Battlecards approved with no change", value: 0, unit: "percent" },
@@ -79,8 +102,8 @@ describe("the function a task works for", () => {
   });
 });
 
-/** A task linked to one of the function's work items: the first path `functionOfTask` takes. */
-async function firstLinkedTask(functionId: string): Promise<string | undefined> {
-  const [row] = await ctx.db.select({ taskId: caseTaskLinks.taskId }).from(caseTaskLinks).innerJoin(cases, eq(cases.id, caseTaskLinks.caseId)).where(eq(cases.businessFunctionId, functionId)).limit(1);
-  return row?.taskId;
+/** The first task that names the function: the first path `functionOfTask` takes. */
+async function firstTaskOf(functionId: string): Promise<string | undefined> {
+  const [row] = await ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, functionId))).orderBy(asc(tasks.createdAt)).limit(1);
+  return row?.id;
 }

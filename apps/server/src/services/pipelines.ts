@@ -570,6 +570,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         parentTaskId: null,
         projectId: null,
         dueDate: null,
+        businessFunctionId,
       },
       null,
       // The product wrote this task. The person did not, so the system signs it.
@@ -860,6 +861,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
             parentTaskId: null,
             projectId: null,
             dueDate: null,
+            businessFunctionId: subject.businessFunctionId,
           },
           actor,
         ),
@@ -872,6 +874,18 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       log.warn("stage automation failed", { companyId, caseId, stageId: stage.id, error: message });
       await write("failed", message, null);
     }
+  }
+
+  /**
+   * A task linked to a case works for the case's function. The task keeps a function it already has.
+   *
+   * Part 3 reads a task's function from the task. This keeps that true until cases are dropped in Task 3.19.
+   */
+  async function adoptFunction(tx: Executor, companyId: string, caseId: string, taskId: string): Promise<void> {
+    await tx
+      .update(tasks)
+      .set({ businessFunctionId: sql`(select ${cases.businessFunctionId} from ${cases} where ${cases.id} = ${caseId} and ${cases.companyId} = ${companyId})` })
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId), isNull(tasks.businessFunctionId)));
   }
 
   const service = {
@@ -891,6 +905,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
      */
     async linkTaskWithin(tx: Executor, companyId: string, caseId: string, taskId: string, role: "work" | "output", actor: RequestActor | null): Promise<void> {
       await tx.insert(caseTaskLinks).values({ caseId, taskId, role }).onConflictDoUpdate({ target: [caseTaskLinks.caseId, caseTaskLinks.taskId], set: { role } });
+      await adoptFunction(tx, companyId, caseId, taskId);
       await record(tx, companyId, caseId, "linked", { taskId, role }, actor);
     },
 
@@ -1394,6 +1409,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       if (!task) throw new NotFoundError("Task not found in this company", { taskId });
       await db.transaction(async (tx) => {
         await tx.insert(caseTaskLinks).values({ caseId, taskId, role }).onConflictDoUpdate({ target: [caseTaskLinks.caseId, caseTaskLinks.taskId], set: { role } });
+        await adoptFunction(tx, companyId, caseId, taskId);
         await record(tx, companyId, caseId, "linked", { taskId, role }, actor);
       });
       return oneCase(companyId, caseId);

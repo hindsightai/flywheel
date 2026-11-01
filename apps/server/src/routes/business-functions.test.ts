@@ -139,20 +139,20 @@ describe("GET and PATCH .../business-functions", () => {
   /** steady-state.html#bf: the day's four slots in the function's own timezone, and the record since the first one. */
   it("lists the slots of one day in the commitment's timezone, with the totals since the first slot", async () => {
     const made = await createBusinessFunction(ctx, companyId, theChannel());
-    const filled = await (await ctx.request("POST", `/api/v1/companies/${companyId}/cases`, { title: "Madam C.J. Walker", businessFunctionId: made.id })).json();
+    const filled = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Madam C.J. Walker", businessFunctionId: made.id })).json();
     const record = (slotAt: string, over: Partial<CommitmentSlotRecord> = {}) =>
-      ctx.services.businessFunctions.recordSlot(companyId, made.id, { slotAt, status: "skipped", caseId: null, reason: "Nothing approved", ...over });
+      ctx.services.businessFunctions.recordSlot(companyId, made.id, { slotAt, status: "skipped", taskId: null, reason: "Nothing approved", ...over });
     // 19 October: one skipped slot. 28 October, Chicago: 08:00 skipped, 14:00 filled. 29 October 00:00 Chicago is 05:00 UTC, not the 28th.
     await record("2026-10-19T13:00:00.000Z");
     await record("2026-10-28T13:00:00.000Z");
-    await record("2026-10-28T19:00:00.000Z", { status: "filled", caseId: filled.id, reason: "" });
+    await record("2026-10-28T19:00:00.000Z", { status: "filled", taskId: filled.id, reason: "" });
     await record("2026-10-29T05:00:00.000Z");
 
     const res = await ctx.request("GET", `${base()}/${made.id}/slots?day=2026-10-28`);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({ day: "2026-10-28", timezone: "America/Chicago", since: "2026-10-19T13:00:00.000Z", totals: { skipped: 3, filled: 1 } });
-    expect(body.slots.map((slot: { slotAt: string; status: string; caseTitle: string | null; reason: string }) => [slot.slotAt, slot.status, slot.caseTitle, slot.reason])).toEqual([
+    expect(body.slots.map((slot: { slotAt: string; status: string; taskTitle: string | null; reason: string }) => [slot.slotAt, slot.status, slot.taskTitle, slot.reason])).toEqual([
       ["2026-10-28T13:00:00.000Z", "skipped", null, "Nothing approved"],
       ["2026-10-28T19:00:00.000Z", "filled", "Madam C.J. Walker", ""],
     ]);
