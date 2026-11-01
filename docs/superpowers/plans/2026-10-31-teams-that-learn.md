@@ -989,12 +989,17 @@ stage owner can be skipped, that a card has no tie to its goal, and that the tas
 
 ### Task 8.3: Stages hold, and work hangs under its goal
 
-- [ ] Only the stage owner, the team lead or the person moves a task out of a stage. (O1)
-- [ ] The setup work task is the parent of the units it produces. A team keeps one long-lived parent for its
+- [x] Only the stage owner, the team lead or the person moves a task out of a stage. (O1)
+- [x] The setup work task is the parent of the units it produces. A team keeps one long-lived parent for its
   standing instructions. (O2)
-- [ ] A step that another agent does on its own inputs is a child task. Its description names the input documents
+- [x] A step that another agent does on its own inputs is a child task. Its description names the input documents
   and tasks. A child task goes to the agent whose stage owns that work. (O3, O4, O5)
-- [ ] The task page and the board show the tree behind a card. (V4, V5)
+- [x] The task page and the board show the tree behind a card. (V4, V5)
+- Done on 2026-11-01. A new deliverable starts in the first stage with that stage's owner. The agent that filed it
+  cannot move it out in the same run. A deliverable filed in a run hangs under the run's task, or beside the run's
+  deliverable. Each install files one standing task per function, in the backlog, with the document
+  `standing-instructions`. A deliverable with no other parent hangs under it. `create_task` takes `forStage`. The
+  task page shows the parent and the child tasks above the thread. The team board has an All tasks view.
 
 **Part 8 passes when** battlecards run again through the screens: the Watcher researched every card, and the person
 can open each search and page from the card's task page.
