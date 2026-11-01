@@ -1,7 +1,7 @@
 export { HindsightError } from "./errors";
 export { health } from "./health";
 export type { HealthResult, HealthOptions } from "./health";
-export type { HindsightBanks, EnsureBankInput, BankStats, BankConfig, RetainItem, RecallQuery, RecallHit, MentalModel, MentalModelInput, MentalModelVersion } from "./banks";
+export type { HindsightBanks, EnsureBankInput, BankStats, BankConfig, BankConfigUpdate, MemoryDefense, ObservationStrategy, RetainItem, RecallQuery, RecallHit, MentalModel, MentalModelInput, MentalModelVersion } from "./banks";
 export { createFakeHindsight } from "./fake";
 export type { FakeHindsight, FakeBank, FakeCall, FakeMentalModel } from "./fake";
 export { createRealHindsight, DEFAULT_TIMEOUT_MS, DEFAULT_RETAIN_TIMEOUT_MS } from "./real";

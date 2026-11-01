@@ -506,6 +506,19 @@ export const SolutionStartingWork = z
   .meta({ id: "SolutionStartingWork" });
 export type SolutionStartingWork = z.infer<typeof SolutionStartingWork>;
 
+/**
+ * Part 5, Task 5.4: what the team's memory learns from its work.
+ *
+ * `observations` is the team's observations mission in the organization's bank. The install sets it as the
+ * consolidation strategy for the scope `fn:<function slug>`. Another team's strategy stays as it was.
+ */
+export const SolutionMemory = z
+  .object({
+    observations: z.string().trim().min(1).max(4000),
+  })
+  .meta({ id: "SolutionMemory" });
+export type SolutionMemory = z.infer<typeof SolutionMemory>;
+
 // ---- the whole thing ----
 
 /**
@@ -545,6 +558,8 @@ export const Solution = z
      * The install writes it as the function document `mission`. The agents own it and rewrite it.
      */
     mission: z.string().min(1).max(50_000),
+    /** What the team's memory learns from. Null: the bank-wide observations apply to the team. */
+    memory: SolutionMemory.nullable().default(null),
     startingWork: SolutionStartingWork,
   })
   .superRefine((solution, ctx) => {

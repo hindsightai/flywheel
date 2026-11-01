@@ -262,6 +262,15 @@ const definition: SolutionInput = {
       template: ["# Targets", "", "- Networks:", "- Slots a day:", "- Work in progress cap:", "- Status:", ""].join("\n"),
     },
   ],
+  memory: {
+    observations: [
+      "Record one lesson for each reason a person sends a post back more than once.",
+      "Record which posts got more engagement, with the network, the subject and the slot they had in common.",
+      "Record which subjects got no engagement on a network.",
+      "Give each lesson the number of times it happened and the date it last happened.",
+      "A status change is not a lesson.",
+    ].join("\n"),
+  },
   startingWork: {
     asks: [
       {

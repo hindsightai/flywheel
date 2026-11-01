@@ -52,6 +52,7 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     routines: [],
     documents: [],
     mission: "# Mission",
+    memory: null,
     strategies: [],
     outputs: [],
     firstOutputWithin: "",

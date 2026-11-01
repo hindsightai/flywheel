@@ -933,6 +933,7 @@ describe("OpenAPI document", () => {
       "SolutionIdentity",
       "SolutionInstantiate",
       "SolutionInstantiated",
+      "SolutionMemory",
       "SolutionOutput",
       "SolutionReport",
       "SolutionRole",

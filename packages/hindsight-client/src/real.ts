@@ -1,7 +1,7 @@
 import { createClient, createConfig, sdk, type Client } from "@vectorize-io/hindsight-client";
 import { describeError } from "@hindsight-os/shared";
 import { z } from "zod";
-import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks, MentalModel, RecallHit } from "./banks";
+import type { BankConfig, BankStats, EnsureBankInput, HindsightBanks, MemoryDefense, MentalModel, ObservationStrategy, RecallHit } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface RealHindsightOptions {
@@ -96,6 +96,9 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
   }
 
   const path = (bankId: string) => ({ bank_id: bankId });
+  /** The bank's resolved `config` object. */
+  const readConfig = async (operation: string, bankId: string): Promise<Record<string, unknown>> =>
+    parse(operation, bankId, ConfigBody, await call(operation, bankId, (signal) => sdk.getBankConfig({ client, signal, path: path(bankId) }))).config;
 
   return {
     async ensureBank({ bankId, reflectMission, disposition }: EnsureBankInput) {
@@ -127,8 +130,7 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
     },
 
     async getBankConfig(bankId): Promise<BankConfig> {
-      const body = parse("getBankConfig", bankId, ConfigBody, await call("getBankConfig", bankId, (signal) => sdk.getBankConfig({ client, signal, path: path(bankId) })));
-      const c = body.config;
+      const c = await readConfig("getBankConfig", bankId);
       return {
         reflectMission: stringOrNull(c.reflect_mission),
         disposition: {
@@ -136,7 +138,28 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
           literalism: traitOrNull(c.disposition_literalism),
           empathy: traitOrNull(c.disposition_empathy),
         },
+        retainMission: stringOrNull(c.retain_mission),
+        memoryDefense: defenseOrNull(c.memory_defense),
+        observationStrategies: strategiesOf(c.consolidation_strategies),
       };
+    },
+
+    async updateBankConfig(bankId, updates) {
+      const body: Record<string, unknown> = {};
+      if (updates.retainMission !== undefined) body.retain_mission = updates.retainMission;
+      if (updates.memoryDefense !== undefined) body.memory_defense = { enabled: updates.memoryDefense.enabled, rules: updates.memoryDefense.rules.map((rule) => ({ on: rule.on, action: rule.action })) };
+      if (Object.keys(body).length === 0) return;
+      await call("updateBankConfig", bankId, (signal) => sdk.updateBankConfig({ client, signal, path: path(bankId), body: { updates: body } }));
+    },
+
+    async setObservationStrategy(bankId, { tags, mission }) {
+      const c = await readConfig("setObservationStrategy", bankId);
+      const current: unknown[] = Array.isArray(c.consolidation_strategies) ? c.consolidation_strategies : [];
+      const entry = { scopes: [{ tags: [...tags], tags_match: "all" }], observations_mission: mission };
+      const at = current.findIndex((raw) => claimsExactly(raw, tags));
+      // The entry this replaces keeps any setting Hindsight-OS does not write, such as a per-scope limit.
+      const next = at >= 0 ? current.map((raw, i) => (i === at ? { ...(raw as Record<string, unknown>), ...entry } : raw)) : [...current, entry];
+      await call("setObservationStrategy", bankId, (signal) => sdk.updateBankConfig({ client, signal, path: path(bankId), body: { updates: { consolidation_strategies: next } } }));
     },
 
     async getBankStats(bankId): Promise<BankStats> {
@@ -322,6 +345,36 @@ function toMentalModel(m: z.infer<typeof MentalModelBody>): MentalModel {
 
 const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 const traitOrNull = (value: unknown): number | null => (typeof value === "number" && Number.isInteger(value) ? value : null);
+
+const DefenseBody = z.object({
+  enabled: z.boolean().default(false),
+  rules: z.array(z.object({ on: z.string(), action: z.enum(["allow", "redact", "block"]) })).default([]),
+});
+/** `memory_defense` as Hindsight stores it, or null when it is unset or not in a shape this client knows. */
+function defenseOrNull(value: unknown): MemoryDefense | null {
+  const parsed = DefenseBody.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+const RuleBody = z.object({ tags: z.array(z.string()).default([]) });
+const StrategyBody = z.object({ scopes: z.array(RuleBody).default([]), observations_mission: z.string().nullish() });
+/** `consolidation_strategies`, in order. An entry in a shape this client does not know is left out of the answer. */
+function strategiesOf(value: unknown): ObservationStrategy[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => {
+    const parsed = StrategyBody.safeParse(raw);
+    return parsed.success ? [{ scopes: parsed.data.scopes.map((rule) => rule.tags), mission: parsed.data.observations_mission ?? null }] : [];
+  });
+}
+
+/** True for a strategy whose one rule has exactly these tags: the entry setObservationStrategy owns. */
+function claimsExactly(raw: unknown, tags: readonly string[]): boolean {
+  const parsed = StrategyBody.safeParse(raw);
+  if (!parsed.success || parsed.data.scopes.length !== 1) return false;
+  const have = [...new Set(parsed.data.scopes[0]!.tags)].sort();
+  const want = [...new Set(tags)].sort();
+  return have.length === want.length && have.every((tag, i) => tag === want[i]);
+}
 
 /** Hindsight emits Python `isoformat()` strings (`+00:00`); the shared schemas want `Z`. */
 function isoOrNull(value: string | null | undefined): string | null {

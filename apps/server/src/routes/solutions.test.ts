@@ -44,11 +44,11 @@ describe("GET /api/v1/solutions", () => {
     expect(new Set(items.map((item) => item.category))).toEqual(new Set(["marketing", "support", "finance", "people", "sales", "research"]));
   });
 
-  it("reads one entry with all sixteen parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all seventeen parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "mission", "outputs", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "memory", "mission", "outputs", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -122,6 +122,43 @@ describe("POST .../solutions/{key}/instantiate", () => {
   it("needs agents:hire", async () => {
     const { ROUTE_CAPABILITIES } = await import("../auth/capability-table");
     expect(ROUTE_CAPABILITIES).toContainEqual(["POST", "solutions/{key}/instantiate", "agents:hire"]);
+  });
+});
+
+/** Part 5, Task 5.4: the organization's bank learns each team's work under that team's own instruction. */
+describe("the team's observation strategy", () => {
+  const bank = "hos-acme";
+  const strategies = async () => (await ctx.hindsight.getBankConfig(bank)).observationStrategies;
+
+  it("an install adds the team's strategy, scoped to fn:<function slug>, from the entry's memory", async () => {
+    const { res } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    expect(res.status).toBe(201);
+    expect(await strategies()).toEqual([{ scopes: [["fn:battlecards"]], mission: SOLUTIONS["watch-competitors"]!.memory!.observations }]);
+  });
+
+  it("a second team's install leaves the first team's strategy as it was", async () => {
+    await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const first = await strategies();
+    await instantiate({ name: "Channel" }, companyId, "run-a-youtube-channel");
+    const both = await strategies();
+    expect(both).toHaveLength(2);
+    expect(both[0]).toEqual(first[0]);
+    expect(both[1]).toEqual({ scopes: [["fn:channel"]], mission: SOLUTIONS["run-a-youtube-channel"]!.memory!.observations });
+    // The retain mission the organization set is untouched too.
+    expect((await ctx.hindsight.getBankConfig(bank)).retainMission).toContain("Keep each decision");
+  });
+
+  it("a Hindsight failure is logged, and the install stands", async () => {
+    ctx.hindsight.setUnreachable("timeout");
+    try {
+      const { res } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+      expect(res.status).toBe(201);
+    } finally {
+      ctx.hindsight.setUnreachable(null);
+    }
+    const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
+    expect(functions.items.map((fn: { slug: string }) => fn.slug)).toEqual(["battlecards"]);
+    expect(await strategies()).toEqual([]);
   });
 });
 

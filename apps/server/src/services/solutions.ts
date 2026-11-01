@@ -1,4 +1,5 @@
 import type { Database, Executor } from "@hindsight-os/db";
+import type { HindsightBanks } from "@hindsight-os/hindsight-client";
 import {
   Slug,
   composeRoleCharter,
@@ -41,10 +42,11 @@ import { findAgent, setAgentPermissions } from "../repos/agents";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken } from "../repos/business-functions";
-import { lockCompany } from "../repos/companies";
+import { findCompanyById, lockCompany } from "../repos/companies";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
+import { bankIdFor } from "./companies";
 import type { TeamService } from "./company-teams";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
@@ -95,6 +97,11 @@ export interface SolutionServiceDeps {
    * harness cannot run gives way to that default.
    */
   harnessModels: (kind: string) => Promise<HarnessModels>;
+  /**
+   * Part 5, Task 5.4: the team's observation strategy in the organization's bank, scoped to `fn:<function slug>`.
+   * Absent, an install sets none.
+   */
+  hindsight?: Pick<HindsightBanks, "setObservationStrategy"> | undefined;
 }
 
 /**
@@ -685,6 +692,24 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
 
+  /**
+   * Part 5, Task 5.4: after the commit, the team's observation strategy goes into the organization's bank.
+   *
+   * The strategy claims the scopes tagged `fn:<function slug>`. It replaces only this team's earlier strategy, so
+   * another team's stays as it was. A Hindsight failure is logged and the install stands.
+   */
+  async function setTeamObservations(companyId: string, solution: Solution, functionSlug: string): Promise<void> {
+    if (!deps.hindsight || !solution.memory) return;
+    try {
+      const organization = await findCompanyById(db, companyId);
+      if (!organization) return;
+      const bankId = organization.hindsightBankId ?? bankIdFor(organization.slug);
+      await deps.hindsight.setObservationStrategy(bankId, { tags: [`fn:${functionSlug}`], mission: solution.memory.observations });
+    } catch (err) {
+      log.warn("the team's observation strategy did not reach the bank", { companyId, solutionKey: solution.key, functionSlug, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
   return {
     /** The catalog. One entry in P2. */
     list(): SolutionSummary[] {
@@ -711,12 +736,15 @@ export function createSolutionService(deps: SolutionServiceDeps) {
        */
       const harness = input.harness ? { kind: input.harness.kind, config: {} } : await deps.defaultHarness();
       const known = await deps.harnessModels(harness.kind);
+      let installed: SolutionInstantiated;
       try {
-        return await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, harness, known));
+        installed = await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, harness, known));
       } catch (err) {
         if (err instanceof ConflictError) throw new ConflictError(`${err.message}. Nothing was created.`, err.details);
         throw err;
       }
+      await setTeamObservations(companyId, solution, installed.businessFunctionSlug);
+      return installed;
     },
   };
 }

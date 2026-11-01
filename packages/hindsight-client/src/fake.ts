@@ -1,10 +1,15 @@
 import type { Disposition } from "@hindsight-os/shared";
-import type { BankStats, EnsureBankInput, HindsightBanks, MentalModel, MentalModelInput, MentalModelVersion, RetainItem } from "./banks";
+import type { BankStats, EnsureBankInput, HindsightBanks, MemoryDefense, MentalModel, MentalModelInput, MentalModelVersion, ObservationStrategy, RetainItem } from "./banks";
 import { HindsightError } from "./errors";
 
 export interface FakeBank {
   reflectMission: string;
   disposition: Disposition;
+  /** Part 5: null until updateBankConfig sets it. */
+  retainMission: string | null;
+  memoryDefense: MemoryDefense | null;
+  /** `consolidation_strategies`, in order. */
+  observationStrategies: ObservationStrategy[];
   /** One entry per document: its tags. */
   documents: string[][];
   /** A count set by setMentalModels, added to the stored models by countMentalModels. */
@@ -82,6 +87,9 @@ export function createFakeHindsight(): FakeHindsight {
     banks.get(bankId) ?? {
       reflectMission: "",
       disposition: { skepticism: 3, literalism: 3, empathy: 3 },
+      retainMission: null,
+      memoryDefense: null,
+      observationStrategies: [],
       documents: [],
       mentalModels: 0,
       models: new Map(),
@@ -154,7 +162,26 @@ export function createFakeHindsight(): FakeHindsight {
     },
     async getBankConfig(bankId) {
       const bank = existing("getBankConfig", bankId);
-      return { reflectMission: bank.reflectMission, disposition: { ...bank.disposition } };
+      return {
+        reflectMission: bank.reflectMission,
+        disposition: { ...bank.disposition },
+        retainMission: bank.retainMission,
+        memoryDefense: bank.memoryDefense ? { enabled: bank.memoryDefense.enabled, rules: bank.memoryDefense.rules.map((rule) => ({ ...rule })) } : null,
+        observationStrategies: bank.observationStrategies.map((strategy) => ({ scopes: strategy.scopes.map((tags) => [...tags]), mission: strategy.mission })),
+      };
+    },
+    async updateBankConfig(bankId, updates) {
+      const bank = existing("updateBankConfig", bankId);
+      if (updates.retainMission !== undefined) bank.retainMission = updates.retainMission;
+      if (updates.memoryDefense !== undefined) bank.memoryDefense = { enabled: updates.memoryDefense.enabled, rules: updates.memoryDefense.rules.map((rule) => ({ ...rule })) };
+    },
+    async setObservationStrategy(bankId, { tags, mission }) {
+      const bank = existing("setObservationStrategy", bankId);
+      const want = [...new Set(tags)].sort().join("\u0000");
+      const at = bank.observationStrategies.findIndex((strategy) => strategy.scopes.length === 1 && [...new Set(strategy.scopes[0])].sort().join("\u0000") === want);
+      const entry = { scopes: [[...tags]], mission };
+      if (at >= 0) bank.observationStrategies[at] = entry;
+      else bank.observationStrategies.push(entry);
     },
     async deleteBank(bankId) {
       touch("deleteBank", bankId);

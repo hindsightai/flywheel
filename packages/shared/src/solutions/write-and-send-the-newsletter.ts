@@ -227,6 +227,15 @@ const definition: SolutionInput = {
       template: ["# Send record", "", "## Skipped weeks", "", "## Sent", ""].join("\n"),
     },
   ],
+  memory: {
+    observations: [
+      "Record one lesson for each reason a person or the Reviewer sends an issue back more than once.",
+      "Record which issues got more opens and clicks, and the subject lines and order they had in common.",
+      "Record which parts of an issue readers clicked least.",
+      "Give each lesson the number of times it happened and the date it last happened.",
+      "A status change is not a lesson.",
+    ].join("\n"),
+  },
   startingWork: {
     asks: [
       {

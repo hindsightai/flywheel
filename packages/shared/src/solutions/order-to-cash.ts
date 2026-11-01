@@ -242,6 +242,15 @@ const definition: SolutionInput = {
       template: ["# Aged debt", "", "## Outstanding", "", "## Oldest first", "", "## Slowest customers", "", "## To escalate", ""].join("\n"),
     },
   ],
+  memory: {
+    observations: [
+      "Record one lesson for each reason a person sends an invoice or a reminder back more than once.",
+      "Record which deals paid late, how many days late, and what they had in common.",
+      "Record which reminders were followed by a payment within seven days.",
+      "Give each lesson the number of times it happened and the date it last happened.",
+      "A status change is not a lesson.",
+    ].join("\n"),
+  },
   startingWork: {
     /**
      * One ask, and the spec raises it per deal.

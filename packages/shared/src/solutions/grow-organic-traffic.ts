@@ -257,6 +257,15 @@ const definition: SolutionInput = {
       template: ["# Publish record", "", "One line per page published: the date, the term, the title and the URL.", ""].join("\n"),
     },
   ],
+  memory: {
+    observations: [
+      "Record one lesson for each reason a reviewer or a person sends a page back more than once.",
+      "Record which pages gained clicks and position, and what those pages had in common.",
+      "Record which search terms brought no clicks after the page went out.",
+      "Give each lesson the number of times it happened and the date it last happened.",
+      "A status change is not a lesson.",
+    ].join("\n"),
+  },
   startingWork: {
     asks: [
       {

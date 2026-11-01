@@ -26,6 +26,33 @@ export interface BankStats {
 export interface BankConfig {
   reflectMission: string | null;
   disposition: { skepticism: number | null; literalism: number | null; empathy: number | null };
+  /** Part 5: what retain keeps and what it never keeps. Null when never set. */
+  retainMission: string | null;
+  /** Part 5: `memory_defense`. Null when never set. */
+  memoryDefense: MemoryDefense | null;
+  /** Part 5: `consolidation_strategies`, in order. Empty when never set. */
+  observationStrategies: ObservationStrategy[];
+}
+
+/** `memory_defense`: Hindsight's screen of retained content. `sensitive_data` with `redact` scrubs secrets. */
+export interface MemoryDefense {
+  enabled: boolean;
+  rules: { on: string; action: "allow" | "redact" | "block" }[];
+}
+
+/**
+ * One `consolidation_strategies` entry, the fields Hindsight-OS reads. A scope is claimed when it carries every
+ * tag of one rule. `mission` is the strategy's `observations_mission`.
+ */
+export interface ObservationStrategy {
+  scopes: string[][];
+  mission: string | null;
+}
+
+/** What updateBankConfig may change. A field left out stays as it is in the bank. */
+export interface BankConfigUpdate {
+  retainMission?: string | undefined;
+  memoryDefense?: MemoryDefense | undefined;
 }
 
 export interface RetainItem {
@@ -90,6 +117,16 @@ export interface HindsightBanks {
   ensureBank(input: EnsureBankInput): Promise<void>;
   /** Reads the mission and traits back; throws HindsightError with status 404 when the bank does not exist. Used by tests to verify a resync. */
   getBankConfig(bankId: string): Promise<BankConfig>;
+  /** `PATCH /config` with only the fields given. The rest of the bank's config stays as it is. */
+  updateBankConfig(bankId: string, updates: BankConfigUpdate): Promise<void>;
+  /**
+   * Sets the observations mission for the scopes that carry `tags`, as one `consolidation_strategies` entry.
+   *
+   * It reads the strategies, replaces only the entry whose one rule has exactly these tags, or adds one at the
+   * end, and writes the list back. Every other entry stays as Hindsight returned it. Not safe against a
+   * concurrent writer of the same bank.
+   */
+  setObservationStrategy(bankId: string, strategy: { tags: string[]; mission: string }): Promise<void>;
   /** Resolves when the bank is absent; a real implementation must treat Hindsight's 404 as success. */
   deleteBank(bankId: string): Promise<void>;
   /** Throws HindsightError with status 404 for an unknown bank (Hindsight's `_require_bank_exists`). */

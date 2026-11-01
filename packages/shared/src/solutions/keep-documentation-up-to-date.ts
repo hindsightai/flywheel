@@ -254,6 +254,15 @@ const definition: SolutionInput = {
       template: ["# Style guide", "", "## Who reads this", "", "## How a page is shaped", "", "## How examples are written", "", "## Words we do not use", ""].join("\n"),
     },
   ],
+  memory: {
+    observations: [
+      "Record one lesson for each reason a reviewer or a person sends a rewrite back more than once.",
+      "Record which kinds of merged change keep making pages wrong, with the count of pages.",
+      "Record which examples failed when the Writer ran them, and why.",
+      "Give each lesson the number of times it happened and the date it last happened.",
+      "A status change is not a lesson.",
+    ].join("\n"),
+  },
   startingWork: {
     asks: [
       {

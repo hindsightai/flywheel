@@ -204,3 +204,35 @@ describe("createFakeHindsight", () => {
     }
   });
 });
+
+/** Part 5, Task 5.4: the bank's retain mission, its redaction, and one observation strategy per team. */
+describe("the fake's bank config", () => {
+  const defense = { enabled: true, rules: [{ on: "sensitive_data", action: "redact" as const }] };
+
+  it("updateBankConfig sets only the fields given, and getBankConfig reads them back", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "Ship videos", disposition });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition, retainMission: null, memoryDefense: null, observationStrategies: [] });
+    await hs.updateBankConfig("hos-acme", { retainMission: "Keep decisions.", memoryDefense: defense });
+    await hs.updateBankConfig("hos-acme", { retainMission: "Keep decisions and results." });
+    expect(await hs.getBankConfig("hos-acme")).toMatchObject({ reflectMission: "Ship videos", retainMission: "Keep decisions and results.", memoryDefense: defense });
+  });
+
+  it("setObservationStrategy adds one entry per tag set, and replaces only its own", async () => {
+    const hs = createFakeHindsight();
+    await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });
+    await hs.setObservationStrategy("hos-acme", { tags: ["fn:battlecards"], mission: "Cards, first." });
+    await hs.setObservationStrategy("hos-acme", { tags: ["fn:channel"], mission: "Videos." });
+    await hs.setObservationStrategy("hos-acme", { tags: ["fn:battlecards"], mission: "Cards, second." });
+    expect((await hs.getBankConfig("hos-acme")).observationStrategies).toEqual([
+      { scopes: [["fn:battlecards"]], mission: "Cards, second." },
+      { scopes: [["fn:channel"]], mission: "Videos." },
+    ]);
+  });
+
+  it("refuses both on an unknown bank with 404", async () => {
+    const hs = createFakeHindsight();
+    await expect(hs.updateBankConfig("hos-nope", { retainMission: "x" })).rejects.toMatchObject({ operation: "updateBankConfig", status: 404 });
+    await expect(hs.setObservationStrategy("hos-nope", { tags: ["fn:x"], mission: "x" })).rejects.toMatchObject({ operation: "setObservationStrategy", status: 404 });
+  });
+});

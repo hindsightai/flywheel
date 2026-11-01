@@ -172,8 +172,74 @@ describe("createRealHindsight", () => {
       { status: 200, body: { bank_id: "hos-acme", config: { reflect_mission: null, disposition_skepticism: null }, overrides: {} } },
     ]);
     const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
-    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition });
-    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: null, disposition: { skepticism: null, literalism: null, empathy: null } });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: "Ship videos", disposition, retainMission: null, memoryDefense: null, observationStrategies: [] });
+    expect(await hs.getBankConfig("hos-acme")).toEqual({ reflectMission: null, disposition: { skepticism: null, literalism: null, empathy: null }, retainMission: null, memoryDefense: null, observationStrategies: [] });
+  });
+
+  /** Part 5, Task 5.4: what the organization's bank keeps, its redaction, and one strategy per team. */
+  it("getBankConfig reads the retain mission, the memory defense and the consolidation strategies", async () => {
+    const { fetch } = scriptedFetch([
+      {
+        status: 200,
+        body: {
+          bank_id: "hos-acme",
+          config: {
+            retain_mission: "Keep decisions.",
+            memory_defense: { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] },
+            consolidation_strategies: [{ scopes: [{ tags: ["fn:battlecards"], tags_match: "all" }], observations_mission: "Cards." }, { scopes: [{ tags: ["fn:channel"] }] }],
+          },
+          overrides: {},
+        },
+      },
+    ]);
+    expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).getBankConfig("hos-acme")).toMatchObject({
+      retainMission: "Keep decisions.",
+      memoryDefense: { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] },
+      observationStrategies: [
+        { scopes: [["fn:battlecards"]], mission: "Cards." },
+        { scopes: [["fn:channel"]], mission: null },
+      ],
+    });
+  });
+
+  it("updateBankConfig PATCHes only the fields given, and sends nothing when none are", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 200, body: { bank_id: "hos-acme", config: {}, overrides: {} } }]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    await hs.updateBankConfig("hos-acme", { retainMission: "Keep decisions.", memoryDefense: { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] } });
+    await hs.updateBankConfig("hos-acme", {});
+    expect(calls).toHaveLength(1);
+    expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("PATCH /v1/default/banks/hos-acme/config");
+    expect(calls[0]?.body).toEqual({ updates: { retain_mission: "Keep decisions.", memory_defense: { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] } } });
+  });
+
+  it("setObservationStrategy replaces only the entry for its own tags, and keeps every other entry as it was", async () => {
+    const other = { scopes: [{ tags: ["fn:channel"], tags_match: "all" }], observations_mission: "Videos.", max_observations_per_scope: 20 };
+    const mine = { scopes: [{ tags: ["fn:battlecards"], tags_match: "all" }], observations_mission: "Cards, first.", max_observations_per_scope: 5 };
+    const { fetch, calls } = scriptedFetch([
+      { status: 200, body: { bank_id: "hos-acme", config: { consolidation_strategies: [other, mine] }, overrides: {} } },
+      { status: 200, body: { bank_id: "hos-acme", config: {}, overrides: {} } },
+    ]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).setObservationStrategy("hos-acme", { tags: ["fn:battlecards"], mission: "Cards, second." });
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual(["GET /v1/default/banks/hos-acme/config", "PATCH /v1/default/banks/hos-acme/config"]);
+    expect(calls[1]?.body).toEqual({ updates: { consolidation_strategies: [other, { ...mine, observations_mission: "Cards, second." }] } });
+  });
+
+  it("setObservationStrategy adds an entry at the end for tags no entry claims alone", async () => {
+    const shared = { scopes: [{ tags: ["fn:battlecards"] }, { tags: ["fn:channel"] }], observations_mission: "Both." };
+    const { fetch, calls } = scriptedFetch([
+      { status: 200, body: { bank_id: "hos-acme", config: { consolidation_strategies: [shared] }, overrides: {} } },
+      { status: 200, body: { bank_id: "hos-acme", config: {}, overrides: {} } },
+    ]);
+    await createRealHindsight({ baseUrl: "http://hs.test", fetch }).setObservationStrategy("hos-acme", { tags: ["fn:battlecards"], mission: "Cards." });
+    expect(calls[1]?.body).toEqual({ updates: { consolidation_strategies: [shared, { scopes: [{ tags: ["fn:battlecards"], tags_match: "all" }], observations_mission: "Cards." }] } });
+  });
+
+  it("setObservationStrategy maps a 404 to a HindsightError and writes nothing", async () => {
+    const { fetch, calls } = scriptedFetch([{ status: 404, body: { detail: "bank not found" } }]);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).setObservationStrategy("hos-nope", { tags: ["fn:x"], mission: "x" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "setObservationStrategy", bankId: "hos-nope", status: 404 });
+    expect(calls).toHaveLength(1);
   });
 
   it("retain POSTs items with tags and observation scopes to /memories, synchronously by default", async () => {

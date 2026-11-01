@@ -1,5 +1,6 @@
 import { documentRevisions, newId } from "@hindsight-os/db";
-import { MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
+import { HindsightError } from "@hindsight-os/hindsight-client";
+import { BANK_RETAIN_MISSION, MANAGER_MONTHLY_BUDGET_CENTS } from "@hindsight-os/shared";
 import { hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -154,6 +155,34 @@ describe("POST /api/v1/companies", () => {
     expect(overview.policies).toContainEqual(
       expect.objectContaining({ scopeKind: "company", scopeId: body.id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }),
     );
+  });
+
+  /** Part 5, Task 5.4: one bank per organization, set up for what every team learns from. */
+  it("sets the bank's retain mission and turns on redaction", async () => {
+    const { res } = await create();
+    expect(res.status).toBe(201);
+    const config = await ctx.hindsight.getBankConfig("hos-acme-video");
+    expect(config.retainMission).toBe(BANK_RETAIN_MISSION);
+    for (const kept of ["Keep each decision, with who made it and why.", "Keep each result, with its number and the date it was true.", "Keep each correction from a person.", "Keep each lesson from an agent's look-back"]) expect(config.retainMission).toContain(kept);
+    for (const never of ["status change", "greeting", "an instruction that only repeats an earlier one", "raw tool output", "a secret"]) expect(config.retainMission).toContain(never);
+    expect(config.memoryDefense).toEqual({ enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] });
+    // No team is installed yet, so the bank has no observation strategy.
+    expect(config.observationStrategies).toEqual([]);
+  });
+
+  it("creates no organization when Hindsight refuses the bank config", async () => {
+    const real = ctx.hindsight.updateBankConfig;
+    ctx.hindsight.updateBankConfig = async (bankId) => {
+      throw new HindsightError({ operation: "updateBankConfig", bankId, message: "Hindsight updateBankConfig failed with HTTP 422" });
+    };
+    try {
+      const { res, body } = await create();
+      expect(res.status).toBe(502);
+      expect(body.error.details).toEqual({ operation: "updateBankConfig", bankId: "hos-acme-video" });
+    } finally {
+      ctx.hindsight.updateBankConfig = real;
+    }
+    expect((await ctx.request("GET", `/api/v1/companies/by-slug/${acme.slug}`)).status).toBe(404);
   });
 
   it("accepts an explicit task key and disposition", async () => {

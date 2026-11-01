@@ -368,6 +368,15 @@ const definition: SolutionInput = {
    * What is left is the one credential nobody but a person can supply, and the one answer nobody but a person
    * has.
    */
+  memory: {
+    observations: [
+      "Record one lesson for each reason a person or a reviewer sends a video back more than once.",
+      "Record which videos got more views, watch time and comments, and the choices they had in common.",
+      "Record which titles and thumbnails beat the channel's median, with the number of videos.",
+      "Give each lesson the number of times it happened and the date it last happened.",
+      "A status change is not a lesson.",
+    ].join("\n"),
+  },
   startingWork: {
     asks: [
       {

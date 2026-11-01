@@ -463,3 +463,20 @@ describe("the watch-competitors entry agrees with itself", () => {
     expect(slots[0]!.options.map((option) => option.label)).toEqual(["Slack"]);
   });
 });
+
+/** Part 5, Task 5.4: every entry tells the team's memory what to learn from its work. */
+describe("what each team's memory learns", () => {
+  it("every entry declares an observations instruction, and says a status change is not a lesson", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      expect(solution.memory, solution.key).not.toBeNull();
+      expect(solution.memory!.observations, solution.key).toContain("Record one lesson for each");
+      expect(solution.memory!.observations, solution.key).toContain("the number of times it happened");
+      expect(solution.memory!.observations, solution.key).toContain("A status change is not a lesson.");
+    }
+  });
+
+  it("an entry with no memory parses, and its memory is null", () => {
+    const { memory: _memory, ...rest } = SOLUTIONS["watch-competitors"]!;
+    expect(Solution.parse(rest).memory).toBeNull();
+  });
+});

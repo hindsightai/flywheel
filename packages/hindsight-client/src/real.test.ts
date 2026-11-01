@@ -20,13 +20,13 @@ describe.skipIf(!url || !probe?.ok)(`createRealHindsight against ${url ?? ""} (c
 
   it("provisions, reads back, counts, resyncs, and deletes idempotently", async () => {
     await hs.ensureBank({ bankId, reflectMission: "Ship one great video a week", disposition });
-    expect(await hs.getBankConfig(bankId)).toEqual({ reflectMission: "Ship one great video a week", disposition });
+    expect(await hs.getBankConfig(bankId)).toMatchObject({ reflectMission: "Ship one great video a week", disposition });
     expect(await hs.getBankStats(bankId)).toEqual(zeros);
     expect(await hs.countMentalModels(bankId)).toBe(0);
     expect(await hs.countDocuments(bankId, ["agent:writer"])).toBe(0);
 
     await hs.ensureBank({ bankId, reflectMission: "Ship two great videos a week", disposition: { ...disposition, empathy: 1 } });
-    expect(await hs.getBankConfig(bankId)).toEqual({ reflectMission: "Ship two great videos a week", disposition: { ...disposition, empathy: 1 } });
+    expect(await hs.getBankConfig(bankId)).toMatchObject({ reflectMission: "Ship two great videos a week", disposition: { ...disposition, empathy: 1 } });
 
     await hs.deleteBank(bankId);
     await expect(hs.deleteBank(bankId)).resolves.toBeUndefined();

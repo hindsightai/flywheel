@@ -246,6 +246,15 @@ const definition: SolutionInput = {
       template: ["# Payment record", "", "One line per payment scheduled: the vendor, the invoice number, the amount and the day it goes.", ""].join("\n"),
     },
   ],
+  memory: {
+    observations: [
+      "Record one lesson for each kind of difference between an invoice, its order and its delivery, with the count.",
+      "Record which vendors send invoices that need a correction, and how often.",
+      "Record one lesson for each reason a person sends an invoice back more than once.",
+      "Give each lesson the number of times it happened and the date it last happened.",
+      "A status change is not a lesson.",
+    ].join("\n"),
+  },
   startingWork: {
     asks: [
       {

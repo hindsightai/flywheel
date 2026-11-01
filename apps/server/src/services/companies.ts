@@ -1,6 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { HindsightBanks } from "@hindsight-os/hindsight-client";
-import { BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type User } from "@hindsight-os/shared";
+import { BANK_MEMORY_DEFENSE, BANK_RETAIN_MISSION, BudgetPolicyUpsert, CompanyCreate, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, ORGANIZATION_MISSION_DOCUMENT, ORGANIZATION_MISSION_TEMPLATE, type Company, type CompanyMemory, type CompanyPatch, type DocumentCreate, type User } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
@@ -107,6 +107,8 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       // HindsightError becomes 502 and no row exists. If the insert fails after the bank was created,
       // the bank stays and the next attempt with the same slug is idempotent.
       await hindsight.ensureBank({ bankId, reflectMission: input.mission, disposition: input.settings.disposition });
+      // Part 5, Task 5.4: the organization's bank keeps what a team learns from, and redacts secrets. Same order as above.
+      await hindsight.updateBankConfig(bankId, { retainMission: BANK_RETAIN_MISSION, memoryDefense: BANK_MEMORY_DEFENSE });
       const row = await db.transaction(async (tx) => {
         const id = newId();
         let inserted: repo.CompanyRow;
