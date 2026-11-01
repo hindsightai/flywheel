@@ -25,8 +25,14 @@ export interface CompanyServiceDeps {
    */
   budgets: { createWithin(tx: Executor, companyId: string, input: BudgetPolicyUpsert): Promise<unknown> };
   /** Every organization gets its mission as a document, in the same transaction that makes it. */
-  documents: { createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor): Promise<unknown> };
+  documents: {
+    createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor): Promise<unknown>;
+    reviseOrganizationMissionWithin(tx: Executor, companyId: string, body: string, summary: string, actor: RequestActor): Promise<boolean>;
+  };
 }
+
+/** The reason on a revision of the organization's mission that the person wrote in the settings. */
+export const MISSION_CHANGED_IN_SETTINGS = "The person changed the mission in the organization's settings.";
 
 /** Spec §7: one bank per company, id fixed at creation and stored on the row. */
 export const bankIdFor = (slug: string): string => `hos-${slug}`;
@@ -49,6 +55,16 @@ export function createCompanyService(deps: CompanyServiceDeps) {
     const row = await repo.findCompanyById(db, id);
     if (!row) throw new NotFoundError("Company not found", { companyId: id });
     return row;
+  }
+
+  /**
+   * The bank's reflect mission follows the mission column.
+   *
+   * The document service calls this after a change of the organization's mission document.
+   */
+  async function syncBankMission(id: string): Promise<void> {
+    const current = await load(id);
+    await hindsight.ensureBank({ bankId: current.hindsightBankId ?? bankIdFor(current.slug), reflectMission: current.mission, disposition: current.settings.disposition });
   }
 
   const slugTaken = (slug: string) => new ConflictError(`Company slug "${slug}" is already in use`, { field: "slug" });
@@ -130,37 +146,42 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       return repo.toCompany(row);
     },
 
-    async patch(id: string, patch: CompanyPatch): Promise<Company> {
+    async patch(id: string, patch: CompanyPatch, actor: RequestActor): Promise<Company> {
       const current = await load(id);
       const changes: repo.CompanyChanges = {};
       if (patch.name !== undefined) changes.name = patch.name;
       if (patch.description !== undefined) changes.description = patch.description;
-      if (patch.mission !== undefined) changes.mission = patch.mission;
       if (patch.settings !== undefined) changes.settings = patch.settings;
-      // Spec §7: a mission or disposition edit resyncs the bank. Hindsight first, so a failure changes nothing.
+      // Every prompt reads the mission document. So a mission change is a revision by the person, and the column follows it.
+      const mission = patch.mission !== undefined && patch.mission !== current.mission ? patch.mission : undefined;
+      // Spec §7: a disposition edit resyncs the bank. Hindsight first, so a failure changes nothing.
       // The browser cap lives in the same JSON and means nothing to the bank, so a change to it alone stays here.
       const dispositionChanged = changes.settings !== undefined && JSON.stringify(changes.settings.disposition) !== JSON.stringify(current.settings.disposition);
-      if (changes.mission !== undefined || dispositionChanged) {
+      if (dispositionChanged) {
         await hindsight.ensureBank({
           bankId: current.hindsightBankId ?? bankIdFor(current.slug),
-          reflectMission: changes.mission ?? current.mission,
+          reflectMission: mission ?? current.mission,
           disposition: (changes.settings ?? current.settings).disposition,
         });
       }
-      const row = await repo.updateCompany(db, id, changes);
-      if (!row) throw new NotFoundError("Company not found", { companyId: id });
-      return repo.toCompany(row);
+      const row = await db.transaction(async (tx) => {
+        const written = mission !== undefined && (await deps.documents.reviseOrganizationMissionWithin(tx, id, mission, MISSION_CHANGED_IN_SETTINGS, actor));
+        const updated = Object.keys(changes).length > 0 ? await repo.updateCompany(tx, id, changes) : await repo.findCompanyById(tx, id);
+        if (!updated) throw new NotFoundError("Company not found", { companyId: id });
+        return { updated, written };
+      });
+      // The bank follows the document after the commit. A Hindsight failure keeps the document. The next change tries again.
+      if (row.written && !dispositionChanged) {
+        try {
+          await syncBankMission(id);
+        } catch (err) {
+          log.warn("the bank's reflect mission did not follow the organization's mission", { companyId: id, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return repo.toCompany(row.updated);
     },
 
-    /**
-     * The bank's reflect mission follows the mission column.
-     *
-     * The document service calls this after a change of the organization's mission document.
-     */
-    async syncBankMission(id: string): Promise<void> {
-      const current = await load(id);
-      await hindsight.ensureBank({ bankId: current.hindsightBankId ?? bankIdFor(current.slug), reflectMission: current.mission, disposition: current.settings.disposition });
-    },
+    syncBankMission,
 
     async remove(id: string, options: { deleteBank: boolean }): Promise<void> {
       const current = await load(id);

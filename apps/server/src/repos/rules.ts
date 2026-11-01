@@ -147,3 +147,12 @@ export async function listActiveRules(db: Executor, companyId: string, businessF
     )
     .orderBy(asc(rules.createdAt), asc(rules.id));
 }
+
+/** How many proposals of one agent wait for the person in this organization. */
+export async function countOpenProposals(db: Executor, companyId: string, agentId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(rules)
+    .where(and(eq(rules.companyId, companyId), eq(rules.status, "proposed"), isNull(rules.retiredAt), eq(rules.createdByKind, "agent"), eq(rules.createdById, agentId)));
+  return row?.n ?? 0;
+}

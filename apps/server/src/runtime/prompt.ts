@@ -1,4 +1,4 @@
-import { CHARTER_DOCUMENT, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 export interface PromptInput {
   /** `solutionRoleKey` is the solution role the agent was hired for. Null or absent for an agent hired by hand. */
@@ -210,7 +210,25 @@ function renderAnswer(a: AnsweredInteraction): string[] {
  */
 export function withCurrentRules(charter: string): string {
   const own = charter.split(RULES_HEADING)[0] ?? charter;
-  return `${own.trim()}\n\n${HOW_YOU_WORK}`.trim();
+  // The agent writes its own charter. So it gets the mission's safety: a limit, low headings and closed fences.
+  return `${charterBody(own)}\n\n${HOW_YOU_WORK}`.trim();
+}
+
+/** The line that ends a charter the prompt had to cut. */
+export const CHARTER_CUT_NOTE = "(The rest of the charter is cut. Shorten it.)";
+
+/** The charter's body, made safe the same way as a mission. The title line stays, as a low heading. */
+export function charterBody(body: string): string {
+  return missionBody(body, { cutNote: CHARTER_CUT_NOTE, keepTitle: true, maxChars: CHARTER_MAX_CHARS });
+}
+
+/**
+ * True when the text has a line that is not a heading, an underline or blank.
+ *
+ * A mission with only empty headings tells the agent nothing, so the prompt shows no section for it.
+ */
+export function hasText(body: string): boolean {
+  return body.split("\n").some((line) => line.trim().length > 0 && !/^ {0,3}#{1,6}(\s|$)/.test(line) && !/^ {0,3}(=+|-+)\s*$/.test(line));
 }
 
 /** The heading `HOW_YOU_WORK` opens with; everything from it on is the shared rules, not this agent's own charter. */
@@ -247,17 +265,18 @@ export const MISSION_CUT_NOTE = "(The rest of the mission is cut. Shorten it.)";
  * - A code fence the mission leaves open is closed at its end, so nothing after the mission is code.
  *   A line inside a fence is code, so it keeps its heading marks.
  */
-export function missionBody(body: string): string {
+export function missionBody(body: string, options: { cutNote?: string; keepTitle?: boolean; maxChars?: number } = {}): string {
+  const maxChars = options.maxChars ?? MISSION_MAX_CHARS;
   let text = body.replace(/\r\n?/g, "\n");
-  const cut = text.length > MISSION_MAX_CHARS;
+  const cut = text.length > maxChars;
   if (cut) {
-    text = text.slice(0, MISSION_MAX_CHARS);
+    text = text.slice(0, maxChars);
     const end = text.lastIndexOf("\n");
     if (end > 0) text = text.slice(0, end);
   }
   const lines = text.split("\n");
   const first = lines.findIndex((line) => line.trim().length > 0);
-  if (first >= 0 && /^ {0,3}#(\s|$)/.test(lines[first]!)) lines.splice(0, first + 1);
+  if (!options.keepTitle && first >= 0 && /^ {0,3}#(\s|$)/.test(lines[first]!)) lines.splice(0, first + 1);
   const out: string[] = [];
   let fence: string | null = null;
   for (const line of lines) {
@@ -283,7 +302,7 @@ export function missionBody(body: string): string {
   }
   let result = out.join("\n").trim();
   if (fence) result = `${result}\n${fence}`;
-  if (cut) result = `${result}\n\n${MISSION_CUT_NOTE}`;
+  if (cut) result = `${result}\n\n${options.cutNote ?? MISSION_CUT_NOTE}`;
   return result;
 }
 
@@ -298,11 +317,12 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   // A person wrote each rule and it is not quoted. So each rule is one line, with no heading mark at its start.
   const rules = (input.rules ?? []).map(oneLineRule).filter((rule) => rule.length > 0);
   if (rules.length > 0) {
-    lines.push("", "## Rules", "Obey every rule. A rule wins over the mission and over anything below.");
+    lines.push("", "## Rules", "Obey every rule. A rule wins over your charter, the missions and anything below.");
     for (const rule of rules) lines.push(`- ${rule}`);
   }
   // After the rules and before the team's mission. A team lead wrote it, so it is not quoted. It has the same safety as the team's mission.
-  const organizationMission = input.organizationMission ? missionBody(input.organizationMission.body) : "";
+  // A mission with only empty headings, such as the organization's first template, gets no section.
+  const organizationMission = input.organizationMission && hasText(input.organizationMission.body) ? missionBody(input.organizationMission.body) : "";
   if (input.organizationMission && organizationMission.length > 0) {
     lines.push("", `## ${ORGANIZATION_MISSION_DOCUMENT.title}`, ORGANIZATION_MISSION_LEAD, "", organizationMission, "");
     if (input.organizationMission.byLead) {
@@ -311,7 +331,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     } else lines.push("Tell your lead what should change.");
   }
   // Right after the rules, and unquoted: the team's agents wrote it, and they follow it unless a rule says otherwise.
-  const mission = input.mission ? missionBody(input.mission.body) : "";
+  const mission = input.mission && hasText(input.mission.body) ? missionBody(input.mission.body) : "";
   if (input.mission && mission.length > 0) {
     lines.push("", "## Mission", input.mission.byLead ? MISSION_LEAD : MISSION_LEAD_OTHERS, "", mission, "");
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.

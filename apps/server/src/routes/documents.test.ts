@@ -190,11 +190,13 @@ describe("PATCH and DELETE .../documents/{id}", () => {
     expect((await ctx.request("PATCH", `${base()}/${created.id}`, { body: "x" })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${created.id}`, { title: "" })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${UNKNOWN_ID}`, { title: "x" })).status).toBe(404);
-    expect(await ctx.db.select().from(documentRevisions)).toHaveLength(1);
+    // The organization's mission document is in every organization, so the counts look at this document only.
+    const revisionsOf = () => ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, created.id));
+    expect(await revisionsOf()).toHaveLength(1);
     expect((await ctx.request("DELETE", `${base()}/${created.id}`)).status).toBe(204);
     expect((await ctx.request("GET", `${base()}/${created.id}`)).status).toBe(404);
-    expect(await ctx.db.select().from(documents)).toHaveLength(0);
-    expect(await ctx.db.select().from(documentRevisions)).toHaveLength(0);
+    expect(await ctx.db.select().from(documents).where(eq(documents.id, created.id))).toHaveLength(0);
+    expect(await revisionsOf()).toHaveLength(0);
     expect((await ctx.request("DELETE", `${base()}/${created.id}`)).status).toBe(404);
   });
 });

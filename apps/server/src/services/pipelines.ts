@@ -573,7 +573,11 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
       .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
       .limit(1);
-    if (!row?.pipelineId || !row.leadAgentId) return null;
+    if (!row?.pipelineId || !row.leadAgentId) {
+      // Nobody gets the mission task. The warning names the function, so the person can find the team.
+      log.warn("no mission task: the function has no pipeline or its team has no lead", { companyId, businessFunctionId, pipelineId: row?.pipelineId ?? null, leadAgentId: row?.leadAgentId ?? null });
+      return null;
+    }
     return deps.tasks.createWithin(
       tx,
       companyId,

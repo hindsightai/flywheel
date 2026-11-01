@@ -349,11 +349,40 @@ describe("the charter has revisions", () => {
     expect(first).toMatchObject({ body: "Write short.", author: { kind: "system" }, summary: "The charter when its history started." });
   });
 
-  it("an agent key gets 403 on another agent's charter", async () => {
+  /** The agent PATCH route is the operator's. An agent changes its charter with upsert_document and a reason. */
+  it("an agent key gets 403 on another agent's charter, and on its own", async () => {
     const { body: one } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
     const { body: two } = await hire({ name: "Ada Park", title: "Editor", charter: "Edit hard." });
-    const res = await ctx.request("PATCH", `${base(companyId)}/${two.id}`, { charter: "Edit nothing." }, { authorization: `Bearer ${one.apiKey.token}` });
+    const other = await ctx.request("PATCH", `${base(companyId)}/${two.id}`, { charter: "Edit nothing." }, { authorization: `Bearer ${one.apiKey.token}` });
+    expect(other.status).toBe(403);
+    expect((await other.json()).error.code).toBe("operator_only");
+    const own = await ctx.request("PATCH", `${base(companyId)}/${one.id}`, { charter: "Write nothing." }, { authorization: `Bearer ${one.apiKey.token}` });
+    expect(own.status).toBe(403);
+    expect((await own.json()).error.code).toBe("operator_only");
+    expect((await (await ctx.request("GET", `${base(companyId)}/${one.id}`)).json()).charter).toBe("Write short.");
+    expect((await (await ctx.request("GET", `${base(companyId)}/${two.id}`)).json()).charter).toBe("Edit hard.");
+  });
+
+  it("an agent key gets 403 on the restore route, and the charter stays", async () => {
+    const { body: agent } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
+    await ctx.request("PATCH", `${base(companyId)}/${agent.id}`, { charter: "Write long." });
+    const doc = await charterOf(agent.id);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/documents/${doc!.id}/revisions/1/restore`, {}, { authorization: `Bearer ${agent.apiKey.token}` });
     expect(res.status).toBe(403);
-    expect((await res.json()).error.message).toBe("An agent changes only its own charter.");
+    expect((await (await ctx.request("GET", `${base(companyId)}/${agent.id}`)).json()).charter).toBe("Write long.");
+  });
+
+  it("refuses a charter over 20,000 characters on the document routes", async () => {
+    const { body: agent } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
+    const doc = await charterOf(agent.id);
+    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${doc!.id}`, { body: "x".repeat(20_001), summary: "Longer." });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toBe("The charter is too long. Keep it under 20,000 characters.");
+    expect((await (await ctx.request("GET", `${base(companyId)}/${agent.id}`)).json()).charter).toBe("Write short.");
+    // A charter document made by hand has the same limit.
+    await ctx.services.documents.remove(companyId, doc!.id);
+    const created = await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "agent", ownerId: agent.id, key: "charter", title: "Charter", body: "x".repeat(20_001) });
+    expect(created.status).toBe(400);
+    expect((await created.json()).error.message).toBe("The charter is too long. Keep it under 20,000 characters.");
   });
 });

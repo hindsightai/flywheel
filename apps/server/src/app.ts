@@ -293,7 +293,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     environments,
     budgets: { createWithin: (tx, companyId, input) => budgets.createWithin(tx, companyId, input) },
     // Late binding: the document service is built below.
-    documents: { createWithin: (tx, companyId, input, actor) => documents.createWithin(tx, companyId, input, actor) },
+    documents: {
+      createWithin: (tx, companyId, input, actor) => documents.createWithin(tx, companyId, input, actor),
+      reviseOrganizationMissionWithin: (tx, companyId, body, summary, actor) => documents.reviseOrganizationMissionWithin(tx, companyId, body, summary, actor),
+    },
   });
   const harnesses = createHarnessService({ registry, probes: deps.harnessProbes ?? realHarnessProbeDeps() });
   // The captured token is a secret from the moment it exists: it goes straight into the company's secrets and is never

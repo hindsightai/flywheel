@@ -15,6 +15,9 @@ import * as repo from "../repos/documents";
 /** The 403 an agent gets on another agent's charter. */
 export const CHARTER_NOT_YOURS = "An agent changes only its own charter.";
 
+/** The 400 an agent key gets when it sends a charter to the agent PATCH route. */
+export const CHARTER_BY_DOCUMENT = "Change your charter with upsert_document and give the reason.";
+
 /** The 400 an agent gets when it changes its charter with no reason. */
 export const CHARTER_NEEDS_REASON = "Say why the charter changed.";
 

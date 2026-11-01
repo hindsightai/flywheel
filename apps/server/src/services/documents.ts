@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { cases, newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
 import {
+  CHARTER_MAX_CHARS,
+  MISSION_DOCUMENT,
   MISSION_MAX_CHARS,
   ORGANIZATION_MISSION_DOCUMENT,
   Slug,
@@ -24,7 +26,7 @@ import { findCompanyById, lockCompany, updateCompany } from "../repos/companies"
 import * as repo from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import { findTask } from "../repos/tasks";
-import { keepCharterInStep } from "./charter";
+import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
 
 export interface DocumentServiceDeps {
   db: Database;
@@ -38,6 +40,22 @@ export interface DocumentServiceDeps {
 
 /** True for the organization's own mission document. */
 const isOrganizationMission = (doc: { ownerKind: DocumentOwnerKind; key: string }): boolean => doc.ownerKind === "company" && doc.key === ORGANIZATION_MISSION_DOCUMENT.key;
+
+/** The 400 a mission over the limit gets. */
+export const MISSION_TOO_LONG = "The mission is too long. Keep it under 20,000 characters.";
+
+/** True for a team's mission or the organization's mission. */
+const isMission = (doc: { ownerKind: DocumentOwnerKind; key: string }): boolean => doc.key === MISSION_DOCUMENT.key && (doc.ownerKind === "pipeline" || doc.ownerKind === "company");
+
+/**
+ * Every prompt shows the charter and the missions, so each one has a limit. A longer text is refused.
+ *
+ * The document's own limit is 500,000 characters, and the column and the prompt keep only 20,000.
+ */
+function assertWithinLimit(doc: { ownerKind: DocumentOwnerKind; key: string }, body: string): void {
+  if (isCharter(doc) && body.length > CHARTER_MAX_CHARS) throw new ValidationError(CHARTER_TOO_LONG, { fields: [{ path: "body", message: `at most ${CHARTER_MAX_CHARS} characters` }] });
+  if (isMission(doc) && body.length > MISSION_MAX_CHARS) throw new ValidationError(MISSION_TOO_LONG, { fields: [{ path: "body", message: `at most ${MISSION_MAX_CHARS} characters` }] });
+}
 
 async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<boolean> {
   switch (ownerKind) {
@@ -154,6 +172,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
    */
   async function createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<repo.DocumentRow> {
     const key = keyFor(input);
+    assertWithinLimit({ ownerKind: input.ownerKind, key }, input.body);
     await requireLockedCompany(tx, companyId);
     await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
     const id = newId();
@@ -212,6 +231,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         await requireLockedCompany(tx, companyId);
         const doc = await repo.lockDocument(tx, companyId, id);
         if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
+        assertWithinLimit(doc, input.body);
         const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;
         const revision = await repo.insertRevision(tx, {
           id: newId(),
@@ -250,6 +270,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         if (old.id === doc.currentRevisionId) {
           throw new ValidationError(`Revision ${revisionNumber} is the current text. Pick an earlier revision.`, { field: "n", revisionNumber });
         }
+        assertWithinLimit(doc, old.body);
         const revision = await repo.insertRevision(tx, {
           id: newId(),
           companyId,
@@ -300,6 +321,42 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       if (!after) throw new Error("document vanished under its own lock");
       // The caller owns the transaction, so the bank does not follow here. The column does.
       await keepMissionInStep(tx, after, body);
+    },
+
+    /**
+     * A new revision of the organization's mission, on the caller's transaction. The column follows.
+     *
+     * The organization's settings change the mission here, so every prompt reads the same text as the column.
+     * The caller makes the bank follow after the commit. It returns false when the text is the current text.
+     */
+    async reviseOrganizationMissionWithin(tx: Executor, companyId: string, body: string, summary: string, actor: RequestActor): Promise<boolean> {
+      await requireLockedCompany(tx, companyId);
+      const found = (await repo.listDocumentsByOwner(tx, companyId, "company", companyId)).find(isOrganizationMission);
+      if (!found) {
+        const created = await createWithin(tx, companyId, { ownerKind: "company", ownerId: companyId, key: ORGANIZATION_MISSION_DOCUMENT.key, title: ORGANIZATION_MISSION_DOCUMENT.title, body, summary }, actor);
+        await keepMissionInStep(tx, created, body);
+        return true;
+      }
+      const doc = await repo.lockDocument(tx, companyId, found.id);
+      if (!doc) throw new Error("mission document vanished under its own lock");
+      assertWithinLimit(doc, body);
+      const current = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
+      if (current && current.body === body) return false;
+      const revision = await repo.insertRevision(tx, {
+        id: newId(),
+        companyId,
+        documentId: doc.id,
+        revisionNumber: (await repo.maxRevisionNumber(tx, doc.id)) + 1,
+        body,
+        authorKind: actor.kind,
+        authorId: actor.id,
+        summary,
+        runId: actor.runId ?? null,
+      });
+      const after = await repo.setCurrentRevision(tx, doc.id, revision.id);
+      if (!after) throw new Error("mission document vanished under its own lock");
+      await keepMissionInStep(tx, after, body);
+      return true;
     },
 
     /** `PATCH`: title only, no revision (spec §5). */

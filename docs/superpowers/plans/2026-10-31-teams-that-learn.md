@@ -257,7 +257,7 @@ says so: "Checked by the agents and by review".
 **Files:** `apps/server/src/runtime/prompt.ts`, `apps/server/src/runtime/executor.ts`, test `apps/server/src/runtime/prompt.test.ts`
 
 - [x] **Step 1: Failing test.** A run of an agent on a team with two rules has a `## Rules` section. It comes before
-  the task, says "Obey every rule. A rule wins over the mission and over anything below.", and lists both rules
+  the task, says "Obey every rule. A rule wins over your charter, the missions and anything below.", and lists both rules
   unquoted, one per line. Line 204's sentence names Rules as instructions.
 - [x] **Step 2:** The executor loads the active rules of the agent's function and the organization's rules. The
   prompt renders them. Run the test. Expect PASS. Commit `feat(runtime): rules are instructions in every run`.
@@ -382,7 +382,7 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
 
 ### Task 2.8: Agents change their own charter
 
-**Files:** `packages/db/src/schema.ts`, migration `0021_charter_documents.sql` (drops `agents.charter`), `apps/server/src/services/agents.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/routes/agent-me.ts`, `apps/server/src/runtime/prompt.ts` (`withCurrentRules`), `apps/web/src/components/agents/charter-editor.tsx`, tests `routes/agents.test.ts`, `routes/agent-me.test.ts`, `prompt.test.ts`, `charter-editor.test.tsx`
+**Files:** `apps/server/src/services/charter.ts`, `apps/server/src/services/agents.ts`, `apps/server/src/routes/agents.ts`, `apps/server/src/routes/agent-me.ts`, `apps/server/src/runtime/prompt.ts` (`withCurrentRules`), `apps/web/src/components/agents/charter-editor.tsx`, tests `routes/agents.test.ts`, `routes/agent-me.test.ts`, `prompt.test.ts`, `charter-editor.test.tsx`
 
 - [x] **Step 1: Failing tests.**
   - A hire writes the charter as a document, owner kind `agent`, key `charter`, revision 1.
@@ -390,7 +390,9 @@ key got 403 `operator_only` on a rule change. Open: the charters still hold `{{t
     text. With no summary it gets 400 "Say why the charter changed".
   - An agent gets 403 on another agent's charter.
   - The person's charter page lists the revisions and restores one (Task 2.4).
-- [x] **Step 2:** Implement. `withCurrentRules` reads the document. Drop the column. Commit
+- [x] **Step 2:** Implement. The column `agents.charter` stays. Every write goes through the document, and
+  `keepCharterInStep` writes the column in the same transaction. About 20 readers in 11 files read the column,
+  so a drop must change each one. `withCurrentRules` reads the column. Commit
   `feat: an agent owns its charter, with revisions`.
 
 **Part 2 passes when** a battlecards install, after setup, shows a mission the lead wrote, with a reason, and

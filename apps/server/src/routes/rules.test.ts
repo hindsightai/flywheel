@@ -178,6 +178,28 @@ describe("an agent proposes a rule", () => {
     expect(await listed()).toEqual([]);
   });
 
+  /** M12: an agent that reads outside text could be steered into filling Waiting with proposals. */
+  it("refuses a sixth open proposal from one agent, and takes one again after the person answers", async () => {
+    const token = await anAgentKey();
+    const propose = (n: number, key = token) => ctx.request("POST", "/api/v1/agents/me/rules", { text: `Rule ${n}.`, reason: `Reason ${n}.` }, asAgent(key));
+    const first: RuleBody[] = [];
+    for (let n = 1; n <= 5; n++) {
+      const res = await propose(n);
+      expect(res.status, await res.clone().text()).toBe(201);
+      first.push(await res.json());
+    }
+    const sixth = await propose(6);
+    expect(sixth.status).toBe(409);
+    expect((await sixth.json()).error.message).toBe("You have 5 rules waiting for the person. Wait for an answer before you propose more.");
+    expect(await listed()).toHaveLength(5);
+    // The limit is per agent. Another agent still proposes.
+    const other = (await hireAgent(ctx, companyId, { role: "general", name: "Bo Reyes" })) as { apiKey: { token: string } };
+    expect((await propose(7, other.apiKey.token)).status).toBe(201);
+    // The person answers one. The first agent may propose again.
+    expect((await ctx.request("POST", `${base()}/${first[0]!.id}/drop`)).status).toBe(200);
+    expect((await propose(8)).status).toBe(201);
+  });
+
   it("refuses a proposal from a person", async () => {
     expect((await ctx.request("POST", "/api/v1/agents/me/rules", { text: "Post twice a day." })).status).toBe(401);
   });

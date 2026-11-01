@@ -126,6 +126,7 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     const parser = createCodexStreamParser((kind, data) => void ctx.onEvent(kind, data), modelOf(config), billing);
     let sessionAnnounced = false;
     const resumed = shouldResumeCodex(ctx.session, cwd, forceFreshSession);
+    // The charter is in the system prompt. So a charter change reaches the agent on its next new session.
     const prompt = ctx.systemPrompt && !resumed ? `${ctx.systemPrompt}\n\n${ctx.prompt}` : ctx.prompt;
     const r = await spawnWithStreams({
       command: path,

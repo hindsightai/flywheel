@@ -3,7 +3,7 @@ import { accessRequests, agentWakeupRequests, agents, businessFunctions, caseTas
 import { CaseAnswer, ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
-import { createTestContext, type TestContext } from "../test/harness";
+import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
 
 let ctx: TestContext;
@@ -916,6 +916,21 @@ describe("work that reads the answers", () => {
     await ctx.services.pipelines.reopen(companyId, answered!.id, actor());
     await ctx.services.pipelines.resolve(companyId, answered!.id, "Changed my mind.", actor());
     expect((await missionTasks(made)).rows).toHaveLength(1);
+  });
+
+  /** M7: a team with no lead has nobody to write the mission. Setup still finishes, and a warning names the function. */
+  it("gives no mission task to a team with no lead, and throws nothing", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, made.teamId));
+    const warn = vi.spyOn(silentLog, "warn");
+    try {
+      await settle();
+      expect((await missionTasks(made)).rows).toHaveLength(0);
+      expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("no mission task"), expect.objectContaining({ businessFunctionId: made.businessFunctionId, leadAgentId: null }));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   /** Nothing owed at the pick means no answer ever arrives to release the work. So it is never held. */

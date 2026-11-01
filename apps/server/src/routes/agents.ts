@@ -2,11 +2,11 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Agent, AgentApiKeyCreate, AgentApiKeyIssued, AgentApiKeyList, AgentHire, AgentHired, AgentList, AgentMemory, AgentPatch, EnvironmentTest, OrgChart, RunList, RunListQuery, WakeupCreate, WakeupList, WakeupResult } from "@hindsight-os/shared";
 import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import { ForbiddenError } from "../errors";
+import { ForbiddenError, ValidationError } from "../errors";
 import type { RunService } from "../runtime/runs";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
-import { CHARTER_NOT_YOURS } from "../services/charter";
+import { CHARTER_BY_DOCUMENT } from "../services/charter";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -239,8 +239,9 @@ export function agentRoutes(deps: AgentRouteDeps) {
     // Which binary an agent runs is the operator's call: an agent key may edit its own words, never its harness.
     if (patch.harness !== undefined) await requireUser(deps.principal, c);
     const actor = await deps.currentActor(c);
-    // An agent that reads outside text could be steered into rewriting another agent's charter.
-    if (patch.charter !== undefined && actor.kind === "agent" && actor.id !== id) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+    // The agent surface guard refuses an agent key here first. This check stays in case the allowlist changes.
+    // An agent changes its charter only with upsert_document and a reason, so the history says why.
+    if (patch.charter !== undefined && actor.kind === "agent") throw new ValidationError(CHARTER_BY_DOCUMENT, { fields: [{ path: "charter", message: "use upsert_document" }] });
     return c.json(await deps.agents.patch(companyId, id, patch, actor), 200);
   });
   app.openapi(retireRoute, async (c) => {

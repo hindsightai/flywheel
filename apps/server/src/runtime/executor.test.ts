@@ -534,7 +534,7 @@ describe("rules in the run prompt", () => {
     await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
     await run();
     const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
-    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over the mission and over anything below.\n");
+    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over your charter, the missions and anything below.\n");
     expect(rulesOf(prompt)!.sort()).toEqual([...expected].sort());
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Task\n"));
     for (const absent of ["Post one video a day.", "Cite every source.", "Ask before every search.", "Send one card a week.", "Their own rule.", "Their rule for every team."]) expect(prompt).not.toContain(absent);

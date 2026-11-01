@@ -3,6 +3,7 @@ import type { ActKind, Actor, Rule, RuleChange, RuleCreate, RuleSetting, RuleSou
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
+import { lockCompany } from "../repos/companies";
 import * as repo from "../repos/rules";
 import { withOffer } from "./rule-holds";
 
@@ -30,6 +31,12 @@ function sameSetting(a: RuleSetting | null, b: RuleSetting | null): boolean {
 
 /** The row as the API shape, with the offer to hold a sample worked out. */
 const toRule = (row: repo.RuleRow): Rule => withOffer(repo.toRule(row));
+
+/** The most proposals one agent may have waiting for the person. */
+export const MAX_OPEN_PROPOSALS = 5;
+
+/** The 409 an agent gets on a proposal over the limit. */
+export const TOO_MANY_PROPOSALS = `You have ${MAX_OPEN_PROPOSALS} rules waiting for the person. Wait for an answer before you propose more.`;
 
 /** A blank reason is no reason. */
 const reasonOf = (reason: string | null | undefined): string | null => (reason?.trim() ? reason.trim() : null);
@@ -169,6 +176,12 @@ export function createRuleService(deps: RuleServiceDeps) {
     /** A person writes a rule. It is active at once. */
     create(companyId: string, body: RuleCreate, actor: Actor): Promise<Rule> {
       return db.transaction(async (tx) => {
+        // The company lock makes two proposals at once count one after the other.
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        // An agent that reads outside text could be steered into filling Waiting with proposals. So each agent has a limit.
+        if (actor.kind === "agent" && (await repo.countOpenProposals(tx, companyId, actor.id)) >= MAX_OPEN_PROPOSALS) {
+          throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
+        }
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
         const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason: reasonOf(body.reason), act: body.act ?? null, setting: body.setting ?? null, source: "person", status: "active" }, actor);
         log.info("a person wrote a rule", { companyId, ruleId: rule.id, businessFunctionId });
@@ -181,6 +194,12 @@ export function createRuleService(deps: RuleServiceDeps) {
       const reason = reasonOf(body.reason);
       if (!reason) throw new ValidationError("Say why you propose this rule.", { field: "reason" });
       return db.transaction(async (tx) => {
+        // The company lock makes two proposals at once count one after the other.
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        // An agent that reads outside text could be steered into filling Waiting with proposals. So each agent has a limit.
+        if (actor.kind === "agent" && (await repo.countOpenProposals(tx, companyId, actor.id)) >= MAX_OPEN_PROPOSALS) {
+          throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
+        }
         const businessFunctionId = await functionOr404(tx, companyId, body.businessFunctionId);
         const rule = await createWithin(tx, companyId, { businessFunctionId, text: body.text, reason, act: body.act ?? null, setting: body.setting ?? null, source: "proposed", status: "proposed" }, actor);
         log.info("an agent proposed a rule", { companyId, ruleId: rule.id, agentId: actor.id, businessFunctionId });
