@@ -56,6 +56,7 @@ import { costRoutes } from "./routes/costs";
 import { documentRoutes } from "./routes/documents";
 import { environmentRoutes } from "./routes/environments";
 import { factRoutes } from "./routes/facts";
+import { learnedRoutes } from "./routes/learned";
 import { lookbackRoutes } from "./routes/lookbacks";
 import { kpiRoutes } from "./routes/kpis";
 import { harnessRoutes } from "./routes/harnesses";
@@ -815,6 +816,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ businessFunctions, progress }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", lookbackRoutes({ memory, principal }));
+  app.route("/", learnedRoutes({ memory, principal }));
   app.route("/", kpiRoutes({ kpis, facts }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal }));
   app.route("/", solutionRoutes({ solutions, companies, currentActor }));

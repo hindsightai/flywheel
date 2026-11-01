@@ -1,4 +1,4 @@
-import type { Agent, Artifact, BusinessFunction, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Task, TaskInteraction, Team, TraitName, WaitingGroup, WaitingQuestion } from "@hindsight-os/shared";
+import type { Agent, Artifact, BusinessFunction, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, LearnedModel, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Task, TaskInteraction, Team, TraitName, WaitingGroup, WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -455,6 +455,8 @@ export function teamRoutes(
     changing?: string[];
     /** The organization's current rules. A list for a function answers that function's rules and the rules for every team. */
     rules?: Rule[];
+    /** Task 5.6: the models each function's team learned, by function id. A function left out answers none. */
+    learned?: Record<string, LearnedModel[]>;
   } = {},
 ): MockRoute[] {
   const items = options.tasks ?? [deliverable(), workProduct()];
@@ -478,7 +480,7 @@ export function teamRoutes(
     { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=pipeline&`), body: { items: [] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
-    // Four routes per function: the numbers of one function, its measures, its slots today and its progress.
+    // Five routes per function: the numbers of one function, its measures, its slots today, its progress and what its team learned.
     // One function never reads another function's numbers or slots.
     ...functions.flatMap((fn) => [
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
@@ -486,6 +488,8 @@ export function teamRoutes(
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },
       // Task 4.4: no measures and no changes. `team-progress.test.tsx` draws the chart.
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/progress`), body: { businessFunctionId: fn.id, from: "2026-10-03", to: "2026-11-01", choice: null, measures: [], changes: [] } },
+      // Task 5.6: nothing learned yet. `team-learned.test.tsx` draws the models.
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/learned`), body: { items: options.learned?.[fn.id] ?? [] } },
     ]),
   ];
 }

@@ -38,16 +38,30 @@ export function settingWords(t: T, setting: RuleSetting | null): string[] {
   return words;
 }
 
+/** Task 5.6: a rule the person starts from another block. `key` changes on each start, so the form opens fresh. */
+export interface RuleDraft {
+  key: number;
+  text: string;
+  businessFunctionId: string | null;
+}
+
 /**
  * A team's rules, as UX spec section 5.9 block 1 and the mock (`steady-state.html#rules`) draw them.
  *
  * One list per business function when the team has several, then the rules for every team. With one function, one
  * list holds both. Only the person adds, changes or removes a rule. An agent proposes one, and it waits here.
+ *
+ * `draft` opens the add form with its text, as "Make this a rule" asks. `onDraftDone` says the form closed.
  */
-export function TeamRules({ functions }: { functions: readonly BusinessFunction[] }) {
+export function TeamRules({ functions, draft = null, onDraftDone }: { functions: readonly BusinessFunction[]; draft?: RuleDraft | null; onDraftDone?: () => void }) {
   const company = useCompany();
   const t = useTranslations("rules");
-  const [adding, setAdding] = useState(false);
+  const [addingOwn, setAdding] = useState(false);
+  const adding = addingOwn || draft !== null;
+  const closeForm = () => {
+    setAdding(false);
+    onDraftDone?.();
+  };
   // A list with a function also holds the rules for every team. With no function, one list reads them all.
   const scopes = functions.length > 0 ? functions.map((fn) => fn.id) : [null];
   const lists = useQueries({ queries: scopes.map((scope) => rulesQuery(company.id, scope)) });
@@ -76,7 +90,7 @@ export function TeamRules({ functions }: { functions: readonly BusinessFunction[
         {t("title")}
       </SectionLabel>
 
-      {adding ? <AddRuleForm functions={functions} onDone={() => setAdding(false)} /> : null}
+      {adding ? <AddRuleForm key={draft?.key ?? "own"} functions={functions} onDone={closeForm} initialText={draft?.text ?? ""} initialScope={draft?.businessFunctionId ?? null} /> : null}
 
       {isPending ? <p className="text-[13px] text-muted-foreground">{t("loading")}</p> : null}
       {failed ? (
@@ -311,13 +325,13 @@ function ChangeRuleForm({ rule, onDone }: { rule: Rule; onDone: () => void }) {
 }
 
 /** The person writes a rule: the sentence, where it applies, and the act it holds, if any. */
-function AddRuleForm({ functions, onDone }: { functions: readonly BusinessFunction[]; onDone: () => void }) {
+function AddRuleForm({ functions, onDone, initialText = "", initialScope = null }: { functions: readonly BusinessFunction[]; onDone: () => void; initialText?: string; initialScope?: string | null }) {
   const company = useCompany();
   const t = useTranslations("rules");
   const create = useCreateRule(company.id);
   const errorMessage = useApiErrorMessage();
-  const [text, setText] = useState("");
-  const [scope, setScope] = useState<string>(functions.length === 1 ? functions[0]!.id : EVERY_TEAM);
+  const [text, setText] = useState(initialText);
+  const [scope, setScope] = useState<string>(initialScope && functions.some((fn) => fn.id === initialScope) ? initialScope : functions.length === 1 ? functions[0]!.id : EVERY_TEAM);
   const [act, setAct] = useState<ActKind | "">("");
   return (
     <form

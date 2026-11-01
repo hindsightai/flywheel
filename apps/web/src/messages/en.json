@@ -3643,6 +3643,22 @@
     "readingsColumn": "Readings",
     "note": "Each function has its own chart. This chart never adds numbers from different platforms."
   },
+  "learned": {
+    "title": "What the team learned",
+    "note": "Hindsight builds these from memory. The agents read them on every run.",
+    "loading": "Loading what the team learned.",
+    "empty": "Nothing learned yet. The team learns from verdicts, reviews, results and look-backs.",
+    "refreshed": "Refreshed {time}",
+    "notRefreshed": "Not refreshed yet.",
+    "noContent": "Hindsight has not written this model yet.",
+    "correct": "Correct this",
+    "correctionLabel": "What is wrong here? Write what is true.",
+    "send": "Send",
+    "cancel": "Cancel",
+    "thanks": "Thanks. The team learns this on the next refresh.",
+    "makeRule": "Make this a rule",
+    "footer": "A correction replaces the wrong fact. Hindsight keeps every earlier version."
+  },
   "deliverables": {
     "nothingAttached": "Nothing is attached yet."
   },

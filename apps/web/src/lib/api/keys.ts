@@ -207,4 +207,6 @@ export const queryKeys = {
   slots: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "slots"] as const,
   /** Task 4.4: one function's numbers per day and the changes made to the team. */
   progress: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "progress"] as const,
+  /** Task 5.6: what one function's team learned, the mental models Hindsight writes. */
+  learned: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "learned"] as const,
 };

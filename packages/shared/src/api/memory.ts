@@ -49,3 +49,39 @@ export const BANK_MEMORY_DEFENSE: { enabled: boolean; rules: { on: string; actio
   enabled: true,
   rules: [{ on: "sensitive_data", action: "redact" }],
 };
+
+/** Part 5, Task 5.6: one mental model, as the team page shows it. Hindsight writes the content as markdown. */
+export const LearnedModel = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    /** Empty until the first refresh writes it. */
+    content: z.string(),
+    /** UTC ISO time of the last refresh, or null. */
+    lastRefreshedAt: z.string().nullable(),
+  })
+  .meta({ id: "LearnedModel" });
+export type LearnedModel = z.infer<typeof LearnedModel>;
+
+/** What the team learned: "What works", the models of identity values, and the caller's own model. */
+export const LearnedList = z.object({ items: z.array(LearnedModel) }).meta({ id: "LearnedList" });
+export type LearnedList = z.infer<typeof LearnedList>;
+
+/** A person corrects one model in their own words. */
+export const LearnedCorrectionCreate = z
+  .object({
+    businessFunctionId: Id,
+    modelId: z.string().trim().min(1).max(200),
+    text: z.string().trim().min(1).max(2000),
+  })
+  .meta({ id: "LearnedCorrectionCreate" });
+export type LearnedCorrectionCreate = z.infer<typeof LearnedCorrectionCreate>;
+
+/** What the route answers: the memory's stable id, and the model it refreshes. */
+export const LearnedCorrection = z
+  .object({
+    documentId: z.string(),
+    modelId: z.string(),
+  })
+  .meta({ id: "LearnedCorrection" });
+export type LearnedCorrection = z.infer<typeof LearnedCorrection>;
