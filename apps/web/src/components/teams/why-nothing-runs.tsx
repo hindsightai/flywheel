@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { isNeedsYou, type Agent } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import type { TeamWork } from "@/lib/team-work";
+import { boardCards, openCardCount, type TeamWork } from "@/lib/team-work";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { companyHref, functionHref, teamHref } from "@/components/nav-items";
 
@@ -43,10 +43,26 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
    */
   const runs = liveAgentIds !== undefined && (mine.some((agent) => agent.runtime.runningRuns > 0) || work.team.agentIds.some((id) => liveAgentIds.has(id)));
   if (liveAgentIds !== undefined && !runs && work.boardCount > 0 && work.waitingCount === 0) {
-    const lead = work.team.leadAgentId;
-    return { key: "stalled", count: work.boardCount, lead: lead ? (work.team.leadAgentName ?? null) : null, href: lead ? companyHref(slug, `agents/${lead}`) : companyHref(slug, "agents") };
+    const lead = stalledLead(work, agents);
+    return { key: "stalled", count: work.boardCount, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents") };
   }
   return null;
+}
+
+/**
+ * The lead to wake when the team has stalled. Functional teams, section 4.3.
+ *
+ * A team can hold several functions, and each function has its own lead. The lead is the lead of a function with
+ * open work. A paused lead comes first, because a paused lead runs nothing. A function with no lead of its own
+ * uses the team's lead.
+ */
+function stalledLead(work: TeamWork, agents: readonly Agent[]): { id: string; name: string | null } | null {
+  const open = work.functions.filter((fn) => openCardCount(boardCards(work.items, fn, work.waitingTaskIds, work.changingTaskIds, work.waitingVerbs)) > 0);
+  const leads = open.map((fn) => fn.leadAgentId ?? work.team.leadAgentId).filter((id): id is string => id !== null);
+  const id = leads.find((lead) => agents.find((agent) => agent.id === lead)?.status === "paused") ?? leads[0] ?? work.team.leadAgentId;
+  if (!id) return null;
+  const name = agents.find((agent) => agent.id === id)?.name ?? (id === work.team.leadAgentId ? work.team.leadAgentName : null);
+  return { id, name: name ?? null };
 }
 
 /**

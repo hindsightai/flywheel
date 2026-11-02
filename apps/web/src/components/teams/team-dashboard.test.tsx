@@ -250,6 +250,32 @@ describe("TeamDashboard", () => {
       expect(within(why).getByRole("link", { name: "Open Team lead" })).toHaveAttribute("href", `/c/acme/agents/${ids.cmo}`);
     });
 
+    /**
+     * Functional teams, section 4.3. A team holds several functions, and each function has its own lead.
+     *
+     * The bar named the team's lead. The team's lead was active, and the lead whose work did not run was another.
+     */
+    it("names the lead of the function whose work does not run, when that is not the team's lead", async () => {
+      const teamLead = agent({ id: ids.cmo, name: "Team lead" });
+      const longFormLead = agent({ id: ids.writer, name: "Wren Ito", status: "paused" });
+      const longForm = businessFunction({ id: functionIds.sre, name: "Long form", slug: "long-form", leadAgentId: ids.writer });
+      const longFormTask = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", businessFunctionId: functionIds.sre });
+      mockFetch([
+        ...routes({
+          groups: [],
+          agents: [teamLead, longFormLead],
+          teams: [team({ leadAgentId: ids.cmo, leadAgentName: "Team lead", agentIds: [ids.cmo, ids.writer] })],
+          functions: [businessFunction({ leadAgentId: ids.cmo }), longForm],
+          tasks: [deliverable(), workProduct(), longFormTask],
+        }),
+        { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
+      ]);
+      renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+      const why = await screen.findByTestId("why-nothing-runs");
+      expect(why).toHaveTextContent("2 tasks are open. No agent runs and nothing waits on you. Wake Wren Ito to start it again.");
+      expect(within(why).getByRole("link", { name: "Open Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
+    });
+
     it("does not say the team has stalled while an agent on the team has a run queued or running", async () => {
       mockFetch([...routes({ groups: [] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [liveRunItem({ agent: { id: ids.cmo, name: "Team lead", slug: "team-lead" } })] } }]);
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
