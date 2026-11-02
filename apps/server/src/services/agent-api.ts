@@ -10,7 +10,7 @@ import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask } from "../repos/interactions";
-import { deleteCheckout, findCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
+import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
@@ -233,9 +233,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (blockers.length > 0) throw new ConflictError("Task has unresolved blockers", { unresolvedBlockers: blockers.map((b) => b.identifier) });
         const existing = await lockCheckout(tx, taskId);
         if (existing && existing.agentId !== p.agentId) {
-          const holderRun = existing.runId ? await findRunById(tx, existing.runId) : null;
-          const stale = !holderRun || !["queued", "running"].includes(holderRun.status);
-          if (!stale) throw new ConflictError("Task is checked out by another agent", { checkedOutBy: existing.agentId, runId: existing.runId });
+          if (!(await isStaleCheckout(tx, existing))) throw new ConflictError("Task is checked out by another agent", { checkedOutBy: existing.agentId, runId: existing.runId });
           await deleteCheckout(tx, taskId); // Paperclip's adoptStaleCheckoutRun
         }
         if (existing && existing.agentId === p.agentId) return toTaskCheckout(existing.runId === runId ? existing : ((await updateCheckoutRun(tx, taskId, runId)) ?? existing));

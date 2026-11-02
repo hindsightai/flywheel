@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { taskCheckouts, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskCheckout } from "@hindsight-os/shared";
+import { findRunById } from "./runs";
 
 export type CheckoutRow = typeof taskCheckouts.$inferSelect;
 export const toTaskCheckout = (row: CheckoutRow): TaskCheckout => ({ taskId: row.taskId, agentId: row.agentId, runId: row.runId, checkedOutAt: row.checkedOutAt.toISOString(), forced: row.forced });
@@ -8,6 +9,23 @@ export const toTaskCheckout = (row: CheckoutRow): TaskCheckout => ({ taskId: row
 export async function findCheckout(db: Executor, taskId: string): Promise<CheckoutRow | null> {
   const [row] = await db.select().from(taskCheckouts).where(eq(taskCheckouts.taskId, taskId)).limit(1);
   return row ?? null;
+}
+/**
+ * Run seven, fault N1: a checkout whose run has ended holds nothing.
+ *
+ * The row outlives its run. `checkout` already took such a row as stale, and admission did not, so the next stage
+ * owner's wake was refused until a timer run called checkout. Both now ask this one question.
+ */
+export async function isStaleCheckout(db: Executor, row: CheckoutRow): Promise<boolean> {
+  if (!row.runId) return true;
+  const run = await findRunById(db, row.runId);
+  return !run || (run.status !== "queued" && run.status !== "running");
+}
+
+/** The checkout on the task, or null when there is none or its run has ended. */
+export async function findLiveCheckout(db: Executor, taskId: string): Promise<CheckoutRow | null> {
+  const row = await findCheckout(db, taskId);
+  return row && !(await isStaleCheckout(db, row)) ? row : null;
 }
 export async function lockCheckout(tx: Executor, taskId: string): Promise<CheckoutRow | null> {
   const [row] = await tx.select().from(taskCheckouts).where(eq(taskCheckouts.taskId, taskId)).for("update");

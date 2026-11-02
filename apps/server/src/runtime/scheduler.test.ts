@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests } from "@hindsight-os/db";
 import { countActionableTasksForAgent } from "../repos/tasks";
-import { createCompany, createTask, hireAgent } from "../test/fixtures";
+import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -194,6 +194,36 @@ describe("scheduler tick", () => {
     // the work and stopped, so the task says nothing else is scheduled. The claim's own silence is asserted above,
     // while it was still retrying — that is the part this test is about, and it is unchanged.
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "awaiting_reply" });
+  });
+
+  /**
+   * Run seven, fault N1: the Writer's run checked out a card and ended. The card moved to the Analyst's stage. The
+   * Analyst's wake was refused with task_locked, because admission read the checkout row and not its run.
+   */
+  it("admits the next owner's wake when the checkout on the task belongs to a run that ended", async () => {
+    const writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" })) as { id: string; apiKey: { token: string } };
+    const analyst = await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst" });
+    const task = await createTask(ctx, companyId, { title: "Card", status: "todo" });
+    const run = await startRun(ctx, companyId, writer.id, task.id);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/checkout`, {}, boundAgent(writer.apiKey.token, run.id))).status).toBe(200);
+    await finishRun(ctx, run.id);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: { kind: "agent", id: analyst.id } })).status).toBe(200);
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const result = await ctx.runtime.tick();
+    expect(result).toMatchObject({ admitted: 1 });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toBeNull();
+  });
+
+  it("still refuses another agent's wake while the run that holds the checkout is live", async () => {
+    const writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" })) as { id: string; apiKey: { token: string } };
+    const analyst = await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst" });
+    const task = await createTask(ctx, companyId, { title: "Card", status: "todo" });
+    const run = await startRun(ctx, companyId, writer.id, null);
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/checkout`, {}, boundAgent(writer.apiKey.token, run.id))).status).toBe(200);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: { kind: "agent", id: analyst.id } })).status).toBe(200);
+    const result = await ctx.runtime.tick();
+    expect(result).toMatchObject({ admitted: 0 });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}`)).json()).blockedReason).toMatchObject({ code: "task_locked" });
   });
 
   it("a timed wake that comes due while a run is still on its task waits for that run (no sentence, no second run) and is admitted once it ends", async () => {

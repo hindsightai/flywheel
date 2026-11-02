@@ -5,7 +5,7 @@ import { utcDayWindow } from "../db/dates";
 import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../repos/agents";
-import { findCheckout } from "../repos/checkouts";
+import { findLiveCheckout } from "../repos/checkouts";
 import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
@@ -127,7 +127,7 @@ export function createScheduler(deps: SchedulerDeps) {
     let noProgressStreak = 0;
     let lastRunFinishedAt: Date | null = null;
     if (task) {
-      const checkout = await findCheckout(tx, task.id);
+      const checkout = await findLiveCheckout(tx, task.id);
       const other = checkout && checkout.agentId !== agent.id ? await findAgent(tx, wake.companyId, checkout.agentId) : null;
       taskSnapshot = {
         id: task.id,
