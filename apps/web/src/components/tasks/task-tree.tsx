@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { Task } from "@hindsight-os/shared";
-import { TaskRow } from "@/components/tasks/task-rows";
+import { TaskRow, type RowState } from "@/components/tasks/task-rows";
 
 interface Node {
   task: Task;
@@ -28,7 +28,7 @@ export function buildTaskTree(tasks: readonly Task[]): Node[] {
  * P9 W4: the same rows, nested. A parent carries a caret and its subtasks sit 20px in. The first level is open by
  * default; deeper levels open on demand, and a row with nothing under it has no caret.
  */
-export function TaskTree({ tasks, slug, companyId }: { tasks: readonly Task[]; slug: string; companyId: string }) {
+export function TaskTree({ tasks, slug, companyId, rowState }: { tasks: readonly Task[]; slug: string; companyId: string; /** What a row shows for its state, when the caller decides it. */ rowState?: ((task: Task) => RowState) | undefined }) {
   const tt = useTranslations("tasks");
   const roots = useMemo(() => buildTaskTree(tasks), [tasks]);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -44,7 +44,7 @@ export function TaskTree({ tasks, slug, companyId }: { tasks: readonly Task[]; s
       const open = node.children.length > 0 && isOpen(node.task.id, depth);
       return (
         <li key={node.task.id} role="treeitem" aria-expanded={node.children.length > 0 ? open : undefined}>
-          <TaskRow task={node.task} slug={slug} companyId={companyId} depth={depth} caret={node.children.length > 0 ? { open, count: node.children.length, onToggle: () => toggle(node.task.id, depth) } : undefined} />
+          <TaskRow task={node.task} slug={slug} companyId={companyId} depth={depth} state={rowState?.(node.task)} caret={node.children.length > 0 ? { open, count: node.children.length, onToggle: () => toggle(node.task.id, depth) } : undefined} />
           {open ? (
             <ul role="group" className="flex flex-col">
               {render(node.children, depth + 1)}

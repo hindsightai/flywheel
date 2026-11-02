@@ -3,7 +3,7 @@
 import { Fragment, useMemo } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Task } from "@hindsight-os/shared";
+import type { Task, TaskStatus } from "@hindsight-os/shared";
 import { cn, RelativeTime, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -11,6 +11,12 @@ import { dayBucket, type TasksGroup } from "@/lib/task-view";
 import { ActorMark, useActorLabel } from "@/components/actor-chip";
 import { useProjectKeys } from "@/components/activity-line";
 import { BlockedPill } from "@/components/inbox/blocked-pill";
+
+/** What a row shows for its state, when its screen decides: the status its glyph draws, and the tags in place of the stop pill. */
+export interface RowState {
+  status: TaskStatus;
+  tag: React.ReactNode;
+}
 
 const dayLabel = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
 
@@ -23,13 +29,15 @@ export interface TaskRowProps {
   caret?: { open: boolean; count: number; onToggle: () => void } | undefined;
   /** Dashboard column: no assignee, tighter. */
   compact?: boolean | undefined;
+  /** The Task Board's tree: the glyph and the tags the board's cards show for the same task. */
+  state?: RowState | undefined;
 }
 
 /**
  * P9 rule 1, one row: a glyph, the title, a pill when stopped, then the assignee's mark, the identifier in mono and
  * when it last moved. 36px. The whole row is the link; the sentence behind the pill is in its title and on the task.
  */
-export function TaskRow({ task, slug, companyId, depth = 0, caret, compact = false }: TaskRowProps) {
+export function TaskRow({ task, slug, companyId, depth = 0, caret, compact = false, state }: TaskRowProps) {
   const ts = useTranslations("tasks.status");
   const tt = useTranslations("tasks");
   const label = useActorLabel(companyId);
@@ -49,9 +57,9 @@ export function TaskRow({ task, slug, companyId, depth = 0, caret, compact = fal
         title={task.blockedReason ? renderBlockedSentence(task.blockedReason) : task.title}
         className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 text-[13px] text-foreground transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
       >
-        <TaskStatusGlyph status={task.status} label={ts(task.status)} />
+        <TaskStatusGlyph status={state?.status ?? task.status} label={ts(state?.status ?? task.status)} />
         <span className="min-w-0 flex-1 truncate">{task.title}</span>
-        {task.blockedReason ? <BlockedPill reason={task.blockedReason} /> : null}
+        {state ? state.tag : task.blockedReason ? <BlockedPill reason={task.blockedReason} /> : null}
         {!compact && task.assignee && assignee ? <ActorMark actor={task.assignee} name={assignee} size="xs" /> : null}
         <span className="w-[72px] shrink-0 text-right font-mono text-[11px] text-muted-foreground">{task.identifier}</span>
         <RelativeTime at={task.updatedAt} className="w-9 shrink-0 text-right text-[11px] text-muted-foreground" />

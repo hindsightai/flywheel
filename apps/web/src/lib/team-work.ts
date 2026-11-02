@@ -151,10 +151,13 @@ export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingS
  * from the catalog entry when the type was stored before the flag existed. The board and the rail both read
  * this, so they count the same cards.
  */
+/** A task the board shows: every task of the function but its standing task, which is a container nobody works. */
+export const onBoard = (item: Task, fn: BusinessFunction): boolean => item.id !== fn.standingTaskId;
+
 export function boardCards(items: readonly Task[], fn: BusinessFunction, waiting: ReadonlySet<string>, changing: ReadonlySet<string>, verbs?: ReadonlyMap<string, AskVerb>): BoardCard[] {
   const identities = identityFields(fn.deliverableTypes, (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? undefined);
   return foldVersions(
-    items.filter((item) => item.businessFunctionId === fn.id).map((item) => cardOf(item, { waiting, changing, ...(verbs ? { verbs } : {}) })),
+    items.filter((item) => item.businessFunctionId === fn.id && onBoard(item, fn)).map((item) => cardOf(item, { waiting, changing, ...(verbs ? { verbs } : {}) })),
     identities,
   );
 }

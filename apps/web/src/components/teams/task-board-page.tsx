@@ -4,14 +4,14 @@ import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { Columns3 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Actor, BusinessFunction, PipelineStage, PipelineTransition, Routine, RoutineRun, Task } from "@hindsight-os/shared";
-import { cn, Identity, RelativeTime, SectionLabel } from "@hindsight-os/ui";
+import { cn, Identity, RelativeTime, SectionLabel, TaskStatusGlyph } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { usePipelines } from "@/lib/api/pipelines";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useMoveTaskToStage } from "@/lib/api/teams";
 import { formatTime } from "@/lib/format";
-import { boardCards, isDeliverable, isReviewable, openCardCount, useTeamWork, type TypeIndex } from "@/lib/team-work";
+import { boardCards, isReviewable, onBoard, openCardCount, useTeamWork, type TypeIndex } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
@@ -22,10 +22,10 @@ import { Markdown } from "@/components/markdown";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { TaskTree } from "@/components/tasks/task-tree";
-import { boardLanes, nextStages, type AskVerb, type BoardCard, type BoardLane } from "./board-lanes";
+import { afterOf, boardLanes, isBlocked, nextStages, shownStatus, type AskVerb, type BoardCard, type BoardLane } from "./board-lanes";
 
-/** The five ways the board is read. `all` is the board as it stands. */
-const FILTERS = ["all", "waiting", "deliverables", "products", "blocked"] as const;
+/** The three ways the board is read. `all` is the board as it stands. Each chip counts cards the columns hold. */
+const FILTERS = ["all", "waiting", "blocked"] as const;
 type BoardFilter = (typeof FILTERS)[number];
 
 /** Three views: lanes, a lane per agent, and every task of the function under its parent. */
@@ -38,11 +38,12 @@ const DRAG_TYPE = "application/x-hos-task";
 /**
  * The Task Board.
  *
- * While a function sets up, four lanes: blocked, waiting on you, an agent is on it, settled. While it runs and
- * its tasks sit in stages, one column per stage of the function, with what the person owes in a first column.
- * While it runs and no task sits in a stage, four lanes: being made, waiting on you, being changed, published.
- * A card is one task, or the versions of one identity: what it is, the ask or the stall, the agent's face, how
- * long it has sat where it is. A card drags to a stage along an edge the function draws.
+ * While a function sets up, four lanes: blocked, waiting on you, an agent is on it, settled. While it runs with
+ * stages, one column per stage of the function. While it runs with no stages, one column per task status: To
+ * do, In progress, In review, Done. A done task stays in its last column. The standing task does not show.
+ * A card is one task, or the versions of one identity: its status glyph, what it is, the ask, the earlier task it
+ * waits for or the stall, the agent's face, how long it has sat where it is. A card drags to a stage along an
+ * edge the function draws.
  *
  * A team with more than one function shows one board at a time and a chip per function. One board per function
  * on one page was the other choice; the chips were already here and keep the columns at a readable width.
@@ -106,7 +107,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
               active={chosen?.id === fn.id}
               onClick={() => setFunctionId(fn.id)}
               label={fn.name}
-              count={team.items.filter((item) => item.businessFunctionId === fn.id && item.status !== "done" && item.status !== "cancelled").length}
+              count={team.items.filter((item) => item.businessFunctionId === fn.id && onBoard(item, fn) && item.status !== "done" && item.status !== "cancelled").length}
             />
           ))}
         </div>
@@ -140,10 +141,8 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
 }
 
 /** Does this card pass the chip the person pressed? */
-function passes(card: BoardCard, filter: BoardFilter, types: TypeIndex): boolean {
+function passes(card: BoardCard, filter: BoardFilter): boolean {
   if (filter === "waiting") return card.state === "waiting";
-  if (filter === "deliverables") return isDeliverable(card.item, types);
-  if (filter === "products") return !isDeliverable(card.item, types);
   if (filter === "blocked") return card.blocked;
   return true;
 }
@@ -207,15 +206,15 @@ function Board({
     });
   }, [items]);
 
-  // Every task of the function. The lanes decide which finished ones stay on the board.
-  const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id), [items, fn.id]);
+  // Every task of the function but its standing task. The lanes leave a cancelled task off; the tree keeps it.
+  const mine = useMemo(() => items.filter((item) => item.businessFunctionId === fn.id && onBoard(item, fn)), [items, fn]);
   // A moved task shows in its new stage at once. A second drag waits for the refetch.
   const placed = useMemo(() => mine.map((item) => (moved[item.id] ? { ...item, stageId: moved[item.id]! } : item)), [mine, moved]);
   const folded = useMemo(() => boardCards(placed, fn, waiting, changing, verbs), [placed, fn, waiting, changing, verbs]);
   // The lanes before the chip: the chips count what the board holds, and a lane keeps its place under every chip.
-  const allLanes = useMemo(() => boardLanes({ status: fn.status, stages, cards: folded, types, now: Date.now() }), [fn.status, stages, folded, types]);
+  const allLanes = useMemo(() => boardLanes({ status: fn.status, stages, cards: folded }), [fn.status, stages, folded]);
   const cards = useMemo(() => allLanes.flatMap((lane) => lane.cards), [allLanes]);
-  const shown = useMemo(() => cards.filter((card) => passes(card, filter, types)), [cards, filter, types]);
+  const shown = useMemo(() => cards.filter((card) => passes(card, filter)), [cards, filter]);
   const lanes = useMemo(() => {
     if (view === "agents") return agentLanes(shown, agentIds, label, t("nobody"));
     const keep = new Set(shown.map((card) => card.id));
@@ -272,18 +271,26 @@ function Board({
       </header>
 
       {/*
-       * Part 8: the lanes show open work and deliverables. The tree shows every task of the function, finished
-       * setup work and the child tasks of each card too, each under its parent.
+       * Part 8: the tree shows every task of the function, each under its parent. A row says what a card says:
+       * the same glyph, and the same words for an ask, a block and a wait.
        */}
       {view === "tree" ? (
         <div data-testid="task-tree" className="rounded-lg border border-border bg-card p-2">
-          <TaskTree tasks={mine} slug={company.slug} companyId={company.id} />
+          <TaskTree
+            tasks={mine}
+            slug={company.slug}
+            companyId={company.id}
+            rowState={(task) => ({
+              status: shownStatus(task),
+              tag: <StateTags verb={waiting.has(task.id) ? (verbs.get(task.id) ?? null) : null} blocked={isBlocked(task)} after={afterOf(task)} />,
+            })}
+          />
         </div>
       ) : (
         <>
           <div className="flex flex-wrap gap-2" role="group" aria-label={t("filterByState")}>
             {FILTERS.map((key) => (
-              <Chip key={key} active={filter === key} onClick={() => onFilter(key)} label={t(`filter.${key}`)} count={cards.filter((card) => passes(card, key, types)).length} />
+              <Chip key={key} active={filter === key} onClick={() => onFilter(key)} label={t(`filter.${key}`)} count={cards.filter((card) => passes(card, key)).length} />
             ))}
           </div>
 
@@ -409,8 +416,10 @@ function WorkCard({
   onDragEnd: () => void;
 }) {
   const t = useTranslations("taskBoard");
+  const ts = useTranslations("tasks.status");
   const label = useActorLabel(company.id);
   const { item } = card;
+  const status = shownStatus(item);
   // A deliverable a person looks at opens in the review screen. Every other card opens its own task. The subtitle says which.
   const href = isReviewable(item, types, fn) ? reviewHref(company.slug, item.identifier) : `/c/${company.slug}/tasks/${item.identifier}`;
   const agentName = card.agentId ? label({ kind: "agent", id: card.agentId }) : null;
@@ -425,14 +434,13 @@ function WorkCard({
         }}
         className="flex flex-col gap-2 p-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
       >
-        <span className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-foreground">{item.title}</span>
+        <span className="flex items-start gap-2">
+          {/* The glyph the tree draws for the same task, so the two views agree. */}
+          <TaskStatusGlyph status={status} label={ts(status)} className="mt-px" />
+          <span className="line-clamp-2 min-w-0 flex-1 text-[12.5px] font-medium leading-[1.35] text-foreground">{item.title}</span>
+        </span>
         {card.versions > 1 ? <span className="text-[11px] text-muted-foreground">{t("versions", { count: card.versions })}</span> : null}
-        {card.verb !== null || card.blocked ? (
-          <span className="flex flex-wrap gap-1.5">
-            {card.verb !== null ? <Tag tone="waiting">{t(`verb.${card.verb}`)}</Tag> : null}
-            {card.blocked ? <Tag tone="blocked">{t("lane.blocked")}</Tag> : null}
-          </span>
-        ) : null}
+        <StateTags verb={card.verb} blocked={card.blocked} after={card.after} />
         {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
         {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger">{card.stall}</span> : null}
         <span className="flex items-center gap-2">
@@ -453,10 +461,23 @@ function WorkCard({
   );
 }
 
-function Tag({ tone, children }: { tone: "waiting" | "blocked"; children: React.ReactNode }) {
+/** What the person owes, a block that needs action, and the earlier task the work waits for. A card and a tree row both show these. */
+function StateTags({ verb, blocked, after }: { verb: AskVerb | null; blocked: boolean; after: string | null }) {
+  const t = useTranslations("taskBoard");
+  if (verb === null && !blocked && after === null) return null;
   return (
-    <span className={cn("rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold", tone === "waiting" ? "bg-warning/15 text-warning" : "bg-danger/10 text-danger")}>{children}</span>
+    <span className="flex shrink-0 flex-wrap gap-1.5">
+      {verb !== null ? <Tag tone="waiting">{t(`verb.${verb}`)}</Tag> : null}
+      {blocked ? <Tag tone="blocked">{t("blocked")}</Tag> : null}
+      {after !== null ? <Tag tone="after">{t("after", { blocker: after })}</Tag> : null}
+    </span>
   );
+}
+
+const TAG_TONE = { waiting: "bg-warning/15 text-warning", blocked: "bg-danger/10 text-danger", after: "bg-muted text-muted-foreground" } as const;
+
+function Tag({ tone, children }: { tone: keyof typeof TAG_TONE; children: React.ReactNode }) {
+  return <span className={cn("rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold", TAG_TONE[tone])}>{children}</span>;
 }
 
 /** Midnight in the reader's own clock, so "today" means their today. */
