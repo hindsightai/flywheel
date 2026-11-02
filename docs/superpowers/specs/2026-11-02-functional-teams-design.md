@@ -31,8 +31,12 @@ into entries.
 - "Distribute content on social" posts only versions of work the organization already published. "Run social
   media" plans its own calendar and answers replies. The two entries stay separate.
 - The other fourteen entries do not change.
-- `findSolution("grow-organic-traffic")` returns `automate-seo-strategy`. A function installed before this change
-  keeps its `solution_key`, and its lead can still hire. The catalog list does not show the old key.
+- A migration sets `solution_key = 'automate-seo-strategy'` on every function with `grow-organic-traffic`. The
+  catalog page and the setup page compare the stored key with the entry's key, so an alias in `findSolution`
+  would not show the old function as running.
+- The entry's own skills move from `packages/skills-catalog/solutions/grow-organic-traffic/` to
+  `packages/skills-catalog/solutions/automate-seo-strategy/`. The new entries ship their own skill folders only
+  when they declare a skill that teaches a trade.
 
 ## 3. The team
 
@@ -62,6 +66,8 @@ The entry's setup page (`solution-detail.tsx`) has a "Team" field above the star
 The page selects the existing team whose name equals the default, when one exists. Otherwise it selects "New
 team". An organization with no teams shows only the name field.
 
+"Build your own" always selects "New team". The person can still pick an existing team.
+
 ### 3.3 The install input
 
 `SolutionInstantiate` gets one field:
@@ -70,68 +76,112 @@ team". An organization with no teams shows only the name field.
 team: { kind: "new", name: string } | { kind: "existing", teamId: uuid } | null
 ```
 
-Null takes the default: the existing team with the default name, else a new team with that name. `name` keeps its
-meaning: the name of the function. Empty takes the entry's function name.
+Null takes the default: the existing team with the default name, else a new team with that name. For "Build your
+own", null always makes a new team. `name` keeps its meaning: the name of the function. Empty takes the entry's
+function name.
 
 - A new team takes its slug from its own name: `marketing-team`, then `marketing-team-2`. Today the team slug
   comes from the function slug.
 - An existing team that is not in the organization stops the install with a validation error that names the field.
 - The function's slug and name do not change. They still come from the function name.
+- `SolutionInstantiated.teamSlug` is the slug of the team the install used. Today it is `teamSlugFor(slug)`
+  (`solutions.ts:730`), and the setup page goes to that address (`solution-detail.tsx:90`).
+- `{{team_name}}` keeps the function's name. The entries write "the {{team_name}} team" 62 times, so the team's
+  own name would read "the Marketing team team".
 
 ### 3.4 The name when the plan is accepted
 
 `services/plans.ts` renames the team on acceptance only while the team still has the function's name. A
 functional team has another name, so it keeps it. "Build your own" starts as "New team" for both, so its team
-still takes the plan's name. No code change is needed here. A test holds the rule for a functional team.
+still takes the plan's name. One change: the rename applies only while the team holds one function. A team with
+two functions keeps its name. A test holds both rules.
 
 Existing teams keep their names and slugs.
 
 ## 4. Several functions in one team
 
-### 4.1 Each function has a lead
+### 4.1 Each function has a lead, and each agent has a function
 
-Today the code reads `teams.lead_agent_id` as the lead of the team's one function. A team with several functions
-needs one lead for each function.
+Today the code reads `teams.lead_agent_id` as the lead of the team's one function, and it finds an agent's
+function through the agent's team. A team with several functions needs both links on the rows.
 
-- `business_functions` gets `lead_agent_id` (nullable, references `agents`).
-- A migration fills it from the team's `lead_agent_id` for every function that exists.
+- `business_functions` gets `lead_agent_id` (nullable, references `agents`, `onDelete: "set null"`, the same as
+  `teams.lead_agent_id`).
+- `agents` gets `business_function_id` (nullable, references `business_functions`, `onDelete: "set null"`). An
+  agent with no function, such as an agent a person hired by hand, keeps today's behaviour through its team.
+- A migration fills both. A function's lead is its team's lead. An agent's function is the one function of its
+  team. The migration leaves the column null for an agent whose team has two or more functions, and logs it.
 - In a new team, the install sets the function's lead and the team's lead to the same agent.
 - When an entry joins an existing team, the install hires the entry's lead. That lead reports to the team's lead
-  (`reports_to_agent_id`). It leads only the new function. The team's lead does not change. The install adds the
-  new agents to the team's roster.
+  (`reports_to_agent_id`) and leads only the new function. The team's lead does not change.
+- Every agent the install or `hire_agent` makes gets the function's id.
 
-### 4.2 What reads the function's lead
+### 4.2 The roster
 
-These read the function's lead, not the team's lead:
+`company-teams.ts:86-92` (`setRosterWithin`) replaces the team's lead and takes every other agent off the team
+(`repos/teams.ts:56-60`). The install calls it at `solutions.ts:543`. On an existing team, the install adds its
+agents to the roster and keeps the team's lead. A new team keeps today's call.
 
-- `services/plans.ts`: who writes the plan and gets its request.
+### 4.3 What reads the function's lead
+
+These read the function's lead in place of the team's lead:
+
+- `services/plans.ts:29-34`: who writes the plan and gets its request.
+- `services/plans.ts:62-70`, `assertMayHire`: it checks only the hirer's function. Today it stops every hire in
+  the team while any function has no accepted plan, so a second function would stop hiring in the first.
 - `services/team-lead.ts`: who may act as the lead of a function.
-- `services/setup.ts`: who gets the plan task when setup is done.
-- `repos/function-of-task.ts`: the lead of a task's function, and the function an agent leads.
-- `services/tasks.ts`, the two checks at lines 815 and 908: the lead of the task's function may hand work on.
-- `services/solutions.ts`, `prepareRoleHire`: the hirer's function is the function the hirer leads. Only that
-  function's plan suggests roles. Today it reads every function in the team.
-- `apps/web/src/components/teams/why-nothing-runs.tsx`: the lead of each function.
+- `services/setup.ts:253-272`: who gets the plan task when setup is done.
+- `repos/function-of-task.ts:251-256`: the lead of a task's function.
+- `services/tasks.ts:815` and `:908`: the lead of the task's function or the team's lead may hand work on.
+- `services/solutions.ts`, `prepareRoleHire`:
+  - The hirer's function is the hirer's `business_function_id`. Only that function's plan suggests roles. Today
+    it reads every function in the team.
+  - The instance count at `:770` counts agents of that function, not of the team.
+  - The harness at `:757` and `:777` comes from the function's lead.
+- `runtime/executor.ts:259` and `:416`, and `runtime/prompt.ts:348`: they already find the agent through
+  `leadOfPipeline`. The text changes from "You lead the team" to "You lead {function name}".
+- `apps/web/src/components/teams/why-nothing-runs.tsx:46`: it reads the lead of each function. The
+  `BusinessFunction` API (`packages/shared/src/api/business-functions.ts`) gets `leadAgentId` for this and for the
+  function page.
 
-The team's lead keeps its own uses: the head of the team on the team page and in the team menu.
+### 4.4 What reads the agent's function
 
-### 4.3 What does not change
+- `repos/function-of-task.ts:204-207`, `scopeOfCall`: a run with no task takes the agent's own function. Today it
+  finds no single function in a team with two, so the run shows no plan (`executor.ts:382`), keeps no learned
+  memory for a function (`:384`) and gets the rules of both functions.
+- `filesTypeOfItsTeam` (`function-of-task.ts:281-284`) and `deliverableTypesOfTeam`: they match role keys inside
+  the agent's function. Two functions in one team may use the same role key, such as "writer".
+
+### 4.5 What stays a team-level use
+
+- `repos/function-of-task.ts:260`, `leadsATeam`: it guards the organization's mission (`agent-me.ts:176`,
+  `executor.ts:267`). Only the team's lead passes, as today.
+- `company-teams.ts`: the team's head on the team page and in the team menu.
+
+### 4.6 What does not change
 
 - The memory bank stays one per organization. Each function keeps its `fn:<slug>` tag.
 - The team page already draws one function card per function.
+- Waking the parent task (`tasks.ts:271-282`) wakes the parent's assignee, so it works with two leads.
 
 ## 5. Tests
 
 - **Shared.** The catalog has the four new keys and not `grow-organic-traffic`. Each new entry passes the
-  checks every entry passes. `findSolution("grow-organic-traffic")` returns `automate-seo-strategy`. Every
-  category has a default team name.
+  checks every entry passes. Every category has a default team name. `catalog.test.ts:315,320` reads the moved
+  skills folder.
 - **Server.**
   - An install with no `team` makes "Marketing team" with the slug `marketing-team`.
   - A second marketing install with no `team` joins that team. Its lead reports to the team's lead. The team's
     lead does not change.
   - An install with `{ kind: "new", name: "Growth" }` makes a team called Growth.
   - An install with a team from another organization fails, and writes nothing.
-  - The migration fills `lead_agent_id` from the team's lead.
+  - The migration fills both new columns, and moves `grow-organic-traffic` to `automate-seo-strategy`.
+  - The install answers with the slug of the team it used.
+  - A second "Build your own" with no `team` makes a second team.
+  - Accepting a plan in a team with two functions keeps the team's name.
+  - Adding a function to a team keeps the team's lead and every agent already on it.
+  - The first function can still hire while the second function's plan waits.
+  - A run with no task, by the second function's lead, gets only the second function's plan and rules.
   - In a team with two functions, `hire_agent` by the second function's lead hires a role of the second function.
   - Each function's plan goes to its own lead.
   - Accepting a plan in "Marketing team" keeps the team's name.
