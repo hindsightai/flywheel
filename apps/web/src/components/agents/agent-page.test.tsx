@@ -372,4 +372,24 @@ describe("AgentPage", () => {
       expect(within(now()).queryByText("Not working now.")).toBeNull();
     });
   });
+
+  describe("inside a team", () => {
+    it("keeps the sections inside the team", async () => {
+      mockFetch(routes());
+      renderWithProviders(<AgentPage agentId={ids.writer} teamSlug="video-production" />, { company: company() });
+      const nav = await screen.findByTestId("agent-nav");
+      expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}/runs`);
+      expect(within(nav).getByRole("link", { name: "Charter" })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}/charter`);
+    });
+  });
+
+  it("puts no link inside a link when the latest run's summary links a task", async () => {
+    const summary = "I corrected the comparison in [ACME-1](/c/acme/tasks/ACME-1).";
+    mockFetch([...routes().filter((r) => r.path !== `${agentPath}/runs`), { path: `${agentPath}/runs`, body: { items: [run({ summary })], nextCursor: null } }]);
+    const { container } = renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    expect(container.querySelector("a a")).toBeNull();
+    // The run still opens from the card.
+    expect(screen.getAllByRole("link").some((link) => link.getAttribute("href") === `/c/acme/agents/${ids.writer}/runs/${ids.run1}`)).toBe(true);
+  });
 });

@@ -138,7 +138,7 @@ describe("Sidebar, the team menu", () => {
       "/c/acme/teams/video-production/waiting",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
-      `/c/acme/agents/${ids.cmo}/overview`,
+      `/c/acme/teams/video-production/agents/${ids.cmo}/overview`,
       "/c/acme/f/generated-genius-ai",
       "/c/acme/teams/video-production/settings",
     ]);
@@ -290,7 +290,7 @@ describe("Sidebar, the agents in the team menu", () => {
   it("lists the team's agents under one Agents label, after the rows of work and before the functions", async () => {
     renderTeam([agent(), writer()], { items: [] });
     const row = await within(nav()).findByRole("link", { name: "Wren Ito" });
-    expect(row).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/overview`);
+    expect(row).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}/overview`);
     const labels = within(nav())
       .getAllByRole("link")
       .map((link) => link.textContent);
@@ -299,6 +299,21 @@ describe("Sidebar, the agents in the team menu", () => {
     expect(labels.indexOf("Generated Genius AI")).toBeGreaterThan(labels.indexOf("Wren Ito"));
     // One flat group: the agent rows use the same row as the function rows.
     expect(row.className).toBe(within(nav()).getByRole("link", { name: "Generated Genius AI" }).className);
+  });
+
+  it("keeps the team menu on an agent page inside the team, with the agent's row active", async () => {
+    mockFetch(routes({ agents: [agent(), writer()], teams: [team({ agentIds: [ids.cmo, ids.writer] })] }));
+    globalThis.__hosTestPathname = `/c/acme/teams/video-production/agents/${ids.writer}/charter`;
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+    expect(await within(nav()).findByRole("link", { name: "Wren Ito" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("link", { name: "Casey Morgan" })).not.toHaveAttribute("aria-current");
+    expect(within(nav()).getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
   });
 
   it("leaves out an agent that is retired", async () => {
