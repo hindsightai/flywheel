@@ -1,7 +1,7 @@
 ---
 name: plans-to-tasks
 description: "Turning an approved plan into tasks with real owners and real dependencies, and knowing when a plan needs no tasks at all."
-version: 3
+version: 4
 tags: [doctrine, planning]
 requires: [delegation-and-handoffs]
 inputs:
@@ -26,9 +26,17 @@ When the plan does the same work on several subjects, write the task of each sub
 
 Each task stands alone. An agent that reads no other task must be able to do it.
 
+## Few tasks for each result
+
+Each run of an agent starts with no memory of the other tasks. A task that needs what another task wrote makes its agent read that task first.
+
+One task finds the facts and writes the result, in the same run. Then one independent check, by an agent that made none of the results. The check task depends on the work tasks, and it gets what each of them produced in its prompt. A fault that the check finds goes back to the task that made the result. Do not file a new task for a correction.
+
+Do not tell an agent to read the documents of another task. When a task finishes, its result goes to its parent and to each task that depends on it, in its prompt.
+
 ## Owners are specific
 
-Assign each task to the agent whose charter covers it. If nobody's does, do not assign to the nearest fit — leave it unassigned and say in the thread that it needs a hire or a decision.
+Assign each task to the agent whose charter covers it. If nobody's does, do not assign to the nearest fit. Leave it unassigned and say in the thread that it needs a hire or a decision.
 
 ## A plan has an order, not a schedule
 

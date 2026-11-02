@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known and what good looks like. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 4
+version: 5
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -111,6 +111,16 @@ First file one task for the result the plan promises. Name it for the result, in
 
 Then file the first task of each process with `create_task`, for the agent that owns it. Give its id as `parentTaskId` for each one. Give it to each deliverable you file, too.
 
+### Few tasks for each result
+
+Each run of an agent starts with no memory of the other tasks. A task that needs what another task wrote makes its agent read that task first. So file few tasks for each result.
+
+- One task finds the facts and writes the result. Its agent does the research and the writing in the same run.
+- Then one independent check. File one check task for the results of a process, for an agent that made none of them. Give the work tasks as `blockedByTaskIds`. The check task gets what each of those tasks produced in its prompt.
+- A fault that the check finds goes back to the task that made the result, with what to change. Do not file a new task for a correction.
+
+Do not file a task that only passes the work from one agent to the next. Do not tell an agent to read the documents of another task. When a task finishes, its result goes to its parent and to each task that depends on it, in its prompt.
+
 Do not file work under your plan task. The plan task holds the plan. The server never makes it the parent of new work.
 
 ### One task for each subject
@@ -123,7 +133,7 @@ Then write the task for that subject. Say what to find out, from which sources, 
 
 Two tasks that differ only in the name of the subject are not ready. Write each one again until it names what is particular to its subject.
 
-Each task stands alone. An agent that reads no other task must be able to do it. Put in it the goal of the plan, who reads the result, the rule that decides whether the result is good, and what done looks like.
+Each task stands alone. An agent that reads no other task must be able to do it. Put in it the goal of the plan, who reads the result, the rule that decides whether the result is good, and what done looks like. Put in it the inputs it needs as text. The plan and the person's answers are in every prompt, so do not repeat them.
 
 Then mark your task done.
 
