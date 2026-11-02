@@ -75,6 +75,9 @@ export function DeliverableMedia({ artifact, text = "", className, autoPlayable 
   );
 }
 
+/** The Markdown of a written deliverable. The card and the review page render it with the same rules. */
+const DELIVERABLE_MARKDOWN = "min-w-0 [&_pre]:whitespace-pre-wrap [&_table]:table-fixed";
+
 /**
  * The opening of a written deliverable, rendered as Markdown, from the top of the box to the bottom.
  *
@@ -85,8 +88,23 @@ function TextExcerpt({ box, text }: { box: string; text: string }) {
   return (
     // P1: `min-w-0` lets the box shrink inside a grid cell, and `break-words` breaks a long word at the edge.
     <div data-testid="deliverable-text" className={cn(box, "relative min-w-0 items-start justify-start break-words bg-card p-3")}>
-      <Markdown className="min-w-0 gap-1.5 text-[12px] leading-5 [&_pre]:whitespace-pre-wrap [&_table]:table-fixed">{text}</Markdown>
+      <Markdown className={cn(DELIVERABLE_MARKDOWN, "gap-1.5 text-[12px] leading-5")}>{text}</Markdown>
       <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-card to-transparent" />
+    </div>
+  );
+}
+
+/**
+ * A written deliverable in full, rendered as Markdown. The review page shows it as its main content.
+ *
+ * Friction item 6: the review page showed the cut-off card. Here nothing clips the text and nothing fades it.
+ */
+export function DeliverableText({ text, slug, className }: { text: string; slug?: string; className?: string }) {
+  return (
+    <div data-testid="deliverable-text" className={cn("min-w-0 break-words rounded-lg border border-border bg-card px-6 py-5", className)}>
+      <Markdown slug={slug} className={cn(DELIVERABLE_MARKDOWN, "gap-2.5 text-[14px] leading-6")}>
+        {text}
+      </Markdown>
     </div>
   );
 }
