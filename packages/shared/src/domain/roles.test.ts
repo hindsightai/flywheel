@@ -1,4 +1,4 @@
-import { AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_HEARTBEATS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, HOW_YOU_WORK, harnessConfigForRole, pickDefaultManager } from "./roles";
+import { DEFAULT_HIRE_HEARTBEAT, AGENT_ROLE_CAPABILITIES, AGENT_ROLE_CHARTERS, AGENT_ROLE_HEARTBEATS, AGENT_ROLE_NAMES, AGENT_ROLE_TITLES, AGENT_ROLES, AgentRole, HOW_YOU_WORK, harnessConfigForRole, pickDefaultManager } from "./roles";
 
 describe("agent roles", () => {
   it("lists the fourteen presets, each with a name, a title, and a charter headed by the title", () => {
@@ -17,6 +17,11 @@ describe("agent roles", () => {
 
   it("gives the supervisor its own heartbeat: every quarter-hour whether or not there is work", () => {
     expect(AGENT_ROLE_HEARTBEATS.supervisor).toEqual({ intervalSec: 900, skipTimerWhenNoActionableWork: false });
+  });
+
+  /** UX fixes, Task 10: timer runs with no task held the agent's slot for 18 to 22 minutes in each organization. */
+  it("gives every other hire no timer: it runs when work wakes it", () => {
+    expect(DEFAULT_HIRE_HEARTBEAT).toEqual({ enabled: false, intervalSec: 0, skipTimerWhenNoActionableWork: true });
   });
 
   it("defaults the manager to the earliest non-retired CEO, to nobody for a CEO hire, and to nobody without one", () => {

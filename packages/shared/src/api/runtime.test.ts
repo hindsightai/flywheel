@@ -1,13 +1,14 @@
 import { HeartbeatPolicy, DEFAULT_HEARTBEAT_POLICY, WakeReason, RunStatus, RunListQuery, WakeupCreate, RunLogRange, runStartedBy } from "./runtime";
 
 describe("HeartbeatPolicy", () => {
-  it("fills Paperclip's defaults: enabled, no timer, on demand, one run at a time, skip idle timers, no caps", () => {
+  /** UX fixes, Task 10: work waited 33 to 52 minutes for a busy agent. Paperclip's Researcher ran five tasks at once. */
+  it("fills the defaults: enabled, no timer, on demand, five runs at a time on different tasks, skip idle timers, no caps", () => {
     expect(HeartbeatPolicy.parse({})).toEqual(DEFAULT_HEARTBEAT_POLICY);
     expect(DEFAULT_HEARTBEAT_POLICY).toEqual({
       enabled: true,
       intervalSec: 0,
       wakeOnDemand: true,
-      maxConcurrentRuns: 1,
+      maxConcurrentRuns: 5,
       skipTimerWhenNoActionableWork: true,
       maxDailyRuns: null,
       maxDailyCostCents: null,

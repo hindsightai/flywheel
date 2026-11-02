@@ -91,7 +91,7 @@ describe("agent controls", () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { intervalSec: 1800, maxDailyRuns: 10 } });
     expect(res.status).toBe(200);
-    expect((await res.json()).heartbeat).toMatchObject({ intervalSec: 1800, maxDailyRuns: 10, enabled: true, maxConcurrentRuns: 1 });
+    expect((await res.json()).heartbeat).toMatchObject({ intervalSec: 1800, maxDailyRuns: 10, enabled: false, maxConcurrentRuns: 5 });
     expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { maxConcurrentRuns: 0 } })).status).toBe(400);
   });
 

@@ -15,7 +15,36 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
+/** The slot tests cap the agent at one run. A new agent runs five at a time. */
+const oneRunAtATime = async (agentId: string) => {
+  const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agentId}`, { heartbeat: { maxConcurrentRuns: 1 } });
+  expect(res.status).toBe(200);
+};
+
 describe("scheduler tick", () => {
+  /**
+   * UX fixes, Task 10: each agent ran one task at a time, and work waited 33 to 52 minutes for a busy agent. A new
+   * agent runs several tasks at once. It never runs two on the same task.
+   */
+  it("runs one agent on three tasks at once, and never twice on the same task", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const me = { kind: "agent", id: agent.id };
+    const made = [];
+    for (const title of ["First", "Second", "Third"]) made.push(await createTask(ctx, companyId, { title, assignee: me, status: "todo" }));
+    // A second wake on the first task, due now, in the same claim as the first.
+    await ctx.runtime.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: made[0]!.id, reason: "scheduled", detail: "again", requestedBy: { kind: "agent", id: agent.id }, notBefore: new Date(Date.now() - 1) });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const result = await ctx.runtime.tick();
+    expect(result.admitted).toBe(3);
+    const live = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json();
+    const onTasks = live.items.map((i: { task: { id: string } }) => i.task.id).sort();
+    expect(onTasks).toEqual(made.map((t) => t.id).sort());
+    for (const t of made) expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}`)).json()).blockedReason, t.title).toBeNull();
+    // Another tick admits nothing more: each task already has its run.
+    expect((await ctx.runtime.tick()).admitted).toBe(0);
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json()).items).toHaveLength(3);
+  });
+
   it("turns a pending wake into a running run and clears the task's reason", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const task = await createTask(ctx, companyId, { title: "T", assignee: { kind: "agent", id: agent.id }, status: "todo" });
@@ -62,6 +91,7 @@ describe("scheduler tick", () => {
 
   it("holds a second task behind a full slot with slot_full, then admits it when the first run ends", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await oneRunAtATime(agent.id);
     const me = { kind: "agent", id: agent.id };
     const first = await createTask(ctx, companyId, { title: "First", assignee: me, status: "todo" });
     ctx.fakeAdapter.behave({ sleepMs: 60_000 });
@@ -79,6 +109,7 @@ describe("scheduler tick", () => {
 
   it("two tasks for one agent claimed in the same tick: one run, the other waits with slot_full (a run admitted a moment ago is still queued)", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await oneRunAtATime(agent.id);
     const me = { kind: "agent", id: agent.id };
     const first = await createTask(ctx, companyId, { title: "First", assignee: me, status: "todo" });
     const second = await createTask(ctx, companyId, { title: "Second", assignee: me, status: "todo" });
@@ -92,6 +123,7 @@ describe("scheduler tick", () => {
 
   it("a comment on a task parked behind a full slot keeps the slot_full sentence (coalescing never overwrites an admission reason)", async () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    await oneRunAtATime(agent.id);
     const me = { kind: "agent", id: agent.id };
     await createTask(ctx, companyId, { title: "First", assignee: me, status: "todo" });
     ctx.fakeAdapter.behave({ sleepMs: 60_000 });
@@ -108,7 +140,7 @@ describe("scheduler tick", () => {
     const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     // Skipping is the thing under test, and it is no longer what a hire starts on: a hire's timer runs whether or
     // not a task is already queued, because a team that skipped sat in review for good.
-    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { intervalSec: 60, skipTimerWhenNoActionableWork: true } });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}`, { heartbeat: { enabled: true, intervalSec: 60, skipTimerWhenNoActionableWork: true } });
     await ctx.runtime.tick(new Date(Date.now() + 120_000));
     const a = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${agent.id}`)).json();
     expect(a.runtime.blockedReason.code).toBe("nothing_actionable");
@@ -278,7 +310,7 @@ describe("scheduler kick (runtime: auto)", () => {
    */
   it("counts work in review by somebody who reports to the agent as actionable", async () => {
     const chief = await hireAgent(ctx, companyId, { name: "Chief", title: "Chief of Staff" });
-    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${chief.id}`, { heartbeat: { intervalSec: 60, skipTimerWhenNoActionableWork: true } });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${chief.id}`, { heartbeat: { enabled: true, intervalSec: 60, skipTimerWhenNoActionableWork: true } });
     const hire = await hireAgent(ctx, companyId, { name: "Dendrology Lead", title: "Dendrology Lead", reportsToAgentId: chief.id });
 
     // Nothing of her own, and nothing of theirs finished: she skips.

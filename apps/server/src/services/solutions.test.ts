@@ -106,6 +106,22 @@ describe("picking a solution", () => {
   });
 
   /**
+   * UX fixes, Task 10: timer runs with no task held the agent's only slot, and work waited 33 to 52 minutes for a busy
+   * agent. Each agent of the team runs when work wakes it, and runs up to five tasks at once. A routine still wakes it.
+   */
+  it("gives every agent of the team no timer and five runs at a time, and a routine still wakes its agent", async () => {
+    await open(made);
+    const team = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
+    expect(team).toHaveLength(5);
+    for (const agent of team) expect(agent.heartbeat, agent.name).toMatchObject({ enabled: false, intervalSec: 0, maxConcurrentRuns: 5 });
+    const daily = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Daily start")!;
+    const fired = await ctx.services.routines.runNow(companyId, daily.id, { kind: "user", id: ctx.operator.id });
+    expect(fired.taskId).not.toBeNull();
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, fired.taskId!));
+    expect(wakes.map((wake) => wake.agentId)).toContain(daily.agentId);
+  });
+
+  /**
    * P4.1: the SKILLS lines.
    *
    * Thirteen skills. Nine come from the general catalog and teach a method. Four ship with this solution and
