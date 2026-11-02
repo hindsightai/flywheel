@@ -42,6 +42,17 @@ is wrong. Fix items from this list. Do not close an item until the person sees t
 - I chose these lanes on 2026-10-30, commit eadf744d. I did not check them against a run where a lead files the whole
   chain at once.
 
+### 1b. All the work hangs under "Write the plan" (image 20, All tasks)
+
+- The person asked: "Why are all these things subtasks of 'Write the plan'?"
+- PLANFR-4 to PLANFR-12, the drafts, checks and approvals, are children of PLANFR-3 "Write the plan".
+- Cause: `parentOfUnit` in `apps/server/src/services/agent-api.ts:137`, from Part 8 Task 8.3 (commit d6fe215a,
+  2026-11-01). When an agent names no parent, the new task hangs under the task its run works. The lead filed the
+  work in its "Write the plan" run after the person accepted the plan, so all of it went under the plan task.
+- Paperclip's lead filed the work under "Deliver: sales battlecards" (HIN-2), a task for the result. The plan sat on
+  the onboarding task.
+- The standing task of the function is PLANFR-1, named "Build your own", the catalog entry's name. See item 3.
+
 ## 2. The left nav does not list the agents
 
 - The person wants the agents in the left nav, with a sign for each agent that works now.
