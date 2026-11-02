@@ -317,3 +317,201 @@ describe("a card sent back goes through review again", () => {
     expect(res.status).toBe(200);
   });
 });
+
+/** Run seven, fault N3: the move took the stage key only, and `forStage` took the name. Both take either now. */
+describe("a stage named by its key or its name", () => {
+  it("moves a task to a stage named by its name, in any case", async () => {
+    const card = (await createTask(ctx, companyId, { title: "Battlecard: Mem0", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } })) as Task;
+    expect((await move(card.id, { stageKey: "Drafted" })).status).toBe(200);
+    expect((await move(card.id, { stageKey: "REVIEW" })).status).toBe(200);
+    expect((await taskOf(card.id)).stageId).toBe(stage("review").id);
+  });
+
+  it("refuses a stage the function does not have, and names the stages it has", async () => {
+    const card = (await createTask(ctx, companyId, { title: "Battlecard: Mem0", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } })) as Task;
+    const refused = await move(card.id, { stageKey: "fact-check" });
+    expect(refused.status).toBe(404);
+    expect(await messageOf(refused)).toBe("That stage is not one of the stages of Battlecards. Its stages are Watched, Drafted, Review, Published.");
+  });
+
+  it("files a child for a stage named by its key, in any case", async () => {
+    const { key } = await writerOnSetup();
+    const card = await fileCard(key, "Mem0");
+    const onCard = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check the pricing page", forStage: "WATCHED" }, onCard);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as Task).assignee).toEqual({ kind: "agent", id: watcher.id });
+  });
+});
+
+/**
+ * Run seven, fault N2: a child filed with forStage had no stage, so a move to Review was refused. The agents set
+ * `in_review` by hand, which woke nobody. A child that needs review now enters the function's review stage, and
+ * the owner of that stage decides.
+ */
+describe("a child task that needs review", () => {
+  const keyOn = async (agent: Agent, taskId: string) => boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, taskId)).id);
+  const patch = (taskId: string, body: Record<string, unknown>, headers?: Record<string, string>) => ctx.request("PATCH", `${base()}/tasks/${taskId}`, body, headers);
+
+  /** A card in Drafted with the Writer, and a child the Writer filed on it for the Watcher's stage. */
+  async function childForWatcher(): Promise<{ card: Task; child: Task }> {
+    const card = (await createTask(ctx, companyId, { title: "Battlecard: Letta", deliverableTypeId: cardTypeId, fields: { competitor: "Letta" } })) as Task;
+    expect((await move(card.id, { stageKey: "drafted" })).status).toBe(200);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Check Letta's self-hosted runtime", description: "Read the docs.", forStage: "Watched" }, await keyOn(writer, card.id));
+    expect(res.status, await res.clone().text()).toBe(201);
+    return { card, child: (await res.json()) as Task };
+  }
+  /** The Watcher hands the child on for review. */
+  const handOn = async (child: Task) => move(child.id, { stageKey: "Review", note: "Checked the runtime docs." }, await keyOn(watcher, child.id));
+
+  it("enters the review stage when its owner hands it on, held by the reviewer, who is woken at once", async () => {
+    const { child } = await childForWatcher();
+    const res = await handOn(child);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const after = await taskOf(child.id);
+    expect(after.stageId).toBe(stage("review").id);
+    expect(after.assignee).toEqual({ kind: "agent", id: analyst.id });
+    const wake = (await wakesFor(ctx, companyId, analyst.id)).find((w) => w.taskId === child.id);
+    expect(wake?.payload).toMatchObject({ childReview: { round: 1, maxRounds: 3, note: "Checked the runtime docs." } });
+  });
+
+  it("closes when the reviewer approves it, and the parent's owner wakes with children_completed", async () => {
+    const { card, child } = await childForWatcher();
+    expect((await handOn(child)).status).toBe(200);
+    const res = await patch(child.id, { status: "done", resolution: "The runtime claim holds on both pages." }, await keyOn(analyst, child.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await taskOf(child.id)).status).toBe("done");
+    expect((await wakesFor(ctx, companyId, writer.id)).filter((w) => w.taskId === card.id && w.reason === "children_completed")).toHaveLength(1);
+  });
+
+  it("refuses an approval with no resolution, because each decision carries a note", async () => {
+    const { child } = await childForWatcher();
+    expect((await handOn(child)).status).toBe(200);
+    const res = await patch(child.id, { status: "done" }, await keyOn(analyst, child.id));
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("Give resolution with done: one sentence on what you checked and why it passes.");
+  });
+
+  it("goes back to the agent that handed it on when the reviewer sends it back, with the note", async () => {
+    const { child } = await childForWatcher();
+    expect((await handOn(child)).status).toBe(200);
+    const res = await move(child.id, { stageKey: "watched", note: "Cite the MemFS page with its read date." }, await keyOn(analyst, child.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const after = await taskOf(child.id);
+    expect(after.stageId).toBeNull();
+    expect(after.assignee).toEqual({ kind: "agent", id: watcher.id });
+    const wake = (await wakesFor(ctx, companyId, watcher.id)).find((w) => w.taskId === child.id && (w.payload as Record<string, unknown>).failedReview);
+    expect(wake?.payload).toMatchObject({ failedReview: { note: "Cite the MemFS page with its read date." } });
+  });
+
+  it("refuses a move past the review stage, and says how to approve", async () => {
+    const { child } = await childForWatcher();
+    expect((await handOn(child)).status).toBe(200);
+    const res = await move(child.id, { stageKey: "published", note: "Approved." }, await keyOn(analyst, child.id));
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe("A child task does not move past Review. To approve it, mark it done with update_task and a resolution. To send it back, move it to an earlier stage with a note.");
+  });
+
+  it("refuses a send-back with no note", async () => {
+    const { child } = await childForWatcher();
+    expect((await handOn(child)).status).toBe(200);
+    const res = await move(child.id, { stageKey: "watched", note: "" }, await keyOn(analyst, child.id));
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("Say in the note what must change before this task passes review.");
+  });
+
+  it("refuses a third send-back, so the reviewer approves or cancels it", async () => {
+    const { child } = await childForWatcher();
+    for (let round = 1; round <= 2; round += 1) {
+      expect((await handOn(child)).status).toBe(200);
+      expect((await move(child.id, { stageKey: "watched", note: `Round ${round}: cite the page.` }, await keyOn(analyst, child.id))).status).toBe(200);
+    }
+    expect((await handOn(child)).status).toBe(200);
+    const res = await move(child.id, { stageKey: "watched", note: "Round 3: cite the page." }, await keyOn(analyst, child.id));
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe("This is review round 3 of 3. Approve the task with update_task done and a resolution, or cancel it and file the work again with a new brief.");
+  });
+
+  it("refuses its owner's done while the reviewer holds it", async () => {
+    const { child } = await childForWatcher();
+    expect((await handOn(child)).status).toBe(200);
+    const res = await patch(child.id, { status: "done", resolution: "Done." }, await keyOn(watcher, child.id));
+    expect(res.status).toBe(403);
+    expect(await messageOf(res)).toBe("This task is in Review with Analyst. Analyst approves it or sends it back.");
+  });
+
+  it("closes with its result and no review when it is a check", async () => {
+    const { card, child } = await childForWatcher();
+    const res = await patch(child.id, { status: "done", resolution: "The runtime page did not change." }, await keyOn(watcher, child.id));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await wakesFor(ctx, companyId, writer.id)).filter((w) => w.taskId === card.id && w.reason === "children_completed")).toHaveLength(1);
+  });
+});
+
+/** Run seven, fault N2: `in_review` set by hand woke nobody. An agent asks for review by a move or by request_review. */
+describe("in_review set by hand", () => {
+  it("is refused for an agent, with the sentence that names the right way", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Check the pages", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
+    const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id);
+    const res = await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "in_review" }, key);
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask an agent to review this task, move it to Review with move_task. To ask the person, use request_review.");
+  });
+
+  it("names no stage for a task outside a function with a review stage", async () => {
+    const task = (await createTask(ctx, companyId, { title: "Loose work", assignee: { kind: "agent", id: watcher.id } })) as Task;
+    const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, task.id)).id);
+    const res = await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "in_review" }, key);
+    expect(res.status).toBe(409);
+    expect(await messageOf(res)).toBe("Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.");
+  });
+});
+
+/**
+ * Run seven, fault N4: the person's comment opened the done Letta card again. It stayed in Published while four
+ * children did the work, and the Analyst never read the refreshed card. A deliverable that went out and opens again
+ * now goes back to its drafting stage, and through review before it goes out again.
+ */
+describe("a deliverable that went out and opens again", () => {
+  async function cardSentOut(): Promise<Task> {
+    await ctx.db.update(pipelineStages).set({ ownerAgentId: writer.id }).where(eq(pipelineStages.id, stage("published").id));
+    const card = (await createTask(ctx, companyId, { title: "Battlecard: Letta", deliverableTypeId: cardTypeId, fields: { competitor: "Letta" } })) as Task;
+    for (const key of ["drafted", "review", "published"]) expect((await move(card.id, { stageKey: key, note: "On." })).status).toBe(200);
+    expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" })).status).toBe(200);
+    return card;
+  }
+
+  it("goes back to the drafting stage and its owner when a person's comment opens it", async () => {
+    const card = await cardSentOut();
+    expect((await ctx.request("POST", `${base()}/tasks/${card.id}/comments`, { body: "Refresh the Letta card." })).status).toBe(201);
+    const after = await taskOf(card.id);
+    expect(after.status).toBe("todo");
+    expect(after.stageId).toBe(stage("drafted").id);
+    expect(after.assignee).toEqual({ kind: "agent", id: writer.id });
+    expect((await wakesFor(ctx, companyId, writer.id)).filter((w) => w.taskId === card.id && w.reason === "reopened")).toHaveLength(1);
+    const early = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id));
+    expect(early.status).toBe(409);
+    expect(await messageOf(early)).toBe("This task is in Drafted. It goes out from Published only. Move it on through the stages first.");
+  });
+
+  it("goes back to the drafting stage when a person opens it again by its status", async () => {
+    const card = await cardSentOut();
+    expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "todo" })).status).toBe(200);
+    expect((await taskOf(card.id)).stageId).toBe(stage("drafted").id);
+  });
+
+  it("opens again in the drafting stage when an agent files a refresh under it, and the drafting owner wakes when the child closes", async () => {
+    const card = await cardSentOut();
+    const routine = (await createTask(ctx, companyId, { title: "Watch the competitors", businessFunctionId: functionId, assignee: { kind: "agent", id: watcher.id } })) as Task;
+    const key = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, routine.id)).id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Letta changed its schedules page", parentTaskId: card.id, forStage: "Drafted" }, key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    const child = (await res.json()) as Task;
+    const reopened = await taskOf(card.id);
+    expect(reopened.status).toBe("todo");
+    expect(reopened.stageId).toBe(stage("drafted").id);
+    const done = await ctx.request("PATCH", `${base()}/tasks/${child.id}`, { status: "done", resolution: "Read the change." }, boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, child.id)).id));
+    expect(done.status, await done.clone().text()).toBe(200);
+    expect((await wakesFor(ctx, companyId, writer.id)).filter((w) => w.taskId === card.id && w.reason === "children_completed")).toHaveLength(1);
+  });
+});

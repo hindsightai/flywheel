@@ -26,7 +26,7 @@ import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments
 import type { BlockerService } from "./blockers";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
-import type { TaskService } from "./tasks";
+import { findStageNamed, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
 
@@ -153,8 +153,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const fn = functionId ? await findFunction(db, p.companyId, functionId) : null;
     if (!fn?.pipelineId) throw new ValidationError("This task is under no function with stages, so it names no stage.", { field: "forStage" });
     const stages = await db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, fn.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key));
-    const named = (input.forStage ?? "").trim().toLowerCase();
-    const stage = stages.find((candidate) => candidate.key === named || candidate.name.trim().toLowerCase() === named);
+    const stage = findStageNamed(stages, input.forStage ?? "");
     if (!stage) throw new ValidationError(`This function has no stage ${input.forStage}. Its stages are ${stages.map((candidate) => candidate.name).join(", ")}.`, { field: "forStage" });
     if (!stage.ownerAgentId) throw new ValidationError(`${stage.name} has no owner. Name the assignee instead.`, { field: "forStage" });
     if (input.assigneeAgentId && input.assigneeAgentId !== stage.ownerAgentId) {
@@ -454,7 +453,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       }
       await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
       // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.
-      const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor);
+      const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor, { reviewRequest: true });
       await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, { title: clip(`Review ${task.title}`, LABEL_200), detail: summary, effect: { kind: "complete_task", taskId } });
       await mergeMarks(db, p.runId, { reviewRequested: true });
       return deps.tasks.getPlain(p.companyId, taskId);

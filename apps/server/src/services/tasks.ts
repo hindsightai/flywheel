@@ -112,6 +112,33 @@ const isClosed = (status: TaskStatus) => CLOSED.includes(status);
 /** Part 5: the most notes a look-back wake carries. The newest are kept. */
 export const LOOK_BACK_NOTES = 5;
 
+/**
+ * Run seven, fault N2: the most rounds a child task spends in review.
+ *
+ * Paperclip caps review rounds on an issue. Run five's Zep card took three rounds. Runs six and seven took one.
+ * Three rounds give two reworks. A child that needs a fourth has the wrong brief, and a new child with a new brief
+ * costs less than another round.
+ */
+export const MAX_REVIEW_ROUNDS = 3;
+
+type StageRow = typeof pipelineStages.$inferSelect;
+
+/** Run seven, fault N3: a stage named by its key or its name, in any case. */
+export function findStageNamed<T extends { key: string; name: string }>(stages: readonly T[], named: string): T | undefined {
+  const wanted = named.trim().toLowerCase();
+  return stages.find((stage) => stage.key.toLowerCase() === wanted || stage.name.trim().toLowerCase() === wanted);
+}
+
+/** The review stage of a function: the stage keyed `review`. Every catalog entry with a review names it so. */
+export function reviewStageOf<T extends { key: string }>(stages: readonly T[]): T | undefined {
+  return stages.find((stage) => stage.key === "review");
+}
+
+/** A child task is a step under another task, with no type of its own. Its stage is only the review stage. */
+function isStepChild(task: Pick<repo.TaskRow, "deliverableTypeId" | "parentTaskId">): boolean {
+  return !task.deliverableTypeId && task.parentTaskId !== null;
+}
+
 interface WorkInput {
   businessFunctionId: string | null;
   deliverableTypeId: string | null;
@@ -454,7 +481,8 @@ export function createTaskService(deps: TaskServiceDeps) {
    * done in Drafted skips the review. A pipeline that marks no stage terminal holds no such stage, and is not checked.
    */
   async function assertFinishingStage(tx: Executor, companyId: string, task: repo.TaskRow): Promise<void> {
-    if (!task.stageId || !task.businessFunctionId) return;
+    // A child task's only stage is its review stage, and the reviewer's done is its approval.
+    if (!task.stageId || !task.businessFunctionId || isStepChild(task)) return;
     const fn = await findFunction(tx, companyId, task.businessFunctionId);
     if (!fn?.pipelineId) return;
     const stages = await stagesOf(tx, fn.pipelineId);
@@ -624,7 +652,9 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (!reopener) return comments.toTaskComment(inserted);
       await repo.updateTask(tx, companyId, taskId, { status: "todo", completedAt: null });
       const activityId = await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: task.status, after: "todo", reopenedBy: "comment", commentId: inserted.id } });
-      await deps.wakes.enqueue(tx, { companyId, agentId: reopener, taskId, reason: "reopened", detail: activityId, requestedBy: actor, payload: { commentIds: [inserted.id] } });
+      // Run seven, fault N4: a deliverable that went out goes back to its drafting stage, and through review again.
+      const drafter = await reopenToDraftingWithin(tx, companyId, taskId, actor, input.body);
+      await deps.wakes.enqueue(tx, { companyId, agentId: drafter ?? reopener, taskId, reason: "reopened", detail: activityId, requestedBy: actor, payload: { commentIds: [inserted.id] } });
       return comments.toTaskComment(inserted);
     }
     if (!silent && !selfComment) {
@@ -781,6 +811,163 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * Run seven, fault N2: the sentence for an agent that sets `in_review` by hand. That status wakes nobody.
+   *
+   * Refused, not turned into a wake: `in_review` names no reviewer and carries no note. A move to the review stage
+   * names both, and request_review asks the person. One way in keeps one record of each round.
+   */
+  async function inReviewByHandRefusal(tx: Executor, companyId: string, task: repo.TaskRow): Promise<string> {
+    const fn = task.businessFunctionId ? await findFunction(tx, companyId, task.businessFunctionId) : null;
+    const review = fn?.pipelineId ? reviewStageOf(await stagesOf(tx, fn.pipelineId)) : undefined;
+    if (review?.ownerAgentId) return `Setting in_review by hand wakes no reviewer. To ask an agent to review this task, move it to ${review.name} with move_task. To ask the person, use request_review.`;
+    return "Setting in_review by hand wakes no reviewer. To ask the person to review this task, use request_review.";
+  }
+
+  /**
+   * Run seven, fault N2: done on a child task in its review stage is the reviewer's approval.
+   *
+   * Only the agent that holds it in review approves it, and the approval carries its note. Answers true for an
+   * approval, and false for a child that is not in review, such as a check that closes with its own result.
+   */
+  async function assertChildDecision(tx: Executor, companyId: string, task: repo.TaskRow, actor: RequestActor, resolution: string | null | undefined): Promise<boolean> {
+    if (!isStepChild(task) || !task.stageId) return false;
+    const here = await findStage(tx, task.stageId);
+    if (!here || here.key !== "review") return false;
+    const holder = task.assigneeKind === "agent" ? task.assigneeId : null;
+    if (holder !== actor.id) {
+      const name = holder ? ((await findAgent(tx, companyId, holder))?.name ?? "its reviewer") : "its reviewer";
+      throw new ForbiddenError(`This task is in ${here.name} with ${name}. ${name} approves it or sends it back.`, { taskId: task.id, stage: here.name });
+    }
+    if (!(resolution ?? "").trim()) throw new ValidationError("Give resolution with done: one sentence on what you checked and why it passes.", { field: "resolution" });
+    return true;
+  }
+
+  /**
+   * Run seven, fault N4: a deliverable that went out and opens again goes back to its drafting stage.
+   *
+   * The Letta card opened again on the person's comment and stayed in Published. Its children did the work, and
+   * the Analyst never read the refreshed card. It now leaves its finishing stage for the stage before review, else
+   * the latest earlier stage of the agent that holds it, held by that stage's owner. Answers that owner, or null
+   * when the task is no deliverable in a finishing stage. The caller wakes the owner, or leaves that to a child.
+   */
+  async function reopenToDraftingWithin(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null, note: string): Promise<string | null> {
+    const current = await load(tx, companyId, taskId);
+    if (isClosed(current.status) || !current.stageId || !current.businessFunctionId || !(await isDeliverableTask(tx, companyId, current))) return null;
+    const fn = await findFunction(tx, companyId, current.businessFunctionId);
+    if (!fn?.pipelineId) return null;
+    const stages = await stagesOf(tx, fn.pipelineId);
+    const from = stages.find((stage) => stage.id === current.stageId);
+    if (!from?.isTerminal) return null;
+    const earlier = stages.filter((stage) => stage.position < from.position);
+    const review = reviewStageOf(earlier);
+    const holder = reworkerOf(current);
+    const to = (review ? [...earlier].reverse().find((stage) => stage.position < review.position) : undefined) ?? [...earlier].reverse().find((stage) => stage.ownerAgentId !== null && stage.ownerAgentId === holder) ?? earlier.at(-1);
+    if (!to) return null;
+    await repo.updateTask(tx, companyId, taskId, { stageId: to.id, enteredStageAt: new Date() });
+    await record(tx, companyId, taskId, actor, { kind: "transitioned", data: { fromStageId: from.id, toStageId: to.id, fromStage: from.name, toStage: to.name, note: note.trim().slice(0, 2000), reopened: true } });
+    const owner = to.ownerAgentId ?? holder;
+    if (owner) await reworkWithin(tx, companyId, taskId, owner, actor);
+    return owner;
+  }
+
+  /**
+   * Run seven, fault N4: a refresh filed under a deliverable that went out opens it again in its drafting stage.
+   *
+   * Nobody is woken for the deliverable here. The child's owner is, and the child's close wakes the drafting owner.
+   */
+  async function reopenForRefreshWithin(tx: Executor, companyId: string, parentTaskId: string, actor: RequestActor | null): Promise<void> {
+    const parent = await repo.findTask(tx, companyId, parentTaskId);
+    if (!parent || parent.status !== "done" || !parent.stageId || !(await isDeliverableTask(tx, companyId, parent))) return;
+    if (!(await findStage(tx, parent.stageId))?.isTerminal) return;
+    await repo.updateTask(tx, companyId, parent.id, { status: "todo", completedAt: null });
+    await record(tx, companyId, parent.id, actor, { kind: "status_changed", data: { before: parent.status, after: "todo", reopenedBy: "refresh" } });
+    await reopenToDraftingWithin(tx, companyId, parent.id, actor, "");
+  }
+
+  /** The rows that put a child task in its review stage, oldest first. Each one is a round. */
+  async function reviewRoundsOf(tx: Executor, companyId: string, taskId: string): Promise<ActivityRow[]> {
+    return (await listActivityForTask(tx, companyId, taskId)).filter((row) => row.kind === "transitioned" && row.data.childReview === "entered");
+  }
+
+  /**
+   * Run seven, fault N2: the owner of a child task hands it on for review.
+   *
+   * The child enters the function's review stage from wherever it is. The owner of that stage holds it and is woken
+   * at once, with the owner's note. The row keeps the agent that handed it on, so a send-back returns it there.
+   */
+  async function childEntersReview(tx: Executor, companyId: string, current: repo.TaskRow, review: StageRow, note: string, teamId: string, actor: RequestActor): Promise<{ task: repo.TaskRow; failed: null }> {
+    const holder = current.assigneeKind === "agent" ? current.assigneeId : null;
+    if (actor.kind === "agent" && actor.id !== holder) {
+      const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
+      if (team?.leadAgentId !== actor.id) throw new ForbiddenError("Only the agent that holds this task hands it on for review.", { taskId: current.id });
+    }
+    if (!review.ownerAgentId) throw new ConflictError(`${review.name} has no owner, so no agent reviews this task. Ask the person with request_review.`, { taskId: current.id, stage: review.name });
+    const round = (await reviewRoundsOf(tx, companyId, current.id)).length + 1;
+    const before = toActor(current.assigneeKind, current.assigneeId);
+    const owner: Actor = { kind: "agent", id: review.ownerAgentId };
+    const changes: repo.TaskChanges = { stageId: review.id, enteredStageAt: new Date(), assigneeKind: "agent", assigneeId: review.ownerAgentId };
+    if (current.status === "in_review" || current.status === "blocked") changes.status = "todo";
+    const updated = (await repo.updateTask(tx, companyId, current.id, changes))!;
+    await record(tx, companyId, current.id, actor, {
+      kind: "transitioned",
+      data: { fromStageId: current.stageId, toStageId: review.id, fromStage: null, toStage: review.name, note: note.trim(), childReview: "entered", round, returnTo: holder },
+    });
+    if (!sameActor(before, owner)) await record(tx, companyId, current.id, actor, { kind: "assigned", data: { before, after: owner } });
+    const parent = current.parentTaskId ? await repo.findTask(tx, companyId, current.parentTaskId) : null;
+    await deps.wakes.enqueue(tx, {
+      companyId,
+      agentId: review.ownerAgentId,
+      taskId: current.id,
+      reason: holder && holder !== review.ownerAgentId ? "reassigned" : "assigned",
+      detail: `review:${current.id}:r${round}`,
+      requestedBy: actor,
+      payload: { mutation: "move", stage: review.name, childReview: { identifier: current.identifier, parent: parent?.identifier ?? null, round, maxRounds: MAX_REVIEW_ROUNDS, note: note.trim() } },
+    });
+    return { task: updated, failed: null };
+  }
+
+  /**
+   * Run seven, fault N2: the reviewer sends a child task back. The note is required, and the rounds are capped.
+   *
+   * The child leaves the review stage and goes back to the agent that handed it on, with the note in its wake.
+   */
+  async function childSentBack(tx: Executor, companyId: string, current: repo.TaskRow, review: StageRow, to: StageRow, note: string, actor: RequestActor): Promise<{ task: repo.TaskRow; failed: { task: repo.TaskRow; round: number; stage: string } }> {
+    if (to.position > review.position) throw new ConflictError(`A child task does not move past ${review.name}. To approve it, mark it done with update_task and a resolution. To send it back, move it to an earlier stage with a note.`, { code: "child_past_review", taskId: current.id });
+    if (note.trim() === "") throw new ValidationError("Say in the note what must change before this task passes review.", { field: "note" });
+    const rounds = await reviewRoundsOf(tx, companyId, current.id);
+    if (rounds.length >= MAX_REVIEW_ROUNDS) {
+      throw new ConflictError(`This is review round ${rounds.length} of ${MAX_REVIEW_ROUNDS}. Approve the task with update_task done and a resolution, or cancel it and file the work again with a new brief.`, { code: "review_rounds_spent", taskId: current.id });
+    }
+    const handedOnBy = rounds.at(-1)?.data.returnTo;
+    const returnTo = typeof handedOnBy === "string" ? handedOnBy : (to.ownerAgentId ?? reworkerOf(current, actor.kind === "agent" ? actor.id : null));
+    const before = toActor(current.assigneeKind, current.assigneeId);
+    const changes: repo.TaskChanges = { stageId: null, enteredStageAt: null, status: "todo" };
+    if (returnTo) {
+      changes.assigneeKind = "agent";
+      changes.assigneeId = returnTo;
+    }
+    const updated = (await repo.updateTask(tx, companyId, current.id, changes))!;
+    await record(tx, companyId, current.id, actor, {
+      kind: "transitioned",
+      data: { fromStageId: review.id, toStageId: null, fromStage: review.name, toStage: to.name, note: note.trim(), childReview: "sent_back", round: rounds.length, review: "fail" },
+    });
+    if (returnTo) {
+      const after: Actor = { kind: "agent", id: returnTo };
+      if (!sameActor(before, after)) await record(tx, companyId, current.id, actor, { kind: "assigned", data: { before, after } });
+      await deps.wakes.enqueue(tx, {
+        companyId,
+        agentId: returnTo,
+        taskId: current.id,
+        reason: "assigned",
+        detail: `review:${current.id}:back${rounds.length}`,
+        requestedBy: actor,
+        payload: { mutation: "move", stage: to.name, failedReview: { identifier: current.identifier, stage: null, note: note.trim(), childTask: true } },
+      });
+    }
+    return { task: updated, failed: { task: updated, round: await countActivityMarked(tx, companyId, current.id, "review"), stage: to.name } };
+  }
+
+  /**
    * Everything a task create does inside its transaction: the assignee and parent checks, the identifier (last,
    * so a rejected request never consumes a number), the insert, the `created` activity, and the wake that an
    * assignment to an agent is. P1's onboarding calls this inside its own transaction, which is what makes the CEO
@@ -806,6 +993,7 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
     await validateActor(tx, deps.tenancy, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
+    if (input.parentTaskId && !input.deliverableTypeId) await reopenForRefreshWithin(tx, companyId, input.parentTaskId, actor);
     // A child names no function of its own, so it works for its parent's function. A type names its own function.
     const parentFunctionId = !input.businessFunctionId && !input.deliverableTypeId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
     const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? parentFunctionId, deliverableTypeId: input.deliverableTypeId ?? null, fields: input.fields ?? {} });
@@ -918,7 +1106,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       return detail(companyId, (tx) => repo.findTaskByIdentifier(tx, companyId, identifier), { identifier });
     },
 
-    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor): Promise<Task> {
+    /** `options.reviewRequest` is request_review's own `in_review`. An agent's `in_review` by hand is refused. */
+    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor, options: { reviewRequest?: boolean } = {}): Promise<Task> {
       // An agent changes a task through `update_task`. It changes only what that tool offers, and the assignee.
       if (actor.kind === "agent") {
         const refused = Object.keys(patch).filter((key) => !AGENT_PATCH_FIELDS.has(key));
@@ -941,6 +1130,10 @@ export function createTaskService(deps: TaskServiceDeps) {
          * A held task stays in review, where a task that waits on a person shows. The rest of the patch still lands.
          * The refusal comes after the commit, because a throw inside the transaction would undo the approval.
          */
+        if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
+          throw new ConflictError(await inReviewByHandRefusal(tx, companyId, asked), { code: "in_review_by_hand", taskId: id });
+        }
+        const childApproved = actor.kind === "agent" && patch.status === "done" && asked.status !== "done" && (await assertChildDecision(tx, companyId, asked, actor, patch.resolution));
         if (actor.kind === "agent" && patch.status === "done" && asked.status !== "done") await assertFinishingStage(tx, companyId, asked);
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
           held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
@@ -967,7 +1160,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           const goesOut = patch.status === "done" && (await isDeliverableTask(tx, companyId, current));
           if (goesOut) sentOut = true;
           if (goesOut) data.sentOut = true;
-          if ((goesOut || held) && isReviewer(current, actor)) data.review = "pass";
+          if ((goesOut || held || childApproved) && isReviewer(current, actor)) data.review = "pass";
           events.push({ kind: "status_changed", data });
         }
         if (patch.priority !== undefined && patch.priority !== current.priority) {
@@ -1050,8 +1243,11 @@ export function createTaskService(deps: TaskServiceDeps) {
             requestedBy: actor,
             payload: { mutation: "patch" },
           });
-        } else if (changes.status !== undefined && isClosed(current.status) && !isClosed(updated.status) && updated.assigneeKind === "agent" && updated.assigneeId) {
-          await deps.wakes.enqueue(tx, { companyId, agentId: updated.assigneeId, taskId: id, reason: "reopened", detail: statusActivityId ?? id, requestedBy: actor });
+        } else if (changes.status !== undefined && isClosed(current.status) && !isClosed(updated.status)) {
+          // Run seven, fault N4: a deliverable that went out opens again in its drafting stage.
+          const drafter = await reopenToDraftingWithin(tx, companyId, id, actor, "");
+          const wakeId = drafter ?? (updated.assigneeKind === "agent" ? updated.assigneeId : null);
+          if (wakeId) await deps.wakes.enqueue(tx, { companyId, agentId: wakeId, taskId: id, reason: "reopened", detail: statusActivityId ?? id, requestedBy: actor });
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
           cancelled = updated.status === "cancelled";
@@ -1091,11 +1287,18 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (!fn) throw new ConflictError("This task is under no business function, so it has no stages", { taskId });
         if (!fn.pipelineId) throw new ConflictError(`${fn.name} has no stages`, { taskId, businessFunctionId: fn.id });
         const stages = await stagesOf(tx, fn.pipelineId);
-        const to = stages.find((stage) => (input.stageId !== undefined ? stage.id === input.stageId : stage.key === input.stageKey));
-        if (!to) throw new NotFoundError(`That stage is not one of the stages of ${fn.name}`, { field });
+        const to = input.stageId !== undefined ? stages.find((stage) => stage.id === input.stageId) : findStageNamed(stages, input.stageKey ?? "");
+        if (!to) throw new NotFoundError(`That stage is not one of the stages of ${fn.name}. Its stages are ${stages.map((stage) => stage.name).join(", ")}.`, { field });
         const from = current.stageId ? stages.find((stage) => stage.id === current.stageId) : undefined;
         if (from && actor.kind === "agent") await assertStageHolds(tx, companyId, current, from, fn.teamId, actor);
         if (from && from.id === to.id) throw new ValidationError(`The task is already in ${to.name}`, { field, toStage: to.name });
+        // Run seven, fault N2: a child task's review is a stage on the child. It enters the review stage and leaves it.
+        const review = reviewStageOf(stages);
+        if (review && isStepChild(current) && (to.id === review.id || from?.id === review.id)) {
+          const decided = to.id === review.id ? await childEntersReview(tx, companyId, current, review, input.note, fn.teamId, actor) : await childSentBack(tx, companyId, current, review, to, input.note, actor);
+          if (decided.failed) failed = decided.failed;
+          return repo.toTask(decided.task);
+        }
         if (!from) {
           const first = stages[0]!;
           if (first.id !== to.id) throw new ValidationError(`A task enters ${first.name} first`, { field, toStage: to.name, firstStage: first.name });
