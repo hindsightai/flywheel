@@ -21,7 +21,8 @@ a case.
 - Part 6 adds "Start from nothing" to the catalog.
 - Part 7 keeps one person in open source, the Boss, and adds the slots the cloud plugs into.
 - Part 8 makes the work follow its stages, hang under its goal, and show on the task page.
-- Part 9 runs battlecards and the YouTube channel, and checks the goal.
+- Part 9 puts the plan back at the top of each business function: the lead writes it, the person accepts it, and accepting opens the work.
+- Part 10 runs battlecards and the YouTube channel, and checks the goal.
 
 Each part ends with a run a person can watch. Do not start a part before the run of the part before it passes.
 
@@ -733,7 +734,7 @@ Three short-video tasks were filed with their choice fields. Six view readings w
 because facts are agents-only and an agent write needs a live run. The progress route returned the daily sums (1,300,
 2,450, 1,900) and the medians per thumbnail style (face 1,500 over 2 videos, text 700 over 1, newest reading per
 video). The team page drew the line, its summary sentence and a marker for a rule the person added. Open: the chart
-opens on the first measure even when it has no readings. A real signed-in Studio is left for Part 9.
+opens on the first measure even when it has no readings. A real signed-in Studio is left for Part 10.
 ---
 
 # Part 5: Memory that learns
@@ -1052,9 +1053,68 @@ took 14 actions, with 0 recovery actions and 0 failed runs of 29. Nothing waits 
 
 ---
 
-# Part 9: The runs
+# Part 9: The plan drives each business function
 
-### Task 9.1: Battlecards again
+Spec: `docs/superpowers/specs/2026-10-31-data-strategy.md` section 2.1, decided 2026-11-02. Evidence:
+`2026-11-01-who-designs-the-team-paperclip-vs-catalog.md` and `2026-11-01-build-your-own-vs-paperclip-lead.md`.
+Paperclip's lead wrote a plan, proposed the team with a reason for each agent, wrote each hire's instructions and
+wrote one task per subject. Our "Build your own" lead wrote none of these, and our catalog fixes them in advance.
+
+### Task 9.1: The plan is a document of the business function
+
+- [ ] A business function holds one plan, a document with key `plan` and revisions, each with its reason. It replaces
+  the function's mission document. The organization keeps its own mission.
+- [ ] The plan has six sections: what we are trying to achieve and its measure; the breakdown into measures that
+  multiply; a process per measure (what it delivers, owner, how, how often); the team with a reason per agent; what we
+  do not know yet; what good looks like.
+- [ ] Every run of the function's agents carries the plan, after the rules.
+
+### Task 9.2: The lead writes the plan first
+
+- [ ] A new business function's first task is "Write the plan", for the team lead. From a catalog entry it starts
+  from the entry's draft plan and the person's answers. From nothing it starts from the person's first request.
+- [ ] A skill `writing-a-plan` teaches the method: find the measure, break it into the measures that multiply into
+  it, choose the process for each, name the team and why, name what is not known. No domain words, no examples.
+- [ ] The lead's charter and the `hiring` skill drop "hire only for work that repeats". The plan decides who the work
+  needs.
+
+### Task 9.3: Accepting the plan opens the work
+
+- [ ] The lead requests approval of the plan. Nobody is hired before the person accepts.
+- [ ] On accept, the lead hires the agents the plan names. `hire_agent` takes the charter text the lead writes for
+  this job. A role's fixed charter is only the fallback.
+- [ ] The lead files the first task of each process, written for its subject: what to find out, from which sources,
+  and which inputs to use.
+- [ ] A revision of the plan needs no approval unless a rule holds it. Each revision records its reason.
+
+### Task 9.4: Catalog entries hand the lead a draft plan
+
+- [ ] Each catalog entry declares a draft plan in place of fixed charters and fixed task texts: the measure, the
+  breakdown, the processes, a starting team shape, the deliverable and the rules.
+- [ ] The entry's roles become suggestions in the draft. The lead may change them, with a reason in the plan.
+
+### Task 9.5: The screens
+
+- [ ] The business function page opens with the plan: summary, last revision and its reason, "Read the plan", as in
+  `mocks/catalog.html`. The plan page shows every section and the revision history.
+- [ ] The team page shows each function's plan summary. The plan request shows the plan in full, with Approve and Ask
+  for a change.
+- [ ] Update the UX spec and the mocks.
+
+### Task 9.6: A deliverable waits for approval by default
+
+- [ ] A business function with no rule on its deliverable holds each one for the person's approval, until the person
+  writes a rule that lets it go out. The "Build your own" test sent three cards out with no approval.
+
+**Part 9 passes when** two new functions, one from the battlecards entry and one from "Build your own" with the same
+brief, each produce a plan the person accepts, hire with charters written for the job, file one task per subject,
+and publish cards that match or beat Paperclip's run-five cards, competitor by competitor, read side by side.
+
+---
+
+# Part 10: The runs
+
+### Task 10.1: Battlecards again
 
 - [x] **Step 1:** With the person's yes, delete `memory-battlecards` and install it again. Done on 2026-11-01 in a new
   organization, `battlecards-run-five`. `memory-battlecards` was kept.
@@ -1076,7 +1136,7 @@ became a second Letta card. Setup failed for the person: the setup card has no t
 "Save the answer", and four recovery actions carried them in. Paperclip stopped at a device sign-in, so it wrote
 nothing. Nothing waits on the person in either product.
 
-### Task 9.2: The YouTube channel, for four weeks
+### Task 10.2: The YouTube channel, for four weeks
 
 - [ ] **Step 1:** With the person's yes, install the YouTube entry on a channel the person names. Time the setup.
   Pass if it takes 15 minutes or less.

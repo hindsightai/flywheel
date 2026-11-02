@@ -21,7 +21,7 @@ A person needs five things to understand a team. Every piece of data belongs to 
 
 | Thing | What it is | Who changes it | Today |
 | --- | --- | --- | --- |
-| **Mission** | What the team is trying to achieve, and its current strategy. | The agents. They rewrite it from the person's instructions and from what works. | Missing. |
+| **Plan** | One per business function: what it is trying to achieve, how that breaks into measures, the process that moves each measure, and the team that runs them. | The team lead writes it. The person accepts the first version. The lead revises it from what works. | Folded into a mission heading (see 2.1). |
 | **Rules** | The person's limits. An agent obeys a rule until the person changes it. | Only the person. | Split across charter text, stops and tool policies. |
 | **Agents** | Who does the work. Each agent has a charter: how it does its part. | The agent rewrites its own charter. | A person edits the charter by hand. Agents cannot. |
 | **Tasks** | Every piece of work, and every time a person must act. | Agents and the person. | Split across cases, tasks and six kinds of request. |
@@ -30,19 +30,49 @@ A person needs five things to understand a team. Every piece of data belongs to 
 The numbers (views, comments, watch time) stay as measures, as today. Memory links each number to the choices that
 led to it.
 
-### 2.1 Mission
+### 2.1 Plan
 
-- **From a catalog entry,** the mission starts as the entry's text. For the YouTube channel: grow views, and the
-  strategy the entry ships.
-- **From nothing,** the mission starts empty. The agents write the first version from the person's first tasks and
-  instructions.
-- **The team lead rewrites it** (decided 2026-10-31, after review: an agent that reads outside text could be
-  steered into rewriting the whole team's instructions; other agents tell the lead what should change) when the person says something new, and when the numbers show that a strategy works or
-  fails. They need no approval.
-- **Every change is a revision** with its reason and its evidence. The person sees the history and can restore an
-  earlier version.
-- **The mission permits initiative.** An agent that sees a way to move the mission creates the task and does it. The
-  channel art makeover is a task an agent creates for itself.
+Decided 2026-11-02. The plan drives a business function. This restores the design of October 2026: an agent breaks
+the outcome into the measures that multiply into it, chooses the process that moves each one, and proposes the team.
+The person accepts, and the work begins. The catalog of 28 October moved these choices into fixed entries, and the
+mission of 31 October kept only a strategy heading. Both lost the plan. Paperclip's lead agent still writes one, and
+its teams outperform ours on the same model (`2026-11-01-who-designs-the-team-paperclip-vs-catalog.md`).
+
+**One plan per business function.** The plan for bringing visitors to a website differs from the plan for turning
+visitors into customers. Each business function has its own plan, its own measures and its own team shape. The
+organization's mission links them: the measure one function moves is an input to the next. For example, visits from
+one function multiply by the conversion rate of another.
+
+**What a plan holds:**
+
+1. **What we are trying to achieve,** and the measure that says so.
+2. **The breakdown.** The measure as a product of the measures that drive it. For example: views a day = videos a
+   day × views per video. Cards a seller trusts = competitors covered × claims that hold up.
+3. **A process for each measure in the breakdown:** what it delivers, which agent owns it, how it works, and how
+   often it runs.
+4. **The team,** with one sentence on why each agent exists.
+5. **What we do not know yet,** and how the team will find out.
+6. **What good looks like,** in numbers where the measure allows.
+
+**How a plan forms:**
+
+- **The lead writes the first version** before anything else. From a catalog entry, it starts from the entry's draft
+  plan and fits it to the person's answers. From nothing, it writes the plan from the person's first request.
+- **The person accepts it.** It is one request on the task, *approve* or *answer* (2.4). Nobody is hired before the
+  person accepts.
+- **Accepting opens the work.** The lead hires the agents the plan names, writes each one's charter for this job,
+  and files the tasks each process starts with, each written for its subject.
+- **The lead revises the plan** when the person says something new and when the numbers show that a process works or
+  fails. Every revision has its reason and its evidence. The person sees the history and can restore an earlier
+  version. A revision needs no approval, unless a rule holds it.
+- **The plan permits initiative.** An agent that sees a way to move a measure in the plan creates the task and does
+  it.
+
+**Where it shows.** At the top of the business function's page, as the catalog mock draws it: "The plan", a short
+summary, the last revision and its reason, and "Read the plan". The team page shows each function's plan summary.
+
+**What happens to the mission.** The organization keeps its mission: what the whole organization is for, and how its
+functions' measures connect. The function-level mission becomes the plan's first section.
 
 ### 2.2 Rules
 
