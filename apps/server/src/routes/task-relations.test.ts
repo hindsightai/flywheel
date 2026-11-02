@@ -99,3 +99,21 @@ describe("DELETE .../relations/{id}", () => {
     expect((await ctx.request("DELETE", `${base()}/relations/nope`)).status).toBe(400);
   });
 });
+
+describe("a blocks relation on a task that waits", () => {
+  /**
+   * The speed check of 2026-11-02, F2. An agent made a task that waits on three others. The relations were added one
+   * at a time, and the task's sentence named only the first. The card said "After SPEEDC-4" and left out 5 and 6.
+   */
+  it("a blocker added to a task that already waits on one restates the sentence with every open blocker", async () => {
+    const first = await createTask(ctx, companyId, { title: "first" });
+    const second = await createTask(ctx, companyId, { title: "second" });
+    const after = await createTask(ctx, companyId, { title: "after" });
+    await relate(first.id, { relatedTaskId: after.id, kind: "blocks" });
+    await ctx.services.blockers.block(null, { companyId, taskId: after.id, cause: "dependency", params: { agent: "Writer", blocker: first.identifier } });
+    await relate(second.id, { relatedTaskId: after.id, kind: "blocks" });
+    const reason = (await detail(after.id)).blockedReason;
+    expect(reason.code).toBe("dependency");
+    expect(reason.params).toEqual({ agent: "Writer", blocker: [first, second].sort((x, y) => x.id.localeCompare(y.id)).map((t) => t.identifier).join(", ") });
+  });
+});

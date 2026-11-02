@@ -136,6 +136,24 @@ describe("TaskBoardPage", () => {
     expect(screen.getByRole("button", { name: /Blocked/ })).toHaveTextContent("0");
   });
 
+  /** The speed check of 2026-11-02, F2: SPEEDC-7 waited on 4, 5 and 6, and its card named only SPEEDC-4. */
+  it("names every task a card waits for, up to three, then says how many more", async () => {
+    const waitsOn = (id: string, identifier: string, blocker: string) =>
+      open({ id, identifier, title: identifier, status: "blocked", blockedReason: { code: "dependency", params: { agent: "Reviewer", blocker }, since: "2026-10-30T09:00:00.000Z" }, stageId: null });
+    render({
+      functions: [businessFunction()],
+      tasks: [
+        waitsOn("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f61", "SPEEDC-7", "SPEEDC-4, SPEEDC-5, SPEEDC-6"),
+        waitsOn("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f62", "SPEEDC-8", "SPEEDC-4, SPEEDC-5"),
+        waitsOn("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f63", "SPEEDC-3", "SPEEDC-4, SPEEDC-5, SPEEDC-6, SPEEDC-7, SPEEDC-8"),
+      ],
+    });
+    const todo = await screen.findByRole("region", { name: "To do" });
+    expect(within(todo).getByText("After SPEEDC-4, SPEEDC-5 and SPEEDC-6")).toBeInTheDocument();
+    expect(within(todo).getByText("After SPEEDC-4 and SPEEDC-5")).toBeInTheDocument();
+    expect(within(todo).getByText("After SPEEDC-4, SPEEDC-5, SPEEDC-6 and 2 more")).toBeInTheDocument();
+  });
+
   /** Item 1c: the standing task is a container. Nobody works it, so no view of the board shows it. */
   it("leaves the function's standing task off the lanes, the agent lanes and the tree", async () => {
     const standing = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f50", identifier: "MEDA-1", title: "Build your own", status: "backlog", stageId: null, assignee: null });
