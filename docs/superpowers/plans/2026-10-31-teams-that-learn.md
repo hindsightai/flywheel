@@ -1089,9 +1089,16 @@ wrote one task per subject. Our "Build your own" lead wrote none of these, and o
 
 ### Task 9.4: Catalog entries hand the lead a draft plan
 
-- [ ] Each catalog entry declares a draft plan in place of fixed charters and fixed task texts: the measure, the
+- [x] Each catalog entry declares a draft plan in place of fixed charters and fixed task texts: the measure, the
   breakdown, the processes, a starting team shape, the deliverable and the rules.
-- [ ] The entry's roles become suggestions in the draft. The lead may change them, with a reason in the plan.
+- [x] The entry's roles become suggestions in the draft. The lead may change them, with a reason in the plan.
+- Done on 2026-11-01. An entry's `plan` holds the six parts. The install writes it as revision 1 of the plan. The
+  install hires only the lead and files only the setup tasks. No entry declares a BEGINS line. Each other role is a
+  suggestion in the team section, with its key, a reason and a charter of at most 700 characters. After the person
+  accepts, the lead hires a role with `hire_agent` and `roleKey`. The hire takes the role's preset, model, effort,
+  skills, unowned stages and unowned routines. The lead's charter wins, and the suggestion is the fallback. The
+  install still writes every routine. A routine of a function runs only after the person accepts the plan, and only
+  once an agent owns it. The catalog's team size reads the suggested team.
 
 ### Task 9.5: The screens
 
