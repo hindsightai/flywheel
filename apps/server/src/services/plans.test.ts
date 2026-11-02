@@ -252,6 +252,39 @@ describe("the lead names the function in its plan", () => {
     expect(await names(made)).toEqual({ fn: "Seller battlecards", team: "Seller battlecards" });
   });
 
+  /** The speed check of 2026-11-02, F3: the request said "New team", and the addresses kept `new-team` and `new-team-team`. */
+  it("asks to accept the plan under the plan's name, and moves both addresses to the new name", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Sales Battlecards" });
+    const request = await (await requestApproval()).json();
+    expect(request.title).toBe("Accept the plan of Sales Battlecards");
+    await ctx.services.interactions.accept(companyId, request.id, {}, by());
+    const [team] = await ctx.db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, made.teamId));
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).slug).toBe("sales-battlecards");
+    expect(team!.slug).toBe("sales-battlecards-team");
+  });
+
+  it("takes the next free address when another function holds the new one", async () => {
+    await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "Sales Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Sales Battlecards" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    const [team] = await ctx.db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, made.teamId));
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).slug).toBe("sales-battlecards-2");
+    expect(team!.slug).toBe("sales-battlecards-2-team");
+  });
+
+  it("keeps the address of a team the person renamed", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    const [before] = await ctx.db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, made.teamId));
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/teams/${made.teamId}`, { name: "Sales enablement" })).status).toBe(200);
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Seller battlecards" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    const [after] = await ctx.db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, made.teamId));
+    expect(after!.slug).toBe(before!.slug);
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).slug).toBe("seller-battlecards");
+  });
+
   it("takes the name of the newest revision that gives one", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards" });
