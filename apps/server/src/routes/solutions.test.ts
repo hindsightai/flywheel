@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { SOLUTIONS, STANDARD_GUARDRAILS, startingPlan } from "@hindsight-os/shared";
-import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { openThePlan } from "../test/open-the-plan";
 import { isConnectRequest, setupRequestsOf } from "../test/setup-requests";
 
 let ctx: TestContext;
@@ -49,7 +49,7 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "memory", "mission", "outputs", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "memory", "outputs", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -58,11 +58,12 @@ describe("POST .../solutions/{key}/instantiate", () => {
   it("answers 201 with the ids of everything it made", async () => {
     const { res, body } = await instantiate({ name: "Generated Genius AI" });
     expect(res.status).toBe(201);
-    expect(body.agentIds).toHaveLength(5);
+    // Task 9.4: only the lead. The lead hires the rest after the person accepts the plan.
+    expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toHaveLength(7);
     expect(body.documentIds).toHaveLength(5);
-    // Four the person owes, and two the team starts on its own.
-    expect(body.taskIds).toHaveLength(6);
+    // Four the person owes. No work starts before the plan.
+    expect(body.taskIds).toHaveLength(4);
     expect(body.caseIds).toBeUndefined();
     // The six standard guardrails and the one rule the entry declares.
     expect(body.ruleIds).toHaveLength(7);
@@ -85,7 +86,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
     });
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
     expect(teams.items[0]).toMatchObject({ slug: "generated-genius-ai-team", leadAgentName: "Producer" });
-    expect(teams.items[0].agentIds).toHaveLength(5);
+    expect(teams.items[0].agentIds).toHaveLength(1);
   });
 
   it("takes the solution's own name when the caller gives none", async () => {
@@ -107,11 +108,13 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(res.status).toBe(201);
     expect(body.businessFunctionSlug).toBe("generated-genius-ai-2");
     const agents = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json();
-    expect(agents.items).toHaveLength(10);
+    expect(agents.items).toHaveLength(2);
   });
 
   it("hires a role that never delegates unable to assign tasks, and the lead able to", async () => {
-    await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    // Task 9.4: the Watcher and the Writer are hired by the lead, by role key, once the person accepts the plan.
+    await openThePlan(ctx, companyId, made, "watch-competitors");
     const hired = await ctx.db.select({ id: agents.id, role: agents.solutionRoleKey }).from(agents).where(eq(agents.companyId, companyId));
     const can = async (role: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${hired.find((agent) => agent.role === role)!.id}/trust`)).json()).canAssignTasks;
     expect(await can("writer")).toBe(false);
@@ -233,8 +236,6 @@ describe("the team's standing task", () => {
 });
 
 describe("an answered setup", () => {
-  const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
-
   /**
    * The answer to every question, then the connect task closed one of three ways. The questions go first, so
    * the connect task is the last thing owed and its close is what starts the function.
@@ -246,32 +247,21 @@ describe("an answered setup", () => {
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     const questions = owed.filter(({ request }) => !isConnectRequest(request));
     const connects = owed.filter(({ request }) => isConnectRequest(request));
-    const begun = (await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.assigneeKind, "agent")))).map((task) => task.id);
     expect(connects.length).toBeGreaterThan(0);
-    expect(begun.length).toBeGreaterThan(0);
-    const countDone = async () => {
-      let total = 0;
-      for (const id of begun) total += (await listCommentsForTask(ctx.db, companyId, id)).filter((comment) => comment.body === SETUP_DONE).length;
-      return total;
+    // Task 9.4: no role has work before the plan. The last close gives the lead one task: write the plan.
+    const planTasks = async () => {
+      const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.assigneeKind, "agent")));
+      return Promise.all(rows.map(async (task) => ({ title: task.title, status: task.status, wakes: (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id))).length })));
     };
-    const statusesAndWakes = async () =>
-      Promise.all(
-        begun.map(async (id) => {
-          const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, id));
-          const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, id));
-          return { status: task!.status, wakes: wakes.length };
-        }),
-      );
-    // Both first tasks read the answers, so they wait in the backlog and nobody is woken for them.
-    const held = begun.map(() => ({ status: "backlog", wakes: 0 }));
-    expect(await statusesAndWakes()).toEqual(held);
+    const held: { title: string; status: string; wakes: number }[] = [];
+    expect(await planTasks()).toEqual(held);
     for (const { request } of questions) {
       const answer =
         request.kind === "questions"
           ? await ctx.request("POST", `${base}/interactions/${request.id}/respond`, { answers: [{ questionId: "answer", otherText: "Mem0, Zep, Letta" }] })
           : await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: "Mem0, Zep, Letta" });
       expect(answer.status).toBe(200);
-      expect(await statusesAndWakes()).toEqual(held);
+      expect(await planTasks()).toEqual(held);
     }
     for (const [index, { request, task }] of connects.entries()) {
       if (close === "declined") expect((await ctx.request("POST", `${base}/interactions/${request.id}/reject`, { reason: "" })).status).toBe(200);
@@ -280,17 +270,15 @@ describe("an answered setup", () => {
         const [ask] = await ctx.db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.taskId, task.id)));
         await ctx.services.accessRequests.decide(companyId, ask!.id, { status: "connected" }, { kind: "user", id: ctx.operator.id });
       }
-      if (index < connects.length - 1) expect(await statusesAndWakes()).toEqual(held);
+      if (index < connects.length - 1) expect(await planTasks()).toEqual(held);
     }
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(fn?.status).toBe("running");
     // Every setup task is done, and nothing is still owed.
     expect(await setupRequestsOf(ctx, companyId, made.businessFunctionId)).toEqual([]);
     for (const { task } of owed) expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]?.status, task.title).toBe("done");
-    // Each task moves to todo, and that one change wakes the agent that holds it.
-    expect(await statusesAndWakes()).toEqual(begun.map(() => ({ status: "todo", wakes: 1 })));
-    // A task that was held gets no setup comment as well: it would say the same thing twice.
-    expect(await countDone()).toBe(0);
+    // The lead's plan task, woken once. Nothing else is assigned to an agent yet.
+    expect(await planTasks()).toEqual([{ title: "Write the plan", status: "todo", wakes: 1 }]);
     // The standing task is not held work. It stays in the backlog, and nobody is woken for it.
     const standing = (await ctx.db.select({ task: tasks }).from(tasks).innerJoin(documents, and(eq(documents.ownerKind, "task"), eq(documents.ownerId, tasks.id), eq(documents.key, "standing-instructions"))).where(eq(tasks.businessFunctionId, made.businessFunctionId)))[0]!.task;
     expect(standing.status).toBe("backlog");
@@ -319,11 +307,11 @@ describe("an answered setup", () => {
     expect(answers?.body).not.toContain("Save the answer");
   });
 
-  /** The Watcher blocked on day one asking for names the person then gave. The last answer starts it. */
-  it("starts the function's held tasks when the last answer starts the function", () => setUpAndClose("declined"));
-  /** A sign-in closes the last connect task. The function starts on that close, so its tasks start on it too. */
-  it("starts the function's held tasks when a sign-in closes the last connect task", () => setUpAndClose("signed-in"));
-  it("starts the function's held tasks when the person confirms the last connect task", () => setUpAndClose("confirmed"));
+  /** The lead writes the plan from the answers, so the last answer is what gives it that task. */
+  it("gives the lead the plan task when a decline closes the last connect task", () => setUpAndClose("declined"));
+  /** A sign-in closes the last connect task. The function starts on that close, so the plan task comes on it too. */
+  it("gives the lead the plan task when a sign-in closes the last connect task", () => setUpAndClose("signed-in"));
+  it("gives the lead the plan task when the person confirms the last connect task", () => setUpAndClose("confirmed"));
 });
 
 /**

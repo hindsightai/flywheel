@@ -120,7 +120,7 @@ import { createBusinessFunctionService } from "./services/business-functions";
 import { createTeamService } from "./services/company-teams";
 import { createPipelineService } from "./services/pipelines";
 import { createWaitingService } from "./services/waiting";
-import { createSolutionService } from "./services/solutions";
+import { createSolutionService, type CatalogRoleSeam } from "./services/solutions";
 import { createFactService } from "./services/facts";
 import { createProgressService } from "./services/progress";
 import { createKpiService } from "./services/kpis";
@@ -344,6 +344,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const afterHireRef: { current: ((companyId: string, agent: { id: string; role: string }, actor: Actor) => Promise<void>) | null } = { current: null };
   // Task 3.16: a hire waits only when a rule holds it. The rules and the request store are built below.
   const hireHoldsRef: { current: HireHoldSeam | null } = { current: null };
+  // Part 9, Task 9.4: a hire by role key reads the catalog entry. The solution service is built below.
+  const catalogRolesRef: { current: CatalogRoleSeam | null } = { current: null };
   // Memory underneath (spec §7a): recall at run start, and each event retained once. Nothing of it is on screen.
   // Built before the agents, so a person's charter edit goes to memory too.
   const memory = createMemoryService({ db: deps.db, banks, log: deps.log });
@@ -360,6 +362,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     defaultHarness: deps.runtime?.defaultHarness ?? (async () => ({ kind: await registry.defaultKind(), config: {} })),
     afterHire: afterHireRef,
     hireHolds: hireHoldsRef,
+    catalogRoles: catalogRolesRef,
     memory,
   });
   // One place decides which governance cause a task shows, so requests and budgets never fight over the task's
@@ -637,6 +640,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     banks,
     memory,
   });
+  catalogRolesRef.current = solutions.roleHires;
   /**
    * P7: a supervisor hire is given the supervising skill. `install` both installs the catalogue entry (idempotent)
    * and sets its agents; `putAgents` would drop every other holder, so the current holders ride along.

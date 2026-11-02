@@ -1,13 +1,15 @@
-import type { Database, Executor } from "@hindsight-os/db";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { agents as agentRows, businessFunctions as functionRows, pipelineStages, routines as routineRows, teams as teamRows, type Database, type Executor } from "@hindsight-os/db";
 import type { MemoryService } from "./memory";
 import {
   Slug,
   composeRoleCharter,
   anyStrategyOn,
   fillVariables,
+  draftPlanOf,
   PLAN_DOCUMENT,
   findSolution,
-  hiresOf,
+  installHiresOf,
   type Hire,
   connectionWorkTitle,
   slugify,
@@ -16,6 +18,7 @@ import {
   routinesWanted,
   traitsOfPreset,
   type AgentHarness,
+  type AgentRole,
   type DeliverableTypeCreate,
   type KpiDefine,
   type Measure,
@@ -78,7 +81,7 @@ export interface SolutionServiceDeps {
   /** Part 3: the request each setup task carries to the person. */
   interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
-  /** The task a BEGINS line becomes. Work with no task is work no agent is ever woken for. */
+  /** The setup tasks and the standing task. */
   tasks: Pick<TaskService, "createWithin">;
   routines: Pick<RoutineService, "createWithin">;
   documents: Pick<DocumentService, "createWithin">;
@@ -116,22 +119,14 @@ export interface SolutionServiceDeps {
  */
 export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness"> & { strategies?: readonly string[] | null; harness?: SolutionInstantiate["harness"] };
 
-/** One starting task to write, and what it carries. */
+/** One setup task to write, and the request it carries to the person. */
 interface StartingItem {
   title: string;
   description: string;
-  /** The request to the person. Null for work nobody owes a person. */
-  ask: SolutionAsk["ask"] | null;
+  /** The request to the person. */
+  ask: SolutionAsk["ask"];
   /** The connector slot a connect task came from. Its sign-in request rides beside the task. */
   connection: SolutionConnection | null;
-  /**
-   * The role that does this work, for a BEGINS line. Null for anything that waits on a person.
-   *
-   * A BEGINS line with nobody on it is work nothing does. So it gets a task on the agent of that role.
-   */
-  ownerRole: string | null;
-  /** A BEGINS line that reads the answers. Its task waits in the backlog until setup is done. */
-  afterSetup: boolean;
 }
 
 /**
@@ -316,18 +311,48 @@ export function teamSlugFor(functionSlug: string): string {
  * What it writes, in order:
  *
  * 1. The team, with no members yet. A function needs a team and a hire needs no team.
- * 2. The agents, one per role instance, each on the model and effort the solution declares. The lead first.
- * 3. The team's lead and its membership, now that the ids exist, and the skills each role was promised.
- * 4. The pipeline, its stages owned by the agents just hired, and the transitions between them.
+ * 2. The lead, on the model and effort the solution declares. Task 9.4: the lead hires the rest after the person
+ *    accepts the plan, with hire_agent and the role key.
+ * 3. The team's lead and its membership, now that the ids exist, and the lead's skills. Every SKILLS line is
+ *    installed; a role's agent gets its skills when the lead hires it.
+ * 4. The pipeline, its lead's stages owned by the lead, and the transitions between them. A stage of another role
+ *    has no owner until the lead hires that role.
  * 5. The business function, its traits expanded from the preset, its types and its promise.
  * 6. The pipeline's own link back to the function.
  * 7. The six standard guardrails and the entry's own rules.
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
- * 9. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
+ * 9. The routines, one per repeating piece of work. The lead owns its own. A routine of another role has no
+ *    owner until the lead hires that role, and no routine runs before the person accepts the plan. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
- * 10. The plan, then the documents, owned by the pipeline, each with the template the solution ships.
- * 11. One task per line of STARTING WORK. A question and a connection carry a request, so a person owes them.
+ * 10. The draft plan, then the documents, owned by the pipeline, each with the template the solution ships.
+ * 11. One task per setup question and per connection. Each carries a request, so a person owes it.
  */
+/**
+ * Part 9, Task 9.4: a hire by role key. The lead names a role the draft plan suggests, and the hire takes what the
+ * entry knows about that role: the hire preset, the name, the model and the effort, the skills, the stages, the
+ * routines and the right to delegate. The charter is the one the lead wrote. The plan's suggestion is the fallback.
+ */
+export interface CatalogRoleHire {
+  businessFunctionId: string;
+  /** The function's name, which the install filled into the role's texts and the routines' names. */
+  functionName: string;
+  pipelineId: string | null;
+  solutionKey: string;
+  roleKey: string;
+  role: AgentRole;
+  name: string;
+  title: string;
+  /** The charter when the lead writes none: the plan's suggestion, with what the role owns. */
+  charter: string;
+  harness: AgentHarness;
+}
+
+/** The two halves of a hire by role key. `prepare` reads before the hire's transaction; `applyWithin` runs inside it. */
+export interface CatalogRoleSeam {
+  prepare(companyId: string, hirerAgentId: string, roleKey: string): Promise<CatalogRoleHire>;
+  applyWithin(tx: Executor, companyId: string, agentId: string, prepared: CatalogRoleHire): Promise<void>;
+}
+
 /** Part 8: what the standing task says, and what its document starts with. */
 const STANDING_TASK_DESCRIPTION = "The team's standing work. Every unit the team makes hangs under this task. Its document \"Standing instructions\" holds what the person asks of every unit.";
 const STANDING_INSTRUCTIONS_BODY = "# Standing instructions\n\nWhat the person asks of every unit this team makes. Newest last.";
@@ -368,13 +393,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
   /**
-   * Every task the solution starts with, in the order a person reads them.
+   * Every setup task the solution starts with, in the order a person reads them.
    *
    * A connector slot carries its slot back out, because that task gets a sign-in request as well: the
    * request opens the browser at the sign-in page, and the task is what the person reads.
+   *
+   * Part 9, Task 9.4: no BEGINS line becomes a task. The work starts when the person accepts the plan, and the
+   * lead files the first task of each process, written for its subject.
    */
   function startingWork(solution: Solution, values: Record<string, string>): StartingItem[] {
-    const { asks, connections, begins } = solution.startingWork;
+    const { asks, connections } = solution.startingWork;
     const items: StartingItem[] = [];
     for (const ask of asks) {
       // The request carries text the person reads, so its holes are filled like the title's.
@@ -382,7 +410,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         ask.ask.verb === "decide"
           ? { verb: "decide", options: ask.ask.options.map((option) => ({ ...option, label: fillVariables(option.label, values), detail: fillVariables(option.detail, values) })) }
           : { verb: "do", instruction: fillVariables(ask.ask.instruction, values), confirmLabel: fillVariables(ask.ask.confirmLabel, values), inWords: ask.ask.inWords };
-      items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null, ownerRole: null, afterSetup: false });
+      items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null });
     }
     for (const connection of connections) {
       // One tool and no choice to make, so the task can name it. Several, and the person chooses first.
@@ -396,13 +424,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
         ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
-        ownerRole: null,
-        afterSetup: false,
       });
-    }
-    for (const begin of begins) {
-      // No ask: this work needs nobody's answer, so nobody owes it.
-      items.push({ title: fillVariables(begin.title, values), description: fillVariables(begin.instruction, values), ask: null, connection: null, ownerRole: begin.ownerRole, afterSetup: begin.afterSetup });
     }
     return items;
   }
@@ -463,13 +485,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       return { kind: harness.kind, config: { ...harness.config, ...(model ? { model } : {}), effort: hire.role.effort } };
     };
 
-    // The hires. One per role instance, the lead first, everybody else reporting to it.
+    /*
+     * Part 9, Task 9.4: the install hires only the lead. The draft plan suggests the other roles. The lead hires
+     * them with hire_agent and their role key after the person accepts the plan.
+     */
     const agentIds: string[] = [];
     const agentOfRole = new Map<string, string>();
     // Every instance of a role, because a skill goes to all of them. Both Editors write a video.
     const agentsOfRole = new Map<string, string[]>();
     let leadAgentId: string | null = null;
-    for (const hire of hiresOf(solution, values, input.strategies ?? null)) {
+    for (const hire of installHiresOf(solution, values)) {
       const agent = await deps.agents.hireWithin(
         tx,
         companyId,
@@ -634,7 +659,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const plan = await deps.documents.createWithin(
       tx,
       companyId,
-      { ownerKind: "pipeline", ownerId: pipeline.id, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: fillVariables(solution.mission, values), summary: `Started by ${solution.identity.name}` },
+      { ownerKind: "pipeline", ownerId: pipeline.id, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: draftPlanOf(solution, values, input.strategies ?? null), summary: `Started by ${solution.identity.name}` },
       actor,
     );
     documentIds.push(plan.id);
@@ -693,30 +718,20 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     const taskIds: string[] = [];
     const work = startingWork(solution, values);
-    // With nothing to ask, no answer ever comes to start held work. So nothing is held.
-    const owesThePerson = work.some((item) => item.ask !== null);
-    for (const { title, description, ask, connection, ownerRole, afterSetup } of work) {
-      /*
-       * A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
-       *
-       * A BEGINS line gets a task on the agent that owns it, so the team is working while the person answers.
-       * The scheduler wakes an agent for a task and for nothing else.
-       */
-      const owner = ownerRole ? (agentOfRole.get(ownerRole) ?? null) : null;
-      if (!ask && !owner) continue;
-      // Work that reads the answers waits in the backlog, unwoken. The last answer moves it to todo.
-      const held = ask === null && afterSetup && owesThePerson;
+    const owesThePerson = work.length > 0;
+    for (const { title, description, ask, connection } of work) {
+      // A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
       // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
       const task = await deps.tasks.createWithin(
         tx,
         companyId,
-        { title, description, status: held ? "backlog" : "todo", priority: 0, assignee: owner ? { kind: "agent", id: owner } : null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
+        { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
         actor,
         // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
-        { silentAssign: held, createdBy: SYSTEM_ACTOR },
+        { silentAssign: false, createdBy: SYSTEM_ACTOR },
       );
       taskIds.push(task.id);
-      if (ask) await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask));
+      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask));
       // P2.5: the sign-in beside the connect task. It names the task, so saving the login closes it.
       const origin = connection ? originOfSlot(connection) : null;
       if (connection && origin) {
@@ -752,7 +767,99 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
   }
 
+
+  /** Task 9.4: the role the hirer's team plan suggests under this key, and the function it belongs to. */
+  async function prepareRoleHire(companyId: string, hirerAgentId: string, roleKey: string): Promise<CatalogRoleHire> {
+    const hirer = await findAgent(db, companyId, hirerAgentId);
+    if (!hirer?.teamId) throw new ValidationError("Give roleKey only for a role your team's plan suggests. You are on no team.", { field: "roleKey" });
+    const fns = await db
+      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, pipelineId: functionRows.pipelineId, leadAgentId: teamRows.leadAgentId })
+      .from(functionRows)
+      .innerJoin(teamRows, eq(teamRows.id, functionRows.teamId))
+      .where(and(eq(functionRows.companyId, companyId), eq(functionRows.teamId, hirer.teamId)));
+    const suggested: string[] = [];
+    for (const fn of fns) {
+      const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+      if (!solution) continue;
+      suggested.push(...solution.roles.filter((role) => !role.lead).map((role) => role.key));
+      const role = solution.roles.find((candidate) => candidate.key === roleKey);
+      if (!role) continue;
+      if (role.lead) throw new ValidationError("The lead is already hired. Give the roleKey of another role in the plan.", { field: "roleKey" });
+      const values = { function_name: fn.name, team_name: fn.name };
+      // The instance this hire is, so the second Editor runs the second Editor's model.
+      const same = await db
+        .select({ id: agentRows.id })
+        .from(agentRows)
+        .where(and(eq(agentRows.companyId, companyId), eq(agentRows.teamId, hirer.teamId), eq(agentRows.solutionRoleKey, roleKey), ne(agentRows.status, "retired")));
+      const roleModel = role.models[same.length] ?? role.models[0] ?? "";
+      // The hire runs where the lead runs. A model the person chose for the whole team stays chosen.
+      const lead = fn.leadAgentId ? await findAgent(db, companyId, fn.leadAgentId) : null;
+      const base = lead?.harness ?? (await deps.defaultHarness());
+      const known = await deps.harnessModels(base.kind);
+      const leadRole = solution.roles.find((candidate) => candidate.lead);
+      const leadDefault = modelForHire({ picked: null, role: leadRole?.models[0] ?? "", known: known.ids, fallback: known.defaultModel });
+      const leadModel = typeof base.config.model === "string" ? base.config.model : null;
+      const picked = leadModel && leadModel !== leadDefault ? leadModel : null;
+      const model = modelForHire({ picked, role: roleModel, known: known.ids, fallback: known.defaultModel });
+      const { model: _leadModel, ...config } = base.config;
+      const member = solution.plan?.team.find((candidate) => candidate.role === roleKey);
+      const title = fillVariables(role.title, values);
+      const suggestedCharter = fillVariables(member?.charter || role.charter, values);
+      return {
+        businessFunctionId: fn.id,
+        functionName: fn.name,
+        pipelineId: fn.pipelineId,
+        solutionKey: solution.key,
+        roleKey,
+        role: role.role,
+        name: fillVariables(role.name, values),
+        title,
+        charter: `# ${title}\n\n${suggestedCharter}\n\n## What you own\n${fillVariables(role.job, values)}`,
+        harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort } },
+      };
+    }
+    throw new ValidationError(`No role called ${roleKey} in your team's plan. The plan suggests: ${[...new Set(suggested)].join(", ") || "no role"}.`, { field: "roleKey" });
+  }
+
+  /** Task 9.4: inside the hire's transaction, the new agent takes the role's skills, stages, routines and delegation. */
+  async function applyRoleHireWithin(tx: Executor, companyId: string, agentId: string, prepared: CatalogRoleHire): Promise<void> {
+    const solution = findSolution(prepared.solutionKey);
+    const role = solution?.roles.find((candidate) => candidate.key === prepared.roleKey);
+    if (!solution || !role) return;
+    for (const declared of solution.skills) {
+      if (!declared.roles.includes(role.key)) continue;
+      const entry = deps.skills.entryFor(declared.slug, solution.key);
+      if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
+      await deps.skills.installForAgentsWithin(tx, companyId, entry, [agentId], null);
+    }
+    // The stages of the role that nobody owns yet. A stage the person or the lead gave to somebody stays theirs.
+    const steps = solution.steps.filter((step) => step.ownerRole === role.key).map((step) => step.key);
+    if (prepared.pipelineId && steps.length > 0) {
+      await tx
+        .update(pipelineStages)
+        .set({ ownerAgentId: agentId, updatedAt: new Date() })
+        .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, prepared.pipelineId), inArray(pipelineStages.key, steps), isNull(pipelineStages.ownerAgentId)));
+    }
+    // The routines the install wrote for this role, found by name, that nobody owns yet.
+    const values = { function_name: prepared.functionName, team_name: prepared.functionName };
+    const names = solution.routines.filter((routine) => routine.ownerRole === role.key).map((routine) => fillVariables(routine.name, values));
+    if (names.length > 0) {
+      await tx
+        .update(routineRows)
+        .set({ agentId, updatedAt: new Date() })
+        .where(and(eq(routineRows.companyId, companyId), eq(routineRows.businessFunctionId, prepared.businessFunctionId), inArray(routineRows.name, names), isNull(routineRows.agentId)));
+    }
+    if (role.toolsDenied.includes("Agent") || role.canHire) {
+      const permissions = (await findAgent(tx, companyId, agentId))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
+      await setAgentPermissions(tx, companyId, agentId, { ...permissions, ...withDelegation(permissions, !role.toolsDenied.includes("Agent")) });
+    }
+    log.info("a hire took its role from the plan", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: names.length });
+  }
+
   return {
+    /** Task 9.4: a hire by role key, for the agent service. */
+    roleHires: { prepare: prepareRoleHire, applyWithin: applyRoleHireWithin } satisfies CatalogRoleSeam,
+
     /** The catalog. One entry in P2. */
     list(): SolutionSummary[] {
       return solutionSummaries();

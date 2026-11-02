@@ -1,0 +1,56 @@
+import { and, eq } from "drizzle-orm";
+import { agentApiKeys, newId, tasks, teams } from "@hindsight-os/db";
+import { findSolution, suggestedTeamOf, type SolutionInstantiated } from "@hindsight-os/shared";
+import { generateAgentKey } from "../auth/agent-keys";
+import { PLAN_TASK_TITLE } from "../services/setup";
+import { boundAgent, finishRun, startRun } from "./fixtures";
+import type { TestContext } from "./harness";
+import { settleSetup } from "./setup-requests";
+
+/**
+ * Part 9, Task 9.4: the lead of an installed team, with a key and a run on its plan task.
+ *
+ * The person answers every setup request first, because the plan task is written when the last answer comes in.
+ */
+export async function leadOfInstall(ctx: TestContext, companyId: string, made: SolutionInstantiated, words = "Settled.") {
+  await settleSetup(ctx, companyId, made.businessFunctionId, words);
+  const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
+  const lead = team!.leadAgentId!;
+  const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, PLAN_TASK_TITLE)));
+  const generated = generateAgentKey();
+  await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
+  const run = await startRun(ctx, companyId, lead, planTask!.id);
+  const auth = boundAgent(generated.token, run.id);
+  const writePlan = (body: string, reason = "Fitted to the person's answers.") => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: made.businessFunctionId, body, reason }, auth);
+  const requestApproval = () => ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, auth);
+  const hire = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/hires", body, auth);
+  const draft = async () => {
+    const plan = (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/plan`)).json();
+    return (await plan).document.currentRevision.body as string;
+  };
+  return { lead, planTask: planTask!, runId: run.id, auth, writePlan, requestApproval, hire, draft };
+}
+
+/**
+ * The whole opening of a catalog team: setup answered, the draft written back as the lead's plan, the person's yes,
+ * and one hire per suggested role instance, by role key. Returns the lead's helpers.
+ */
+export async function openThePlan(ctx: TestContext, companyId: string, made: SolutionInstantiated, solutionKey: string, words = "Settled.") {
+  const lead = await leadOfInstall(ctx, companyId, made, words);
+  const written = await lead.writePlan(await lead.draft());
+  if (written.status !== 200) throw new Error(`write_plan answered ${written.status}: ${await written.text()}`);
+  const asked = await lead.requestApproval();
+  if (asked.status !== 201) throw new Error(`request_plan_approval answered ${asked.status}: ${await asked.text()}`);
+  await ctx.services.interactions.accept(companyId, (await asked.json()).id, {}, { kind: "user", id: ctx.operator.id });
+  const solution = findSolution(solutionKey)!;
+  for (const member of suggestedTeamOf(solution)) {
+    if (member.role.lead) continue;
+    for (let index = 0; index < member.role.count; index += 1) {
+      const res = await lead.hire({ roleKey: member.role.key, rationale: member.reason });
+      if (res.status !== 201) throw new Error(`hire_agent ${member.role.key} answered ${res.status}: ${await res.text()}`);
+    }
+  }
+  // The lead's run ends, so a scheduler in the test may start the lead again.
+  await finishRun(ctx, lead.runId, { status: "completed" });
+  return lead;
+}

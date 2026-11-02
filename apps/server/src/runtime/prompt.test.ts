@@ -847,6 +847,8 @@ describe("the answer to a plan request", () => {
     expect(prompt).toContain(PLAN_OPENS_THE_WORK);
     expect(PLAN_OPENS_THE_WORK).toContain("hire_agent");
     expect(PLAN_OPENS_THE_WORK).toContain("first task of each process");
+    // Task 9.4: a role the catalog suggests is hired by its key, so it takes its skills, stages and routines.
+    expect(PLAN_OPENS_THE_WORK).toContain("roleKey");
   });
 
   it("says nothing of opening the work on a refusal", () => {

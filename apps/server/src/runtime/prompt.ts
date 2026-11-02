@@ -300,7 +300,7 @@ export const PLAN_NOT_ACCEPTED = "The person has not accepted the plan yet. Nobo
 export const PLAN_ACCEPTED = "The person accepted the plan. A revision needs no approval. Give the reason for each one.";
 
 /** What the lead reads when the person accepts the plan. */
-export const PLAN_OPENS_THE_WORK = "The person accepted the plan. Open the work now. Hire each agent the plan names with hire_agent: write its charter for this job, and give the reason. Then file the first task of each process with create_task. Write each task for its subject: what to find out, from which sources, and which inputs to use.";
+export const PLAN_OPENS_THE_WORK = "The person accepted the plan. Open the work now. Hire each agent the plan names with hire_agent: write its charter for this job, and give the reason. Give the roleKey of a role the plan's team suggests. Then file the first task of each process with create_task. Write each task for its subject: what to find out, from which sources, and which inputs to use.";
 
 /** Task 2.8: every agent owns its charter, and changes it with a reason. */
 export const CHARTER_OWNED = "Your charter is yours. When you learn a better way to do your part, change it and give the reason.";

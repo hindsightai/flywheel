@@ -105,7 +105,7 @@ describe("what a routine does on a quiet day", () => {
 
   it("skips when no task of the function changed since the last run, and says so", async () => {
     const made = await pick();
-    await ctx.db.update(businessFunctions).set({ status: "running" }).where(eq(businessFunctions.id, made.businessFunctionId));
+    await ctx.db.update(businessFunctions).set({ status: "running", planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
     const routineId = made.routineIds[0]!;
     await ctx.services.routines.patch(companyId, routineId, { onOverlap: "queue_all", skipWhenQuiet: true }, operator());
 

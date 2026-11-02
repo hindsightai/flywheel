@@ -21,7 +21,7 @@ const pick = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-
 
 describe("the function a task works for", () => {
   /** Part 3, Task 3.5: a task's function is its own `businessFunctionId`. */
-  it("finds it on the task itself, for a BEGINS task", async () => {
+  it("finds it on the task itself, for a setup task", async () => {
     const made = await pick();
     const [task] = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId)).orderBy(tasks.createdAt);
     expect(task!.businessFunctionId).toBe(made.businessFunctionId);
@@ -35,7 +35,7 @@ describe("the function a task works for", () => {
 
   it("finds it on a task a routine made, which carries the routine's function", async () => {
     const made = await pick();
-    await ctx.db.update(businessFunctions).set({ status: "running" }).where(eq(businessFunctions.id, made.businessFunctionId));
+    await ctx.db.update(businessFunctions).set({ status: "running", planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
     const run = await ctx.services.routines.runNow(companyId, made.routineIds[0]!, { kind: "user", id: ctx.operator.id });
     const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, run.taskId!));
     expect(row!.businessFunctionId).toBe(made.businessFunctionId);
@@ -45,7 +45,7 @@ describe("the function a task works for", () => {
 
   it("finds it through the routine when the task names no function", async () => {
     const made = await pick();
-    await ctx.db.update(businessFunctions).set({ status: "running" }).where(eq(businessFunctions.id, made.businessFunctionId));
+    await ctx.db.update(businessFunctions).set({ status: "running", planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
     const run = await ctx.services.routines.runNow(companyId, made.routineIds[0]!, { kind: "user", id: ctx.operator.id });
     await ctx.db.update(tasks).set({ businessFunctionId: null }).where(eq(tasks.id, run.taskId!));
     expect(await functionOfTask(ctx.db, companyId, run.taskId!)).toMatchObject({ functionId: made.businessFunctionId });

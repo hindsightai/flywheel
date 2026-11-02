@@ -40,7 +40,8 @@ function planTaskDescription(businessFunctionId: string, answers: string | null)
     `Save it with write_plan and businessFunctionId ${businessFunctionId}. Give the reason for the change.`,
     `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
     "Then ask the person to accept the plan with request_plan_approval. Nobody is hired before the person accepts it.",
-    "When the person accepts it, hire the agents the plan names, each with a charter you write for this job. Then file the first task of each process.",
+    "When the person accepts it, hire the agents the plan names, each with a charter you write for this job. Give hire_agent the roleKey of a role the plan's team suggests. The hire then gets that role's skills, stages and routines.",
+    "Then file the first task of each process. Write each task for its subject: what to find out, from which sources, and which inputs to use.",
     "Follow the skill writing-a-plan.",
   ].join("\n\n");
 }

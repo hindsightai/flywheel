@@ -636,6 +636,8 @@ describe("the lead of a team creates a routine", () => {
     const { made, leadId, lead } = await aTeamFromNothing(ctx, companyId);
     // The person answers first, so the function runs and nothing holds the routine back.
     await settleSetup(ctx, companyId, made.businessFunctionId, "Write a weekly summary.");
+    // Task 9.4: and accepts the plan, which no routine of the function runs before.
+    await ctx.db.update(businessFunctions).set({ planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
     const res = await ctx.request("POST", `${base()}/routines`, weekly(made.businessFunctionId, leadId), lead);
     expect(res.status).toBe(201);
     const routine = (await res.json()) as Created;

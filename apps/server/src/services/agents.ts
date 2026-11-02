@@ -46,6 +46,7 @@ import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
 import { assertMayHire } from "./plans";
+import type { CatalogRoleSeam } from "./solutions";
 import type { HireHold } from "./rule-holds";
 import type { BlockerService } from "./blockers";
 import { charterDocumentWithin, reviseCharterWithin } from "./charter";
@@ -80,6 +81,11 @@ export interface AgentServiceDeps {
    * one, so `app.ts` fills the holder in late. Empty, no rule holds a hire.
    */
   hireHolds?: { current: HireHoldSeam | null } | undefined;
+  /**
+   * Part 9, Task 9.4: a hire by role key takes the role from the catalog entry. The solution service is built after
+   * this one, so `app.ts` fills the holder in late. Empty, a hire with a role key is refused.
+   */
+  catalogRoles?: { current: CatalogRoleSeam | null } | undefined;
   /** Part 5: a person's charter edit goes to memory after the commit, with its revision. */
   memory?: Pick<MemoryService, "retainChange"> | undefined;
 }
@@ -648,6 +654,10 @@ export function createAgentService(deps: AgentServiceDeps) {
      * requester never sees another agent's credential.
      */
     async hireByAgent(companyId: string, requester: { kind: "agent"; id: string }, input: AgentHireByAgent): Promise<AgentHireRequested> {
+      // Task 9.4: a role the plan suggests is read before the transaction. Reading the harness's models holds no lock.
+      const seam = deps.catalogRoles?.current ?? null;
+      if (input.roleKey && !seam) throw new ValidationError("This server cannot hire by role key.", { field: "roleKey" });
+      const fromPlan = input.roleKey && seam ? await seam.prepare(companyId, requester.id, input.roleKey) : null;
       return db.transaction(async (tx) => {
         const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;
         // Part 6: the hire joins the hiring agent's team, so the lead can give the new agent a routine of the team's function.
@@ -659,10 +669,11 @@ export function createAgentService(deps: AgentServiceDeps) {
           tx,
           companyId,
           {
-            role: input.role,
-            ...(input.name ? { name: input.name } : {}),
-            // The lead writes the charter for this job. The role's fixed charter is the fallback.
-            ...(input.charter ? { charter: input.charter } : {}),
+            role: fromPlan?.role ?? input.role,
+            ...(input.name ? { name: input.name } : fromPlan ? { name: fromPlan.name } : {}),
+            ...(fromPlan ? { title: fromPlan.title, harness: fromPlan.harness, solutionRoleKey: fromPlan.roleKey } : {}),
+            // The lead writes the charter for this job. The plan's suggestion, then the role's fixed charter, is the fallback.
+            ...(input.charter ? { charter: input.charter } : fromPlan ? { charter: fromPlan.charter } : {}),
             status: "active",
             ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}),
             ...(hirer?.teamId ? { teamId: hirer.teamId } : {}),
@@ -670,6 +681,7 @@ export function createAgentService(deps: AgentServiceDeps) {
           requester,
           { waits: rule !== null },
         );
+        if (fromPlan && seam) await seam.applyWithin(tx, companyId, hired.id, fromPlan);
         const { apiKey: _apiKey, ...agent } = hired;
         if (!rule || !deps.hireHolds?.current) {
           log.info("agent hired by an agent", { companyId, agentId: agent.id, requesterId: requester.id });

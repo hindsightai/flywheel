@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agentWakeupRequests, agents, documents, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS } from "@hindsight-os/shared";
+import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { boundAgent, createCompany, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -60,10 +60,11 @@ describe("the plan is a document of the business function", () => {
     expect(rows.find((row) => row.key === "plan")?.title).toBe("Plan");
   });
 
-  it("starts the plan of a catalog entry from the entry's text", async () => {
+  it("starts the plan of a catalog entry from the entry's draft plan", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
     const plan = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId)).find((doc) => doc.key === "plan")!;
-    expect((await ctx.services.documents.get(companyId, plan.id)).currentRevision.body).toBe(WATCH_COMPETITORS.mission);
+    // Task 9.4: the entry's draft plan, with the team's name filled in.
+    expect((await ctx.services.documents.get(companyId, plan.id)).currentRevision.body).toBe(draftPlanOf(WATCH_COMPETITORS, { team_name: "Battlecards", function_name: "Battlecards" }));
   });
 
   it("takes the lead's plan with a reason, as a new revision", async () => {

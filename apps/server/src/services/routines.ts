@@ -96,6 +96,11 @@ export function renderTaskTitle(template: string, routineName: string, at: Date)
   return template.replaceAll("{date}", date).replaceAll("{time}", time).replaceAll("{name}", routineName);
 }
 
+/** Task 9.4: why a routine of a function did not run before the person accepted its plan. */
+export const ROUTINE_WAITS_FOR_PLAN = (name: string) => `${name} waits for the person to accept its plan. Its routines run after that.`;
+/** Task 9.4: why a routine of a function did not run before the lead hired the agent that owns it. */
+export const ROUTINE_HAS_NO_OWNER = "Nobody owns this routine yet. The team lead gives it to the agent it hires for the role.";
+
 export function createRoutineService(deps: RoutineServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -381,9 +386,18 @@ export function createRoutineService(deps: RoutineServiceDeps) {
      * the routine page shows why rather than showing nothing.
      */
     if (row.businessFunctionId) {
-      const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
+      const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status, planAcceptedAt: businessFunctions.planAcceptedAt, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
       if (fn && fn.status === "setting_up") {
         return toRun(await record("skipped", `${fn.name} is still setting up. It runs once the work it waits on is done.`, null), row.name, null);
+      }
+      // Part 9, Task 9.4: the work starts when the person accepts the plan. A function made by hand starts accepted.
+      if (fn && fn.planAcceptedAt === null) {
+        return toRun(await record("skipped", ROUTINE_WAITS_FOR_PLAN(fn.name), null), row.name, null);
+      }
+      // Task 9.4: the install writes a routine for each role. The lead hires its owner after the person accepts the plan.
+      // A routine of a function made by hand may have no owner, as before.
+      if (fn && fn.solutionKey !== "" && !row.agentId) {
+        return toRun(await record("skipped", ROUTINE_HAS_NO_OWNER, null), row.name, null);
       }
     }
     // The overlap policy. `skip` allows one open task, `queue_one` allows a second behind it, `queue_all` any number.
