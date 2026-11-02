@@ -1062,30 +1062,30 @@ wrote one task per subject. Our "Build your own" lead wrote none of these, and o
 
 ### Task 9.1: The plan is a document of the business function
 
-- [ ] A business function holds one plan, a document with key `plan` and revisions, each with its reason. It replaces
+- [x] A business function holds one plan, a document with key `plan` and revisions, each with its reason. It replaces
   the function's mission document. The organization keeps its own mission.
-- [ ] The plan has six sections: what we are trying to achieve and its measure; the breakdown into measures that
+- [x] The plan has six sections: what we are trying to achieve and its measure; the breakdown into measures that
   multiply; a process per measure (what it delivers, owner, how, how often); the team with a reason per agent; what we
   do not know yet; what good looks like.
-- [ ] Every run of the function's agents carries the plan, after the rules.
+- [x] Every run of the function's agents carries the plan, after the rules.
 
 ### Task 9.2: The lead writes the plan first
 
-- [ ] A new business function's first task is "Write the plan", for the team lead. From a catalog entry it starts
+- [x] A new business function's first task is "Write the plan", for the team lead. From a catalog entry it starts
   from the entry's draft plan and the person's answers. From nothing it starts from the person's first request.
-- [ ] A skill `writing-a-plan` teaches the method: find the measure, break it into the measures that multiply into
+- [x] A skill `writing-a-plan` teaches the method: find the measure, break it into the measures that multiply into
   it, choose the process for each, name the team and why, name what is not known. No domain words, no examples.
-- [ ] The lead's charter and the `hiring` skill drop "hire only for work that repeats". The plan decides who the work
+- [x] The lead's charter and the `hiring` skill drop "hire only for work that repeats". The plan decides who the work
   needs.
 
 ### Task 9.3: Accepting the plan opens the work
 
-- [ ] The lead requests approval of the plan. Nobody is hired before the person accepts.
-- [ ] On accept, the lead hires the agents the plan names. `hire_agent` takes the charter text the lead writes for
+- [x] The lead requests approval of the plan. Nobody is hired before the person accepts.
+- [x] On accept, the lead hires the agents the plan names. `hire_agent` takes the charter text the lead writes for
   this job. A role's fixed charter is only the fallback.
-- [ ] The lead files the first task of each process, written for its subject: what to find out, from which sources,
+- [x] The lead files the first task of each process, written for its subject: what to find out, from which sources,
   and which inputs to use.
-- [ ] A revision of the plan needs no approval unless a rule holds it. Each revision records its reason.
+- [x] A revision of the plan needs no approval unless a rule holds it. Each revision records its reason.
 
 ### Task 9.4: Catalog entries hand the lead a draft plan
 
@@ -1103,7 +1103,7 @@ wrote one task per subject. Our "Build your own" lead wrote none of these, and o
 
 ### Task 9.6: A deliverable waits for approval by default
 
-- [ ] A business function with no rule on its deliverable holds each one for the person's approval, until the person
+- [x] A business function with no rule on its deliverable holds each one for the person's approval, until the person
   writes a rule that lets it go out. The "Build your own" test sent three cards out with no approval.
 
 **Part 9 passes when** two new functions, one from the battlecards entry and one from "Build your own" with the same
