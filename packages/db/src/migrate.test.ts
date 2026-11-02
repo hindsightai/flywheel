@@ -598,3 +598,96 @@ describe("one person in open source", () => {
     }
   });
 });
+
+describe("0035 functional teams", () => {
+  /** The UPDATE statements of 0035, in file order. They fill the two columns and move the old SEO key. */
+  async function fillStatements(): Promise<string[]> {
+    const file = await readFile(join(MIGRATIONS_DIR, "0035_functional_teams.sql"), "utf8");
+    return file
+      .split("--> statement-breakpoint")
+      .map((s) =>
+        s
+          .split("\n")
+          .filter((line) => !line.trim().startsWith("--"))
+          .join("\n")
+          .trim(),
+      )
+      .filter((s) => /^UPDATE\b/i.test(s));
+  }
+
+  it("0035 gives a function its lead and an agent its function, and fills both from the team", async () => {
+    expect(await columnNames("business_functions")).toContain("lead_agent_id");
+    expect(await columnNames("agents")).toContain("business_function_id");
+  });
+
+  it("0035 fills the lead and the agents of a team with one function, and moves the old SEO key", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+
+    // Team A has a lead, two agents and one function.
+    const leadId = newId();
+    const writerId = newId();
+    await t.db.insert(agents).values([
+      { id: leadId, companyId: c.id, slug: "lead", name: "Lead", title: "Lead", avatarSeed: "l" },
+      { id: writerId, companyId: c.id, slug: "writer", name: "Writer", title: "Writer", avatarSeed: "w" },
+    ]);
+    const teamA = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug, lead_agent_id) values (${teamA}, ${c.id}, 'Marketing', 'marketing', ${leadId})`;
+    await t.sql`update hindsight_os.agents set team_id = ${teamA} where id in (${leadId}, ${writerId})`;
+    const seoId = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${seoId}, ${c.id}, ${teamA}, 'SEO', 'seo', 'grow-organic-traffic')`;
+
+    // Team B has one agent and two functions.
+    const otherId = newId();
+    await t.db.insert(agents).values({ id: otherId, companyId: c.id, slug: "other", name: "Other", title: "Other", avatarSeed: "o" });
+    const teamB = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamB}, ${c.id}, 'Sales', 'sales')`;
+    await t.sql`update hindsight_os.agents set team_id = ${teamB} where id = ${otherId}`;
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug)
+      values (${newId()}, ${c.id}, ${teamB}, 'Outbound', 'outbound'), (${newId()}, ${c.id}, ${teamB}, 'Renewals', 'renewals')`;
+
+    const statements = await fillStatements();
+    expect(statements).toHaveLength(3);
+    // Run the fill twice. The second run must change nothing.
+    for (let pass = 0; pass < 2; pass++) {
+      for (const statement of statements) await t.db.execute(raw.raw(statement));
+    }
+
+    const [seo] = await t.sql<{ lead_agent_id: string | null; solution_key: string }[]>`
+      select lead_agent_id, solution_key from hindsight_os.business_functions where id = ${seoId}`;
+    expect(seo?.lead_agent_id).toBe(leadId);
+    expect(seo?.solution_key).toBe("automate-seo-strategy");
+
+    const rows = await t.sql<{ id: string; business_function_id: string | null }[]>`
+      select id, business_function_id from hindsight_os.agents where company_id = ${c.id}`;
+    const functionOf = new Map(rows.map((r) => [r.id, r.business_function_id]));
+    expect(functionOf.get(leadId)).toBe(seoId);
+    expect(functionOf.get(writerId)).toBe(seoId);
+    // Team B has two functions, so the fill cannot choose one for its agent.
+    expect(functionOf.get(otherId)).toBeNull();
+
+    const teamBLeads = await t.sql<{ lead_agent_id: string | null }[]>`
+      select lead_agent_id from hindsight_os.business_functions where team_id = ${teamB}`;
+    expect(teamBLeads.every((r) => r.lead_agent_id === null)).toBe(true);
+    expect(await t.sql`select id from hindsight_os.business_functions where solution_key = 'grow-organic-traffic'`).toHaveLength(0);
+  });
+
+  it("0035 sets a function's lead to null when the lead agent is deleted, and an agent's function to null when the function is deleted", async () => {
+    const rules = await t.sql<{ table_name: string; column_name: string; delete_rule: string }[]>`
+      select kcu.table_name, kcu.column_name, rc.delete_rule
+      from information_schema.referential_constraints rc
+      join information_schema.key_column_usage kcu on kcu.constraint_name = rc.constraint_name
+      where kcu.table_schema = 'hindsight_os'
+        and ((kcu.table_name = 'business_functions' and kcu.column_name = 'lead_agent_id')
+          or (kcu.table_name = 'agents' and kcu.column_name = 'business_function_id'))`;
+    expect(rules.map((r) => r.delete_rule)).toEqual(["SET NULL", "SET NULL"]);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

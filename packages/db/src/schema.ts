@@ -347,6 +347,8 @@ export const agents = hos.table(
      * where they sit. The rail reads this, so it is a column rather than a derived walk up the reporting chain.
      */
     teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
+    /** The function this agent works for. Null for an agent a person hired by hand: its team decides. */
+    businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
     /**
      * The solution role this agent was hired for, such as `writer`. Null for an agent hired by hand.
      *
@@ -4337,6 +4339,11 @@ export const businessFunctions = hos.table(
     status: businessFunctionStatus("status").notNull().default("setting_up"),
     /** Its stages, as a pipeline. Null until the stages exist. */
     pipelineId: uuid("pipeline_id").references(() => pipelines.id, { onDelete: "set null" }),
+    /**
+     * The agent that leads this function: it writes the plan and hires the function's roles. Each function in a team
+     * has its own. In a new team it is also the team's lead. Set null, the same as `teams.lead_agent_id`.
+     */
+    leadAgentId: uuid("lead_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     /** Is there something to look at before it goes out? Draws the gallery and the player. */
     reviewableOutput: boolean("reviewable_output").notNull().default(false),
     /** Is a named person holding this up? Draws the Waiting on you queue. */
