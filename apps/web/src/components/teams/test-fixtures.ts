@@ -322,7 +322,7 @@ export const videoArtifact = (overrides: Partial<Artifact> = {}): Artifact => ({
 export const solution = (overrides: Partial<Solution> = {}): Solution =>
   ({
     key: "run-a-youtube-channel",
-    identity: { name: "Run a YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
+    identity: { name: "Run a YouTube channel", functionName: "YouTube channel", oneLine: "Publish a short video every day.", forWho: "A company with a channel", category: "marketing", icon: "", variables: [] },
     tracks: { key: "short-video", label: "Short video", fields: [], completedBy: "publish", maxBytes: null, filedBy: null },
     produces: [],
     behavesLike: "artifact",
@@ -357,7 +357,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
 
 /** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
 export const otherSolution = (key: string): Solution =>
-  solution({ key, identity: { name: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], rules: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
+  solution({ key, identity: { name: key, functionName: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], rules: [], documents: [], startingWork: { asks: [], connections: [], begins: [] } });
 
 export const measure = (overrides: Partial<Measure> = {}): Measure => ({
   id: measureIds.views,

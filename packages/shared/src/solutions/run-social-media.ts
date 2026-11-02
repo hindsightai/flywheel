@@ -30,6 +30,7 @@ const definition: SolutionInput = {
   key: "run-social-media",
   identity: {
     name: "Run social media",
+    functionName: "Social media",
     oneLine: "Writes the posts, reads each one before it goes out, and publishes at the slot.",
     forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
     category: "marketing",

@@ -34,6 +34,7 @@ const definition: SolutionInput = {
   key: "turn-visitors-into-customers",
   identity: {
     name: "Turn visitors into customers",
+    functionName: "Website conversion",
     oneLine: "Runs one test at a time on the pages people land on, and keeps what wins.",
     forWho: "Somebody who already has visitors and loses most of them before they sign up.",
     category: "sales",

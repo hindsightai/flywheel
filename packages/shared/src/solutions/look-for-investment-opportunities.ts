@@ -32,6 +32,7 @@ const definition: SolutionInput = {
   key: "look-for-investment-opportunities",
   identity: {
     name: "Look for investment opportunities",
+    functionName: "Investment research",
     oneLine: "Finds businesses worth looking at, screens each one against the written rules, and writes the memo.",
     forWho: "Somebody who hears about the good ones late, because nobody is reading all week.",
     category: "research",

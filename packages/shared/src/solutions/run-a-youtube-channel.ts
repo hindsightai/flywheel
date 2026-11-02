@@ -41,6 +41,7 @@ const definition: SolutionInput = {
   key: "run-a-youtube-channel",
   identity: {
     name: "Run a YouTube channel",
+    functionName: "YouTube channel",
     oneLine: "Publishes short videos on a schedule and reports how they performed.",
     forWho: "Somebody who wants a channel that publishes every day without them making each video.",
     category: "marketing",

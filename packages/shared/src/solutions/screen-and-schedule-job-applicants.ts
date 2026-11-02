@@ -28,6 +28,7 @@ const definition: SolutionInput = {
   key: "screen-and-schedule-job-applicants",
   identity: {
     name: "Screen and schedule job applicants",
+    functionName: "Recruiting",
     oneLine: "Reads every application against the written bar, answers it, and books the interview.",
     forWho: "Somebody whose applications sit unread for two weeks and whose best applicants take another job.",
     category: "people",

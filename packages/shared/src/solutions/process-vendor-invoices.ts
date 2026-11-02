@@ -29,6 +29,7 @@ const definition: SolutionInput = {
   key: "process-vendor-invoices",
   identity: {
     name: "Process vendor invoices",
+    functionName: "Accounts payable",
     oneLine: "Reads every vendor invoice, matches it, gets it approved, and schedules the payment.",
     forWho: "Somebody who pays invoices late, twice, or without anybody checking what was ordered.",
     category: "finance",

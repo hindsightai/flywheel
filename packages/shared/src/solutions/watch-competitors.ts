@@ -30,6 +30,7 @@ const definition: SolutionInput = {
   key: "watch-competitors",
   identity: {
     name: "Watch competitors and keep battlecards current",
+    functionName: "Battlecards",
     oneLine: "Reads what each competitor changed and keeps one current card per competitor.",
     forWho: "Somebody whose sellers answer a competitor question from memory, out of date by a year.",
     category: "sales",

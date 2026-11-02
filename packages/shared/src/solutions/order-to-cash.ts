@@ -36,6 +36,7 @@ const definition: SolutionInput = {
   key: "order-to-cash",
   identity: {
     name: "Send invoices and collect payment",
+    functionName: "Accounts receivable",
     oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.",
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
     category: "finance",

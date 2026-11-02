@@ -30,6 +30,7 @@ const definition: SolutionInput = {
   key: "keep-documentation-up-to-date",
   identity: {
     name: "Keep documentation up to date",
+    functionName: "Documentation",
     oneLine: "Watches what the product changed, rewrites the pages it made wrong, and publishes them.",
     forWho: "Somebody whose documentation describes a product from six releases ago.",
     category: "support",

@@ -76,7 +76,7 @@ describe("CatalogPage", () => {
   const blankSolution = () =>
     videoSolution({
       key: "start-from-nothing",
-      identity: { name: "Build your own", oneLine: "One agent and an empty mission.", forWho: "Anybody", category: "general", icon: "plus", variables: [] },
+      identity: { name: "Build your own", functionName: "New team", oneLine: "One agent and an empty mission.", forWho: "Anybody", category: "general", icon: "plus", variables: [] },
       tracks: null,
       produces: [],
       steps: [],

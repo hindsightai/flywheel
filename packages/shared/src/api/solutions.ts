@@ -73,7 +73,14 @@ export type SolutionCategory = z.infer<typeof SolutionCategory>;
 
 export const SolutionIdentity = z
   .object({
+    /** The card title: what a person gets. The business function does not take it. */
     name: z.string().min(1).max(120),
+    /**
+     * The name of the business function and its team, from the work it does. The install gives it to both.
+     *
+     * "Build your own" has a name for the time before the plan. The lead names the function in the plan.
+     */
+    functionName: z.string().min(1).max(120),
     /** What the solution does, in one sentence. */
     oneLine: z.string().min(1).max(300),
     /** Who it is for. */

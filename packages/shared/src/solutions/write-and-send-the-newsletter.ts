@@ -27,6 +27,7 @@ const definition: SolutionInput = {
   key: "write-and-send-the-newsletter",
   identity: {
     name: "Write and send the newsletter",
+    functionName: "Newsletter",
     oneLine: "Writes one issue a week, reads it before it goes, and sends it to the list.",
     forWho: "Somebody with a list who has sent nothing for months.",
     category: "marketing",

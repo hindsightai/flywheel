@@ -28,6 +28,7 @@ const definition: SolutionInput = {
   key: "answer-support-tickets",
   identity: {
     name: "Answer support tickets",
+    functionName: "Customer support",
     oneLine: "Answers every ticket inside the window and says what the answers keep being about.",
     forWho: "Somebody whose customers wait days for an answer because support is one person's spare time.",
     category: "support",

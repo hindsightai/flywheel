@@ -30,6 +30,7 @@ const definition: SolutionInput = {
   key: "grow-organic-traffic",
   identity: {
     name: "Grow organic traffic",
+    functionName: "Organic search",
     oneLine: "Writes pages people find in search and reports what search sent.",
     forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
     category: "marketing",

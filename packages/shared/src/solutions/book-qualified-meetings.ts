@@ -30,6 +30,7 @@ const definition: SolutionInput = {
   key: "book-qualified-meetings",
   identity: {
     name: "Book qualified meetings",
+    functionName: "Outbound sales",
     oneLine: "Finds the people worth talking to, writes to them, and books the meeting.",
     forWho: "Somebody whose calendar is empty because nobody is doing the writing and the chasing.",
     category: "sales",
