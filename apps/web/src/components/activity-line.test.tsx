@@ -81,6 +81,26 @@ describe("activity line", () => {
     expect(screen.queryByText("moved it to another stage")).toBeNull();
   });
 
+  /** Run seven, fault N2: a child task's review is a stage on the child. The thread names the stage and the note. */
+  it("reads a child handed on for review as entering the review stage, with the owner's note", () => {
+    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: null, toStage: "Review", note: "Checked the runtime docs.", childReview: "entered", round: 1 })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("handed it on for review in Review, round 1")).toBeInTheDocument();
+    expect(screen.getByText("Checked the runtime docs.")).toBeInTheDocument();
+  });
+
+  it("reads a child sent back by its reviewer as a send-back, with the reviewer's note", () => {
+    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Review", toStage: "Watched", note: "Cite the page.", childReview: "sent_back", round: 1, review: "fail" })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("sent it back from review")).toBeInTheDocument();
+    expect(screen.getByText("Cite the page.")).toBeInTheDocument();
+  });
+
+  /** Run seven, fault N4: a deliverable that went out and opened again goes back to its drafting stage. */
+  it("reads a deliverable opened again as going back to its drafting stage", () => {
+    renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Published", toStage: "Drafted", note: "Refresh the card.", reopened: true })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("opened it again in Drafted")).toBeInTheDocument();
+    expect(screen.getByText("Refresh the card.")).toBeInTheDocument();
+  });
+
   it("keeps the plain verb for a move forward", () => {
     renderWithProviders(<ActivityLine activity={line("transitioned", { fromStage: "Drafting", toStage: "Review", note: "" })} companyId={ids.company} projectKeys={new Map()} />);
     expect(screen.getByText("moved it to another stage")).toBeInTheDocument();
