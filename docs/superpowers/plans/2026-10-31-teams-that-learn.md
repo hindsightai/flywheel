@@ -1113,9 +1113,23 @@ wrote one task per subject. Our "Build your own" lead wrote none of these, and o
 - [x] A business function with no rule on its deliverable holds each one for the person's approval, until the person
   writes a rule that lets it go out. The "Build your own" test sent three cards out with no approval.
 
-**Part 9 passes when** two new functions, one from the battlecards entry and one from "Build your own" with the same
-brief, each produce a plan the person accepts, hire with charters written for the job, file one task per subject,
-and publish cards that match or beat Paperclip's run-five cards, competitor by competitor, read side by side.
+- [x] **Part 9 passes when** two new functions, one from the battlecards entry and one from "Build your own" with the
+  same brief, each produce a plan the person accepts, hire with charters written for the job, file one task per
+  subject, and publish cards that match or beat Paperclip's run-five cards, competitor by competitor, read side by
+  side. Passed on 2026-11-02.
+
+**Walked on 2026-11-02.** Organizations `plan-from-catalog` and `plan-from-a-brief`, Codex `gpt-6-astra`, 02:18 to
+03:17 UTC. Written up in `docs/superpowers/specs/2026-11-02-part-nine-pass-test.md`. Both leads wrote the plan first,
+under the six headings. I sent the catalog plan back once for an ambiguous sentence and accepted both. Nobody was hired
+before acceptance. After it, the catalog lead hired 2 agents and the brief lead hired 3, each with a charter under
+1,500 characters at hire that ranks documentation first. Each lead filed one research task and one card per competitor. The
+cards against Paperclip's run five: catalog org even on Mem0, better on Zep and Letta; brief org even on Mem0 and Zep,
+better on Letta. Each Zep card needed one send-back. Four faults stay open. "Build your own" hires run on Claude Code
+with the role's web setting, while the lead runs on Codex: 3 recovery actions, and 1 run of 72 on `claude-opus-5-5`. The
+catalog lead asked the person for the Battlecard type ID, which its prompt does not carry. The per-subject tasks are
+templates that swap the competitor's name. A process section that starts with `###` subheadings reads as empty. From
+setup to three accepted cards took 43 and 55 minutes, against Paperclip's 8. Nothing waits on the person in either
+organization.
 
 ---
 
