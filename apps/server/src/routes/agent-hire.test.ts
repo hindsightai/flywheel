@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
 import { agents, taskInteractions, tasks } from "@hindsight-os/db";
+import { findSolution } from "@hindsight-os/shared";
 import { asAgent, createBusinessFunction, createCompany, createProject, createTeam, hireAgent, UNKNOWN_ID, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { leadOfInstall, openThePlan } from "../test/open-the-plan";
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -256,3 +258,70 @@ describe("hiring a supervisor (P7)", () => {
   });
 });
 
+
+/**
+ * Functional teams, Task 10: a hire belongs to the hirer's function.
+ *
+ * Both entries install in Marketing team, and both have a role with the key `writer`. The second lead hires
+ * a writer. The hire must take the second entry's role, the second function's id and the second lead's harness.
+ */
+describe("a hire in a team with two functions", () => {
+  const by = () => ({ kind: "user" as const, id: ctx.operator.id });
+  const SECOND = "publish-long-form-content";
+
+  /** Both functions installed. The first opens its plan and hires its team. The person accepts the second plan. */
+  async function twoFunctions() {
+    const companyId = (await createCompany(ctx)).id;
+    const install = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const first = await install("automate-seo-strategy");
+    const second = await install(SECOND);
+    expect(second.teamId).toBe(first.teamId);
+    // openThePlan hires every role of the first entry, its writer among them.
+    await openThePlan(ctx, companyId, first, "automate-seo-strategy");
+    const lead = await leadOfInstall(ctx, companyId, second);
+    expect((await lead.writePlan(await lead.draft())).status).toBe(200);
+    await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
+    return { companyId, first, second, lead };
+  }
+
+  async function hiredRow(res: Response) {
+    expect(res.status, await res.clone().text()).toBe(201);
+    const [row] = await ctx.db.select().from(agents).where(eq(agents.id, ((await res.json()) as { agent: { id: string } }).agent.id));
+    return row!;
+  }
+
+  it("gives a writer hired by the second lead the second function, and the second entry's title and charter", async () => {
+    const { second, lead } = await twoFunctions();
+    const writer = await hiredRow(await lead.hire({ roleKey: "writer", rationale: "Write the articles." }));
+    expect(writer.businessFunctionId).toBe(second.businessFunctionId);
+    expect(writer.title).toBe("Staff writer");
+    expect(writer.charter).toContain("Writes each article against the approved outline and the style guide");
+  });
+
+  it("counts only the second function's writers to pick the model of the hire", async () => {
+    const { lead } = await twoFunctions();
+    const role = findSolution(SECOND)!.roles.find((candidate) => candidate.key === "writer")!;
+    const models = role.models;
+    // The first writer of this function runs the first model. The first function's writer does not count.
+    role.models = ["haiku", "sonnet"];
+    try {
+      const writer = await hiredRow(await lead.hire({ roleKey: "writer", rationale: "Write the articles." }));
+      expect(writer.harness?.config).toMatchObject({ model: "haiku" });
+    } finally {
+      role.models = models;
+    }
+  });
+
+  it("runs the hire on the second lead's harness", async () => {
+    const { lead } = await twoFunctions();
+    await ctx.db.update(agents).set({ harness: { kind: "claude_local", config: {} } }).where(eq(agents.id, lead.lead));
+    const writer = await hiredRow(await lead.hire({ roleKey: "writer", rationale: "Write the articles." }));
+    expect(writer.harness?.kind).toBe("claude_local");
+  });
+
+  it("gives a hire with no roleKey by the second lead the second function", async () => {
+    const { second, lead } = await twoFunctions();
+    const helper = await hiredRow(await lead.hire({ role: "researcher", name: "Fact checker", rationale: "Check each claim." }));
+    expect(helper.businessFunctionId).toBe(second.businessFunctionId);
+  });
+});

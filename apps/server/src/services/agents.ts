@@ -45,6 +45,7 @@ import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
+import { functionOfAgent } from "../repos/function-of-task";
 import { assertMayHire } from "./plans";
 import type { CatalogRoleSeam } from "./solutions";
 import type { HireHold } from "./rule-holds";
@@ -253,7 +254,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * Task 3.16: an agent's hire waits only when a rule holds it. Then it lands `pending_approval`, records who
    * asked, and takes no wakes and appears in no org chart until the person says yes. Every other hire is `active`.
    */
-  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string; teamId?: string }, actor: Actor, options: { waits?: boolean } = {}): Promise<AgentHired> {
+  async function hireWithin(tx: Executor, companyId: string, input: AgentHire & { solutionRoleKey?: string; teamId?: string; businessFunctionId?: string }, actor: Actor, options: { waits?: boolean } = {}): Promise<AgentHired> {
     await lockCompany(tx, companyId);
     const existing = await repo.listAgents(tx, companyId);
     const taken = new Set(existing.map((agent) => agent.slug));
@@ -316,6 +317,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         ...(input.solutionRoleKey !== undefined ? { solutionRoleKey: input.solutionRoleKey } : {}),
         // Only an agent's hire writes it: the hire joins the hiring agent's team.
         ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
+        // Functional teams, Task 10: an agent's hire belongs to the hirer's function.
+        ...(input.businessFunctionId !== undefined ? { businessFunctionId: input.businessFunctionId } : {}),
         avatarSeed: id,
       });
     } catch (err) {
@@ -673,6 +676,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         const hirer = await repo.findAgent(tx, companyId, requester.id);
         // Part 9, Task 9.3: the plan decides who the work needs, so nobody is hired before the person accepts it.
         await assertMayHire(tx, companyId, hirer ? { id: hirer.id, teamId: hirer.teamId, businessFunctionId: hirer.businessFunctionId } : null);
+        // Functional teams, Task 10: the hire belongs to the function of the plan role, else to the hirer's function.
+        const businessFunctionId = fromPlan?.businessFunctionId ?? (hirer ? await functionOfAgent(tx, companyId, hirer) : null);
         // Part 9 pass test, M1: a hire runs where the hiring agent runs, on its model and effort. The hirer's web
         // access goes with it when it has web access. Otherwise the hire's role decides.
         const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness) : null;
@@ -690,6 +695,7 @@ export function createAgentService(deps: AgentServiceDeps) {
             status: "active",
             ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}),
             ...(hirer?.teamId ? { teamId: hirer.teamId } : {}),
+            ...(businessFunctionId ? { businessFunctionId } : {}),
           },
           requester,
           { waits: rule !== null },

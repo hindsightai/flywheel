@@ -263,6 +263,19 @@ export async function leadOfFunction(db: Executor, companyId: string, businessFu
   return row?.leadAgentId ?? null;
 }
 
+/**
+ * Functional teams, Task 10: the function an agent works for. That is the function it leads, else its own
+ * `business_function_id`. Null for an agent with neither.
+ */
+export async function functionOfAgent(db: Executor, companyId: string, agent: { id: string; businessFunctionId: string | null }): Promise<string | null> {
+  const [led] = await db
+    .select({ id: businessFunctions.id })
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, agent.id)))
+    .limit(1);
+  return led?.id ?? agent.businessFunctionId;
+}
+
 /** The lead agent of the function whose pipeline this is. Null when there is none. */
 export async function leadOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
   const [row] = await db

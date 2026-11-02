@@ -4,7 +4,7 @@ import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
-import { leadOfFunction } from "../repos/function-of-task";
+import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
 import { toTaskInteraction } from "../repos/interactions";
 import type { AgentApiService, BoundAgent } from "./agent-api";
@@ -66,12 +66,7 @@ export interface Hirer {
  */
 export async function assertMayHire(db: Executor, companyId: string, hirer: Hirer | null): Promise<void> {
   if (!hirer) return;
-  const [led] = await db
-    .select({ id: businessFunctions.id })
-    .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, hirer.id)))
-    .limit(1);
-  const functionId = led?.id ?? hirer.businessFunctionId;
+  const functionId = await functionOfAgent(db, companyId, hirer);
   const scope = functionId ? eq(businessFunctions.id, functionId) : hirer.teamId ? eq(businessFunctions.teamId, hirer.teamId) : null;
   if (!scope) return;
   const [waiting] = await db

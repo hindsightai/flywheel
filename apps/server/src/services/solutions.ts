@@ -44,6 +44,7 @@ import {
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { findAgent, setAgentPermissions } from "../repos/agents";
+import { functionOfAgent } from "../repos/function-of-task";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken } from "../repos/business-functions";
@@ -801,12 +802,14 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   /** Task 9.4: the role the hirer's team plan suggests under this key, and the function it belongs to. */
   async function prepareRoleHire(companyId: string, hirerAgentId: string, roleKey: string): Promise<CatalogRoleHire> {
     const hirer = await findAgent(db, companyId, hirerAgentId);
-    if (!hirer?.teamId) throw new ValidationError("Give roleKey only for a role your team's plan suggests. You are on no team.", { field: "roleKey" });
+    // Functional teams, Task 10: only the hirer's function is read. An agent with no function reads every function of its team.
+    const functionId = hirer ? await functionOfAgent(db, companyId, hirer) : null;
+    if (!hirer || (!functionId && !hirer.teamId)) throw new ValidationError("Give roleKey only for a role your team's plan suggests. You are on no team.", { field: "roleKey" });
     const fns = await db
-      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, pipelineId: functionRows.pipelineId, leadAgentId: teamRows.leadAgentId })
+      .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamLeadAgentId: teamRows.leadAgentId })
       .from(functionRows)
-      .innerJoin(teamRows, eq(teamRows.id, functionRows.teamId))
-      .where(and(eq(functionRows.companyId, companyId), eq(functionRows.teamId, hirer.teamId)));
+      .leftJoin(teamRows, eq(teamRows.id, functionRows.teamId))
+      .where(and(eq(functionRows.companyId, companyId), functionId ? eq(functionRows.id, functionId) : eq(functionRows.teamId, hirer.teamId!)));
     const suggested: string[] = [];
     for (const fn of fns) {
       const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
@@ -820,10 +823,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const same = await db
         .select({ id: agentRows.id })
         .from(agentRows)
-        .where(and(eq(agentRows.companyId, companyId), eq(agentRows.teamId, hirer.teamId), eq(agentRows.solutionRoleKey, roleKey), ne(agentRows.status, "retired")));
+        .where(and(eq(agentRows.companyId, companyId), eq(agentRows.businessFunctionId, fn.id), eq(agentRows.solutionRoleKey, roleKey), ne(agentRows.status, "retired")));
       const roleModel = role.models[same.length] ?? role.models[0] ?? "";
       // The hire runs where the lead runs. A model the person chose for the whole team stays chosen.
-      const lead = fn.leadAgentId ? await findAgent(db, companyId, fn.leadAgentId) : null;
+      // The function's lead. A function made by hand has none, and its team's lead leads it.
+      const leadId = fn.leadAgentId ?? fn.teamLeadAgentId;
+      const lead = leadId ? await findAgent(db, companyId, leadId) : null;
       const base = lead?.harness ?? (await deps.defaultHarness());
       const known = await deps.harnessModels(base.kind);
       const leadRole = solution.roles.find((candidate) => candidate.lead);
