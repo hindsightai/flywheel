@@ -8,6 +8,7 @@ import {
   CalendarDays,
   ClipboardList,
   Eye,
+  FileText,
   LifeBuoy,
   Mail,
   Megaphone,
@@ -52,6 +53,7 @@ const LOOK: Record<SolutionCategory, { wash: string; tint: string; ink: string; 
 const MARKS: Record<string, LucideIcon> = {
   video: Video,
   search: Search,
+  "file-text": FileText,
   sparkles: Sparkles,
   zap: Zap,
   calendar: CalendarDays,

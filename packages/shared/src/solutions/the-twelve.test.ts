@@ -18,6 +18,7 @@ import { connectionWorkTitle } from "./connection-work";
 const TWELVE: [key: string, category: SolutionCategory, preset: PresetName][] = [
   ["automate-seo-strategy", "marketing", "artifact"],
   ["get-recommended-in-ai-tools", "marketing", "artifact"],
+  ["publish-long-form-content", "marketing", "artifact"],
   ["turn-visitors-into-customers", "sales", "experiment"],
   ["book-qualified-meetings", "sales", "case"],
   ["run-social-media", "marketing", "artifact"],
@@ -44,7 +45,7 @@ const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount
 
 describe("the twelve solutions", () => {
   it("are all in the catalog, each parsing against the schema", () => {
-    expect(Object.keys(SOLUTIONS)).toHaveLength(16);
+    expect(Object.keys(SOLUTIONS)).toHaveLength(17);
     for (const [key] of TWELVE) {
       const solution = findSolution(key);
       expect(solution, key).not.toBeNull();
@@ -80,10 +81,10 @@ describe("the twelve solutions", () => {
   });
 
   /** The six chips of the catalog mock, and how many cards sit behind each one. */
-  it("fill all six categories, with the sixteen cards spread across them and one for any work", () => {
+  it("fill all six categories, with the seventeen cards spread across them and one for any work", () => {
     const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
     for (const entry of solutionSummaries()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ marketing: 5, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ marketing: 6, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
   });
 
   /**
@@ -677,5 +678,22 @@ describe("the AI optimization entry", () => {
     expect(entry.identity.name).toBe("Get recommended in AI tools");
     expect(entry.identity.functionName).toBe("AI optimization");
     expect(entry.identity.category).toBe("marketing");
+  });
+});
+
+describe("the Content marketing entry", () => {
+  it("publish-long-form-content names its card and its function", () => {
+    const entry = findSolution("publish-long-form-content")!;
+    expect(entry.identity.name).toBe("Publish long-form content");
+    expect(entry.identity.functionName).toBe("Content marketing");
+    expect(entry.identity.category).toBe("marketing");
+  });
+
+  /** Task 10 tests two functions in one team that share a role key. This entry and the SEO entry share `writer`. */
+  it("publish-long-form-content shares the writer role key with the SEO entry, and tracks the format of each piece", () => {
+    const entry = findSolution("publish-long-form-content")!;
+    expect(entry.roles.map((role) => role.key)).toContain("writer");
+    expect(findSolution("automate-seo-strategy")!.roles.map((role) => role.key)).toContain("writer");
+    expect(entry.tracks!.fields.find((field) => field.name === "format")).toMatchObject({ kind: "text", required: true });
   });
 });

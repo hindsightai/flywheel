@@ -8,6 +8,7 @@ import { LOOK_FOR_INVESTMENT_OPPORTUNITIES } from "./look-for-investment-opportu
 import { ONBOARD_NEW_EMPLOYEES } from "./onboard-new-employees";
 import { ORDER_TO_CASH } from "./order-to-cash";
 import { PROCESS_VENDOR_INVOICES } from "./process-vendor-invoices";
+import { PUBLISH_LONG_FORM_CONTENT } from "./publish-long-form-content";
 import { RUN_A_YOUTUBE_CHANNEL } from "./run-a-youtube-channel";
 import { RUN_SOCIAL_MEDIA } from "./run-social-media";
 import { SCREEN_AND_SCHEDULE_JOB_APPLICANTS } from "./screen-and-schedule-job-applicants";
@@ -28,6 +29,7 @@ export {
   ONBOARD_NEW_EMPLOYEES,
   ORDER_TO_CASH,
   PROCESS_VENDOR_INVOICES,
+  PUBLISH_LONG_FORM_CONTENT,
   RUN_A_YOUTUBE_CHANNEL,
   RUN_SOCIAL_MEDIA,
   SCREEN_AND_SCHEDULE_JOB_APPLICANTS,
@@ -42,11 +44,11 @@ export {
  *
  * Typed constants and not a table. Authoring and storage are later work, and instantiation reads this.
  *
- * Sixteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
- * twelve P6.1 added and "Get recommended in AI tools", grouped by category, then "Build your own" last, as
- * the catalog mock draws it. One organization can run several of them side by side in one rail.
+ * Seventeen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
+ * twelve P6.1 added, "Get recommended in AI tools" and "Publish long-form content", grouped by category, then
+ * "Build your own" last, as the catalog mock draws it. One organization can run several of them side by side in one rail.
  *
- * They do not behave alike. Nine publish something a person watches before it goes out. Six run one work item
+ * They do not behave alike. Ten publish something a person watches before it goes out. Six run one work item
  * at a time until somebody outside the organization is answered. One runs tests with two arms and a window, which
  * is the first function of that shape the product has.
  */
@@ -54,6 +56,7 @@ export const SOLUTIONS: Record<string, Solution> = {
   [RUN_A_YOUTUBE_CHANNEL.key]: RUN_A_YOUTUBE_CHANNEL,
   [AUTOMATE_SEO_STRATEGY.key]: AUTOMATE_SEO_STRATEGY,
   [GET_RECOMMENDED_IN_AI_TOOLS.key]: GET_RECOMMENDED_IN_AI_TOOLS,
+  [PUBLISH_LONG_FORM_CONTENT.key]: PUBLISH_LONG_FORM_CONTENT,
   [TURN_VISITORS_INTO_CUSTOMERS.key]: TURN_VISITORS_INTO_CUSTOMERS,
   [BOOK_QUALIFIED_MEETINGS.key]: BOOK_QUALIFIED_MEETINGS,
   [RUN_SOCIAL_MEDIA.key]: RUN_SOCIAL_MEDIA,
