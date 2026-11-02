@@ -176,9 +176,10 @@ const oneFunction = (id: string): CallScope => ({ functionIds: [id], key: `funct
  * In order:
  *   1. The task's own function.
  *   2. The routine of the task.
- *   3. The calling agent's team. A team with one function gives that function. A team with two or more gives all
+ *   3. The calling agent's own function: the function it leads, else its `business_function_id`.
+ *   4. The calling agent's team. A team with one function gives that function. A team with two or more gives all
  *      of them, under the team's key.
- *   4. An agent on no team, or on a team with no function, gets every function of the organization.
+ *   5. An agent on no team, or on a team with no function, gets every function of the organization.
  * An organization with no function gives an empty list. Then only the rules for every team apply.
  */
 export async function scopeOfCall(db: Executor, companyId: string, call: { agentId: string; taskId: string | null }): Promise<CallScope> {
@@ -198,7 +199,10 @@ export async function scopeOfCall(db: Executor, companyId: string, call: { agent
       .limit(1);
     if (viaRoutine?.functionId) return oneFunction(viaRoutine.functionId);
   }
-  const [agent] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.id, call.agentId), eq(agents.companyId, companyId))).limit(1);
+  const [agent] = await db.select({ teamId: agents.teamId, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.id, call.agentId), eq(agents.companyId, companyId))).limit(1);
+  // Functional teams, Task 11: an agent of one function works for that function, also in a team with two.
+  const own = agent ? await functionOfAgent(db, companyId, { id: call.agentId, businessFunctionId: agent.businessFunctionId }) : null;
+  if (own) return oneFunction(own);
   if (agent?.teamId) {
     const ofTeam = await db
       .select({ id: businessFunctions.id })
@@ -302,14 +306,17 @@ export async function leadsATeam(db: Executor, companyId: string, agentId: strin
  */
 export async function filesTypeOfItsTeam(db: Executor, companyId: string, agentId: string, deliverableTypeId: string): Promise<boolean> {
   const [row] = await db
-    .select({ key: deliverableTypes.key, solutionKey: businessFunctions.solutionKey, teamId: businessFunctions.teamId })
+    .select({ key: deliverableTypes.key, solutionKey: businessFunctions.solutionKey, teamId: businessFunctions.teamId, functionId: businessFunctions.id })
     .from(deliverableTypes)
     .innerJoin(businessFunctions, eq(businessFunctions.id, deliverableTypes.businessFunctionId))
     .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.id, deliverableTypeId), eq(businessFunctions.companyId, companyId)))
     .limit(1);
   if (!row?.teamId) return false;
-  const [agent] = await db.select({ teamId: agents.teamId, roleKey: agents.solutionRoleKey }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+  const [agent] = await db.select({ teamId: agents.teamId, roleKey: agents.solutionRoleKey, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
   if (!agent || agent.teamId !== row.teamId) return false;
+  // Two functions in one team can use the same role key. An agent of one function files only that function's types.
+  const own = await functionOfAgent(db, companyId, { id: agentId, businessFunctionId: agent.businessFunctionId });
+  if (own && own !== row.functionId) return false;
   const solution = findSolution(row.solutionKey);
   const filedBy = solution?.produces.find((type) => type.key === row.key)?.filedBy ?? (solution?.tracks?.key === row.key ? solution.tracks.filedBy : null) ?? null;
   return filedBy === null || agent.roleKey === null || agent.roleKey === filedBy;
@@ -334,8 +341,11 @@ export interface TeamDeliverableType {
  * Part 9 pass test, M2: the deliverable types of the functions the agent's team owns. An agent on no team gets none.
  *
  * The lead files and assigns this work, and could not find a type's ID. It reads its own team's types here.
+ * Functional teams, Task 11: an agent of one function gets only that function's types.
  */
 export async function deliverableTypesOfTeam(db: Executor, companyId: string, agentId: string): Promise<TeamDeliverableType[]> {
+  const [agent] = await db.select({ businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+  const own = agent ? await functionOfAgent(db, companyId, { id: agentId, businessFunctionId: agent.businessFunctionId }) : null;
   const rows = await db
     .select({
       id: deliverableTypes.id,
@@ -351,7 +361,7 @@ export async function deliverableTypesOfTeam(db: Executor, companyId: string, ag
     .from(agents)
     .innerJoin(businessFunctions, and(eq(businessFunctions.companyId, agents.companyId), eq(businessFunctions.teamId, agents.teamId)))
     .innerJoin(deliverableTypes, eq(deliverableTypes.businessFunctionId, businessFunctions.id))
-    .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)))
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId), own ? eq(businessFunctions.id, own) : undefined))
     .orderBy(asc(businessFunctions.name), asc(deliverableTypes.key));
   return rows.map((row) => ({
     id: row.id,

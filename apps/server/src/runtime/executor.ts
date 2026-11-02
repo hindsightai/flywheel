@@ -373,12 +373,12 @@ export function createExecutor(deps: ExecutorDeps) {
         })
       : [];
     // The same scope the server holds this agent's acts by, so the prompt shows every rule that can hold one.
-    // A check-in has no task, so its scope comes from the agent's team.
+    // A check-in has no task, so its scope comes from the agent's own function, else from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
     const rules = (await listActiveRules(db, run.companyId, scope.functionIds)).map((rule) => rule.text);
-    // A check-in has no task. When the agent's team runs one function, the run still reads that function's plan.
-    // Each install makes one team for one function. A team that runs two or more functions gets no plan on a
-    // check-in, because the server cannot choose one.
+    // A check-in has no task. When the scope is one function, the run still reads that function's plan.
+    // An agent with no function, on a team that runs two or more functions, gets no plan on a check-in,
+    // because the server cannot choose one.
     if (!task && scope.businessFunctionId) plan = await planOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
     // Part 5, Task 5.5: what the team learned, for the task's function or, on a check-in, the team's one function.
     const learnedFunctionId = fn?.functionId ?? (!task ? scope.businessFunctionId : null) ?? null;

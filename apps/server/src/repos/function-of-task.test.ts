@@ -1,9 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, rules, tasks } from "@hindsight-os/db";
 import { TaskCreate, TaskPatch } from "@hindsight-os/shared";
-import { createCompany } from "../test/fixtures";
+import { createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { deliverableOfTask, functionOfTask } from "./function-of-task";
+import { deliverableOfTask, deliverableTypesOfTeam, filesTypeOfItsTeam, functionOfTask, scopeOfCall } from "./function-of-task";
+import { listActiveRules } from "./rules";
 
 let ctx: TestContext;
 let companyId: string;
@@ -114,6 +115,90 @@ describe("the deliverable a task is", () => {
 
     const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
     expect(await deliverableOfTask(ctx.db, companyId, plain.id)).toBeNull();
+  });
+});
+
+/**
+ * Functional teams, Task 11: a run with no task reads the agent's own function.
+ *
+ * "automate-seo-strategy" and "publish-long-form-content" land in one Marketing team. Both have a writer.
+ */
+describe("a team with two functions, for a run with no task", () => {
+  const install = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  const leadOf = async (businessFunctionId: string) => (await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, businessFunctionId)))[0]!.leadAgentId!;
+  const typesOf = async (businessFunctionId: string) => ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, businessFunctionId));
+
+  /** A writer on the team. With a function, it works for that function. With none, it works for the whole team. */
+  async function aWriter(teamId: string, businessFunctionId: string | null, name: string) {
+    const hired = (await hireAgent(ctx, companyId, { name, title: "Writer" })) as { id: string };
+    await ctx.db.update(agents).set({ teamId, businessFunctionId, solutionRoleKey: "writer" }).where(eq(agents.id, hired.id));
+    return hired.id;
+  }
+
+  async function twoFunctions() {
+    const first = await install("automate-seo-strategy");
+    const second = await install("publish-long-form-content");
+    expect(second.teamId).toBe(first.teamId);
+    const leadTwo = await leadOf(second.businessFunctionId);
+    const writerOne = await aWriter(first.teamId, first.businessFunctionId, "Writer one");
+    const writerTwo = await aWriter(first.teamId, second.businessFunctionId, "Writer two");
+    return { first, second, leadTwo, writerOne, writerTwo };
+  }
+
+  it("gives the second lead the second function", async () => {
+    const { second, leadTwo } = await twoFunctions();
+    expect(await scopeOfCall(ctx.db, companyId, { agentId: leadTwo, taskId: null })).toEqual({ functionIds: [second.businessFunctionId], key: `function:${second.businessFunctionId}`, businessFunctionId: second.businessFunctionId });
+  });
+
+  it("gives a writer with no function every function of its team", async () => {
+    const { first, second } = await twoFunctions();
+    const loose = await aWriter(first.teamId, null, "Loose writer");
+    const scope = await scopeOfCall(ctx.db, companyId, { agentId: loose, taskId: null });
+    expect(scope.businessFunctionId).toBeNull();
+    expect([...scope.functionIds].sort()).toEqual([first.businessFunctionId, second.businessFunctionId].sort());
+  });
+
+  it("lets a writer file a type only of its own function", async () => {
+    const { first, writerOne, writerTwo } = await twoFunctions();
+    // The article names the writer as its filer. Both writers have that role key.
+    const [article] = await typesOf(first.businessFunctionId);
+    expect(await filesTypeOfItsTeam(ctx.db, companyId, writerOne, article!.id)).toBe(true);
+    expect(await filesTypeOfItsTeam(ctx.db, companyId, writerTwo, article!.id)).toBe(false);
+  });
+
+  it("lets the second lead file the second function's type, and not the first function's", async () => {
+    const { first, second, leadTwo } = await twoFunctions();
+    const [piece] = await typesOf(second.businessFunctionId);
+    const [article] = await typesOf(first.businessFunctionId);
+    expect(await filesTypeOfItsTeam(ctx.db, companyId, leadTwo, piece!.id)).toBe(true);
+    expect(await filesTypeOfItsTeam(ctx.db, companyId, leadTwo, article!.id)).toBe(false);
+  });
+
+  it("lets a writer with no function file the article, as before", async () => {
+    const { first } = await twoFunctions();
+    const loose = await aWriter(first.teamId, null, "Loose writer");
+    const [article] = await typesOf(first.businessFunctionId);
+    expect(await filesTypeOfItsTeam(ctx.db, companyId, loose, article!.id)).toBe(true);
+  });
+
+  it("lists for a writer only the types of its own function", async () => {
+    const { first, second, writerTwo } = await twoFunctions();
+    const listed = await deliverableTypesOfTeam(ctx.db, companyId, writerTwo);
+    expect(listed.length).toBeGreaterThan(0);
+    expect(new Set(listed.map((type) => type.businessFunctionId))).toEqual(new Set([second.businessFunctionId]));
+    const loose = await aWriter(first.teamId, null, "Loose writer");
+    expect(new Set((await deliverableTypesOfTeam(ctx.db, companyId, loose)).map((type) => type.businessFunctionId))).toEqual(new Set([first.businessFunctionId, second.businessFunctionId]));
+  });
+
+  it("gives the second lead only the second function's rules and the organization's rules", async () => {
+    const { first, second, leadTwo } = await twoFunctions();
+    const rule = (businessFunctionId: string | null, text: string) => ({ id: newId(), companyId, businessFunctionId, text, source: "person" as const, status: "active" as const, createdByKind: "user" as const, createdById: ctx.operator.id });
+    await ctx.db.insert(rules).values([rule(first.businessFunctionId, "Rule of the first function."), rule(second.businessFunctionId, "Rule of the second function."), rule(null, "Rule of the organization.")]);
+    const scope = await scopeOfCall(ctx.db, companyId, { agentId: leadTwo, taskId: null });
+    const texts = (await listActiveRules(ctx.db, companyId, scope.functionIds)).map((row) => row.text);
+    expect(texts).toContain("Rule of the second function.");
+    expect(texts).toContain("Rule of the organization.");
+    expect(texts).not.toContain("Rule of the first function.");
   });
 });
 
