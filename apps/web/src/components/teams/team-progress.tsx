@@ -122,14 +122,8 @@ function FunctionProgressView({ fn }: { fn: BusinessFunction }) {
   }
   const data = progress.data;
   if (data.measures.length === 0) return <p className="text-[13px] text-muted-foreground">{t("noMeasures")}</p>;
-  if (hasNoReadings(data)) {
-    return (
-      <div className="flex flex-col gap-3">
-        <p className="text-[13px] text-muted-foreground">{t("empty")}</p>
-        {data.changes.length > 0 ? <ChangesWithDetail changes={data.changes} /> : null}
-      </div>
-    );
-  }
+  // Task 9: with no readings there is no chart, and no list of changes in its place.
+  if (hasNoReadings(data)) return <p className="text-[13px] text-muted-foreground">{t("empty")}</p>;
   // The chart opens on the first number that has readings in the window. A number with none draws an empty chart.
   const firstRead = data.measures.find((candidate) => candidate.points.some((point) => point.readings > 0)) ?? data.measures[0]!;
   const measure = data.measures.find((candidate) => candidate.key === pickedKey) ?? firstRead;
@@ -183,6 +177,7 @@ function useChangeText() {
 
 function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure; changes: ProgressChange[]; from: string; to: string }) {
   const t = useTranslations("progress");
+  const changeText = useChangeText();
   const [open, setOpen] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
 
@@ -226,7 +221,7 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
       <div className="relative overflow-x-auto">
         <svg
           viewBox={`0 0 ${W} ${H}`}
-          role="img"
+          role="group"
           aria-label={t("chartLabel", { name: measure.name, from: formatDate(from), to: formatDate(to), count: changes.length })}
           data-testid="progress-chart"
           data-measure={measure.key}
@@ -252,9 +247,23 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
           ))}
           {hovered && hover !== null ? <line x1={xOf(hover)} x2={xOf(hover)} y1={TOP - 6} y2={BOTTOM} className="stroke-muted-foreground" strokeWidth={1} /> : null}
           <rect x={LEFT} y={TOP - 6} width={RIGHT - LEFT} height={BOTTOM - TOP + 6} fill="transparent" onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
-          {/* The markers are for the pointer. The list below the chart gives the same changes to the keyboard and to a screen reader. */}
+          {/* Task 9: no list of changes under the chart. Each marker is a button, for the pointer, the keyboard and a screen reader. */}
           {markers.map((marker) => (
-            <g key={marker.n} aria-hidden="true" tabIndex={-1} data-testid="progress-marker" className="cursor-pointer outline-none" onClick={() => setOpen(open === marker.n ? null : marker.n)}>
+            <g
+              key={marker.n}
+              role="button"
+              tabIndex={0}
+              aria-label={t("marker", { n: marker.n, text: changeText(marker.change).text })}
+              aria-expanded={open === marker.n}
+              data-testid="progress-marker"
+              className="cursor-pointer outline-none focus-visible:[&>circle:nth-of-type(2)]:fill-primary"
+              onClick={() => setOpen(open === marker.n ? null : marker.n)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                setOpen(open === marker.n ? null : marker.n);
+              }}
+            >
               <line x1={marker.x} x2={marker.x} y1={MARKER_Y + MARKER_R} y2={BOTTOM} className="stroke-foreground/40" strokeWidth={1} />
               {/* The hit target is wider than the mark. */}
               <circle cx={marker.circle} cy={MARKER_Y} r={MARKER_R + 4} fill="transparent" />
@@ -280,7 +289,7 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
 
       {opened ? <ChangeDetail change={opened.change} n={opened.n} onClose={() => setOpen(null)} /> : null}
 
-      {markers.length === 0 ? <p className="text-[12px] text-muted-foreground">{t("noChanges")}</p> : <ChangeList changes={changes} open={open} onPick={(n) => setOpen(open === n ? null : n)} />}
+      {markers.length === 0 ? <p className="text-[12px] text-muted-foreground">{t("noChanges")}</p> : null}
 
       <details className="text-[12px]">
         <summary className="cursor-pointer text-primary">{t("showNumbers")}</summary>
@@ -307,41 +316,6 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
           </table>
         </div>
       </details>
-    </div>
-  );
-}
-
-/** The changes, numbered as the markers are. Each one opens its detail. */
-function ChangeList({ changes, open, onPick }: { changes: readonly ProgressChange[]; open: number | null; onPick: (n: number) => void }) {
-  const t = useTranslations("progress");
-  const changeText = useChangeText();
-  return (
-    <ol className="flex flex-col">
-      {changes.map((change, index) => {
-        const n = index + 1;
-        const { text } = changeText(change);
-        return (
-          <li key={n} className="flex items-start gap-2 border-t border-border py-1.5 first:border-t-0">
-            <button type="button" aria-label={t("marker", { n, text })} aria-expanded={open === n} onClick={() => onPick(n)} className="flex min-w-0 flex-1 items-start gap-2 text-left">
-              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-semibold text-background">{n}</span>
-              <span className="min-w-0 text-[12.5px] text-foreground">{text}</span>
-            </button>
-            <span className="shrink-0 text-[11.5px] text-muted-foreground">{formatDate(change.at.slice(0, 10))}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** The changes with no chart above them, on a function with no readings yet. */
-function ChangesWithDetail({ changes }: { changes: readonly ProgressChange[] }) {
-  const [open, setOpen] = useState<number | null>(null);
-  const opened = open === null ? null : changes[open - 1];
-  return (
-    <div className="flex flex-col gap-2">
-      {opened && open !== null ? <ChangeDetail change={opened} n={open} onClose={() => setOpen(null)} /> : null}
-      <ChangeList changes={changes} open={open} onPick={(n) => setOpen(open === n ? null : n)} />
     </div>
   );
 }

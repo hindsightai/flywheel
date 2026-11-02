@@ -74,25 +74,24 @@ describe("TeamProgress", () => {
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
   });
 
-  it("draws a marker on the time axis for each change, and lists the changes as buttons", async () => {
+  /** Task 9: the list of changes under the chart is gone. Each marker is a button, so the keyboard reaches it. */
+  it("draws a marker on the time axis for each change, as a button, and no list under the chart", async () => {
     renderProgress();
     const chart = await screen.findByTestId("progress-chart");
     const markers = screen.getAllByTestId("progress-marker");
     expect(markers).toHaveLength(2);
-    // A marker is for the pointer. The keyboard and a screen reader use the list, so the chart is one image.
-    for (const marker of markers) {
-      expect(marker).toHaveAttribute("aria-hidden", "true");
-      expect(marker).toHaveAttribute("tabindex", "-1");
-    }
-    expect(within(chart).queryAllByRole("button")).toHaveLength(0);
     expect(chart).toHaveAccessibleName(/with 2 changes$/);
-    expect(screen.getByRole("button", { name: /^Change 1: .* changed the plan: Revision 2\.$/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Change 2: .* added a rule: Ask me before a video goes out\.$/ })).toBeInTheDocument();
+    expect(within(chart).getByRole("button", { name: /^Change 1: .* changed the plan: Revision 2\.$/ })).toBe(markers[0]);
+    expect(within(chart).getByRole("button", { name: /^Change 2: .* added a rule: Ask me before a video goes out\.$/ })).toBe(markers[1]);
+    expect(screen.queryByTestId("progress-changes")).toBeNull();
+    fireEvent.keyDown(markers[0]!, { key: "Enter" });
+    expect(within(screen.getByTestId("progress-change")).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
   });
 
   it("names a charter change by the agent and the revision", async () => {
     renderProgress(progress({ changes: [{ at: "2026-10-18T09:00:00.000Z", kind: "charter", title: null, revisionNumber: 3, agent: { id: ids.cmo, name: "Editor" }, reason: null, author: { kind: "user", id: ids.operator } }] }));
-    expect(await screen.findByRole("button", { name: /^Change 1: .* changed a charter: Editor, revision 3\.$/ })).toBeInTheDocument();
+    await screen.findByTestId("progress-chart");
+    expect(screen.getByRole("button", { name: /^Change 1: .* changed a charter: Editor, revision 3\.$/ })).toBeInTheDocument();
   });
 
   it("opens a marker to show the change's title, reason and author", async () => {
@@ -118,9 +117,8 @@ describe("TeamProgress", () => {
     );
     expect(await screen.findByText("No readings yet. The team records them as it works.")).toBeInTheDocument();
     expect(screen.queryByTestId("progress-chart")).not.toBeInTheDocument();
-    // The changes the team made are still listed, and each one opens.
-    fireEvent.click(screen.getByRole("button", { name: /^Change 1: .* changed the plan: Revision 2\.$/ }));
-    expect(within(screen.getByTestId("progress-change")).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
+    // Task 9: no list of plan revisions and rules in place of the chart.
+    expect(screen.queryByText(/changed the plan/)).toBeNull();
   });
 
   it("starts the y axis below zero when a value is negative", async () => {
