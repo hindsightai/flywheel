@@ -35,10 +35,10 @@ const GROUPS: { key: string; items: { section: AgentSection; icon: typeof Layout
 ];
 
 /**
- * P9 W5: the agent page is a hero over a left sub-nav. Each section is an address; the overview opens on the latest
+ * P9 W5: the agent page is a hero over a left sub-nav. With `teamSlug`, the page sits inside that team. Each section is an address; the overview opens on the latest
  * run and the identity and runtime cards; the rest are the sections the tabs used to hold.
  */
-export function AgentPage({ agentId, section = "overview" }: { agentId: string; section?: AgentSection | undefined }) {
+export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId: string; section?: AgentSection | undefined; teamSlug?: string | undefined }) {
   const company = useCompany();
   const t = useTranslations("agents.page");
   const tn = useTranslations("nav");
@@ -58,7 +58,8 @@ export function AgentPage({ agentId, section = "overview" }: { agentId: string; 
   if (!current) return <PageSkeleton />;
   const all = agents.data ?? [];
   const manager = all.find((candidate) => candidate.id === current.reportsToAgentId) ?? null;
-  const base = `/c/${company.slug}/agents/${current.id}`;
+  // Opened from a team, the sections stay inside the team, so the rail keeps the team menu.
+  const base = teamSlug ? `/c/${company.slug}/teams/${teamSlug}/agents/${current.id}` : `/c/${company.slug}/agents/${current.id}`;
 
   const groups = GROUPS.map((group) => ({
     key: group.key,

@@ -188,8 +188,10 @@ function TeamAgents({ slug, work }: { slug: string; work: TeamWork }) {
       <div className={labelClass}>{t("teamAgents")}</div>
       <ul className="flex flex-col gap-0.5">
         {members.map((agent) => {
-          const href = `/c/${slug}/agents/${agent.id}/overview`;
-          const active = pathname.startsWith(`/c/${slug}/agents/${agent.id}`);
+          // The agent opens inside the team, so the rail keeps this menu and marks the agent's row.
+          const root = teamHref(slug, work.team.slug, `agents/${agent.id}`);
+          const href = `${root}/overview`;
+          const active = pathname === root || pathname.startsWith(`${root}/`);
           const runs = working.has(agent.id);
           return (
             <li key={agent.id}>
