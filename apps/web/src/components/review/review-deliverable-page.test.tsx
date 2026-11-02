@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Task, TaskInteraction } from "@hindsight-os/shared";
-import { api, comment, company, ids, me, taskDetail } from "@/test/fixtures";
+import { activity, api, artifact, comment, company, documentDetail, ids, me, revision, revisionSummary, taskDetail } from "@/test/fixtures";
+import { formatDateTime } from "@/lib/format";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { approvalId, assetId, businessFunction, deliverable, deliverableTaskId, sendOutRequest, teamRoutes, withTrait } from "@/components/teams/test-fixtures";
@@ -21,6 +22,7 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}, task = held(), req
   { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}`), body: task },
   { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/thread`), body: { items: [{ type: "comment", comment: comment({ taskId: deliverableTaskId, body: "The closing line names 1913 on screen." }) }] } },
   { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/interactions`), body: { items: requests } },
+  { path: api(`/companies/${ids.company}/user-directory`), body: { items: [{ userId: ids.operator, slug: "local-operator", displayName: "Local Operator", avatarSeed: ids.operator, title: "", role: "owner" }] } },
   { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/accept`), body: sendOutRequest({ status: "accepted" }) },
   { method: "POST" as const, path: api(`/companies/${ids.company}/interactions/${approvalId}/request-change`), body: sendOutRequest({ status: "change_requested", changesRequested: 1 }) },
   ...teamRoutes({ groups: [], ...extra }),
@@ -60,7 +62,7 @@ describe("ReviewDeliverablePage", () => {
     render();
     expect(await screen.findByText("Short video, made by the Generated Genius AI function.")).toBeInTheDocument();
     expect(screen.getByText("Nobody has signed it off yet.")).toBeInTheDocument();
-    expect(await screen.findByText("The closing line names 1913 on screen.")).toBeInTheDocument();
+    expect(await screen.findByText("Local Operator wrote: The closing line names 1913 on screen.")).toBeInTheDocument();
     expect(screen.getByText("2 slots a day: 08:00, 18:00")).toBeInTheDocument();
     expect(await screen.findByText("Video views, Average percent watched, Engaged views")).toBeInTheDocument();
   });
@@ -133,10 +135,64 @@ describe("ReviewDeliverablePage", () => {
 
   /** A request a person approved earlier on the task names who signed it off. */
   it("names the request already approved on the task under who signed it off", async () => {
-    const reviewed = sendOutRequest({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49", title: "Review Ford's $5 day", status: "accepted", payload: { title: "Review Ford's $5 day", effect: { kind: "complete_task", taskId: deliverableTaskId } }, resolvedAt: "2026-10-29T09:00:00.000Z" });
+    const reviewed = sendOutRequest({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49", title: "Review Ford's $5 day", status: "accepted", payload: { title: "Review Ford's $5 day", effect: { kind: "complete_task", taskId: deliverableTaskId } }, resolvedBy: { kind: "user", id: ids.operator }, resolvedAt: "2026-10-29T09:00:00.000Z" });
     mockFetch(routes({}, held(), [reviewed, ...requestsOf()]));
     renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
-    expect(await screen.findByText("Review Ford's $5 day")).toBeInTheDocument();
+    expect(await screen.findByText(`Local Operator approved it on ${formatDateTime("2026-10-29T09:00:00.000Z")}.`)).toBeInTheDocument();
     expect(screen.queryByText("Nobody has signed it off yet.")).toBeNull();
+  });
+
+  /** Friction item 6: the request title named no one. The line names the person and the time. */
+  it("names the person who signed it off and the time, and not the request's title", async () => {
+    const sent = sendOutRequest({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49", title: "Send out the hindsight battlecard: MEDA-387", status: "accepted", resolvedBy: { kind: "user", id: ids.operator }, resolvedAt: "2026-11-02T03:02:34.594Z" });
+    mockFetch(routes({}, held(), [sent]));
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+    expect(await screen.findByText(`Local Operator approved it on ${formatDateTime("2026-11-02T03:02:34.594Z")}.`)).toBeInTheDocument();
+    expect(screen.queryByText("Send out the hindsight battlecard: MEDA-387")).toBeNull();
+  });
+
+  /** Friction item 6: the card the person came to read was a cut-off preview. The page shows the whole document. */
+  it("shows the whole document of a written deliverable as rendered Markdown", async () => {
+    const card = artifact({ kind: "document", title: "Hindsight against Letta: battlecard", body: null, preview: "# Hindsight against Letta\n\n**Scope:** Hindsight", documentId: ids.document, taskId: deliverableTaskId });
+    const doc = documentDetail({ currentRevision: revision({ body: "# Hindsight against Letta\n\n**Scope:** Hindsight's public memory services.\n\n## Positioning\n\nThe last line of the card." }) });
+    mockFetch([{ path: api(`/companies/${ids.company}/documents/${ids.document}`), body: doc }, { path: api(`/companies/${ids.company}/documents/${ids.document}/revisions`), body: { items: [revisionSummary()] } }, ...routes({ artifacts: [card] })]);
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+    const text = await screen.findByTestId("deliverable-text");
+    expect(await within(text).findByText("The last line of the card.")).toBeInTheDocument();
+    expect(within(text).getByRole("heading", { name: "Positioning" })).toBeInTheDocument();
+    expect(text.textContent).not.toMatch(/\*\*|#/);
+  });
+
+  /** Friction item 6: the agents' comments carried task IDs and links for other agents. The person reads versions, send-backs and their own notes. */
+  it("shows versions, send-backs and the person's notes under what changed, and no agent comment", async () => {
+    const card = artifact({ kind: "document", body: null, preview: "# Card", documentId: ids.document, taskId: deliverableTaskId });
+    const items = [
+      { type: "comment", comment: comment({ taskId: deliverableTaskId, author: { kind: "agent", id: ids.cmo }, body: "I reviewed PLANFR-16 at http://localhost:4800/c/acme/tasks/PLANFR-16.", createdAt: "2026-10-30T10:00:00.000Z" }) },
+      { type: "activity", activity: activity({ taskId: deliverableTaskId, kind: "approval_decided", data: { interactionId: approvalId, status: "change_requested", note: "Cut beat 6." }, createdAt: "2026-10-30T11:00:00.000Z" }) },
+      { type: "comment", comment: comment({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f4a", taskId: deliverableTaskId, body: "Keep the hook.", createdAt: "2026-10-30T12:00:00.000Z" }) },
+    ];
+    mockFetch([
+      { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}/thread`), body: { items } },
+      { path: api(`/companies/${ids.company}/documents/${ids.document}`), body: documentDetail() },
+      { path: api(`/companies/${ids.company}/documents/${ids.document}/revisions`), body: { items: [revisionSummary({ id: ids.revision2, revisionNumber: 2, author: { kind: "agent", id: ids.cmo }, summary: "Moved D2's notes.", createdAt: "2026-10-30T13:00:00.000Z" }), revisionSummary({ createdAt: "2026-10-30T09:00:00.000Z" })] } },
+      ...routes({ artifacts: [card] }),
+    ]);
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+    expect(await screen.findByText("Version 2")).toBeInTheDocument();
+    expect(screen.getByText("Version 1")).toBeInTheDocument();
+    expect(await screen.findByText("Local Operator sent it back: Cut beat 6.")).toBeInTheDocument();
+    expect(screen.getByText("Local Operator wrote: Keep the hook.")).toBeInTheDocument();
+    expect(screen.queryByText(/localhost:4800/)).toBeNull();
+    expect(screen.queryByText(/Moved D2/)).toBeNull();
+  });
+
+  /** Friction item 6: "It promises nothing yet." and "The function reports no number yet." say nothing to the person. */
+  it("leaves out the slot and number lines when the function promises nothing and reports no number", async () => {
+    render({ functions: [businessFunction({ commitment: null })], solution: { reports: [] } });
+    expect(await screen.findByText("Short video, made by the Generated Genius AI function.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Which slot it takes")).toBeNull());
+    expect(screen.queryByText("The numbers it moves")).toBeNull();
+    expect(screen.queryByText(/promises nothing/)).toBeNull();
+    expect(screen.queryByText("The function reports no number yet.")).toBeNull();
   });
 });
