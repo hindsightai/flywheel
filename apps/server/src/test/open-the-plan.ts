@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, newId, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, businessFunctions, newId, tasks } from "@hindsight-os/db";
 import { findSolution, suggestedTeamOf, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { PLAN_TASK_TITLE } from "../services/setup";
@@ -8,14 +8,16 @@ import type { TestContext } from "./harness";
 import { settleSetup } from "./setup-requests";
 
 /**
- * Part 9, Task 9.4: the lead of an installed team, with a key and a run on its plan task.
+ * Part 9, Task 9.4: the lead of an installed function, with a key and a run on its plan task.
+ *
+ * Functional teams, Task 9: the lead is the function's lead. In a team with two functions, it is not the team's lead.
  *
  * The person answers every setup request first, because the plan task is written when the last answer comes in.
  */
 export async function leadOfInstall(ctx: TestContext, companyId: string, made: SolutionInstantiated, words = "Settled.") {
   await settleSetup(ctx, companyId, made.businessFunctionId, words);
-  const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
-  const lead = team!.leadAgentId!;
+  const [fn] = await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+  const lead = fn!.leadAgentId!;
   const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, PLAN_TASK_TITLE)));
   const generated = generateAgentKey();
   await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });

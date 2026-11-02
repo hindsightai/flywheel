@@ -998,8 +998,10 @@ describe("work that reads the answers", () => {
   });
 
   /** M7: a team with no lead has nobody to write the plan. Setup still finishes, and a warning names the function. */
-  it("gives no plan task to a team with no lead, and throws nothing", async () => {
+  it("gives no plan task to a function with no lead, and throws nothing", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    // Functional teams, Task 9: the function's lead writes the plan. With no lead of its own, the team's lead does.
+    await ctx.db.update(businessFunctions).set({ leadAgentId: null }).where(eq(businessFunctions.id, made.businessFunctionId));
     await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, made.teamId));
     const warn = vi.spyOn(silentLog, "warn");
     try {

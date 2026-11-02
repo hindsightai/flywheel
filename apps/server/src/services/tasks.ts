@@ -800,20 +800,29 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
+   * Functional teams, Task 9: the lead of the task's function, or the lead of its team. Either one may hand the
+   * function's work on. In a team with two functions, the lead of one function does not move the other's work.
+   */
+  async function leadsWorkOf(tx: Executor, companyId: string, fn: { teamId: string; leadAgentId: string | null }, agentId: string): Promise<boolean> {
+    if (fn.leadAgentId === agentId) return true;
+    const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId))).limit(1);
+    return team?.leadAgentId === agentId;
+  }
+
+  /**
    * Part 8, Task 8.3: a stage holds until its owner moves the task on.
    *
-   * The owner, the team lead and a person may move the task out of a stage that has an owner. The agent that
+   * The owner, the function's lead, the team lead and a person may move the task out of a stage that has an owner. The agent that
    * filed the task may not move it out in the run that filed it, unless it owns the stage: the stage waits for
    * its owner's run. A stage with no owner keeps the team rule, so a reviewer can still send a task back from it.
    */
-  async function assertStageHolds(tx: Executor, companyId: string, task: repo.TaskRow, from: { name: string; ownerAgentId: string | null }, teamId: string, actor: RequestActor): Promise<void> {
+  async function assertStageHolds(tx: Executor, companyId: string, task: repo.TaskRow, from: { name: string; ownerAgentId: string | null }, fn: { teamId: string; leadAgentId: string | null }, actor: RequestActor): Promise<void> {
     const ownerId = from.ownerAgentId;
     if (!ownerId || ownerId === actor.id) return;
     const owner = (await findAgent(tx, companyId, ownerId))?.name ?? "its owner";
     const filedHere = task.createdByKind === "agent" && task.createdById === actor.id && actor.runId !== undefined && task.createdByRunId === actor.runId;
     if (filedHere) throw new ForbiddenError(`You filed this task in this run. ${from.name} belongs to ${owner}, so the task waits for ${owner}'s run.`, { taskId: task.id, stage: from.name, ownerAgentId: ownerId });
-    const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
-    if (team?.leadAgentId === actor.id) return;
+    if (await leadsWorkOf(tx, companyId, fn, actor.id)) return;
     throw new ForbiddenError(`${from.name} belongs to ${owner}. Only ${owner}, the team lead or a person moves the task out of it. Leave the task in ${from.name}, and ${owner} works it next.`, { taskId: task.id, stage: from.name, ownerAgentId: ownerId });
   }
 
@@ -902,11 +911,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    * The child enters the function's review stage from wherever it is. The owner of that stage holds it and is woken
    * at once, with the owner's note. The row keeps the agent that handed it on, so a send-back returns it there.
    */
-  async function childEntersReview(tx: Executor, companyId: string, current: repo.TaskRow, review: StageRow, note: string, teamId: string, actor: RequestActor): Promise<{ task: repo.TaskRow; failed: null }> {
+  async function childEntersReview(tx: Executor, companyId: string, current: repo.TaskRow, review: StageRow, note: string, fn: { teamId: string; leadAgentId: string | null }, actor: RequestActor): Promise<{ task: repo.TaskRow; failed: null }> {
     const holder = current.assigneeKind === "agent" ? current.assigneeId : null;
     if (actor.kind === "agent" && actor.id !== holder) {
-      const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
-      if (team?.leadAgentId !== actor.id) throw new ForbiddenError("Only the agent that holds this task hands it on for review.", { taskId: current.id });
+      if (!(await leadsWorkOf(tx, companyId, fn, actor.id))) throw new ForbiddenError("Only the agent that holds this task hands it on for review.", { taskId: current.id });
     }
     if (!review.ownerAgentId) throw new ConflictError(`${review.name} has no owner, so no agent reviews this task. Ask the person with request_review.`, { taskId: current.id, stage: review.name });
     const round = (await reviewRoundsOf(tx, companyId, current.id)).length + 1;
@@ -1294,12 +1302,12 @@ export function createTaskService(deps: TaskServiceDeps) {
         const to = input.stageId !== undefined ? stages.find((stage) => stage.id === input.stageId) : findStageNamed(stages, input.stageKey ?? "");
         if (!to) throw new NotFoundError(`That stage is not one of the stages of ${fn.name}. Its stages are ${stages.map((stage) => stage.name).join(", ")}.`, { field });
         const from = current.stageId ? stages.find((stage) => stage.id === current.stageId) : undefined;
-        if (from && actor.kind === "agent") await assertStageHolds(tx, companyId, current, from, fn.teamId, actor);
+        if (from && actor.kind === "agent") await assertStageHolds(tx, companyId, current, from, fn, actor);
         if (from && from.id === to.id) throw new ValidationError(`The task is already in ${to.name}`, { field, toStage: to.name });
         // Run seven, fault N2: a child task's review is a stage on the child. It enters the review stage and leaves it.
         const review = reviewStageOf(stages);
         if (review && isStepChild(current) && (to.id === review.id || from?.id === review.id)) {
-          const decided = to.id === review.id ? await childEntersReview(tx, companyId, current, review, input.note, fn.teamId, actor) : await childSentBack(tx, companyId, current, review, to, input.note, actor);
+          const decided = to.id === review.id ? await childEntersReview(tx, companyId, current, review, input.note, fn, actor) : await childSentBack(tx, companyId, current, review, to, input.note, actor);
           if (decided.failed) failed = decided.failed;
           return repo.toTask(decided.task);
         }

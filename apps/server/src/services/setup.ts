@@ -1,5 +1,5 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
-import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, teams, type Executor } from "@hindsight-os/db";
+import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, SolutionAsk, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
 import { InteractionCreate, PLAN_HEADINGS, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -7,6 +7,7 @@ import { ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { decideAccessRequest, lockPendingByTask, type AccessRequestRow } from "../repos/access-requests";
 import { findFunction, updateFunction } from "../repos/business-functions";
+import { leadOfFunction } from "../repos/function-of-task";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
@@ -246,18 +247,17 @@ export function createSetupService(deps: SetupServiceDeps) {
    *
    * It runs once per function. The last answer calls it as the function starts, and a later answer finds the
    * function running and does not come here. A function that asks the person nothing gets it at install.
-   * A function with no pipeline has no plan document, and a team with no lead has nobody to write it.
+   * A function with no pipeline has no plan document, and a function with no lead has nobody to write it.
+   *
+   * Functional teams, Task 9: the function's lead gets the plan task. In a team with two functions, each function's
+   * lead writes its own plan.
    */
   async function assignPlanWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
-    const [row] = await tx
-      .select({ pipelineId: businessFunctions.pipelineId, leadAgentId: teams.leadAgentId })
-      .from(businessFunctions)
-      .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
-      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
-      .limit(1);
-    if (!row?.pipelineId || !row.leadAgentId) {
+    const fn = await findFunction(tx, companyId, businessFunctionId);
+    const row = { pipelineId: fn?.pipelineId ?? null, leadAgentId: fn ? await leadOfFunction(tx, companyId, businessFunctionId) : null };
+    if (!row.pipelineId || !row.leadAgentId) {
       // Nobody gets the plan task. The warning names the function, so the person can find the team.
-      log.warn("no plan task: the function has no pipeline or its team has no lead", { companyId, businessFunctionId, pipelineId: row?.pipelineId ?? null, leadAgentId: row?.leadAgentId ?? null });
+      log.warn("no plan task: the function has no pipeline or no lead", { companyId, businessFunctionId, pipelineId: row.pipelineId, leadAgentId: row.leadAgentId });
       return null;
     }
     const answers = await answersBodyWithin(tx, companyId, row.pipelineId);

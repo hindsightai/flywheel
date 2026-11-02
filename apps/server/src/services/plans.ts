@@ -4,6 +4,7 @@ import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
+import { leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
 import { toTaskInteraction } from "../repos/interactions";
 import type { AgentApiService, BoundAgent } from "./agent-api";
@@ -17,7 +18,7 @@ function isNewTeamName(name: string): boolean {
   return name === base || (name.startsWith(`${base} `) && /^[1-9][0-9]*$/.test(name.slice(base.length + 1)));
 }
 
-/** The refusal an agent reads when it is not the lead of the function's team. */
+/** The refusal an agent reads when it is not the lead of the function. */
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
 export const PLAN_NEEDS_REASON = "Say why the plan changed.";
 export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
@@ -27,17 +28,6 @@ export const HIRE_BEFORE_PLAN = "Nobody is hired before the person accepts the p
 /** The sentence for a plan that lacks some of the six headings. */
 export function missingHeadingsSentence(missing: string[]): string {
   return `The plan needs all six headings. Add: ${missing.map((heading) => JSON.stringify(heading)).join(", ")}.`;
-}
-
-/** The lead agent of the function's team, or null. */
-async function leadOfFunction(db: Executor, companyId: string, businessFunctionId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ leadAgentId: teams.leadAgentId })
-    .from(businessFunctions)
-    .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
-    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
-    .limit(1);
-  return row?.leadAgentId ?? null;
 }
 
 /** The function whose pipeline this is, or null. */
@@ -60,17 +50,34 @@ export async function assertPlanWrite(db: Executor, companyId: string, agentId: 
   if (missing.length > 0) throw new ValidationError(missingHeadingsSentence(missing), { fields: [{ path: "body", message: "missing headings" }], missing });
 }
 
+/** The hiring agent, as `assertMayHire` reads it. */
+export interface Hirer {
+  id: string;
+  teamId: string | null;
+  businessFunctionId: string | null;
+}
+
 /**
  * Part 9, Task 9.3: an agent of a function whose plan the person has not accepted hires nobody.
  *
- * An agent on no team, or on a team whose functions all have an accepted plan, passes.
+ * Functional teams, Task 9: the check reads only the hirer's function. That is the function the hirer leads, else
+ * the hirer's `business_function_id`. So the second function of a team does not stop the hires of the first. An
+ * agent with neither is checked against every function of its team, as before. An agent on no team passes.
  */
-export async function assertMayHire(db: Executor, companyId: string, teamId: string | null): Promise<void> {
-  if (!teamId) return;
+export async function assertMayHire(db: Executor, companyId: string, hirer: Hirer | null): Promise<void> {
+  if (!hirer) return;
+  const [led] = await db
+    .select({ id: businessFunctions.id })
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.leadAgentId, hirer.id)))
+    .limit(1);
+  const functionId = led?.id ?? hirer.businessFunctionId;
+  const scope = functionId ? eq(businessFunctions.id, functionId) : hirer.teamId ? eq(businessFunctions.teamId, hirer.teamId) : null;
+  if (!scope) return;
   const [waiting] = await db
     .select({ id: businessFunctions.id })
     .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId), sql`${businessFunctions.planAcceptedAt} is null`))
+    .where(and(eq(businessFunctions.companyId, companyId), scope, sql`${businessFunctions.planAcceptedAt} is null`))
     .limit(1);
   if (waiting) throw new ConflictError(HIRE_BEFORE_PLAN, { code: "plan_not_accepted", businessFunctionId: waiting.id });
 }

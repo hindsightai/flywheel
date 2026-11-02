@@ -245,12 +245,30 @@ export async function stagesOfPipeline(db: Executor, companyId: string, pipeline
   return rows.map((row) => ({ key: row.key, name: row.name, owner: row.owner ?? null }));
 }
 
-/** The lead agent of the team that owns the function whose pipeline this is. Null when there is none. */
+/**
+ * Functional teams, Task 9: the lead of a function is `business_functions.lead_agent_id`.
+ *
+ * A function made by hand has no lead of its own. Its team's lead leads it, as before functions had leads.
+ */
+const leadOfFunctionColumn = sql<string | null>`coalesce(${businessFunctions.leadAgentId}, ${teams.leadAgentId})`;
+
+/** The lead agent of the function. Null when there is none. */
+export async function leadOfFunction(db: Executor, companyId: string, businessFunctionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ leadAgentId: leadOfFunctionColumn })
+    .from(businessFunctions)
+    .leftJoin(teams, eq(teams.id, businessFunctions.teamId))
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
+    .limit(1);
+  return row?.leadAgentId ?? null;
+}
+
+/** The lead agent of the function whose pipeline this is. Null when there is none. */
 export async function leadOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
   const [row] = await db
-    .select({ leadAgentId: teams.leadAgentId })
+    .select({ leadAgentId: leadOfFunctionColumn })
     .from(businessFunctions)
-    .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
+    .leftJoin(teams, eq(teams.id, businessFunctions.teamId))
     .where(and(eq(businessFunctions.pipelineId, pipelineId), eq(businessFunctions.companyId, companyId)))
     .limit(1);
   return row?.leadAgentId ?? null;

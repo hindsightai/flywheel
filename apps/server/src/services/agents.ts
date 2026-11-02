@@ -672,7 +672,7 @@ export function createAgentService(deps: AgentServiceDeps) {
         // Part 6: the hire joins the hiring agent's team, so the lead can give the new agent a routine of the team's function.
         const hirer = await repo.findAgent(tx, companyId, requester.id);
         // Part 9, Task 9.3: the plan decides who the work needs, so nobody is hired before the person accepts it.
-        await assertMayHire(tx, companyId, hirer?.teamId ?? null);
+        await assertMayHire(tx, companyId, hirer ? { id: hirer.id, teamId: hirer.teamId, businessFunctionId: hirer.businessFunctionId } : null);
         // Part 9 pass test, M1: a hire runs where the hiring agent runs, on its model and effort. The hirer's web
         // access goes with it when it has web access. Otherwise the hire's role decides.
         const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness) : null;
