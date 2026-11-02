@@ -211,9 +211,18 @@ Paperclip's run five, 7 min 56 s, used one agent with no plan and no team. It is
   - Internal records fill most of the page: plan revisions, declared numbers, memory documents. The person did not
     ask for them on a dashboard.
   - The measures say "Never read", and the chart is flat. They take space and say nothing.
-- What Paperclip's dashboard shows (`ui/src/pages/Dashboard.tsx`), in this order:
-  1. Active agents: each agent and the task it works on now.
-  2. Four numbers: agents enabled, tasks in progress, spend this month, approvals that wait.
-  3. Four charts over 14 days: run activity, tasks by priority, tasks by status, success rate.
-  4. Recent activity and recent tasks, as short rows.
-- Paperclip puts no plan text, memory documents or revision history on its dashboard.
+- The rule, from the person on 2026-11-02: the dashboard is for useful information. Memory documents ("What the
+  team learned") and records of internal changes do not belong on it.
+- The model is the steady-state mock, not Paperclip. In the mock, the dashboard surfaces what the person cares about:
+  - Each number has one sentence that says what it means, for example "The four functions held 12 slots. Nine passed
+    with nothing in them."
+  - One alert names the problem and its cause, and links to the fix.
+  - What waits on the person, as a short row per item with the oldest marked.
+  - Each business function with its own numbers from its own platform, its deliverable and its approver.
+  - Published work with its results.
+- Take off the dashboard:
+  - "What the team learned". It stays on the function page.
+  - The event list under the chart: plan revisions, rules accepted, numbers declared.
+  - The empty "Waiting on you" box that repeats the tile.
+  - Measures that say "Never read". Show the measure when it has a reading.
+- I removed "What the team learned" from the dashboard of `mocks/steady-state.html` on 2026-11-02. The mock had it.
