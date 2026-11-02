@@ -185,6 +185,9 @@ export function teamOfPath(slug: string, pathname: string): { teamSlug: string }
 /** One business function's page. Functions are listed flat under a plain label, so this is a row like any other. */
 export const functionHref = (slug: string, functionSlug: string): string => `/c/${slug}/f/${functionSlug}`;
 
+/** The plan of one business function. */
+export const planHref = (slug: string, functionSlug: string): string => `${functionHref(slug, functionSlug)}/plan`;
+
 /** The catalog, and one category of it. Picking a solution is how a person adds a team. */
 export const catalogHref = (organizationSlug: string, category?: string): string =>
   category ? `/catalog/${organizationSlug}?category=${category}` : `/catalog/${organizationSlug}`;

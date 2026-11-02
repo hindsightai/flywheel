@@ -11,10 +11,9 @@ import { useTask } from "@/lib/api/tasks";
 import { formatDateTime, formatDay } from "@/lib/format";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
-import { functionHref } from "@/components/nav-items";
+import { planHref } from "@/components/nav-items";
 
-/** The plan page of one business function. */
-export const planHref = (slug: string, functionSlug: string): string => `${functionHref(slug, functionSlug)}/plan`;
+export { planHref };
 
 /** One part of the plan: the text under one heading, or the text before the first one. */
 export interface PlanSection {

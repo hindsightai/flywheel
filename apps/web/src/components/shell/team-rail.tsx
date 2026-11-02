@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Settings, Users } from "lucide-react";
+import { ArrowLeft, ListChecks, Settings, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Agent } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
@@ -9,7 +9,7 @@ import type { TeamWork } from "@/lib/team-work";
 import { useAgents } from "@/lib/api/agents";
 import { useLiveRuns } from "@/lib/api/runs";
 import { useCompanyMaybe } from "@/components/company-context";
-import { catalogHref, companyHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
+import { catalogHref, companyHref, functionHref, planHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
 import { navRowClass } from "@/components/shell/nav-row";
 
 const labelClass = "px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground";
@@ -81,8 +81,11 @@ export function TeamRail({ slug, work, collapsed }: { slug: string; work: readon
  * The team menu. Inside a team the rail shows this menu and nothing else.
  *
  * UX spec section 4: a back row to Home, the team's name, the four rows of work with their counts, the
- * team's agents under a label, the business functions under a label, then the team's settings. `work` is null while the teams load, so the
- * rows draw before the name and the counts.
+ * plan, the team's agents under a label, the business functions under a label, then the team's settings.
+ * `work` is null while the teams load, so the rows draw before the name and the counts.
+ *
+ * A team with one function has one Plan row and no Business functions label. A team with several functions
+ * lists them under the label, and each function page leads with its plan. So that team has no Plan row.
  */
 export function TeamMenu({ slug, teamSlug, work, collapsed }: { slug: string; teamSlug: string; work: TeamWork | null; collapsed: boolean }) {
   const t = useTranslations("nav");
@@ -92,6 +95,9 @@ export function TeamMenu({ slug, teamSlug, work, collapsed }: { slug: string; te
   const rows = TEAM_ITEMS.filter((item) => !item.needsGallery || (work?.showsGallery ?? false));
   const settingsHref = teamHref(slug, teamSlug, "settings");
   const back = t("allTeams");
+  const only = work?.functions.length === 1 ? work.functions[0]! : null;
+  const plan = only ? planHref(slug, only.slug) : null;
+  const several = (work?.functions.length ?? 0) > 1;
 
   return (
     <div data-testid="team-menu" className="flex flex-col gap-0.5">
@@ -127,9 +133,17 @@ export function TeamMenu({ slug, teamSlug, work, collapsed }: { slug: string; te
             </li>
           );
         })}
+        {plan ? (
+          <li>
+            <Link href={plan} aria-current={pathname === plan ? "page" : undefined} title={t("teamPlan")} className={navRowClass(pathname === plan, collapsed)}>
+              <ListChecks className="size-4 shrink-0" />
+              {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("teamPlan")}</span>}
+            </Link>
+          </li>
+        ) : null}
       </ul>
       {work && !collapsed ? <TeamAgents slug={slug} work={work} /> : null}
-      {work && work.functions.length > 0 && !collapsed ? (
+      {work && several && !collapsed ? (
         <div className="hidden flex-col gap-0.5 md:flex">
           <RailSeparator />
           <div className={labelClass}>{t("businessFunctions")}</div>

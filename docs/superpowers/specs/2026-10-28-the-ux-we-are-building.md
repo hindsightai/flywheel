@@ -149,12 +149,17 @@ the rail shows this menu and nothing else:
 ● Video Production              <- a heading, not a link
 ────────
 Dashboard
-Waiting on a person       13
+Waiting on you            13
 Task Board                14
 Published work            31    <- only when the team shows a gallery
+Plan                            <- only when the team has one function; opens /c/<slug>/f/<function>/plan
 ────────
-BUSINESS FUNCTIONS              <- a plain label; only when the team has functions
-  Generated Genius AI
+AGENTS                          <- a plain label; a dot beside an agent that works now
+  Casey Morgan       ●
+  Wren Ito
+────────
+BUSINESS FUNCTIONS              <- a plain label; only when the team has more than one function
+  Generated Genius AI           <- opens the function page, which leads with its plan
   Melissa Droste     paused
 ────────
 Settings                        <- the team's settings: rules, plans, routines
@@ -167,13 +172,17 @@ Rules for the rail:
 - Every row uses one height, one font size and one indent. No nested rails.
 - A team in the top-level menu has no rows under it. Its rows are in the team menu.
 - Business functions are listed flat under a label. They do not get a collapsible group of their own.
+- The plan is one row. A team with one function shows a Plan row and no Business functions label. A team with
+  several functions shows no Plan row. Each function row opens the function page, and that page leads with the plan.
+- An agent opened from the team menu opens inside the team (`/c/<slug>/teams/<team>/agents/<id>`). Its sections,
+  its runs and the agents it links stay inside the team, so the rail keeps the team menu.
 - Agents, Connectors, Audit and the pages plugins add are in the organization's settings nav. Their URLs did not
   change, and their pages draw the settings nav.
 - There is no New task row and no Recent tasks list.
 - There is no organization-level Deliverables item. A deliverable belongs to a function.
 - Rules, a link to each plan and the routines live on the team's settings page. See section 5.9.
 - Collapsed, the top-level menu shows icons for Search, Home, Waiting on you, each team and Settings. The team
-  menu shows icons for the back row, the four rows of work and Settings.
+  menu shows icons for the back row, the four rows of work, the Plan row and Settings.
 
 ---
 
