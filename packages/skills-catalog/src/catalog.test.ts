@@ -147,7 +147,7 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Propose the rules", "## 8. Ask the person to accept the plan", "## 9. Open the work"]) expect(body).toContain(step);
     for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task"]) expect(body).toContain(tool);
@@ -175,12 +175,32 @@ describe("the shipped skills", () => {
   });
 
   /**
+   * UX fixes, Task 10 (friction item 7): the lead split each result into a chain of research, draft, check, correction
+   * and approval. Each task needed what another task wrote, so the agents spent 58% of their calls reading the
+   * platform. One task finds the facts and writes the result. One independent check follows. Each task stands alone.
+   */
+  it("teach few tasks for each result: one task finds the facts and writes the result, then one independent check", () => {
+    const plan = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
+    const tasks = shippedSkills().find((candidate) => candidate.slug === "plans-to-tasks")!;
+    for (const skill of [plan, tasks]) {
+      const body = skill.files[0]!.body;
+      expect(body, skill.slug).toContain("Few tasks for each result");
+      expect(body, skill.slug).toContain("finds the facts and writes the result");
+      expect(body, skill.slug).toContain("one independent check");
+      expect(body, skill.slug).toContain("Do not tell an agent to read the documents of another task");
+      expect(body, skill.slug).toContain("in its prompt");
+      expect(body, skill.slug).not.toMatch(/\u2014|```|for instance|e\.g\./);
+      expect(body, skill.slug).not.toMatch(/video|channel|subscriber|follower|profile|battlecard|competitor|customer|views/i);
+    }
+  });
+
+  /**
    * Part 9 pass test: the lead filed one task per subject from one template, and only the name changed. The lead
    * first learns what is particular about each subject, and the task names what to probe for that subject.
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");
@@ -188,7 +208,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("Two tasks that differ only in the name of the subject");
     expect(body).toContain("Each task stands alone");
     const tasks = shippedSkills().find((candidate) => candidate.slug === "plans-to-tasks")!;
-    expect(String(tasks.frontmatter.version)).toBe("3");
+    expect(String(tasks.frontmatter.version)).toBe("4");
     expect(tasks.files[0]!.body).toContain("what to probe for this subject");
     expect(tasks.files[0]!.body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });
