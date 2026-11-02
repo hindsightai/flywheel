@@ -332,6 +332,13 @@ describe("TeamDashboard", () => {
     expect(await within(card).findByText("YouTube")).toBeInTheDocument();
   });
 
+  /** Task 9: the note explains the data model. The dashboard does not carry it. */
+  it("draws no note about platforms under the published work", async () => {
+    render();
+    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
+    expect(screen.queryByText("Each card says which platform reported its numbers. Numbers from two platforms are never added.")).toBeNull();
+  });
+
   /** Spec section 3: do not render a gallery for a team that was never going to fill one. */
   it("leaves the gallery out when no function declares a deliverable type", async () => {
     render({ functions: [sreFunction()], tasks: [] });

@@ -339,22 +339,18 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               }))}
             />
           ) : (
-            <>
-              <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
-                {publishedShown.map((item: Task) => (
-                  <DeliverableCard
-                    key={item.id}
-                    slug={company.slug}
-                    item={item}
-                    fn={functionOf(item.businessFunctionId)}
-                    artifact={media.of(item)}
-                  />
-                ))}
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                {t("galleryNote")}
-              </p>
-            </>
+            // Task 9: no note about platforms. It explains the data model.
+            <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
+              {publishedShown.map((item: Task) => (
+                <DeliverableCard
+                  key={item.id}
+                  slug={company.slug}
+                  item={item}
+                  fn={functionOf(item.businessFunctionId)}
+                  artifact={media.of(item)}
+                />
+              ))}
+            </div>
           )}
         </section>
       ) : null}
