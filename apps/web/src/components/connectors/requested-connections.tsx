@@ -37,7 +37,7 @@ export function RequestedConnections({ companyId, slug }: { companyId: string; s
       </div>
       <ul className="flex flex-col gap-2">
         {rows.map(({ fn, state }) => {
-          const tool = state.slot.options[0];
+          const tool = state.slot.options?.[0];
           const open = !state.connected && state.skippedAt === null;
           return (
             <li key={`${fn.id}-${state.slot.key}`} data-testid={`requested-${state.slot.key}`} className="flex flex-wrap items-center gap-3 rounded-[12px] border border-border/60 bg-card px-4 py-3">

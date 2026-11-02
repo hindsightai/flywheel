@@ -888,6 +888,7 @@ describe("OpenAPI document", () => {
       "SolutionBegin",
       "SolutionConnection",
       "SolutionConnectionOption",
+      "SolutionDelivery",
       "SolutionDocument",
       "SolutionDraftPlan",
       "SolutionIdentity",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "./business-functions";
 import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, composeRoleCharter, declaredTypesOf, emptyPlanSections, fillVariables, instanceName, traitsOfPreset } from "./solutions";
-import { SOLUTIONS } from "../solutions";
+import { SOLUTIONS, WATCH_COMPETITORS } from "../solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../solutions/run-a-youtube-channel";
 
 /** A solution that parses, used as the base for each refinement test. A deep copy, so one test cannot move another. */
@@ -187,5 +187,34 @@ describe("the install input", () => {
     expect(SolutionInstantiate.parse({ team: { kind: "new", name: " Growth " } }).team).toEqual({ kind: "new", name: "Growth" });
     expect(SolutionInstantiate.parse({ team: { kind: "existing", teamId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50" } }).team?.kind).toBe("existing");
     expect(SolutionInstantiate.safeParse({ team: { kind: "new", name: "" } }).success).toBe(false);
+  });
+});
+
+describe("a slot names a kind", () => {
+  const withSlot = (slot: Record<string, unknown>, deliveries: unknown[] = []) =>
+    Solution.safeParse({ ...WATCH_COMPETITORS, deliveries, startingWork: { ...WATCH_COMPETITORS.startingWork, connections: [{ key: "web", label: "Web analytics", purpose: "Read the visits.", options: [{ provider: "x", label: "X" }], ...slot }] } });
+
+  it("takes a kind and a suggested tool of that kind", () => {
+    const parsed = withSlot({ kind: "web-analytics", suggested: "googleanalytics" });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.startingWork.connections[0]).toMatchObject({ kind: "web-analytics", suggested: "googleanalytics" });
+  });
+
+  it("takes a kind with no suggestion", () => {
+    expect(withSlot({ kind: "crm" }).data?.startingWork.connections[0]?.suggested).toBeNull();
+  });
+
+  it("refuses a kind that does not exist, and a suggestion from another kind", () => {
+    expect(withSlot({ kind: "no-such-kind" }).success).toBe(false);
+    expect(withSlot({ kind: "web-analytics", suggested: "gmail" }).success).toBe(false);
+  });
+
+  it("takes a delivery with a key, a kind, a label and a purpose, and no product", () => {
+    const parsed = withSlot({ kind: "crm" }, [{ key: "card-store", kind: "docs-and-wiki", label: "Where the cards are kept", purpose: "Hold the cards." }]);
+    expect(parsed.data?.deliveries).toEqual([{ key: "card-store", kind: "docs-and-wiki", label: "Where the cards are kept", purpose: "Hold the cards." }]);
+  });
+
+  it("refuses a delivery key that a slot also uses", () => {
+    expect(withSlot({ kind: "crm" }, [{ key: "web", kind: "docs-and-wiki", label: "Docs", purpose: "Hold them." }]).success).toBe(false);
   });
 });

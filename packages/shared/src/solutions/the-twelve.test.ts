@@ -304,7 +304,8 @@ describe("the twelve solutions", () => {
   it("names the product on every required slot that has a sign-in page", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       for (const slot of solution.startingWork.connections) {
-        const tool = slot.options.length === 1 ? slot.options[0] : null;
+        const options = slot.options ?? [];
+        const tool = options.length === 1 ? options[0] : null;
         if (slot.required && tool?.signInUrl) {
           expect(slot.label, `${solution.key}/${slot.key}`).not.toMatch(/^(a|an|the|your|where)\b/i);
           expect(tool.label, `${solution.key}/${slot.key}`).toBe(slot.label);
@@ -321,10 +322,10 @@ describe("the twelve solutions", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       for (const slot of solution.startingWork.connections) {
         const at = `${solution.key}/${slot.key}`;
-        if (slot.options.every((option) => option.signInUrl !== "")) continue;
+        if ((slot.options ?? []).every((option) => option.signInUrl !== "")) continue;
         expect(slot.required, at).toBe(false);
         expect(slot.label, at).not.toMatch(/^(a|an|the|your)\b/i);
-        for (const option of slot.options) expect(option.label, at).not.toMatch(/^(a|an|the|your|where)\b/i);
+        for (const option of slot.options ?? []) expect(option.label, at).not.toMatch(/^(a|an|the|your|where)\b/i);
         expect(connectionWorkTitle(slot), at).toMatch(/^Pick [a-z]/);
       }
     }
@@ -521,7 +522,7 @@ describe("the watch-competitors entry agrees with itself", () => {
       ["card-store", false],
     ]);
     expect(slots[0]!.label).toBe("Where sellers read");
-    expect(slots[0]!.options.map((option) => option.label)).toEqual(["Slack"]);
+    expect((slots[0]!.options ?? []).map((option) => option.label)).toEqual(["Slack"]);
   });
 });
 

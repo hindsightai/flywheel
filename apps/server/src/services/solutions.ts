@@ -143,9 +143,10 @@ interface StartingItem {
  * between, so the task names it.
  */
 export function chosenTool(connection: SolutionConnection, picks: Readonly<Record<string, string>>): SolutionConnectionOption | null {
+  const options = connection.options ?? [];
   const picked = picks[connection.key];
-  if (picked) return connection.options.find((option) => option.provider === picked) ?? null;
-  return connection.options.length === 1 ? (connection.options[0] ?? null) : null;
+  if (picked) return options.find((option) => option.provider === picked) ?? null;
+  return options.length === 1 ? (options[0] ?? null) : null;
 }
 
 /**
@@ -157,7 +158,7 @@ export function chosenTool(connection: SolutionConnection, picks: Readonly<Recor
  */
 export function instructionFor(connection: SolutionConnection, picks: Readonly<Record<string, string>> = {}): string {
   const tool = chosenTool(connection, picks);
-  if (!tool) return `${connection.label}: pick one and connect it. ${connection.purpose} Choose from ${connection.options.map((option) => option.label).join(", ")}.`;
+  if (!tool) return `${connection.label}: pick one and connect it. ${connection.purpose} Choose from ${(connection.options ?? []).map((option) => option.label).join(", ")}.`;
   if (!tool.signInUrl) return `${connection.label}: connect ${tool.label}. ${connection.purpose}`;
   return `Sign in to ${tool.label} at ${tool.signInUrl}, in the browser this product opens. We never see the password. ${connection.purpose}`;
 }

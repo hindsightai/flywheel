@@ -344,7 +344,8 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     strategies: [],
     outputs: [],
     firstOutputWithin: "",
-    startingWork: { asks: [], connections: [{ key: "youtube", label: "YouTube", required: true, purpose: "Upload, schedule, comments", needs: null, options: [{ provider: "youtube", label: "YouTube", signInUrl: "https://studio.youtube.com" }] }], begins: [] },
+    deliveries: [],
+    startingWork: { asks: [], connections: [{ key: "youtube", label: "YouTube", required: true, purpose: "Upload, schedule, comments", needs: null, suggested: null, options: [{ provider: "youtube", label: "YouTube", signInUrl: "https://studio.youtube.com" }] }], begins: [] },
     ...overrides,
     /*
      * No cast here, on purpose.

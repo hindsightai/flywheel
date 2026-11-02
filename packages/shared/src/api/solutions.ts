@@ -4,6 +4,7 @@ import { Slug, slugify } from "../domain/slug";
 import { ClockTime, CommitmentUpsert, DeliverableFields, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { ActKind, RuleSetting } from "../domain/guardrails";
 import { DetectedHarnessKind } from "./instance";
+import { ConnectorKindKey, findKind } from "../connectors/kinds";
 
 /**
  * A solution: one business process, declared, before anybody picks it.
@@ -625,8 +626,15 @@ export const SolutionConnection = z
     /** What the function needs it for. */
     purpose: z.string().min(1).max(500),
     required: z.boolean().default(true),
-    /** The tools that can fill it. The person picks one on the setup screen. */
-    options: z.array(SolutionConnectionOption).min(1).max(12),
+    /** The tools that can fill it. The person picks one on the setup screen. Task 23 removes it. */
+    options: z.array(SolutionConnectionOption).min(1).max(12).optional(),
+    /** The kind of tool the slot needs. The setup task offers every tool of the kind. */
+    kind: ConnectorKindKey.optional(),
+    /**
+     * A tool of that kind, by catalogue identity, or null. The setup task lists it first unless another tool of
+     * the kind is already connected.
+     */
+    suggested: z.string().min(1).max(120).nullable().default(null),
     /**
      * The strategy that needs it, by key. Null for a capability every pick needs.
      *
@@ -654,6 +662,24 @@ export const SolutionBegin = z
   })
   .meta({ id: "SolutionBegin" });
 export type SolutionBegin = z.infer<typeof SolutionBegin>;
+
+/**
+ * Where the team puts its work for people to read: the store the cards go in, the channel sellers read.
+ *
+ * A delivery names no product and makes no setup task. The lead picks the tool in the plan, from the
+ * organization's connections.
+ */
+export const SolutionDelivery = z
+  .object({
+    key: Slug,
+    kind: ConnectorKindKey,
+    /** The home in the words of the job: `Where sellers read`. */
+    label: z.string().min(1).max(120),
+    /** What the team puts there. */
+    purpose: z.string().min(1).max(500),
+  })
+  .meta({ id: "SolutionDelivery" });
+export type SolutionDelivery = z.infer<typeof SolutionDelivery>;
 
 export const SolutionStartingWork = z
   .object({
@@ -730,6 +756,8 @@ export const Solution = z
     /** What the team's memory learns from. Null: the bank-wide observations apply to the team. */
     memory: SolutionMemory.nullable().default(null),
     startingWork: SolutionStartingWork,
+    /** Where the team puts its work for people to read. The plan names each one by its key. */
+    deliveries: z.array(SolutionDelivery).max(10).default([]),
   })
   .superRefine((solution, ctx) => {
     const strategyKeys = new Set<string>();
@@ -767,6 +795,17 @@ export const Solution = z
     const strategyNames = new Set(solution.strategies.map((strategy) => strategy.key));
     solution.startingWork.connections.forEach((slot, index) => {
       if (slot.needs !== null && !strategyNames.has(slot.needs)) at(["startingWork", "connections", index, "needs"], `No strategy called ${slot.needs}`);
+    });
+    // A suggestion is a tool of the slot's kind, or the setup task would list a tool that does another job.
+    solution.startingWork.connections.forEach((slot, index) => {
+      if (slot.kind && slot.suggested !== null && !findKind(slot.kind)?.tools.some((tool) => tool.identity === slot.suggested)) {
+        at(["startingWork", "connections", index, "suggested"], `${slot.suggested} is not a tool of ${slot.kind}`);
+      }
+    });
+    // A slot and a delivery share one key space: the plan names a delivery by its key.
+    const slotKeys = new Set(solution.startingWork.connections.map((slot) => slot.key));
+    solution.deliveries.forEach((delivery, index) => {
+      if (slotKeys.has(delivery.key)) at(["deliveries", index, "key"], `A slot already uses the key ${delivery.key}`);
     });
     // A REPORTS line's key is the slug of its name, which is what a routine's `reads` names.
     const reportKeys = new Set(solution.reports.map((report) => slugify(report.name)));

@@ -9,7 +9,8 @@ import type { SolutionConnection } from "../api/solutions";
  * leads live".
  */
 export function connectionWorkTitle(connection: SolutionConnection): string {
-  const tool = connection.options.length === 1 ? connection.options[0] : undefined;
+  const options = connection.options ?? [];
+  const tool = options.length === 1 ? options[0] : undefined;
   return tool?.signInUrl ? `Connect ${tool.label}` : `Pick ${connection.label.replace(/^(A|An|The|Your|Where) /, (m) => m.toLowerCase())}`;
 }
 
