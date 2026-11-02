@@ -67,13 +67,14 @@ function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
           {t("noRuns", { name: agent.name })}
         </div>
       ) : (
-        <Link href={`/c/${slug}/agents/${agent.id}/runs/${latest.id}`} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-accent/60">
-          <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        // The summary can link a task, and a link must not hold a link. So the head row opens the run, and the summary sits below it.
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
+          <Link href={`/c/${slug}/agents/${agent.id}/runs/${latest.id}`} className="-m-1 flex items-center gap-2 rounded-md p-1 text-[12px] text-muted-foreground transition-colors hover:bg-accent/60">
             <RunStatusGlyph status={latest.status} label={tr(latest.status)} size="sm" />
             <span className="font-medium text-foreground">{tr(latest.status)}</span>
             <span className="font-mono text-[11px]">{latest.id.slice(0, 8)}</span>
             {at ? <RelativeTime at={at} ago className="ml-auto" /> : null}
-          </span>
+          </Link>
           {latest.summary ? (
             <div className="text-[13px]">
               <Markdown>{latest.summary}</Markdown>
@@ -81,7 +82,7 @@ function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
           ) : (
             <span className="text-[13px] text-muted-foreground">{t("noSummary")}</span>
           )}
-        </Link>
+        </div>
       )}
     </section>
   );
