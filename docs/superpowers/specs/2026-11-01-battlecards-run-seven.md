@@ -317,12 +317,37 @@ Paperclip still writes the better card for Mem0 and Letta. Zep is even.
 | Words a seller can say | Seller lines on the Mem0 card; discovery questions on every card. | "Say:" lines on every card. No discovery questions. | Even |
 | Density | About 450 words per competitor, mostly facts with sources. | 500 to 840 words per card, one sentence per line, the same disclaimer in most sections. | Paperclip |
 
-**What makes the gap.** Hotsauce's cards lean on pricing and operations, where Paperclip's lean on capabilities.
-INFERRED causes, in the order I would test them:
+**What each product actually did (SEEN, from the run logs and prompts).**
 
-1. The Watcher reads home, pricing and customer pages (its charter), not the docs that describe capabilities.
-   The Writer drafts from that baseline.
-2. `battlecard-craft` asks for many limits on each claim, and the cards repeat "does not prove lower cost or better
-   answers" in most sections. The hedging fills the space a capability fact should take.
-3. The craft skill does not teach the edition check (open source against managed), which carried Paperclip's Mem0
-   win, or discovery questions.
+Paperclip's agent got a 6,090-character prompt. It holds the person's paragraph, one added sentence ("Distinguish
+documented facts from comparative judgments") and API notes. It holds no research method. In one run the agent:
+
+1. searched once for the documentation of all four products, ours first: "Hindsight Vectorize retain recall reflect
+   documentation, Mem0 documentation graph memory self host, Zep documentation temporal knowledge graph, Letta
+   documentation memory blocks agent";
+2. opened `hindsight.vectorize.io` and `help.getzep.com/overview`, then searched three more times;
+3. said before writing: "Mem0 distinguishes its managed platform from OSS, Zep's default docs are v4, and Letta now
+   emphasizes MemFS. I'm checking those boundaries before writing the win/loss guidance";
+4. cited documentation pages: `docs.mem0.ai/platform/platform-vs-oss`, Zep's `facts`, `zep-vs-graphiti`,
+   `policy-based-access-control` and `querying-a-graph`, Letta's `memfs`, `shared-memory`, `self-hosting` and
+   `configuration/memory`, and Hindsight's `retrieval`, `observations`, `installation` and `reflect`.
+
+Hotsauce's agents got 24,000 to 59,000 characters each, and did what those words told them:
+
+- The setup task told the Watcher: "read the product, pricing and customer pages of each competitor". Its charter
+  says "product, pricing, customers and announcements". The Watcher's baseline run (5 web steps, all three
+  competitors) read the three home pages, the three pricing pages, Letta's agent page, four blog posts, and searched
+  "site:mem0.ai customer stories". It read no documentation page of any competitor.
+- The card task told the Writer: "Name the objections a seller will hear and their pricing posture". The craft skill
+  says "Prices and limits change fastest. Give the figure, the page and the date every time."
+- The Writer's Mem0 draft read Mem0's pricing page and one Mem0 blog post, and four Hindsight pages. It never opened
+  Mem0's documentation, so it never saw `platform-vs-oss`, the page that carried Paperclip's Mem0 win.
+- The Zep draft read Zep's home, pricing and one blog post. Its PostgreSQL win came after the send-back, in a run
+  with 8 web steps.
+- The Letta draft read Letta's agent page, its pricing page and `memfs`.
+- The craft skill says "When public pages cannot answer a question, say so on the card. A named gap is more useful
+  than a guess" and "Name the claims that nobody has proved". The Letta card's win is a "documentation gap" followed
+  by five sentences on what the gap does not prove.
+
+So the difference is in what each agent read. Paperclip's model went to the documentation on its own. Hotsauce's
+instructions sent its agents to home, pricing, blog and customer pages, and asked for prices twice.
