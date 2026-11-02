@@ -8,6 +8,9 @@ import { useKpiReadings, useMeasures } from "@/lib/api/kpis";
 import { formatDateTime, formatMeasureValue } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
 
+/** Written out in full so Tailwind finds each class. */
+const COLUMNS: Record<number, string> = { 1: "sm:grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-3" };
+
 /** One tile: what the number is, what it reads, and what the reader may act on. */
 export interface Tile {
   key: string;
@@ -122,7 +125,8 @@ export function KpiTiles({ functionId, published, onlyRead = false, className }:
   const tiles = onlyRead ? built.filter((tile) => tile.value !== null) : built;
   if (tiles.length === 0) return null;
   return (
-    <div className={cn("grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3", className)} data-testid="kpi-tiles">
+    // One column per tile, up to three. A fixed three-column grid left a grey box beside one tile.
+    <div className={cn("grid gap-px overflow-hidden rounded-lg border border-border bg-border", COLUMNS[Math.min(tiles.length, 3)], className)} data-testid="kpi-tiles">
       {tiles.map((tile) => {
         const warning = unverifiedKey(tile);
         return (
