@@ -1131,6 +1131,18 @@ templates that swap the competitor's name. A process section that starts with `#
 setup to three accepted cards took 43 and 55 minutes, against Paperclip's 8. Nothing waits on the person in either
 organization.
 
+**Walked again on 2026-11-02.** Organizations `plan-from-catalog-2` and `plan-from-a-brief-2`, Codex `gpt-6-astra`,
+03:41 to 04:26 UTC, at abeddf53. Written up in `docs/superpowers/specs/2026-11-02-part-nine-pass-test-two.md`. The five
+fixes pass. All 4 hires ran on Codex `gpt-6-astra`, the brief lead's hires through the no-role-key path. 51 of 51 runs
+were on `gpt-6-astra`, with 0 recovery actions. The Analyst filed the cards with the type ID from its prompt, and no
+lead asked the person for it. The brief plan went for approval with `###` subheadings on the first try. 4
+`set_dependencies` calls succeeded, and the server log holds 0 errors. Each subject's task names its own probes, for
+example "Probe temporal fact invalidation" for Zep. The pass line fails by one card. The catalog org is even with
+Paperclip on Mem0 and better on Zep and Letta. The brief org is even on Zep and Letta. Its Mem0 card gives the seller
+no win, where Paperclip's gives the graph win. Each Zep card needed one send-back: both first drafts left out
+Hindsight's own time fields. Three accepted cards took 31 and 41 minutes. Nothing waits on the person in either
+organization.
+
 ---
 
 # Part 10: The runs
