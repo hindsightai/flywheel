@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { ANY_WORK_CATEGORY } from "@hindsight-os/shared";
 import userEvent from "@testing-library/user-event";
 import { api, company, ids } from "@/test/fixtures";
 import { useRouter } from "@/i18n/navigation";
@@ -47,6 +48,11 @@ const startRoutes = [
   { method: "POST" as const, path: api(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`), body: made },
   { path: api(`/companies/${ids.company}/teams`), body: { items: [team] } },
 ];
+
+/** The pick alone. The teams come from `catalogRoutes`, so each test names the teams the organization has. */
+const instantiateRoute = (answer: Partial<typeof made> = {}) => ({ method: "POST" as const, path: api(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`), body: { ...made, ...answer } });
+
+const marketingTeamId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac09";
 
 /**
  * Two ways the same process can run.
@@ -232,6 +238,97 @@ describe("SolutionDetail", () => {
    * The screen used to refuse it and offer only a way to the first one. A person who runs two YouTube channels
    * needs two teams, so the button stays and the way to the first one sits under it.
    */
+  /**
+   * The Team field, section 3.2 of the functional teams design.
+   *
+   * The page selects the existing team whose name equals the category's default name. The match is exact, the
+   * same rule the server uses for a null choice.
+   */
+  it("selects the existing team with the category's name, and sends it", async () => {
+    const { calls } = render("publish-a-daily-video", { teams: [team, { ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }, [instantiateRoute()]);
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    expect(within(choice).getByRole("radio", { name: "Add to Video Production" })).not.toBeChecked();
+    expect(within(choice).getByRole("radio", { name: "New team" })).not.toBeChecked();
+    // The name field shows only while "New team" is on.
+    expect(screen.queryByRole("textbox", { name: "Team name" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ team: { kind: "existing", teamId: marketingTeamId } });
+  });
+
+  it("shows the name field with the category's name when the person picks New team", async () => {
+    render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] });
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    await userEvent.click(within(choice).getByRole("radio", { name: "New team" }));
+    expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Team name" })).toHaveValue("Marketing team");
+  });
+
+  /** A name that differs only in case is another name. The server reads it so, and so does the page. */
+  it("does not select a team whose name differs from the category's name only in case", async () => {
+    render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "marketing team", slug: "marketing-team" }] });
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked());
+    expect(within(choice).getByRole("radio", { name: "Add to marketing team" })).not.toBeChecked();
+  });
+
+  /** An organization with no teams has nothing to pick from, so the field is only the name. */
+  it("offers a new team with the category's name when none exists, and sends the name the person typed", async () => {
+    const { calls } = render("publish-a-daily-video", { teams: [] }, [instantiateRoute()]);
+    const field = await screen.findByRole("textbox", { name: "Team name" });
+    expect(field).toHaveValue("Marketing team");
+    expect(screen.queryByRole("radiogroup", { name: "Team" })).not.toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, "Growth");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ team: { kind: "new", name: "Growth" } });
+  });
+
+  /** A new team needs a name. The button waits until the field holds one. */
+  it("does not build while the new team has no name", async () => {
+    render("publish-a-daily-video", { teams: [] });
+    const field = await screen.findByRole("textbox", { name: "Team name" });
+    await screen.findByText("3 agents on Claude Code.");
+    await userEvent.clear(field);
+    expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
+  });
+
+  /** "Build your own" starts a new team each time. The person can still pick a team that exists. */
+  it("selects a new team for Build your own, also when a New team exists", async () => {
+    const buildYourOwn = videoSolution({ identity: { ...videoSolution().identity, category: ANY_WORK_CATEGORY } });
+    const { calls } = render("publish-a-daily-video", { solutions: [buildYourOwn], teams: [{ ...team, id: marketingTeamId, name: "New team", slug: "new-team" }] }, [instantiateRoute()]);
+    const choice = await screen.findByRole("radiogroup", { name: "Team" });
+    await screen.findByRole("radio", { name: "Add to New team" });
+    expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked();
+    expect(within(choice).getByRole("radio", { name: "Add to New team" })).not.toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Team name" })).toHaveValue("New team");
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+    const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
+    expect(pick?.body).toMatchObject({ team: { kind: "new", name: "New team" } });
+  });
+
+  /** The server says which team it used. A function that joined a team lives under that team's address. */
+  it("goes to the team the install answers with", async () => {
+    render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }, [instantiateRoute({ teamId: marketingTeamId, teamSlug: "marketing-team" })]);
+    await waitFor(async () => expect(within(await screen.findByRole("radiogroup", { name: "Team" })).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/marketing-team/waiting"));
+  });
+
+  /** While the organization in the path is not known, the page has no teams to offer, so it shows the name alone. */
+  it("shows only the name field while the organization in the path is not known", async () => {
+    mockFetch(catalogRoutes({ teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }));
+    renderWithProviders(<SolutionDetail organizationSlug="not-yet-made" solutionKey="publish-a-daily-video" />, { company: company() });
+    expect(await screen.findByRole("textbox", { name: "Team name" })).toHaveValue("Marketing team");
+    expect(screen.queryByRole("radiogroup", { name: "Team" })).not.toBeInTheDocument();
+  });
+
   it("still builds a team for a solution this organization already runs", async () => {
     render("publish-a-daily-video", { functions: [runningFunction()] });
     expect(await screen.findByText("You already run one of these")).toBeInTheDocument();

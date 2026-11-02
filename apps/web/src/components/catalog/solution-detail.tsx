@@ -3,19 +3,20 @@
 import { useState } from "react";
 import { ArrowRight, ChevronRight, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { strategyIsOn, tallySolution, type Solution, type SolutionStrategy } from "@hindsight-os/shared";
+import { defaultTeamName, strategyIsOn, tallySolution, type Solution, type SolutionStrategy, type SolutionTeamChoice } from "@hindsight-os/shared";
 import { Button, cn, Switch } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolution, useStartSolution } from "@/lib/api/solutions";
 import { useHarnesses } from "@/lib/api/harnesses";
-import { useBusinessFunctions } from "@/lib/api/teams";
+import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { catalogHref, functionHref, teamHref } from "@/components/nav-items";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { RunsOn, type RunsOnChoice } from "@/components/catalog/runs-on";
+import { defaultTeamChoice, TeamChoice } from "@/components/catalog/team-choice";
 
 /** A colour per role chip, so a team reads as a set of people rather than a list. */
 const ROLE_DOTS = ["bg-chart-1", "bg-chart-3", "bg-chart-5", "bg-chart-2", "bg-chart-4", "bg-chart-6"];
@@ -25,7 +26,8 @@ const ROLE_DOTS = ["bg-chart-1", "bg-chart-3", "bg-chart-5", "bg-chart-2", "bg-c
  *
  * The numbers it will report, each with the way to connect what feeds it. Then how it runs: a numbered row per
  * strategy with its output, its cadence and the agents it needs, and a switch on each. Then what the team runs
- * on. Then the one button that starts it, under a line saying exactly what is about to be hired.
+ * on. Then the team the function joins, and the one button that starts it, under a line saying exactly what is
+ * about to be hired.
  */
 export function SolutionDetail({ organizationSlug, solutionKey }: { organizationSlug: string; solutionKey: string }) {
   const t = useTranslations("catalog");
@@ -35,6 +37,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // The organization in the path. Reading "the first one" answered about the wrong organization.
   const organization = organizations.data?.find((row) => row.slug === organizationSlug) ?? null;
   const functions = useBusinessFunctions(organization?.id ?? "");
+  // No organization yet means no teams to offer, so the Team field shows the name alone.
+  const teams = useTeams(organization?.id ?? "", { enabled: organization !== null });
   const harnesses = useHarnesses();
   const pick = useStartSolution();
   /*
@@ -46,6 +50,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const [chosen, setChosen] = useState<string[] | null>(null);
   // Null until the person touches it, which means the machine's own recommendation.
   const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
+  // Null until the person touches the Team field, which means the default of section 3.2 of the design.
+  const [teamChosen, setTeamChosen] = useState<SolutionTeamChoice | null>(null);
 
   if (solution.isPending)
     return (
@@ -75,6 +81,10 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // Empty until detection answers, and the line says the team without it rather than "6 agents on ".
   const harnessName = harnesses.data?.items.find((item) => item.kind === runsOn?.kind)?.label ?? "";
   // What this pick will ask of a person: the questions, and the connections the strategies left on still want.
+  const teamOptions = organization ? (teams.data?.items ?? []) : [];
+  const team = teamChosen ?? defaultTeamChoice(teamOptions, entry.identity.category);
+  // A new team needs a name. The button waits until the field holds one.
+  const teamNamed = team.kind === "existing" || team.name.trim() !== "";
   const asks = entry.startingWork.asks.length;
   const connections = tally.connections.length;
 
@@ -87,7 +97,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // The button waits until the organization in the path is known, so the pick always names it.
   const start = () => {
     if (!organization) return;
-    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
+    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", strategies: on, harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug, "waiting")) });
   };
 
   return (
@@ -185,38 +195,42 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
        * Running already: this organization has the team, and the only thing left is the way to it.
        * Not running: what the button is about to build, and what it will still need from a person.
        */}
-      <section className="mt-16 flex flex-wrap items-center justify-between gap-6 rounded-lg border border-border bg-card p-8 shadow-sm">
-        <div className="min-w-0">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{running.length > 0 ? t("alreadyRunning", { count: running.length }) : t("yourTeam")}</div>
-          <p className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
-            {tally.agents === 0
-              ? t("nothingSelected")
-              : harnessName
-                ? t("teamLine", { agents: tally.agents, harness: harnessName })
-                : t("teamLinePlain", { agents: tally.agents })}
-          </p>
-          {/* What setup asks of the person, by kind. "One thing needs you" said nothing about what. */}
-          <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">
-            {asks + connections === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, connections, both: asks > 0 && connections > 0 ? "yes" : "no" })}
-          </p>
-          {entry.firstOutputWithin ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
-        </div>
-        <div className="flex shrink-0 flex-col items-stretch gap-2">
-          <Button variant="gradient" size="lg" disabled={tally.agents === 0 || !organization || pick.isPending} onClick={start}>
-            {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
-            <ArrowRight aria-hidden />
-          </Button>
-          {/*
-           * A way to what exists already, under the button rather than in place of it.
-           *
-           * The link names the act. A team's name is whatever the pick was given, so a control reading "Go to
-           * Generated Genius AI" tells a person nothing about where it goes.
-           */}
-          {running.length > 0 ? (
-            <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="text-center text-[12.5px] text-muted-foreground hover:text-foreground">
-              {t("goToExisting", { count: running.length })}
-            </Link>
-          ) : null}
+      <section className="mt-16 rounded-lg border border-border bg-card p-8 shadow-sm">
+        {/* The team the function joins. Above the button, because the button builds into it. */}
+        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="mb-8 border-b border-border pb-8" />
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{running.length > 0 ? t("alreadyRunning", { count: running.length }) : t("yourTeam")}</div>
+            <p className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+              {tally.agents === 0
+                ? t("nothingSelected")
+                : harnessName
+                  ? t("teamLine", { agents: tally.agents, harness: harnessName })
+                  : t("teamLinePlain", { agents: tally.agents })}
+            </p>
+            {/* What setup asks of the person, by kind. "One thing needs you" said nothing about what. */}
+            <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">
+              {asks + connections === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, connections, both: asks > 0 && connections > 0 ? "yes" : "no" })}
+            </p>
+            {entry.firstOutputWithin ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
+          </div>
+          <div className="flex shrink-0 flex-col items-stretch gap-2">
+            <Button variant="gradient" size="lg" disabled={tally.agents === 0 || !organization || !teamNamed || pick.isPending} onClick={start}>
+              {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
+              <ArrowRight aria-hidden />
+            </Button>
+            {/*
+             * A way to what exists already, under the button rather than in place of it.
+             *
+             * The link names the act. A team's name is whatever the pick was given, so a control reading "Go to
+             * Generated Genius AI" tells a person nothing about where it goes.
+             */}
+            {running.length > 0 ? (
+              <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="text-center text-[12.5px] text-muted-foreground hover:text-foreground">
+                {t("goToExisting", { count: running.length })}
+              </Link>
+            ) : null}
+          </div>
         </div>
       </section>
     </Shell>
