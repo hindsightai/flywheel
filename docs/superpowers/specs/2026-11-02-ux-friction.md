@@ -128,3 +128,26 @@ is wrong. Fix items from this list. Do not close an item until the person sees t
   - The prompt does not carry the plan, the person's answers or the inputs of the task, so the agent fetches them.
   - Each agent runs one task at a time (`maxConcurrentRuns: 1`). Work waited 33 to 52 minutes for a busy agent.
   - Timer runs with no task hold the agent's only slot: 18 to 22 minutes per org.
+
+### 7a. What Paperclip did, measured (HIN, 2026-10-26)
+
+Read from Paperclip's API (`/api/companies/{id}/heartbeat-runs`, agents) and its run logs on the host.
+
+| | Paperclip HIN | Hotsauce, Plan From A Brief |
+| --- | --- | --- |
+| Model | Claude Code, `claude-opus-5` | Codex, `gpt-6-astra` |
+| Total time | 58 min (20:58 to 21:56), including about 4 min lost to a server restart | 55 min |
+| Runs | 18, of which 7 failed in the restart and ran again | 32 |
+| Runs at the same time for one agent | 5. The Researcher ran HIN-3 to HIN-7 together. `maxConcurrentRuns: 20` | 1. `maxConcurrentRuns: 1` |
+| Timer runs | None. `heartbeat.enabled: false` on every agent | 6 runs, 22 min of the lead's time |
+| Tool calls | 527 | 943 |
+| Web research | 282 (54%) | 108 (11%) |
+| Calls to the product's own API | 103 (20%) | 835 (89%), reads and writes |
+| A research run | 28 to 41 web calls, 5 or 6 API calls | 14 to 39 calls, mostly reads of the platform |
+| Checking | One Verifier run for all claims of all cards: 24 min, 149 calls | A chain per card: lead check, checker, correction, both checks again |
+| Writing the cards | The lead, one run, 12 min | One writer run per card, then corrections |
+| Session on the same task | Resumed. The lead's HIN-2 run at 21:44 resumed the session of 21:12 | 30 sessions in 32 runs |
+
+Not checked: whether Paperclip's prompt carries the task's context, or the agent fetches it.
+
+Paperclip's run five, 7 min 56 s, used one agent with no plan and no team. It is not the comparison for a planned team.
