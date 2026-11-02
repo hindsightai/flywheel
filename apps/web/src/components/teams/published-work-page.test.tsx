@@ -85,6 +85,18 @@ describe("PublishedWorkPage", () => {
     expect(box.querySelector(".line-clamp-6")).toBeNull();
   });
 
+  /** Friction item 5: the note about platform numbers sat over battlecards, which come from no platform. */
+  it("says nothing about platforms on a team that reads no platform", async () => {
+    render({ solution: { startingWork: { asks: [], connections: [], begins: [] } } });
+    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
+    expect(screen.queryByText(/platform reported its numbers/)).toBeNull();
+  });
+
+  it("says which platform reported the numbers on a team that reads one", async () => {
+    render();
+    expect(await screen.findByText(/platform reported its numbers/)).toBeInTheDocument();
+  });
+
   /** Spec section 3: do not render an empty gallery for a team that was never going to fill one. */
   it("says the team has no gallery rather than drawing an empty grid", async () => {
     render({ functions: [sreFunction()], tasks: [] });

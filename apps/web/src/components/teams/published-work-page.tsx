@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { Task } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useArtifacts } from "@/lib/api/artifacts";
-import { publishedAt, teamHandOvers, useTeamWork } from "@/lib/team-work";
+import { publishedAt, teamHandOvers, useReadsAPlatform, useTeamWork } from "@/lib/team-work";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -21,8 +21,8 @@ import { WorkTable } from "@/components/teams/work-table";
  * Published work: the gallery.
  *
  * Deliverables only. A work product never appears beside a deliverable, so the list is the team's deliverable
- * tasks that are done, newest first, and nothing else. Every card carries a platform chip, which
- * is what lets a view count and an impression count sit in one grid without reading as one number.
+ * tasks that are done, newest first, and nothing else. A card of a function that reads a platform carries a
+ * platform chip, so a view count and an impression count sit in one grid without reading as one number.
  *
  * The page is reachable only when a function in the team reviews its output and declares a type that leaves
  * the company. The rail drops the row in the same case, so a function that was never going to fill a gallery
@@ -39,6 +39,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const [functionId, setFunctionId] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>("newest");
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
+  const readsAPlatform = useReadsAPlatform(company.id, team?.functions.filter(showsGallery) ?? []);
 
   if (isPending) {
     return (
@@ -78,7 +79,8 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
 
       <header>
         <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: team.published.length })}</h2>
-        <p className="mt-1 text-[13px] text-muted-foreground">{t("galleryNote")}</p>
+        {/* Friction item 5: the note is about numbers from platforms, so a team that reads no platform does not get it. */}
+        {readsAPlatform ? <p className="mt-1 text-[13px] text-muted-foreground">{t("galleryNote")}</p> : null}
       </header>
 
       {producing.length > 1 ? (

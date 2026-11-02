@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
 import { connectionWorkTitle, findSolution, isSkippedResolution } from "@hindsight-os/shared";
 import { cardOf, foldVersions, identityFields, type AskVerb, type BoardCard } from "@/components/teams/board-lanes";
-import { useSolution } from "@/lib/api/solutions";
+import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
 import { useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
 
@@ -284,6 +284,17 @@ export function usePlatform(companyId: string, fn: BusinessFunction | null): str
   // The same query every team screen reads, so this adds no request.
   const tasks = useFunctionTasks(companyId);
   return fn ? platformOf(solution.data, fn.id, tasks.data ?? []) : null;
+}
+
+/** Does any of these functions report through a platform? The same rule as the chip on a card. */
+export function useReadsAPlatform(companyId: string, functions: readonly BusinessFunction[]): boolean {
+  const keys = [...new Set(functions.map((fn) => fn.solutionKey).filter((key): key is string => Boolean(key)))];
+  const solutions = useSolutionsByKey(keys);
+  const tasks = useFunctionTasks(companyId);
+  return functions.some((fn) => {
+    const solution = solutions[keys.indexOf(fn.solutionKey ?? "")]?.data;
+    return platformOf(solution, fn.id, tasks.data ?? []) !== null;
+  });
 }
 
 /**
