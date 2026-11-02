@@ -44,6 +44,18 @@ describe("TeamLearned", () => {
     expect(within(block).getByText("Hindsight reads your correction on the next refresh.")).toBeInTheDocument();
   });
 
+  /** Task 9: on the function page a model opens short, as the mock draws it. "Full read" opens the rest. */
+  it("opens each model short, and Full read shows all of it", async () => {
+    renderLearned();
+    const works = await cardOf("What works");
+    const content = within(works).getByTestId("learned-content");
+    expect(content).toHaveAttribute("data-expanded", "false");
+    fireEvent.click(within(works).getByRole("button", { name: "Full read" }));
+    expect(content).toHaveAttribute("data-expanded", "true");
+    fireEvent.click(within(works).getByRole("button", { name: "Show less" }));
+    expect(content).toHaveAttribute("data-expanded", "false");
+  });
+
   it("sends a correction in the person's words, and thanks the person", async () => {
     const { calls } = renderLearned();
     const card = await cardOf("What we know about Ford");

@@ -26,6 +26,7 @@ import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { CommitmentLine } from "@/components/teams/function-card";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
+import { TeamLearned } from "@/components/teams/team-learned";
 import { serverHolds } from "@/components/teams/team-rules";
 import { WorkTable } from "@/components/teams/work-table";
 
@@ -35,7 +36,7 @@ const DELIVERABLES_ON_THE_PAGE = 4;
  * One business function, as UX spec section 5.3 orders it.
  *
  * The platform chip, the name and who approves its work. Then the plan, its own numbers, its agents, its
- * stages, its promise, and two columns: what it published on the left, who approves what and
+ * stages, its promise, and two columns: what the team learned and what it published on the left, who approves what and
  * what it is connected to on the right.
  *
  * The deliverables block is absent, not empty, for a function whose traits say there is nothing to look at.
@@ -183,6 +184,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
 
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="flex flex-col gap-4">
+          {/* UX spec section 5.3: the left column holds what the team learned, then the published work. */}
+          <TeamLearned functions={[fn]} />
+
           {/* Absent, not empty: a function that reviews no output was never going to fill a gallery. */}
           {showsGallery(fn) ? (
             <section className="flex flex-col gap-3">

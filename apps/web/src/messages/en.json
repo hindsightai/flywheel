@@ -3567,6 +3567,8 @@
     "empty": "Nothing learned yet. The team learns from verdicts, reviews, results and look-backs.",
     "refreshed": "Refreshed {time}",
     "notRefreshed": "Not refreshed yet.",
+    "fullRead": "Full read",
+    "showLess": "Show less",
     "noContent": "Hindsight has not written this model yet.",
     "correct": "Correct this",
     "correctionLabel": "What is wrong here? Write what is true.",

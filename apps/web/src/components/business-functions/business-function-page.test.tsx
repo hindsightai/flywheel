@@ -34,6 +34,17 @@ describe("BusinessFunctionPage", () => {
     expect(within(tiles).getByText("Never counted. It counts video rows.")).toBeInTheDocument();
   });
 
+  /** UX spec section 5.3, and Task 9: what the team learned is on the function page, above its published work. */
+  it("shows what the team learned in the left column, above the published work", async () => {
+    const whatWorks = { id: `what-works-${functionIds.shorts}`, name: "What works", content: "A household name carries a video.", lastRefreshedAt: "2026-10-31T07:12:00.000Z" };
+    render("generated-genius-ai", { learned: { [functionIds.shorts]: [whatWorks] } });
+    const block = await screen.findByTestId("team-learned");
+    expect(await within(block).findByText("What works")).toBeInTheDocument();
+    const publishedLabel = screen.getByText("Published work");
+    expect(block.compareDocumentPosition(publishedLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.parentElement).toBe(publishedLabel.closest("section")!.parentElement);
+  });
+
   it("names what it promises", async () => {
     render("generated-genius-ai");
     expect(await screen.findByText("2 slots a day: 08:00, 18:00")).toBeInTheDocument();
