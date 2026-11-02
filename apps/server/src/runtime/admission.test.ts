@@ -20,7 +20,8 @@ describe("decideAdmission", () => {
     expect(decideAdmission(base)).toEqual({ kind: "admit" });
   });
   it("keeps the wake pending while the slot is full, with slot_full", () => {
-    expect(decideAdmission({ ...base, runningRuns: 1 })).toEqual({ kind: "refuse", code: "slot_full", params: { agent: "Writer" }, keep: true });
+    expect(decideAdmission({ ...base, runningRuns: DEFAULT_HEARTBEAT_POLICY.maxConcurrentRuns - 1 })).toEqual({ kind: "admit" });
+    expect(decideAdmission({ ...base, runningRuns: DEFAULT_HEARTBEAT_POLICY.maxConcurrentRuns })).toEqual({ kind: "refuse", code: "slot_full", params: { agent: "Writer" }, keep: true });
   });
   it("keeps a wake pending, silently, while a run is still on its task (a timed wake that came due mid-run)", () => {
     expect(decideAdmission({ ...base, wake: { reason: "scheduled", taskId: "t" }, task: { ...base.task!, runningRunId: "r1" } })).toEqual({ kind: "refuse", code: "deferred", params: { agent: "Writer" }, keep: true, silent: true });

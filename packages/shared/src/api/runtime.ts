@@ -25,7 +25,9 @@ export const HeartbeatPolicy = z
     enabled: heartbeatField.enabled.default(true),
     intervalSec: heartbeatField.intervalSec.default(0),
     wakeOnDemand: heartbeatField.wakeOnDemand.default(true),
-    maxConcurrentRuns: heartbeatField.maxConcurrentRuns.default(1),
+    // UX fixes, Task 10: one run at a time made work wait 33 to 52 minutes for a busy agent. Paperclip's Researcher ran
+    // five tasks at once. The scheduler never starts two runs on the same task.
+    maxConcurrentRuns: heartbeatField.maxConcurrentRuns.default(5),
     skipTimerWhenNoActionableWork: heartbeatField.skipTimerWhenNoActionableWork.default(true),
     maxDailyRuns: heartbeatField.maxDailyRuns.default(null),
     maxDailyCostCents: heartbeatField.maxDailyCostCents.default(null),
