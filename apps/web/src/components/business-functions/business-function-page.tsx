@@ -15,6 +15,7 @@ import { formatDay } from "@/lib/format";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { useAgentLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { PlanBlock } from "@/components/business-functions/plan";
 import { PublishSlots } from "@/components/business-functions/publish-slots";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -33,8 +34,8 @@ const DELIVERABLES_ON_THE_PAGE = 4;
 /**
  * One business function, as UX spec section 5.3 orders it.
  *
- * The platform chip, the name and who approves its work. Then its own numbers, its agents, the strategy it
- * follows, its stages, its promise, and two columns: what it published on the left, who approves what and
+ * The platform chip, the name and who approves its work. Then the plan, its own numbers, its agents, its
+ * stages, its promise, and two columns: what it published on the left, who approves what and
  * what it is connected to on the right.
  *
  * The deliverables block is absent, not empty, for a function whose traits say there is nothing to look at.
@@ -114,6 +115,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
         <p className="mt-1 text-[13px] text-muted-foreground">{t("headerLine", { team: team?.team.name ?? "", approver })}</p>
       </header>
 
+      {/* Task 9.5: the page opens with the plan, as `mocks/catalog.html` draws "The plan". */}
+      <PlanBlock fn={fn} />
+
       <KpiTiles functionId={fn.id} published={published.length} />
 
       <section className="flex flex-col gap-3">
@@ -131,23 +135,6 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           </div>
         )}
       </section>
-
-      {solution.data ? (
-        <section className="flex flex-col gap-3">
-          <SectionLabel>{t("strategy")}</SectionLabel>
-          <div className="rounded-lg border border-border bg-card p-4">
-            <p className="text-[13px] leading-6 text-foreground">{solution.data.identity.oneLine}</p>
-            <ul className="mt-3 flex flex-col gap-1 border-t border-border pt-3">
-              {solution.data.documents.map((doc) => (
-                <li key={doc.key} className="flex items-center justify-between gap-3 text-[12px]">
-                  <span className="min-w-0 truncate text-foreground">{doc.title}</span>
-                  <span className="shrink-0 text-muted-foreground">{doc.writtenByThePerson ? t("writtenWithYou") : t("writtenByTheTeam")}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      ) : null}
 
       <section className="flex flex-col gap-3">
         <SectionLabel

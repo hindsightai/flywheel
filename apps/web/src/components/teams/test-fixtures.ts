@@ -1,4 +1,4 @@
-import type { Agent, Artifact, BusinessFunction, CommitmentSlotDay, CommitmentSlotView, DeliverableType, Kpi, KpiReading, LearnedModel, Measure, Pipeline, Routine, RoutineRun, Rule, Solution, Task, TaskInteraction, Team, TraitName, WaitingGroup, WaitingQuestion } from "@hindsight-os/shared";
+import { PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Kpi, type KpiReading, type LearnedModel, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -429,6 +429,16 @@ export const youtubeReadings = (): KpiReading[] => [
  * The screens share four queries, so one route table answers the rail, the dashboard, the queue and the
  * gallery. A test that wants a different shape passes its own rows over the top.
  */
+/** Task 9.5: the plan of a function whose lead has not written it yet. */
+export const noPlan = (businessFunctionId: string = functionIds.shorts): BusinessFunctionPlan => ({
+  businessFunctionId,
+  headings: [...PLAN_HEADINGS],
+  document: null,
+  acceptedAt: null,
+  acceptedRevisionNumber: null,
+  request: null,
+});
+
 export function teamRoutes(
   options: {
     teams?: Team[];
@@ -457,6 +467,8 @@ export function teamRoutes(
     rules?: Rule[];
     /** Task 5.6: the models each function's team learned, by function id. A function left out answers none. */
     learned?: Record<string, LearnedModel[]>;
+    /** Task 9.5: the plan of each function, by function id. A function left out answers a plan the lead has not written. */
+    plans?: Record<string, BusinessFunctionPlan>;
   } = {},
 ): MockRoute[] {
   const items = options.tasks ?? [deliverable(), workProduct()];
@@ -476,7 +488,7 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/routine-runs`), body: { items: options.runs ?? [routineRun()] } },
     { path: api(`/companies/${ids.company}/agents`), body: { items: options.agents ?? [agent()] } },
     { path: rulesPath, body: (_: unknown, url: string) => ({ items: rulesOf(options.rules ?? [], url) }) },
-    // A function with a pipeline reads its documents for the mission. A test that needs one puts its own route first.
+    // A function with a pipeline reads its documents. A test that needs one puts its own route first.
     { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=pipeline&`), body: { items: [] } },
     // One route per solution the functions came from, so a second function reads its own entry rather than the video one.
     ...[...new Set(["run-a-youtube-channel", ...functions.map((fn) => fn.solutionKey)])].map((key) => ({ path: api(`/solutions/${key}`), body: key === "run-a-youtube-channel" ? solution(options.solution) : otherSolution(key) })),
@@ -488,6 +500,8 @@ export function teamRoutes(
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },
       // Task 4.4: no measures and no changes. `team-progress.test.tsx` draws the chart.
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/progress`), body: { businessFunctionId: fn.id, from: "2026-10-03", to: "2026-11-01", choice: null, measures: [], changes: [] } },
+      // Task 9.5: no plan yet. `plan.test.tsx` draws the plan.
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/plan`), body: options.plans?.[fn.id] ?? noPlan(fn.id) },
       // Task 5.6: nothing learned yet. `team-learned.test.tsx` draws the models.
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/learned`), body: { items: options.learned?.[fn.id] ?? [] } },
     ]),

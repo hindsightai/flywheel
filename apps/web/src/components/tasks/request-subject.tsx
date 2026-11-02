@@ -6,18 +6,9 @@ import type { ApprovalSubject as ApprovalSubjectData } from "@hindsight-os/share
 import { Badge, Card } from "@hindsight-os/ui";
 import { approvalAct } from "@/lib/approval-act";
 import { formatDateTime } from "@/lib/format";
+import { LineDiffView } from "@/components/documents/line-diff-view";
 import { Markdown } from "@/components/markdown";
-
-/** Lines the revision adds or removes, marked in place. A whole-document diff library would be a dependency for one view. */
-function diffLines(body: string, previous: string): { text: string; change: "added" | "removed" | "same" }[] {
-  const before = previous.split("\n");
-  const after = body.split("\n");
-  const kept = new Set(before.filter((line) => after.includes(line)));
-  return [
-    ...before.filter((line) => !kept.has(line)).map((text) => ({ text, change: "removed" as const })),
-    ...after.map((text) => ({ text, change: kept.has(text) ? ("same" as const) : ("added" as const) })),
-  ];
-}
+import { PlanSubject } from "@/components/business-functions/plan-subject";
 
 /**
  * The thing an `approve` request asks about, rendered as the thing: a post, a document, a hire, a tool call.
@@ -65,16 +56,13 @@ export function RequestSubject({ subject, compact = false }: { subject: Approval
           {subject.previousBody === null ? (
             <Markdown className={compact ? "max-h-48 overflow-y-auto" : undefined}>{subject.body}</Markdown>
           ) : (
-            <ul data-testid="approval-subject-diff" className={compact ? "max-h-48 overflow-y-auto font-mono text-[12px]" : "font-mono text-[12px]"}>
-              {diffLines(subject.body, subject.previousBody).map((line, index) => (
-                <li key={`${index}-${line.text}`} className={line.change === "added" ? "bg-success/10 text-foreground" : line.change === "removed" ? "bg-destructive/10 text-muted-foreground line-through" : "text-muted-foreground"}>
-                  {line.text}
-                </li>
-              ))}
-            </ul>
+            <LineDiffView testId="approval-subject-diff" body={subject.body} previous={subject.previousBody} className={compact ? "max-h-48 overflow-y-auto" : undefined} />
           )}
         </Card>
       ) : null}
+
+      {/* Task 9.5: the plan in full, because accepting it starts the work. The card has no height cap. */}
+      {subject.kind === "plan" ? <PlanSubject subject={subject} /> : null}
 
       {subject.kind === "task_action" ? (
         <Card className="flex flex-col gap-1 p-[17px]">

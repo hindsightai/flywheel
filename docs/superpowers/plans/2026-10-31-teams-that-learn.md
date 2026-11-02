@@ -1095,11 +1095,11 @@ wrote one task per subject. Our "Build your own" lead wrote none of these, and o
 
 ### Task 9.5: The screens
 
-- [ ] The business function page opens with the plan: summary, last revision and its reason, "Read the plan", as in
+- [x] The business function page opens with the plan: summary, last revision and its reason, "Read the plan", as in
   `mocks/catalog.html`. The plan page shows every section and the revision history.
-- [ ] The team page shows each function's plan summary. The plan request shows the plan in full, with Approve and Ask
+- [x] The team page shows each function's plan summary. The plan request shows the plan in full, with Approve and Ask
   for a change.
-- [ ] Update the UX spec and the mocks.
+- [x] Update the UX spec and the mocks.
 
 ### Task 9.6: A deliverable waits for approval by default
 

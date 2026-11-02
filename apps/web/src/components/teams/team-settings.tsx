@@ -14,14 +14,15 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { TeamMission } from "@/components/teams/team-mission";
+import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules } from "@/components/teams/team-rules";
 
 /**
- * One team's settings: its rules, its mission and its routines, in the order of UX spec section 5.9.
+ * One team's settings: its rules, the plan of each business function and its routines, in the order of UX spec
+ * section 5.9.
  *
  * UX spec section 4: the team menu ends with Settings, and this is that page. The dashboard keeps the work
- * and the progress. Other pages link here with `#mission` and `#rules`.
+ * and the progress. Other pages link here with `#plan` and `#rules`. The plan itself is on its own page.
  */
 export function TeamSettings({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
@@ -68,8 +69,8 @@ export function TeamSettings({ teamSlug }: { teamSlug: string }) {
       {/* UX spec section 5.9 block 1. The function page and the waiting card link here with `#rules`. */}
       <TeamRules functions={team.functions} />
 
-      {/* UX spec section 5.9 block 2. */}
-      <TeamMission functions={team.functions} />
+      {/* UX spec section 5.9 block 2: the summary of each plan and a link to it. The plan page holds the plan. */}
+      <TeamPlans functions={team.functions} />
 
       <section className="flex flex-col gap-3">
         <SectionLabel count={teamRoutines.length}>{t("routines")}</SectionLabel>

@@ -344,12 +344,12 @@ describe("TeamDashboard hand-overs", () => {
 });
 
 describe("TeamDashboard and the team settings page", () => {
-  it("leaves the mission, the rules and the routines to the team settings page", async () => {
+  it("leaves the plan block, the rules and the routines to the team settings page", async () => {
     render();
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
     expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
     expect(screen.getByTestId("team-progress")).toBeInTheDocument();
-    expect(screen.queryByTestId("team-mission")).toBeNull();
+    expect(screen.queryByTestId("team-plans")).toBeNull();
     expect(screen.queryByTestId("team-rules")).toBeNull();
     expect(screen.queryByText("Routines")).toBeNull();
     expect(screen.queryByText("No routines run yet")).toBeNull();

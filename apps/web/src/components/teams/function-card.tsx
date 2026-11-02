@@ -7,6 +7,7 @@ import { Link } from "@/i18n/navigation";
 import { useSolution } from "@/lib/api/solutions";
 import { usePlatform } from "@/lib/team-work";
 import { useCompany } from "@/components/company-context";
+import { PlanLine } from "@/components/business-functions/plan";
 import { rateLine } from "@/components/catalog/solution-lines";
 import { functionHref } from "@/components/nav-items";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
@@ -73,6 +74,9 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
           {fn.status === "running" && waitingCount > 0 ? <Badge variant="warning">{t("waitForYou", { count: waitingCount })}</Badge> : null}
         </div>
       </div>
+
+      {/* Task 9.5: the plan in one line, with a link to it. */}
+      <PlanLine fn={fn} />
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-3 text-[12px]">
         <dt className="text-muted-foreground">{t("deliverable")}</dt>

@@ -45,7 +45,8 @@ US spelling. Write **catalog**, never catalogue. The existing file
 
 | Word | Means |
 | --- | --- |
-| **Mission** | What the team is trying to achieve, and its current strategy. The team lead rewrites it. |
+| **Plan** | What one business function is trying to achieve, the measures that multiply into it, a process for each measure, the team, what it does not know yet and what good looks like. The team lead writes it, the person accepts it, and the lead revises it with a reason. Section 2.1 of `2026-10-31-data-strategy.md`. |
+| **Mission** | What the organization is trying to achieve. It links the plans of its business functions. |
 | **Rule** | One sentence from the person that every agent obeys until the person changes it. |
 | **Guardrail** | A standard rule, from the product. Every team starts with the six guardrails. |
 | **Agent, charter** | Who does the work, and how it does its part. |
@@ -156,7 +157,7 @@ BUSINESS FUNCTIONS              <- a plain label; only when the team has functio
   Generated Genius AI
   Melissa Droste     paused
 ────────
-Settings                        <- the team's settings: rules, mission, routines
+Settings                        <- the team's settings: rules, plans, routines
 
 [account]
 ```
@@ -170,7 +171,7 @@ Rules for the rail:
   change, and their pages draw the settings nav.
 - There is no New task row and no Recent tasks list.
 - There is no organization-level Deliverables item. A deliverable belongs to a function.
-- Rules, the mission and the routines live on the team's settings page. See section 5.9.
+- Rules, a link to each plan and the routines live on the team's settings page. See section 5.9.
 - Collapsed, the top-level menu shows icons for Search, Home, Waiting on you, each team and Settings. The team
   menu shows icons for the back row, the four rows of work and Settings.
 
@@ -203,7 +204,7 @@ Top to bottom:
 2. **A cause bar** when something is wrong, naming the cause and linking to the fix.
 3. **Waiting on you.** A grid of what needs this person, mixed across functions and deliverable types.
 4. **Business functions.** One card per function, each with its own three KPIs and its own deliverable
-   type.
+   type. Each card carries one line of its plan, "The plan", with the summary and "Read the plan".
 5. **Published work.** A grid with a platform chip on each card.
 6. **Routines.**
 
@@ -214,8 +215,17 @@ names. That makes the model legible.
 
 Header carries the platform chip and the function name.
 
-Then its own three KPIs with the date each was read. Then the agents. Then the strategy the team
-follows. Then the pipeline by stage. Then the commitment, such as publish slots. Then two columns:
+Then the plan, as `mocks/catalog.html` draws "The plan". It shows the first lines of "What we are trying to
+achieve", whether the person accepted it, the last revision with its author, time and reason, and "Read the plan".
+A plan that waits for the person says so and links its request. Before the lead writes the first revision, one line
+says "The team lead is writing the plan." The entry's old strategy block is gone.
+
+"Read the plan" opens the plan page (`/c/<slug>/f/<function>/plan`). It shows every section as markdown under its
+heading, names the fixed headings the plan does not cover yet, and says whether the person accepted it. "History"
+lists each revision with its reason, author and time. Each revision shows its changes against the revision before
+it. The person can restore an earlier revision, or change the plan and give a reason.
+
+Then its own three KPIs with the date each was read. Then the agents. Then the pipeline by stage. Then the commitment, such as publish slots. Then two columns:
 what the team learned and published work on the left, and connections on the right.
 
 The function's other tasks appear here as a count, behind one link to the board.
@@ -242,6 +252,10 @@ Each task to approve shows which step it is at, as a chain:
 ```
 ✓ Reviewer signed off  →  ● You approve
 ```
+
+The first request of a new business function is its plan. The task shows the plan in full, with no height cap.
+A revision of an earlier plan also shows "Changes since revision N". The person approves it or asks for a change
+with a note. Nobody is hired before the person accepts it.
 
 Not every task here is a deliverable. A choice belongs here too, such as two functions wanting the same
 publish slot. It carries a request to answer.
@@ -318,9 +332,9 @@ Settings page (`/c/<slug>/teams/<team>/settings`) holds blocks 1 and 2, then the
    after 12 hours with no answer". A proposed rule shows Accept and Drop. Only the
    person adds, changes or drops a rule. A rule whose act the server holds says "The server holds this". Every
    other rule says "Checked by the agents and by review". "History" lists earlier versions.
-2. **Mission.** What the team is trying to achieve, and its strategy now. It has four headings: "What we are trying
-   to achieve", "Our strategy now", "What we are testing" and "What we learned". The team lead rewrites it with no
-   approval. "History" lists each revision with its author, time, reason and evidence. The person can restore one.
+2. **The plan.** One block per business function: the summary, whether the person accepted it, the last revision
+   and its reason, and "Read the plan". The plan page holds the sections and the history (section 5.3). This block
+   holds no second copy.
 3. **Is this team getting better?** One chart, on one timeline. It shows the function's numbers and a marker for
    each change the agents made. For the YouTube channel: views a day, comments per video and watch time. A person
    who comes back after a month sees the climb and the choices that caused it.
@@ -351,7 +365,7 @@ Each one is testable.
    agent stops and asks by itself, and each review checks that it did.
 6. **An agent can never change a rule.** The server refuses a create, a change or a drop from an agent
    principal. An agent may only propose a rule.
-7. **Every mission change is a revision with a reason.** The person can restore an earlier revision. The server
+7. **Every plan change is a revision with a reason.** The person can restore an earlier revision. The server
    refuses a restore from an agent principal.
 
 ### 6.2 Every screen does these

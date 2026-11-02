@@ -11,10 +11,11 @@ const renderWith = (routines: ReturnType<typeof routine>[]) => {
 };
 
 describe("TeamSettings", () => {
-  it("shows the team's rules, its mission and its routines, under the team's name", async () => {
+  it("shows the team's rules, its plans and its routines, under the team's name", async () => {
     renderWith([routine()]);
     expect(await screen.findByTestId("team-rules")).toBeInTheDocument();
-    // team-mission.test.tsx draws the mission on this page, with the routes a mission needs.
+    expect(await screen.findByTestId("team-plans")).toBeInTheDocument();
+    // business-functions/plan.test.tsx draws the plan block on this page, with the routes a plan needs.
     expect(await screen.findByText("Daily start")).toBeInTheDocument();
     expect(screen.getByText("Routines")).toBeInTheDocument();
     const header = screen.getByTestId("page-header");

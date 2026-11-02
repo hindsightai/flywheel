@@ -1,0 +1,309 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { PLAN_HEADINGS, type BusinessFunctionPlan, type DocumentDetail, type DocumentRevision, type TaskInteraction } from "@hindsight-os/shared";
+import { agent, api, company, documentRow, ids, interaction, me, taskDetail } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
+import { BusinessFunctionPage } from "@/components/business-functions/business-function-page";
+import { InteractionCard } from "@/components/tasks/interaction-card";
+import { TeamDashboard } from "@/components/teams/team-dashboard";
+import { TeamSettings } from "@/components/teams/team-settings";
+import { functionIds, noPlan, stagedFunction, teamRoutes } from "@/components/teams/test-fixtures";
+import { PlanPage } from "./plan-page";
+import { planSections, planSummary } from "./plan";
+
+const planId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01";
+const docsUrl = api(`/companies/${ids.company}/documents`);
+const planUrl = `${docsUrl}/${planId}`;
+const planPath = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/plan`);
+
+const body = (process: string) =>
+  [
+    "# Plan",
+    "",
+    "## What we are trying to achieve",
+    "",
+    "Grow the channel to **100,000 views a day**.",
+    "- Measured by the views of the last 7 days.",
+    "",
+    "## The measures that multiply into it",
+    "",
+    "Views a day = videos a day × views per video.",
+    "",
+    "## The process for each measure",
+    "",
+    process,
+    "",
+    "## The team",
+    "",
+    "## What we do not know yet",
+    "",
+    "## What good looks like",
+    "",
+  ].join("\n");
+
+const revisionOf = (n: number, overrides: Partial<DocumentRevision> = {}): DocumentRevision => ({
+  id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`,
+  companyId: ids.company,
+  documentId: planId,
+  revisionNumber: n,
+  body: body(`Process ${n}.`),
+  author: { kind: "agent", id: ids.cmo },
+  summary: null,
+  createdAt: `2026-10-2${n}T10:00:00.000Z`,
+  ...overrides,
+});
+
+const start = (): DocumentRevision[] => [
+  revisionOf(1, { summary: "The first plan, from the setup answers." }),
+  revisionOf(2, { summary: "Two videos a day move the views most." }),
+  revisionOf(3, { summary: "Answer the hook by 8 seconds." }),
+];
+
+const planRequest = (overrides: Partial<TaskInteraction> = {}): TaskInteraction =>
+  interaction({ kind: "approve", title: "Accept the plan", payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 3, title: "Plan", body: body("Process 3."), previousBody: body("Process 2.") } }, ...overrides });
+
+/** The plan, its document and its revisions, with a store the writes change, so a refresh shows what the server holds now. */
+function planRoutes(options: { revisions?: DocumentRevision[]; plan?: Partial<BusinessFunctionPlan> } = {}): { routes: MockRoute[]; calls: () => DocumentRevision[] } {
+  let store = [...(options.revisions ?? start())];
+  const current = () => store[store.length - 1]!;
+  const detail = (): DocumentDetail => ({
+    ...documentRow({ id: planId, ownerKind: "pipeline", ownerId: pipelineId, key: "plan", title: "Plan", currentRevisionId: current().id }),
+    currentRevision: current(),
+  });
+  const plan = (): BusinessFunctionPlan => ({ ...noPlan(functionIds.shorts), document: detail(), acceptedAt: "2026-10-23T12:00:00.000Z", acceptedRevisionNumber: 3, ...options.plan });
+  const add = (next: Omit<Partial<DocumentRevision>, "revisionNumber">) => {
+    store = [...store, revisionOf(store.length + 1, { createdAt: "2026-10-29T10:00:00.000Z", author: { kind: "user", id: ids.operator }, ...next })];
+    return detail();
+  };
+  const routes: MockRoute[] = [
+    { path: planPath, body: () => plan() },
+    { path: planUrl, body: () => detail() },
+    { path: `${planUrl}/revisions`, body: () => ({ items: [...store].reverse().map(({ body: _body, companyId: _companyId, ...summary }) => summary) }) },
+    { path: new RegExp(`^${planUrl}/revisions/\\d+$`), body: (_: unknown, url: string) => store[Number(url.split("/").at(-1)) - 1] },
+    { method: "PUT", path: planUrl, status: 200, body: (input: { body: string; summary?: string }) => add({ body: input.body, summary: input.summary ?? null }) },
+    {
+      method: "POST",
+      path: new RegExp(`^${planUrl}/revisions/\\d+/restore$`),
+      status: 200,
+      body: (_: unknown, url: string) => {
+        const n = Number(url.split("/").at(-2));
+        return add({ body: store[n - 1]!.body, summary: `Restored revision ${n}.` });
+      },
+    },
+    { path: api("/me"), body: me() },
+    { path: api(`/companies/${ids.company}/tasks/${ids.task1}`), body: taskDetail() },
+  ];
+  return { routes, calls: () => store };
+}
+
+const withTeam = (routes: MockRoute[], extra: Parameters<typeof teamRoutes>[0] = {}) => [
+  ...routes,
+  { path: api(`/companies/${ids.company}/agents`), body: { items: [agent()] } },
+  { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline() },
+  ...teamRoutes({ functions: [stagedFunction()], ...extra }),
+];
+
+describe("planSections and planSummary", () => {
+  it("cuts the body at its headings and drops the title line", () => {
+    expect(planSections(body("Process 1.")).map((section) => section.heading)).toEqual([...PLAN_HEADINGS]);
+  });
+
+  it("summarises the first section as plain text", () => {
+    expect(planSummary(body("Process 1."), PLAN_HEADINGS)).toBe("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.");
+  });
+
+  it("reads a heading at any level below the title, as a lead wrote one plan", () => {
+    expect(planSummary("#### What we are trying to achieve\n\nThree battlecards.\n\n#### Our strategy now\n\nMem0 first.", PLAN_HEADINGS)).toBe("Three battlecards.");
+  });
+
+  it("keeps a deeper heading inside its section", () => {
+    expect(planSections("## The process for each measure\n\n### Videos a day\n\nTwo a day.").map((section) => section.heading)).toEqual(["The process for each measure"]);
+  });
+
+  it("falls back to the first section with text when the plan has no first heading", () => {
+    expect(planSummary("# Mission\n\n## Our strategy now\n\nMem0 first.", PLAN_HEADINGS)).toBe("Mem0 first.");
+  });
+});
+
+describe("The plan on the business function page", () => {
+  const renderPage = (routes: MockRoute[]) => {
+    mockFetch(withTeam(routes));
+    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+  };
+
+  it("says the team lead is writing the plan before the first revision", async () => {
+    renderPage([]);
+    const block = await screen.findByTestId("plan-block");
+    expect(await within(block).findByText("The team lead is writing the plan.")).toBeInTheDocument();
+    expect(within(block).queryByRole("link", { name: "Read the plan" })).toBeNull();
+  });
+
+  it("opens the page with the summary, the accepted state, the last revision and its reason", async () => {
+    renderPage(planRoutes().routes);
+    const block = await screen.findByTestId("plan-block");
+    expect(await within(block).findByTestId("plan-summary")).toHaveTextContent("Grow the channel to 100,000 views a day.");
+    expect(within(block).getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");
+    await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Revision 3 by Casey Morgan, Oct 23, 2026.*Reason: Answer the hook by 8 seconds\.$/));
+    expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+    // The plan comes before the numbers, and the old strategy block is gone.
+    expect(block.compareDocumentPosition(screen.getByTestId("kpi-tiles")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("The strategy the team follows")).toBeNull();
+  });
+
+  it("says the plan waits for the person's approval and links the request", async () => {
+    renderPage(planRoutes({ plan: { acceptedAt: null, acceptedRevisionNumber: null, request: planRequest() } }).routes);
+    const state = await screen.findByTestId("plan-state");
+    expect(state).toHaveAttribute("data-state", "waiting");
+    expect(state).toHaveTextContent("It waits for your approval.");
+    expect(await within(state).findByRole("link", { name: "Open the request" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+  });
+
+  it("names the accepted revision when the lead revised the plan after it", async () => {
+    renderPage(planRoutes({ plan: { acceptedRevisionNumber: 2 } }).routes);
+    expect(await screen.findByTestId("plan-state")).toHaveTextContent("Revision 2 accepted on Oct 23, 2026.");
+  });
+
+  it("says the lead revises the plan after the person asked for a change", async () => {
+    renderPage(planRoutes({ plan: { acceptedAt: null, acceptedRevisionNumber: null, request: planRequest({ status: "change_requested" }) } }).routes);
+    expect(await screen.findByTestId("plan-state")).toHaveTextContent("You asked for a change. The team lead revises the plan.");
+  });
+});
+
+describe("PlanPage", () => {
+  const renderPlan = (options: Parameters<typeof planRoutes>[0] = {}) => {
+    const { routes } = planRoutes(options);
+    const calls = mockFetch(withTeam(routes));
+    renderWithProviders(<PlanPage functionSlug="generated-genius-ai" />, { company: company() });
+    return calls;
+  };
+  const historyRow = async (n: number) => (await within(await screen.findByTestId("plan-history")).findByText(`Revision ${n}`)).closest("li") as HTMLElement;
+
+  it("renders every section under its heading, and the state", async () => {
+    renderPlan();
+    const sections = await screen.findAllByTestId("plan-section");
+    expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual([...PLAN_HEADINGS]);
+    expect(sections[2]).toHaveTextContent("Process 3.");
+    expect(sections[3]).toHaveTextContent("Nothing here yet.");
+    expect(screen.getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");
+    expect(screen.getByRole("heading", { name: "The plan of Generated Genius AI" })).toBeInTheDocument();
+  });
+
+  it("names the fixed headings a plan has not written yet", async () => {
+    renderPlan({ revisions: [revisionOf(1, { body: "# Mission\n\n## What we are trying to achieve\n\nMem0 first.\n\n## Our strategy now\n\nWatch twice a week." })] });
+    expect(await screen.findByTestId("plan-missing")).toHaveTextContent("Not written yet: The measures that multiply into it, The process for each measure, The team, What we do not know yet, What good looks like.");
+    expect(screen.getByText("Our strategy now")).toBeInTheDocument();
+  });
+
+  it("lists each revision with its reason, its author and its time", async () => {
+    renderPlan();
+    const third = await historyRow(3);
+    await waitFor(() => expect(third).toHaveTextContent("Casey Morgan"));
+    expect(third).toHaveTextContent("Reason: Answer the hook by 8 seconds.");
+    expect(third).toHaveTextContent("Oct 23, 2026");
+    expect(third).toHaveTextContent("Current");
+    expect(within(third).queryByRole("button", { name: "Restore" })).toBeNull();
+    expect(await historyRow(1)).toHaveTextContent("Reason: The first plan, from the setup answers.");
+  });
+
+  it("shows what a revision changed against the one before it", async () => {
+    renderPlan();
+    fireEvent.click(within(await historyRow(3)).getByRole("button", { name: "Show the changes" }));
+    const diff = await screen.findByTestId("plan-revision-diff");
+    expect(within(diff).getByText("Process 3.")).toHaveAttribute("data-change", "added");
+    expect(within(diff).getByText("Process 2.")).toHaveAttribute("data-change", "removed");
+  });
+
+  it("restores a revision, and the page shows the text and the history the server holds now", async () => {
+    const calls = renderPlan();
+    fireEvent.click(within(await historyRow(2)).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url === `${planUrl}/revisions/2/restore`)).toBe(true));
+    expect(await screen.findByText("Process 2.")).toBeInTheDocument();
+    const fourth = await historyRow(4);
+    expect(fourth).toHaveTextContent("Reason: Restored revision 2.");
+    await waitFor(() => expect(fourth).toHaveTextContent("You"));
+  });
+
+  it("lets the person change the plan and say why", async () => {
+    const calls = renderPlan();
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const text = screen.getByLabelText("The plan");
+    expect((text as HTMLTextAreaElement).value).toBe(body("Process 3."));
+    fireEvent.change(text, { target: { value: body("Process from you.") } });
+    fireEvent.change(screen.getByLabelText("Why you change it"), { target: { value: "One video a day first." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PUT" && call.url === planUrl)?.body).toEqual({ body: body("Process from you."), summary: "One video a day first." }));
+    expect(await historyRow(4)).toHaveTextContent("Reason: One video a day first.");
+  });
+
+  it("says the lead is writing the plan when there is none", async () => {
+    mockFetch(withTeam([{ path: api("/me"), body: me() }]));
+    renderWithProviders(<PlanPage functionSlug="generated-genius-ai" />, { company: company() });
+    expect(await screen.findByText("The team lead is writing the plan.")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-history")).toBeNull();
+  });
+});
+
+describe("The plan request", () => {
+  const renderRequest = (request: TaskInteraction = planRequest()) => {
+    const calls = mockFetch([{ method: "POST", path: new RegExp(`^${api(`/companies/${ids.company}/interactions/${ids.interaction}/`)}`), status: 200, body: { ...request, status: "accepted" } }]);
+    renderWithProviders(<InteractionCard interaction={request} companyId={ids.company} />, { company: company() });
+    return calls;
+  };
+
+  it("draws the plan in full, and the changes against the revision before it", () => {
+    renderRequest();
+    const subject = screen.getByTestId("plan-subject");
+    expect(within(subject).getByText("The plan, revision 3")).toBeInTheDocument();
+    expect(subject).toHaveTextContent("## The process for each measure");
+    expect(subject).toHaveTextContent("Process 3.");
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Accept revision 3 of the plan. The team works to it from now on.");
+    fireEvent.click(within(subject).getByRole("button", { name: "Changes since revision 2" }));
+    const diff = screen.getByTestId("plan-subject-diff");
+    expect(within(diff).getByText("Process 3.")).toHaveAttribute("data-change", "added");
+    expect(within(diff).getByText("Process 2.")).toHaveAttribute("data-change", "removed");
+  });
+
+  it("draws the first plan with no changes view", () => {
+    renderRequest(planRequest({ payload: { title: "Accept the plan", subject: { kind: "plan", businessFunctionId: functionIds.shorts, documentId: planId, revisionNumber: 1, title: "Plan", body: body("Process 1."), previousBody: null } } }));
+    expect(screen.getByTestId("approval-act")).toHaveTextContent("Accept the plan. The team lead hires the team and starts the work.");
+    expect(screen.queryByRole("button", { name: /Changes since/ })).toBeNull();
+  });
+
+  it("approves the plan", async () => {
+    const calls = renderRequest();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/accept`))).toBe(true));
+  });
+
+  it("asks for a change with a note", async () => {
+    const calls = renderRequest();
+    fireEvent.click(screen.getByRole("button", { name: "Ask for a change" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Start with one video a day." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send it back" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/interactions/${ids.interaction}/request-change`))?.body).toEqual({ note: "Start with one video a day." }));
+  });
+});
+
+describe("The plan on the team pages", () => {
+  it("shows each function's plan summary on the team page, with a link", async () => {
+    mockFetch(withTeam(planRoutes().routes));
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    const line = await screen.findByTestId("plan-line");
+    expect(await within(line).findByText("Grow the channel to 100,000 views a day. Measured by the views of the last 7 days.")).toBeInTheDocument();
+    expect(within(line).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+  });
+
+  it("links the plan from team Settings, under the name Plan, with no second copy", async () => {
+    mockFetch(withTeam(planRoutes().routes));
+    renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
+    const block = await screen.findByTestId("team-plans");
+    expect(within(block).getByText("The plan")).toBeInTheDocument();
+    expect(await within(block).findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+    expect(within(block).queryByTestId("plan-section")).toBeNull();
+    expect(within(block).queryByTestId("plan-history")).toBeNull();
+    expect(screen.queryByText("Mission")).toBeNull();
+    // The plan comes after the rules, as UX spec section 5.9 orders the blocks.
+    expect(screen.getByTestId("team-rules").compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

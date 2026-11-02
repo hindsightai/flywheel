@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CommitmentSlotDay, FunctionProgress } from "@hindsight-os/shared";
+import { BusinessFunctionPlan, CommitmentSlotDay, FunctionProgress } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -27,6 +27,19 @@ export function useProgress(companyId: string, functionId: string | null) {
   return useQuery({
     queryKey: queryKeys.progress(companyId, functionId ?? ""),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/progress`, { schema: FunctionProgress, signal }),
+    enabled: companyId !== "" && functionId !== null && functionId !== "",
+  });
+}
+
+/**
+ * Task 9.5: the plan of one function, whether the person accepted it, and the newest request to accept it.
+ *
+ * The document is null until the lead writes the first revision. Its history and its restore are the document's own.
+ */
+export function usePlan(companyId: string, functionId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.plan(companyId, functionId ?? ""),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/plan`, { schema: BusinessFunctionPlan, signal }),
     enabled: companyId !== "" && functionId !== null && functionId !== "",
   });
 }
