@@ -148,6 +148,45 @@ Read from Paperclip's API (`/api/companies/{id}/heartbeat-runs`, agents) and its
 | Writing the cards | The lead, one run, 12 min | One writer run per card, then corrections |
 | Session on the same task | Resumed. The lead's HIN-2 run at 21:44 resumed the session of 21:12 | 30 sessions in 32 runs |
 
-Not checked: whether Paperclip's prompt carries the task's context, or the agent fetches it.
+### 7b. What goes into the prompt, read in the source
+
+Paperclip: the build installed on the host, `paperclipai` 2026.1012.0. The files are
+`@paperclipai/server/dist/services/heartbeat.js` (`buildPaperclipTaskMarkdown`, `buildPaperclipWakePayload`) and
+`@paperclipai/adapter-utils/dist/server-utils.js` (`selectPaperclipPromptSections`, `renderPaperclipWakePrompt`).
+
+- The prompt of every run carries a task brief: the identifier and title, the full description, the body of the
+  task's plan document, the parents up to 6 levels, and the comments that woke the agent.
+- The wake part adds why the agent woke, the summaries of the direct child tasks, a continuation summary of the
+  task, the open blockers and any plan review.
+- On the same task, the adapter resumes the Claude session (`--resume`). A resumed run gets a short brief without
+  the description.
+- Paperclip puts no other task's documents in the prompt. HIN's lead wrote each task to stand alone: "this task is
+  self-contained — do not rely on reading other tasks".
+
+Hotsauce, `apps/server/src/runtime/prompt.ts`:
+
+- The prompt carries the plan in full (up to 20,000 characters; the plan was about 8,000), the task, the documents of
+  this task with their bodies, the thread, the parent's title and the titles of subtasks.
+- The executor resumes the session for the same agent on the same task (`executor.ts:198`).
+- The prompt carries nothing from the tasks this task depends on, and no summary of what the child tasks produced.
+
+What the agents fetched in Plan From A Brief, from `run_events`:
+
+| Call | Target | Calls |
+| --- | --- | --- |
+| `get_document` | A document on another task | 172 |
+| `get_document` | The plan or the person's answers | 51 |
+| `get_document` | A document on the run's own task | 1 |
+| `get_task_context` | Another task | 155 |
+| `get_task_context` | A timer run with no task | 51 |
+| `get_task_context` | The run's own task | 3 |
+
+- Both products put the task's own context in the prompt. Our agents almost never fetch their own task.
+- The difference is the work design. The lead split each card into a chain of tasks: research, draft, check,
+  correct and approve. Each task needs what another task wrote, so the agent fetches it. The lead's task texts say so,
+  for example "Read `evidence-letta` on PLANFR-13 and `battlecard-letta` on PLANFR-14".
+- Paperclip's lead wrote 5 research tasks that stand alone, one check task and one task for the cards. Results reached
+  the parent as child summaries in the wake payload.
+- Our agents also read the plan or the answers 51 times, though the plan is in the prompt.
 
 Paperclip's run five, 7 min 56 s, used one agent with no plan and no team. It is not the comparison for a planned team.
