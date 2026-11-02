@@ -17,6 +17,7 @@ import { listActiveRules } from "../repos/rules";
 import { findRunById, listPastDeadline, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSystemPromptHashOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
+import { listDoneBlockersForTask } from "../repos/task-relations";
 import { findTask, listChildren, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
@@ -32,7 +33,7 @@ import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
-import { buildRunPrompt, type AnsweredInteraction, type PlanOfRun } from "./prompt";
+import { buildRunPrompt, RESULTS_MAX_TASKS, type AnsweredInteraction, type PlanOfRun, type TaskResults } from "./prompt";
 import { findFunction } from "../repos/business-functions";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
@@ -336,6 +337,24 @@ export function createExecutor(deps: ExecutorDeps) {
     }
     const parent = task?.parentTaskId ? await findTask(db, run.companyId, task.parentTaskId) : null;
     const children = task ? await listChildren(db, run.companyId, task.id) : [];
+    /*
+     * UX fixes, Task 10: what each finished child and each finished input produced. The summary is the task's
+     * resolution, else its latest comment, as Paperclip's child summaries take the latest comment. The agent reads
+     * the document keys here, so it does not fetch the other task to learn them.
+     */
+    const resultsOf = async (finished: TaskRow[]): Promise<TaskResults> => ({
+      total: finished.length,
+      shown: await Promise.all(
+        finished.slice(0, RESULTS_MAX_TASKS).map(async (t) => {
+          const latest = t.resolution ? null : (await listCommentsForTask(db, run.companyId, t.id)).at(-1);
+          const summary = t.resolution ?? (latest ? deps.trust.bodyForAgent(latest.body, latest.sourceTrust ?? null, run.agentId) : null);
+          const docs = await listDocumentsByOwner(db, run.companyId, "task", t.id);
+          return { identifier: t.identifier, title: t.title, summary, documents: docs.map((d) => ({ id: d.id, key: d.key, title: d.title })) };
+        }),
+      ),
+    });
+    const childResults = await resultsOf(children.filter((c) => c.status === "done"));
+    const inputResults = task ? await resultsOf(await listDoneBlockersForTask(db, run.companyId, task.id)) : null;
     const stalls = Array.isArray((payload as Record<string, unknown>).stalls) ? ((payload as Record<string, unknown>).stalls as Array<{ taskIdentifier: string; cause: string }>) : [];
     const recall = () => (run.invocationSource === "supervision" && deps.memory?.recallForSupervision ? deps.memory.recallForSupervision({ company, supervisor: agent, stalls }) : deps.memory!.recallForRun({ company, agent, task }));
     const memory = deps.memory
@@ -383,6 +402,8 @@ export function createExecutor(deps: ExecutorDeps) {
             parent: parent ? { identifier: parent.identifier, title: parent.title } : null,
             children: children.map((c) => ({ identifier: c.identifier, title: c.title, status: c.status })),
             deliverable: await deliverableOfTask(db, run.companyId, task.id),
+            childResults,
+            inputResults,
           }
         : null,
       wakeReason: run.invocationSource as WakeReason,

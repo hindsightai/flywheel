@@ -11,6 +11,57 @@ export interface TaskDeliverable {
   resolution: string | null;
 }
 
+/**
+ * UX fixes, Task 10: what one finished task produced, as the prompt names it.
+ *
+ * Paperclip's wake payload carries the summaries of the direct child issues (`childIssueSummaries`, at most 20, each
+ * cut to 500 characters). Our agents read another task 155 times and its documents 172 times in one run of a team,
+ * because the prompt said nothing about what the other tasks produced.
+ */
+export interface TaskResult {
+  identifier: string;
+  title: string;
+  /** The task's resolution, else its latest comment. Null when it has neither. */
+  summary: string | null;
+  documents: { id: string; key: string; title: string }[];
+}
+
+/** The finished tasks the executor read, at most `RESULTS_MAX_TASKS`, and how many finished tasks there are in all. */
+export interface TaskResults {
+  shown: TaskResult[];
+  total: number;
+}
+
+/** At most this many finished tasks in each results section. Paperclip's MAX_CHILD_COMPLETION_SUMMARIES. */
+export const RESULTS_MAX_TASKS = 20;
+/** Each summary is cut to this many characters. Paperclip's CHILD_COMPLETION_SUMMARY_BODY_MAX_CHARS. */
+export const RESULT_SUMMARY_MAX_CHARS = 500;
+/** At most this many documents of each finished task. */
+export const RESULT_DOCUMENTS_MAX = 10;
+
+/** One line, cut to the cap. A summary with a line break in it cannot open a section. */
+function resultSummary(summary: string | null): string {
+  const flat = (summary ?? "").replace(/\s+/g, " ").trim();
+  if (!flat) return "none";
+  return JSON.stringify(flat.length > RESULT_SUMMARY_MAX_CHARS ? `${flat.slice(0, RESULT_SUMMARY_MAX_CHARS - 1)}…` : flat);
+}
+
+function renderResults(lines: string[], heading: string, results: TaskResults | null | undefined, noun: string): void {
+  if (!results || results.shown.length === 0) return;
+  lines.push("", heading, "Each task is done. Read a document only when you need its full text.");
+  const shown = results.shown.slice(0, RESULTS_MAX_TASKS);
+  for (const r of shown) {
+    lines.push(`- ${r.identifier}: ${JSON.stringify(r.title)}`, `  Summary: ${resultSummary(r.summary)}`);
+    if (r.documents.length > 0) {
+      const named = r.documents.slice(0, RESULT_DOCUMENTS_MAX).map((d) => `${JSON.stringify(d.title)} (key: ${d.key}, id: ${d.id})`);
+      const more = r.documents.length - RESULT_DOCUMENTS_MAX;
+      lines.push(`  Documents: ${named.join("; ")}${more > 0 ? `; and ${more} more` : ""}`);
+    }
+  }
+  const left = Math.max(results.total, results.shown.length) - shown.length;
+  if (left > 0) lines.push(`${left} more ${noun} are not shown.`);
+}
+
 export interface PromptInput {
   /** `solutionRoleKey` is the solution role the agent was hired for. Null or absent for an agent hired by hand. */
   agent: { id?: string | undefined; name: string; slug: string; title: string; charter: string; solutionRoleKey?: string | null | undefined };
@@ -25,6 +76,10 @@ export interface PromptInput {
     children: { identifier: string; title: string; status: TaskStatus }[];
     /** Part 3: the deliverable this task is, when it has a type. Its fields, its stage and its resolution ride with it. */
     deliverable?: TaskDeliverable | null | undefined;
+    /** UX fixes, Task 10: what each finished child task produced. */
+    childResults?: TaskResults | null | undefined;
+    /** UX fixes, Task 10: what each finished task that blocks this task produced. These are the task's inputs. */
+    inputResults?: TaskResults | null | undefined;
   } | null;
   wakeReason: WakeReason;
   wakeComments: { author: string; body: string; createdAt: string }[];
@@ -617,6 +672,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       lines.push("", "## Subtasks");
       for (const c of t.children) lines.push(`- ${c.identifier} (${c.status}): ${JSON.stringify(c.title)}`);
     }
+    renderResults(lines, "## What the finished subtasks produced", t.childResults, "finished subtasks");
+    renderResults(lines, "## What the tasks this task depends on produced", t.inputResults, "finished tasks this task depends on");
   }
   if (input.thread.length > 0) {
     lines.push("", "## Thread", "Oldest first.");

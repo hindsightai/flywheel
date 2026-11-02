@@ -55,6 +55,17 @@ export async function listOpenBlockersForTask(db: Executor, companyId: string, t
     .orderBy(asc(tasks.id));
 }
 
+/** Tasks that `block` this one and are done: the inputs whose results the run prompt carries. Oldest first. */
+export async function listDoneBlockersForTask(db: Executor, companyId: string, taskId: string): Promise<TaskRow[]> {
+  const rows = await db
+    .select({ task: tasks })
+    .from(taskRelations)
+    .innerJoin(tasks, eq(tasks.id, taskRelations.taskId))
+    .where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.kind, "blocks"), eq(taskRelations.relatedTaskId, taskId), eq(tasks.status, "done")))
+    .orderBy(asc(tasks.id));
+  return rows.map((row) => row.task);
+}
+
 /** For each of the tasks, the open tasks that block it: pairs of the waiting task and its blocker. */
 export async function listOpenBlockersForTasks(db: Executor, companyId: string, taskIds: string[]): Promise<{ taskId: string; blockerId: string }[]> {
   if (taskIds.length === 0) return [];
