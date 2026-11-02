@@ -121,6 +121,15 @@ describe("KpiTiles", () => {
     expect(within(tiles[1]!).getByText("Never read. The team reads the YouTube Studio page to fill it.")).toBeInTheDocument();
   });
 
+  /** Task 11: one read number fills its row. Three fixed columns left a grey box beside it. */
+  it("draws one column per tile, up to three", async () => {
+    const [, watched] = youtubeReadings();
+    render([readBy("browser"), watched!], youtubeMeasures(), undefined, true);
+    const row = await screen.findByTestId("kpi-tiles");
+    expect(row.className).toMatch(/sm:grid-cols-1/);
+    expect(row.className).not.toMatch(/sm:grid-cols-3/);
+  });
+
   it("draws no row for a function that reports nothing", async () => {
     const { container } = render([], []);
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
