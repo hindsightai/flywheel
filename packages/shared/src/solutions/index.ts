@@ -2,6 +2,7 @@ import { suggestedTeamSize, type Solution, type SolutionSummary } from "../api/s
 import { ANSWER_SUPPORT_TICKETS } from "./answer-support-tickets";
 import { AUTOMATE_SEO_STRATEGY } from "./automate-seo-strategy";
 import { BOOK_QUALIFIED_MEETINGS } from "./book-qualified-meetings";
+import { GET_RECOMMENDED_IN_AI_TOOLS } from "./get-recommended-in-ai-tools";
 import { KEEP_DOCUMENTATION_UP_TO_DATE } from "./keep-documentation-up-to-date";
 import { LOOK_FOR_INVESTMENT_OPPORTUNITIES } from "./look-for-investment-opportunities";
 import { ONBOARD_NEW_EMPLOYEES } from "./onboard-new-employees";
@@ -21,6 +22,7 @@ export {
   ANSWER_SUPPORT_TICKETS,
   AUTOMATE_SEO_STRATEGY,
   BOOK_QUALIFIED_MEETINGS,
+  GET_RECOMMENDED_IN_AI_TOOLS,
   KEEP_DOCUMENTATION_UP_TO_DATE,
   LOOK_FOR_INVESTMENT_OPPORTUNITIES,
   ONBOARD_NEW_EMPLOYEES,
@@ -40,17 +42,18 @@ export {
  *
  * Typed constants and not a table. Authoring and storage are later work, and instantiation reads this.
  *
- * Fifteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
- * twelve P6.1 added, grouped by category, then "Build your own" last, as the catalog mock draws it. One
- * company can run several of them side by side in one rail.
+ * Sixteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
+ * twelve P6.1 added and "Get recommended in AI tools", grouped by category, then "Build your own" last, as
+ * the catalog mock draws it. One organization can run several of them side by side in one rail.
  *
- * They do not behave alike. Six publish something a person watches before it goes out. Seven run one work item
- * at a time until somebody outside the company is answered. One runs tests with two arms and a window, which
+ * They do not behave alike. Nine publish something a person watches before it goes out. Six run one work item
+ * at a time until somebody outside the organization is answered. One runs tests with two arms and a window, which
  * is the first function of that shape the product has.
  */
 export const SOLUTIONS: Record<string, Solution> = {
   [RUN_A_YOUTUBE_CHANNEL.key]: RUN_A_YOUTUBE_CHANNEL,
   [AUTOMATE_SEO_STRATEGY.key]: AUTOMATE_SEO_STRATEGY,
+  [GET_RECOMMENDED_IN_AI_TOOLS.key]: GET_RECOMMENDED_IN_AI_TOOLS,
   [TURN_VISITORS_INTO_CUSTOMERS.key]: TURN_VISITORS_INTO_CUSTOMERS,
   [BOOK_QUALIFIED_MEETINGS.key]: BOOK_QUALIFIED_MEETINGS,
   [RUN_SOCIAL_MEDIA.key]: RUN_SOCIAL_MEDIA,

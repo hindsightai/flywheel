@@ -15,6 +15,7 @@ import {
   Receipt,
   Search,
   Share2,
+  Sparkles,
   UserCheck,
   Users,
   Video,
@@ -51,6 +52,7 @@ const LOOK: Record<SolutionCategory, { wash: string; tint: string; ink: string; 
 const MARKS: Record<string, LucideIcon> = {
   video: Video,
   search: Search,
+  sparkles: Sparkles,
   zap: Zap,
   calendar: CalendarDays,
   share: Share2,

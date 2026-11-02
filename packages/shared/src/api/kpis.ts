@@ -128,4 +128,5 @@ export const PUBLISHED_COUNT_KEYS: readonly string[] = [
   "new-hires-ready-on-day-one",
   "battlecards-published",
   "opportunities-screened",
+  "source-pages-published",
 ];

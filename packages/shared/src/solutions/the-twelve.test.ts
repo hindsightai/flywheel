@@ -17,6 +17,7 @@ import { connectionWorkTitle } from "./connection-work";
 /** The twelve, with the category and the preset each one declares. One row per card in the catalog mock. */
 const TWELVE: [key: string, category: SolutionCategory, preset: PresetName][] = [
   ["automate-seo-strategy", "marketing", "artifact"],
+  ["get-recommended-in-ai-tools", "marketing", "artifact"],
   ["turn-visitors-into-customers", "sales", "experiment"],
   ["book-qualified-meetings", "sales", "case"],
   ["run-social-media", "marketing", "artifact"],
@@ -43,7 +44,7 @@ const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount
 
 describe("the twelve solutions", () => {
   it("are all in the catalog, each parsing against the schema", () => {
-    expect(Object.keys(SOLUTIONS)).toHaveLength(15);
+    expect(Object.keys(SOLUTIONS)).toHaveLength(16);
     for (const [key] of TWELVE) {
       const solution = findSolution(key);
       expect(solution, key).not.toBeNull();
@@ -79,10 +80,10 @@ describe("the twelve solutions", () => {
   });
 
   /** The six chips of the catalog mock, and how many cards sit behind each one. */
-  it("fill all six categories, with the fifteen cards spread across them and one for any work", () => {
+  it("fill all six categories, with the sixteen cards spread across them and one for any work", () => {
     const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
     for (const entry of solutionSummaries()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ marketing: 4, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ marketing: 5, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
   });
 
   /**
@@ -667,5 +668,14 @@ describe("the SEO entry", () => {
     const seo = findSolution("automate-seo-strategy")!;
     expect(seo.identity.name).toBe("Automate SEO strategy");
     expect(seo.identity.functionName).toBe("SEO content");
+  });
+});
+
+describe("the AI optimization entry", () => {
+  it("get-recommended-in-ai-tools names its card and its function", () => {
+    const entry = findSolution("get-recommended-in-ai-tools")!;
+    expect(entry.identity.name).toBe("Get recommended in AI tools");
+    expect(entry.identity.functionName).toBe("AI optimization");
+    expect(entry.identity.category).toBe("marketing");
   });
 });
