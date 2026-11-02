@@ -32,8 +32,8 @@ export function useDeliverableMedia(companyId: string) {
 /**
  * The deliverable itself, as the object on the screen.
  *
- * A video plays. An image renders. Anything else shows its own opening lines, because a card with a grey
- * glyph on it says nothing about which deliverable it is. A deliverable with no file shows `text`, the
+ * A video plays. An image renders. A written deliverable shows its opening as Markdown, because a card with a
+ * grey glyph on it says nothing about which deliverable it is. A deliverable with no file shows `text`, the
  * task's own words.
  */
 export function DeliverableMedia({ artifact, text = "", className, autoPlayable = true }: { artifact: Artifact | null; text?: string; className?: string; autoPlayable?: boolean }) {
@@ -41,14 +41,7 @@ export function DeliverableMedia({ artifact, text = "", className, autoPlayable 
   const box = cn("flex w-full items-center justify-center overflow-hidden rounded-lg border border-border bg-muted", className);
   if (!artifact && text.trim()) {
     // A text deliverable, such as a card, is its own words. The task carries them, and no file ever will.
-    return (
-      // P1: `min-w-0` lets the box shrink inside a grid cell, and `break-words` breaks a long word at the edge.
-      // The fade says the text goes on. The review page shows all of it.
-      <div data-testid="deliverable-text" className={cn(box, "relative min-w-0 items-start justify-start break-words bg-card p-3")}>
-        <Markdown className="min-w-0 gap-1.5 text-[12px] leading-5 [&_pre]:whitespace-pre-wrap [&_table]:table-fixed">{text}</Markdown>
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-card to-transparent" />
-      </div>
-    );
+    return <TextExcerpt box={box} text={text} />;
   }
   if (!artifact) {
     return (
@@ -71,16 +64,29 @@ export function DeliverableMedia({ artifact, text = "", className, autoPlayable 
     return <img data-testid="deliverable-image" className={box} alt={artifact.title} src={artifact.asset.url} />;
   }
   const opening = artifact.body ?? artifact.preview ?? "";
+  if (opening.trim()) return <TextExcerpt box={box} text={opening} />;
   return (
     <div className={cn(box, "min-w-0 items-start justify-start break-words p-3")}>
-      {opening ? (
-        <p className="line-clamp-6 min-w-0 whitespace-pre-wrap break-words text-[12px] leading-5 text-foreground">{opening}</p>
-      ) : (
-        <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
-          <FileText className="size-4" aria-hidden />
-          {artifact.title}
-        </span>
-      )}
+      <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+        <FileText className="size-4" aria-hidden />
+        {artifact.title}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The opening of a written deliverable, rendered as Markdown, from the top of the box to the bottom.
+ *
+ * Friction item 5: a document showed its Markdown as raw text and stopped after six lines. The box clips the
+ * text at its edge and the fade says the text goes on. The review page shows all of it.
+ */
+function TextExcerpt({ box, text }: { box: string; text: string }) {
+  return (
+    // P1: `min-w-0` lets the box shrink inside a grid cell, and `break-words` breaks a long word at the edge.
+    <div data-testid="deliverable-text" className={cn(box, "relative min-w-0 items-start justify-start break-words bg-card p-3")}>
+      <Markdown className="min-w-0 gap-1.5 text-[12px] leading-5 [&_pre]:whitespace-pre-wrap [&_table]:table-fixed">{text}</Markdown>
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-card to-transparent" />
     </div>
   );
 }

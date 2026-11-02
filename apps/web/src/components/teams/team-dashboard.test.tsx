@@ -339,6 +339,15 @@ describe("TeamDashboard", () => {
     expect(screen.queryByText("Each card says which platform reported its numbers. Numbers from two platforms are never added.")).toBeNull();
   });
 
+  /** Friction item 5: a published document showed its Markdown as raw text in six lines of a large grey box. */
+  it("renders the Markdown of a published document across its card", async () => {
+    render({ artifacts: [videoArtifact({ kind: "document", asset: null, documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f82", preview: "# Hindsight against Mem0\n\n**Scope:** Self-hosted deployments." })] });
+    const card = await screen.findByTestId("deliverable-card");
+    // Jest stands react-markdown in with a div that prints the source, so the test asks that the source reaches it.
+    expect(within(card).getByTestId("markdown")).toHaveTextContent("# Hindsight against Mem0 **Scope:**");
+    expect(within(card).getByTestId("deliverable-text")).toHaveClass("overflow-hidden");
+  });
+
   /** Spec section 3: do not render a gallery for a team that was never going to fill one. */
   it("leaves the gallery out when no function declares a deliverable type", async () => {
     render({ functions: [sreFunction()], tasks: [] });

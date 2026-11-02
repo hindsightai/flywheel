@@ -67,6 +67,24 @@ describe("PublishedWorkPage", () => {
     expect(within(card).getByRole("heading", { level: 3 })).toHaveClass("min-w-0", "break-words");
   });
 
+  /** Friction item 5: a document deliverable showed its Markdown as raw text, "# Hindsight against Letta" and "**Scope:**". */
+  it("renders the Markdown of a document deliverable", async () => {
+    const card = videoArtifact({ kind: "document", asset: null, documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f82", preview: "# Hindsight against Letta\n\n**Scope:** Hindsight's public memory services against Letta Code." });
+    render({ artifacts: [card] });
+    const tile = await screen.findByTestId("deliverable-card");
+    // Jest stands react-markdown in with a div that prints the source, so the test asks that the source reaches it.
+    expect(within(tile).getByTestId("markdown")).toHaveTextContent("# Hindsight against Letta **Scope:**");
+  });
+
+  /** Friction item 5: the opening stopped after six lines and left most of the box empty. */
+  it("fills the box with the opening of a document deliverable", async () => {
+    render({ artifacts: [videoArtifact({ kind: "document", asset: null, documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f82", preview: "# Zep\n\nZep calls itself a temporal knowledge graph." })] });
+    const tile = await screen.findByTestId("deliverable-card");
+    const box = within(tile).getByTestId("deliverable-text");
+    expect(box).toHaveClass("overflow-hidden");
+    expect(box.querySelector(".line-clamp-6")).toBeNull();
+  });
+
   /** Spec section 3: do not render an empty gallery for a team that was never going to fill one. */
   it("says the team has no gallery rather than drawing an empty grid", async () => {
     render({ functions: [sreFunction()], tasks: [] });
