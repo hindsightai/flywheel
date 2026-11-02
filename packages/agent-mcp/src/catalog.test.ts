@@ -389,8 +389,10 @@ describe("deliverables as tasks", () => {
     const create = tool("create_task");
     await create.call(z.object(create.input).parse({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } }), api, env);
     expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" }, parentTaskId: "t1" }) },
+      { method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Mem0 battlecard", businessFunctionId: "f1", deliverableTypeId: "d1", fields: { competitor: "Mem0" } }) },
     ]);
+    // UX fixes, Task 2: the server picks the parent of work that names none. The tool sends none.
+    expect(calls[0]?.body).not.toHaveProperty("parentTaskId");
     // A second filing of the same identity answers the task that is already there.
     expect(create.description).toContain("no new task is made");
   });
@@ -410,10 +412,13 @@ describe("deliverables as tasks", () => {
     const { calls, api } = record();
     const create = tool("create_task");
     await create.call(z.object(create.input).parse({ title: "Correct the copy", forStage: "Drafted" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Correct the copy", forStage: "Drafted", parentTaskId: "t1" }) }]);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Correct the copy", forStage: "Drafted" }) }]);
+    expect(calls[0]?.body).not.toHaveProperty("parentTaskId");
     expect(create.description).toContain("Give forStage when the work belongs to a stage another agent owns. The owner of that stage gets it.");
     expect(create.description).toContain("Name in the description each input document by its key and each input task by its identifier.");
     expect(create.description).toContain("A deliverable starts in the first stage, with that stage's owner.");
+    // UX fixes, Task 2: the plan task is never the parent of work by default.
+    expect(create.description).toContain("The plan task is never the parent of work that names no parent.");
   });
 
   it("says that done on a deliverable sends it out, and that a rule may hold it", () => {
@@ -763,7 +768,7 @@ describe("the task tools take null for a field that is not set", () => {
     const { calls, api } = record();
     const create = tool("create_task");
     await create.call(z.object(create.input).parse({ title: "Check the pricing page", forStage: null, assigneeAgentId: null, moves: null, description: null }), api, env);
-    expect(calls[0]?.body).toEqual({ title: "Check the pricing page", priority: 0, blockedByTaskIds: [], fields: {}, parentTaskId: "t1" });
+    expect(calls[0]?.body).toEqual({ title: "Check the pricing page", priority: 0, blockedByTaskIds: [], fields: {} });
     const root = record();
     await create.call(z.object(create.input).parse({ title: "Try a new format", parentTaskId: null, moves: "video-views", forStage: null }), root.api, env);
     expect(root.calls[0]?.body).toMatchObject({ parentTaskId: null, moves: "video-views" });

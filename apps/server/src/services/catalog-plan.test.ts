@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agents, pipelineStages, routines, tasks } from "@hindsight-os/db";
+import { agents, deliverableTypes, measures, pipelineStages, routines, tasks } from "@hindsight-os/db";
 import { WATCH_COMPETITORS, draftPlanOf, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -78,6 +78,58 @@ describe("the install of a catalog entry", () => {
   });
 });
 
+/** UX fixes, Task 2: the task the lead files for the result, a root that names the number it moves. */
+async function resultTaskOf(made: SolutionInstantiated, auth: Record<string, string>) {
+  const [measure] = await ctx.db.select().from(measures).where(eq(measures.businessFunctionId, made.businessFunctionId));
+  const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Deliver: a current card for each competitor", parentTaskId: null, businessFunctionId: made.businessFunctionId, moves: measure!.key }, auth);
+  expect(res.status, await res.clone().text()).toBe(201);
+  const task = (await res.json()) as { id: string; parentTaskId: string | null };
+  expect(task.parentTaskId).toBeNull();
+  return task;
+}
+
+/**
+ * UX fixes, Task 2 (friction item 1b): the plan task is never the default parent of new work.
+ *
+ * Plan From A Brief 2: the lead filed the work in its "Write the plan" run after the person accepted the plan.
+ * Each task named no parent, so PLANFR-4 to PLANFR-12 all hung under PLANFR-3 "Write the plan".
+ */
+describe("the work the lead files in its plan run", () => {
+  async function accepted() {
+    const made = await install();
+    const lead = await leadOfInstall(ctx, companyId, made, ANSWER);
+    await lead.writePlan(await lead.draft());
+    await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
+    return { made, lead };
+  }
+  const typeOf = async (made: SolutionInstantiated) => (await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true))))[0]!;
+
+  it("does not hang a task that names no parent under the plan task", async () => {
+    const { made, lead } = await accepted();
+    const [measure] = await ctx.db.select().from(measures).where(eq(measures.businessFunctionId, made.businessFunctionId));
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Deliver: a current card for each competitor", businessFunctionId: made.businessFunctionId, moves: measure!.key }, lead.auth);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
+  });
+
+  it("does not hang a deliverable that names no parent under the plan task", async () => {
+    const { made, lead } = await accepted();
+    const type = await typeOf(made);
+    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Battlecard: Mem0", parentTaskId: null, deliverableTypeId: type.id, fields: { competitor: "Mem0" } }, lead.auth);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).not.toBe(lead.planTask.id);
+  });
+
+  it("hangs work under the task for the result when the lead names it", async () => {
+    const { made, lead } = await accepted();
+    const result = await resultTaskOf(made, lead.auth);
+    const type = await typeOf(made);
+    const card = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Battlecard: Zep", parentTaskId: result.id, deliverableTypeId: type.id, fields: { competitor: "Zep" } }, lead.auth);
+    expect(card.status, await card.clone().text()).toBe(201);
+    expect(((await card.json()) as { parentTaskId: string | null }).parentTaskId).toBe(result.id);
+  });
+});
+
 describe("accepting the plan of a catalog team opens the work", () => {
   it("holds every hire and every routine until the person accepts, then hires each role by its key", async () => {
     const made = await install();
@@ -138,15 +190,16 @@ describe("accepting the plan of a catalog team opens the work", () => {
     const [routineTask] = await ctx.db.select().from(tasks).where(eq(tasks.id, fired.taskId!));
     expect(routineTask).toMatchObject({ assigneeKind: "agent", assigneeId: watcher.id });
 
-    // The lead files the first task of a process, written for its subject.
+    // UX fixes, Task 2: the lead files one task named for the result, then the first task of a process under it.
+    const result = await resultTaskOf(made, lead.auth);
     const first = await ctx.request(
       "POST",
       "/api/v1/agents/me/tasks",
-      { title: "Check Mem0: the hosted platform and the open source package", description: "Read docs.mem0.ai on each point a buyer chooses between. Separate the two editions.", assigneeAgentId: watcher.id, businessFunctionId: made.businessFunctionId },
+      { title: "Check Mem0: the hosted platform and the open source package", description: "Read docs.mem0.ai on each point a buyer chooses between. Separate the two editions.", assigneeAgentId: watcher.id, businessFunctionId: made.businessFunctionId, parentTaskId: result.id },
       lead.auth,
     );
     expect(first.status).toBe(201);
-    expect(await first.json()).toMatchObject({ assignee: { kind: "agent", id: watcher.id }, businessFunctionId: made.businessFunctionId });
+    expect(await first.json()).toMatchObject({ assignee: { kind: "agent", id: watcher.id }, businessFunctionId: made.businessFunctionId, parentTaskId: result.id });
   });
 
   it("gives an unowned routine no task after the yes, until the lead hires its owner", async () => {
