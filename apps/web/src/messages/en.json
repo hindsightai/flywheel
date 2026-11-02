@@ -3303,7 +3303,11 @@
     "openQueue": "Open the queue",
     "waitingSince": "Waiting since",
     "publishedColumn": "Published",
-    "untyped": "No type"
+    "untyped": "No type",
+    "nameSection": "Name",
+    "nameLabel": "Team name",
+    "nameHint": "The team has the name of its business function until you change it here.",
+    "nameSave": "Rename the team"
   },
   "businessFunction": {
     "title": "Business function",

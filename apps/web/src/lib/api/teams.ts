@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunctionList, Task, TaskList, TeamList, WaitingQueue, type TaskMove } from "@hindsight-os/shared";
+import { BusinessFunctionList, Task, TaskList, Team, TeamList, WaitingQueue, type TaskMove, type TeamPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -9,6 +9,21 @@ import { queryKeys } from "./keys";
 /** The company's teams, with who leads each and who is in it. */
 export function useTeams(companyId: string, options: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: queryKeys.teams(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/teams`, { schema: TeamList, signal }), enabled: (options.enabled ?? true) && companyId !== "" });
+}
+
+/**
+ * UX fixes, Task 5: the person renames a team in its Settings. The team keeps the function's name until then.
+ *
+ * The slug stays, so every link to the team still works.
+ */
+export function useRenameTeam(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ teamId, name }: { teamId: string; name: string }) => apiFetch(`/companies/${companyId}/teams/${teamId}`, { method: "PATCH", body: { name } satisfies TeamPatch, schema: Team }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.teams(companyId) }),
+    onError: (err) => toastError(err),
+  });
 }
 
 /**

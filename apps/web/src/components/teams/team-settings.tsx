@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules } from "@/components/teams/team-rules";
 
@@ -65,6 +66,9 @@ export function TeamSettings({ teamSlug }: { teamSlug: string }) {
   return (
     <PageContainer>
       <PageHeader title={t("title")} crumbs={[{ label: team.team.name, href: teamHref(company.slug, team.team.slug) }, { label: tn("settings") }]} />
+
+      {/* UX fixes, Task 5: the team keeps its function's name until the person renames it here. */}
+      <TeamName key={team.team.id} team={team.team} />
 
       {/* UX spec section 5.9 block 1. The function page and the waiting card link here with `#rules`. */}
       <TeamRules functions={team.functions} />
