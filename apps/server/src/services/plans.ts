@@ -11,6 +11,12 @@ import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
 import { freeSlug, slugFor, teamSlugFor } from "./solutions";
 
+/** "New team", or "New team 2" and on: the name of a "Build your own" team before its plan names it. */
+function isNewTeamName(name: string): boolean {
+  const base = defaultTeamName(ANY_WORK_CATEGORY);
+  return name === base || (name.startsWith(`${base} `) && /^[1-9][0-9]*$/.test(name.slice(base.length + 1)));
+}
+
 /** The refusal an agent reads when it is not the lead of the function's team. */
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
 export const PLAN_NEEDS_REASON = "Say why the plan changed.";
@@ -177,7 +183,7 @@ export function createPlanService(deps: PlanServiceDeps) {
        * UX fixes, Task 5: the function takes the name the lead gave in the plan.
        *
        * Functional teams, Task 8: the team takes the name too when it holds only this function, and its name is
-       * the function's name or "New team". A "Build your own" team starts as "New team". A team with another
+       * the function's name or "New team" with or without a number. A "Build your own" team starts as "New team". A team with another
        * name, such as "Marketing team", keeps it. A team with two functions keeps its name too.
        */
       const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
@@ -193,7 +199,7 @@ export function createPlanService(deps: PlanServiceDeps) {
          */
         const [team] = await tx.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
         const [held] = await tx.select({ count: sql<number>`count(*)::int` }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, fn.teamId)));
-        const renames = team !== undefined && held?.count === 1 && (team.name === fn.name || team.name === defaultTeamName(ANY_WORK_CATEGORY));
+        const renames = team !== undefined && held?.count === 1 && (team.name === fn.name || isNewTeamName(team.name));
         if (renames) {
           const others = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), ne(teams.id, fn.teamId)));
           const slug = freeSlug(teamSlugFor(slugFor(name, fn.slug)), new Set(others.map((row) => row.slug))).slug;

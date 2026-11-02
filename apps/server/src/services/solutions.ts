@@ -451,8 +451,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const found = rows.find((row) => row.name === name);
       if (found) return { id: found.id, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
     }
-    const { slug } = freeSlug(slugFor(name, solution.key), new Set(rows.map((row) => row.slug)));
-    const id = await deps.teams.createWithin(tx, companyId, { name, slug, leadAgentId: null, agentIds: [] });
+    // The name takes the slug's number, so a second "New team" is "New team 2".
+    const { slug, ordinal } = freeSlug(slugFor(name, solution.key), new Set(rows.map((row) => row.slug)));
+    const id = await deps.teams.createWithin(tx, companyId, { name: ordinal === 1 ? name : `${name} ${ordinal}`, slug, leadAgentId: null, agentIds: [] });
     return { id, slug, leadAgentId: null, made: true };
   }
 

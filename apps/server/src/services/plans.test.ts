@@ -280,6 +280,7 @@ describe("the lead names the function in its plan", () => {
   it("renames a Build your own team to the plan's name, also the second one", async () => {
     const first = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    expect((await names(made)).team).toBe("New team 2");
     await writePlan({ body: aPlan(), reason: "First version.", name: "Research desk" });
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
     expect((await names(made)).team).toBe("Research desk");
@@ -292,7 +293,7 @@ describe("the lead names the function in its plan", () => {
     await ctx.db.update(businessFunctions).set({ teamId: made.teamId }).where(eq(businessFunctions.id, other.businessFunctionId));
     await writePlan({ body: aPlan(), reason: "First version.", name: "Research desk" });
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
-    expect((await names(made)).team).toBe("New team");
+    expect((await names(made)).team).toBe("New team 2");
   });
 
   it("keeps the name of a functional team", async () => {

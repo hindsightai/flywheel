@@ -1047,6 +1047,7 @@ describe("the team a pick goes into", () => {
     expect(team.name).toBe("Marketing team");
     expect(team.slug).toBe("marketing-team");
     expect(made.teamSlug).toBe("marketing-team");
+    expect(team.leadAgentId).not.toBeNull();
     expect((await fnOf(made.businessFunctionId)).leadAgentId).toBe(team.leadAgentId);
   });
 
@@ -1072,6 +1073,13 @@ describe("the team a pick goes into", () => {
     const made = await install("automate-seo-strategy", { team: { kind: "new", name: "Growth" } });
     expect((await teamOf(made.teamId)).name).toBe("Growth");
     expect(made.teamSlug).toBe("growth");
+  });
+
+  it("numbers the name and the slug of a second new team with a name that is taken", async () => {
+    await install("automate-seo-strategy", { team: { kind: "new", name: "Growth" } });
+    const second = await install("get-recommended-in-ai-tools", { team: { kind: "new", name: "Growth" } });
+    expect((await teamOf(second.teamId)).name).toBe("Growth 2");
+    expect(second.teamSlug).toBe("growth-2");
   });
 
   it("puts the function in the existing team the person picked", async () => {
@@ -1103,12 +1111,14 @@ describe("the team a pick goes into", () => {
     const first = await install("start-from-nothing");
     const second = await install("start-from-nothing");
     expect(second.teamId).not.toBe(first.teamId);
-    expect((await teamOf(second.teamId)).slug).toBe("new-team-2");
+    expect(await teamOf(second.teamId)).toMatchObject({ name: "New team 2", slug: "new-team-2" });
   });
 
   it("gives every agent the install hires the function's id", async () => {
     const made = await install("automate-seo-strategy");
     const rows = await ctx.db.select({ fn: agents.businessFunctionId }).from(agents).where(inArray(agents.id, made.agentIds));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(made.agentIds.length);
     expect(rows.every((row) => row.fn === made.businessFunctionId)).toBe(true);
   });
 });
