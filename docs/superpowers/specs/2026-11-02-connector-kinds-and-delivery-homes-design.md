@@ -226,9 +226,12 @@ answers which connections an agent can reach. Two places read it:
 - **The call.** `snapshotFor` in `apps/server/src/services/tool-policies.ts:137` reads it. When the tool's
   connection is not reachable, `decide` denies with a new reason, `connection_out_of_scope`. A call by name
   (`tool-invocations.ts:333` then `:358`) and the "what would happen" page both go through `decide`, so both see the
-  denial.
+  denial. The reason joins `TOOL_DECISION_REASONS` (`packages/shared/src/domain/tool-policy.ts:13`). `decide`
+  returns the denial before it calls `decideToolAccess`, as it does for `rule_hold`.
 - **The list.** The agent's tool list in `tool-invocations.ts:285` already has the agent. It drops the entries of a
   connection the agent cannot reach. `callableCatalog(companyId)` stays without an agent.
+- **The person's view of an agent's tools.** `effectiveTools` (`tool-profiles.ts:334`, served at
+  `routes/tool-profiles.ts:180`) drops the same entries, so the view shows only what the agent can call.
 
 The agent can reach a connection when:
 
