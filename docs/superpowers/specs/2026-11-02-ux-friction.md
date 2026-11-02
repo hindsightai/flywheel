@@ -19,6 +19,29 @@ is wrong. Fix items from this list. Do not close an item until the person sees t
   - The filters disagree: "Deliverables 0" and "Work products 10".
   - The standing task sits under "Nobody".
 
+### 1a. Seen again at 04:02 UTC, By lane (image 19)
+
+- "7 tasks are open. Blocked 5." Three tasks left the board a minute earlier.
+- What the database says for Plan From A Brief 2 at 04:02:51 UTC:
+
+| Task | Status | Reason | What is true |
+| --- | --- | --- | --- |
+| PLANFR-4, 5, 6, the three drafts | `done` at 04:00:39 | | Finished. They left the board. |
+| PLANFR-7, verify Mem0 | `in_progress` | | The checker works on it now. |
+| PLANFR-8, 9, verify Zep and Letta | `todo` | `slot_full` | They wait for the checker, which runs one task at a time. |
+| PLANFR-10, 11, 12, prepare for approval | `blocked` | `dependency` | They wait for the checks to finish. |
+
+- Causes in the code, `apps/web/src/components/teams/board-lanes.ts`:
+  - `isBlocked` is true when the status is `blocked` or when any reason is set. `slot_full` is a reason, so a task
+    that waits for a busy agent shows "Blocked". A `dependency` wait also shows "Blocked".
+  - The lanes are Being made, Waiting on you, Being changed, Published. They follow a deliverable through its life.
+    Every task that is not a deliverable goes into "Being made", whatever its state.
+  - A finished task that is not a deliverable has no lane. "Published" holds only deliverables. So the drafts
+    disappeared when they finished.
+  - Nothing on the card says that an agent works on it now.
+- I chose these lanes on 2026-10-30, commit eadf744d. I did not check them against a run where a lead files the whole
+  chain at once.
+
 ## 2. The left nav does not list the agents
 
 - The person wants the agents in the left nav, with a sign for each agent that works now.
