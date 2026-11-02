@@ -144,6 +144,15 @@ describe("RunTranscript", () => {
       expect(step).not.toHaveTextContent("Added a comment");
     });
 
+    it("lists a page once when one call's result names it twice", async () => {
+      const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+      const twice = pages(["Installation", "https://hindsight.vectorize.io/developer/installation"], ["Installation", "https://hindsight.vectorize.io/developer/installation"]);
+      await show([call(1, "web_search", "exec-1", { query: "hindsight install" }), answer(2, "exec-1", twice)]);
+      await userEvent.click(within(screen.getByTestId("web-step")).getAllByText(/Searched the web/).at(-1)!);
+      expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+      errors.mockRestore();
+    });
+
     it("makes no link of an address that is not http or https", async () => {
       const list = await show([call(1, "web_browse", "exec-1", {}), answer(2, "exec-1", pages(["Script", "javascript:alert(1)"], ["Zep", "https://www.getzep.com/pricing/"]))]);
       expect(links(list)).toEqual([["Zep", "https://www.getzep.com/pricing/"]]);

@@ -148,7 +148,7 @@ export function stepPages(tools: readonly { tool: string; input: unknown; result
   return pages;
 }
 
-/** The pages a search returned. Only http and https addresses become links. */
+/** The pages a search returned, each once. Only http and https addresses become links. */
 export function resultPages(result: unknown): ResultPage[] {
   const fields = record(result);
   const list = Array.isArray(result) ? result : fields ? (Array.isArray(fields.pages) ? fields.pages : Array.isArray(fields.results) ? fields.results : Array.isArray(fields.sources) ? fields.sources : []) : [];
@@ -156,7 +156,7 @@ export function resultPages(result: unknown): ResultPage[] {
   for (const item of list) {
     const page = record(item);
     const url = typeof item === "string" ? item : typeof page?.url === "string" ? page.url : null;
-    if (!url || !/^https?:\/\//i.test(url)) continue;
+    if (!url || !/^https?:\/\//i.test(url) || pages.some((known) => known.url === url)) continue;
     const title = typeof page?.title === "string" && page.title.trim() ? page.title.trim() : null;
     pages.push({ url, title });
   }
