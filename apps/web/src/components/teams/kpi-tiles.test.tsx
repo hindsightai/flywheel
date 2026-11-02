@@ -86,6 +86,15 @@ describe("KpiTiles", () => {
     expect(await screen.findByTestId("kpi-unverified")).toHaveTextContent("An agent reported this number. Nothing checked it.");
   });
 
+  /** Task 11: a measure an agent reads holds the agent's instructions. The tile does not show them. */
+  it("names no instructions on a number from a measure an agent reads", async () => {
+    const how = "Battlecard release records; read after each release. Use server counts when supplied.";
+    render([readBy("agent", how)], [measure({ source: "agent", from: how, origin: null })]);
+    const tile = await screen.findByTestId("kpi-tile");
+    expect(within(tile).getByText("An agent reported it at Oct 28, 2026, 11:45 AM.")).toBeInTheDocument();
+    expect(tile).not.toHaveTextContent(/release records/);
+  });
+
   /** A count whose own facts came from our rows, resting on a measure nothing has read. */
   it("marks a count whose own dependency is unverified", async () => {
     const reading = kpiReading({

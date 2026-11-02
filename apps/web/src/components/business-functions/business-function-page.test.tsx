@@ -4,7 +4,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
 import { pipeline, pipelineId, stage } from "@/components/pipelines/test-fixtures";
-import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct, youtubeReadings } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -26,12 +26,41 @@ describe("BusinessFunctionPage", () => {
     expect(screen.getByText("Business function of the Video Production team. Local Operator approves its work.")).toBeInTheDocument();
   });
 
-  it("shows its own numbers with the source that would fill them, never a number a person typed", async () => {
+  /** Task 11: a measure nothing has read takes no tile. A tile with a reading shows its number and when it was read. */
+  it("shows only the numbers something read", async () => {
+    const [views, watched, engaged] = youtubeReadings();
+    const read = { ...views!, reading: { value: 22_140, readAt: "2026-10-28T11:45:00.000Z", source: "browser" as const, verified: true, factCount: 1 } };
+    render("generated-genius-ai", { readings: { [functionIds.shorts]: [read, watched!, engaged!] } });
+    const tiles = await screen.findAllByTestId("kpi-tile");
+    expect(tiles).toHaveLength(1);
+    expect(within(tiles[0]!).getByText("Video views")).toBeInTheDocument();
+    expect(within(tiles[0]!).getByText("22,140")).toBeInTheDocument();
+    expect(screen.queryByText("Average percent watched")).toBeNull();
+    expect(screen.queryByText(/Never read|Never counted/)).toBeNull();
+  });
+
+  it("draws no tiles for a function whose numbers nothing has read", async () => {
     render("generated-genius-ai");
-    const tiles = await screen.findByTestId("kpi-tiles");
-    expect(within(tiles).getByText("Video views")).toBeInTheDocument();
-    expect(within(tiles).getByText("Engaged views")).toBeInTheDocument();
-    expect(within(tiles).getByText("Never counted. It counts video rows.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
+    expect(screen.queryByTestId("kpi-tiles")).toBeNull();
+  });
+
+  /** Task 11: a function with no stages shows no stage block. */
+  it("shows no stage block for a function that has no stages", async () => {
+    render("generated-genius-ai");
+    expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
+    expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
+    expect(screen.queryByText("Pipeline by stage")).toBeNull();
+    expect(screen.queryByText("This function has no stages")).toBeNull();
+  });
+
+  /** Task 11: a function that promises nothing shows no promise block. */
+  it("shows no promise block for a function that promises nothing", async () => {
+    render("keep-the-site-up", { functions: [sreFunction()], tasks: [] });
+    expect(await screen.findByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
+    expect(screen.queryByText("What it promises")).toBeNull();
+    expect(screen.queryByText("It promises nothing yet.")).toBeNull();
   });
 
   /** UX spec section 5.3, and Task 9: what the team learned is on the function page, above its published work. */
