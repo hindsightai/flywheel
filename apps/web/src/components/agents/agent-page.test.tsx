@@ -387,7 +387,10 @@ describe("AgentPage", () => {
     const summary = "I corrected the comparison in [ACME-1](/c/acme/tasks/ACME-1).";
     mockFetch([...routes().filter((r) => r.path !== `${agentPath}/runs`), { path: `${agentPath}/runs`, body: { items: [run({ summary })], nextCursor: null } }]);
     const { container } = renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    expect(await screen.findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+    // Jest stands react-markdown in with plain text, so the test checks where the summary sits: in no link.
+    const body = await screen.findByTestId("markdown");
+    expect(body).toHaveTextContent(summary);
+    expect(body.closest("a")).toBeNull();
     expect(container.querySelector("a a")).toBeNull();
     // The run still opens from the card.
     expect(screen.getAllByRole("link").some((link) => link.getAttribute("href") === `/c/acme/agents/${ids.writer}/runs/${ids.run1}`)).toBe(true);
