@@ -256,7 +256,8 @@ export function createExecutor(deps: ExecutorDeps) {
     const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
     if (!d || !rev) return null;
     const fn = await findFunction(db, companyId, functionId);
-    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, businessFunctionId: functionId, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, accepted: Boolean(fn?.planAcceptedAt) };
+    if (!fn) return null;
+    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, accepted: Boolean(fn.planAcceptedAt) };
   }
 
   /** The organization's mission. Null for an organization made before the mission was a document. */

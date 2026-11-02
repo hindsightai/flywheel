@@ -588,14 +588,14 @@ describe("rules in the prompt", () => {
  */
 describe("the plan in the prompt", () => {
   const body = ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading, i) => [`## ${heading}`, "", `Part ${i + 1}.`, ""]), "### Next topics", "", "Topic one."].join("\n");
-  const plan = { body, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", byLead: true, accepted: true };
+  const plan = { body, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, accepted: true };
   const rules = ["Hold every short video for my approval before it goes out."];
   const sectionOf = (prompt: string) => prompt.slice(prompt.indexOf("## Plan\n"), prompt.indexOf("## Why you were woken"));
 
   it("comes after the rules, unfenced, opening with the lead's duty to keep it current", () => {
     const { prompt } = buildRunPrompt({ ...base, rules, plan });
-    expect(prompt).toContain(`- Hold every short video for my approval before it goes out.\n\n## Plan\n${PLAN_LEAD}\n`);
-    expect(PLAN_LEAD).toContain("Keep it current.");
+    expect(prompt).toContain(`- Hold every short video for my approval before it goes out.\n\n## Plan\n${PLAN_LEAD("SEO content")}\n`);
+    expect(PLAN_LEAD("SEO content")).toContain("Keep it current.");
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you were woken"));
     const section = sectionOf(prompt);
@@ -603,6 +603,12 @@ describe("the plan in the prompt", () => {
     expect(section).toContain("Part 1.");
     expect(section).toContain("Part 6.");
     expect(prompt).not.toContain("## Mission");
+  });
+
+  /** Functional teams, Task 12: a team can run two functions, so the line names the function the lead leads. */
+  it("names the function the lead leads, for the lead and for every other agent", () => {
+    expect(sectionOf(buildRunPrompt({ ...base, plan }).prompt).startsWith("## Plan\nYou lead SEO content, so you own the plan. Keep it current.")).toBe(true);
+    expect(sectionOf(buildRunPrompt({ ...base, plan: { ...plan, byLead: false } }).prompt).startsWith("## Plan\nThe lead of SEO content owns this.\n")).toBe(true);
   });
 
   it("demotes the plan's headings two levels, so no line of it opens a section of the prompt", () => {
@@ -646,7 +652,7 @@ describe("the plan in the prompt", () => {
   /** An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it. */
   it("tells any other agent to tell the lead what should change", () => {
     const section = sectionOf(buildRunPrompt({ ...base, plan: { ...plan, byLead: false } }).prompt);
-    expect(section.startsWith(`## Plan\n${PLAN_LEAD_OTHERS}\n`)).toBe(true);
+    expect(section.startsWith(`## Plan\n${PLAN_LEAD_OTHERS("SEO content")}\n`)).toBe(true);
     expect(section).toContain("Tell the team lead what should change.");
     expect(section).not.toContain("write_plan");
     expect(section).not.toContain("Keep it current.");
@@ -686,7 +692,7 @@ describe("the plan in the prompt", () => {
   });
 
   it("shows the plan on a check-in with no task", () => {
-    expect(buildRunPrompt({ ...base, task: null, wakeReason: "timer", plan }).prompt).toContain(`## Plan\n${PLAN_LEAD}`);
+    expect(buildRunPrompt({ ...base, task: null, wakeReason: "timer", plan }).prompt).toContain(`## Plan\n${PLAN_LEAD("SEO content")}`);
   });
 });
 
@@ -725,7 +731,7 @@ describe("the organization's mission in the prompt", () => {
   const ORG_LEAD = "Every team works toward this. A team lead may change it, with the reason.";
   const orgBody = ["# The organization's mission", "", "## What we are trying to achieve", "", "Win the market.", "## How to work", "```js"].join("\n");
   const organizationMission = { body: orgBody, byLead: true };
-  const plan = { body: "# Plan\n\n## What we are trying to achieve\n\nPost daily.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", byLead: true, accepted: true };
+  const plan = { body: "# Plan\n\n## What we are trying to achieve\n\nPost daily.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, accepted: true };
   const rules = ["Never name a customer."];
 
   it("comes after the rules and directly before the team's plan", () => {
@@ -768,7 +774,7 @@ describe("the organization's mission in the prompt", () => {
     const template = "# The organization's mission\n\n## What we are trying to achieve\n";
     expect(buildRunPrompt({ ...base, organizationMission: { body: template, byLead: true } }).prompt).not.toContain("## The organization's mission");
     const headings = ["# Plan", "", "## What we are trying to achieve", "", "## The team", "---", ""].join("\n");
-    expect(buildRunPrompt({ ...base, plan: { body: headings, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", byLead: false, accepted: true } }).prompt).not.toContain("## Plan\n");
+    expect(buildRunPrompt({ ...base, plan: { body: headings, pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, accepted: true } }).prompt).not.toContain("## Plan\n");
     const oneLine = `${template}\nWin the market.\n`;
     expect(buildRunPrompt({ ...base, organizationMission: { body: oneLine, byLead: true } }).prompt).toContain("Win the market.");
   });
@@ -833,7 +839,7 @@ describe("the charter in the prompt", () => {
  * Hindsight wrote each model from people's and agents' words, so each one is quoted as data and names its refresh time.
  */
 describe("what the team learned in the prompt", () => {
-  const plan = { body: "# Plan\n\nGrow the views.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", byLead: false, accepted: true };
+  const plan = { body: "# Plan\n\nGrow the views.", pipelineId: "01a1-pipe", businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: false, accepted: true };
   const learned = [
     { name: "What works", content: "# What works\n\n## Pricing\n\nCards that name the pricing pass. 3 verdicts, last on 2026-10-30.", lastRefreshedAt: "2026-10-31T08:00:00.000Z" },
     { name: "What we know about Mem0", content: "Mem0 raised its price in October.", lastRefreshedAt: "2026-10-30T12:00:00.000Z" },

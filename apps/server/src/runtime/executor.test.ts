@@ -461,11 +461,13 @@ describe("result contract", () => {
     // Only the lead writes the plan. Every other agent tells the lead.
     expect(byLead!.prompt).toContain(`call write_plan with businessFunctionId ${made.businessFunctionId}`);
     expect(byLead!.prompt).toContain(PLAN_NOT_ACCEPTED);
-    expect(byOther!.prompt).toContain("## Plan\nThe team lead owns this.\n");
+    const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(byOther!.prompt).toContain(`## Plan\nThe lead of ${fn!.name} owns this.\n`);
     expect(byOther!.prompt).toContain("Tell the team lead what should change.");
     expect(byOther!.prompt).not.toContain("write_plan with businessFunctionId");
     const prompt = byLead!.prompt;
-    expect(prompt).toContain(`## Plan\n${PLAN_LEAD}`);
+    expect(prompt).toContain(`## Plan\nYou lead ${fn!.name}, so you own the plan.`);
+    expect(prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you were woken"));
     expect(prompt).toContain("#### The measures that multiply into it");
@@ -486,7 +488,8 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
     expect(call, "a check-in of the Producer").toBeDefined();
-    expect(call!.prompt).toContain(`## Plan\n${PLAN_LEAD}`);
+    const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(call!.prompt).toContain(`## Plan\n${PLAN_LEAD(fn!.name)}`);
   });
   /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
   it("the prompt of a function's task carries the organization's mission after the rules and before the team's plan", async () => {

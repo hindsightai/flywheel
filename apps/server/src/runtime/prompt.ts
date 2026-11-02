@@ -340,15 +340,18 @@ export interface PlanOfRun {
   body: string;
   pipelineId: string;
   businessFunctionId: string;
+  /** The name of the function whose plan this is. A team can run two functions, so the prompt names the one. */
+  functionName: string;
   byLead: boolean;
   accepted: boolean;
 }
 
-/** Part 9: the line the Plan section opens with, for the team lead. */
-export const PLAN_LEAD = "You lead the team, so you own the plan. Keep it current. Revise it when the person tells you something new, or when the numbers show that a process works or fails. Give the reason for each revision.";
+/** Part 9: the line the Plan section opens with, for the lead of the function. */
+export const PLAN_LEAD = (functionName: string) =>
+  `You lead ${functionName}, so you own the plan. Keep it current. Revise it when the person tells you something new, or when the numbers show that a process works or fails. Give the reason for each revision.`;
 
 /** The line the Plan section opens with, for every other agent of the team. */
-export const PLAN_LEAD_OTHERS = "The team lead owns this.";
+export const PLAN_LEAD_OTHERS = (functionName: string) => `The lead of ${functionName} owns this.`;
 
 /** The line for every agent while the person has not accepted the plan. */
 export const PLAN_NOT_ACCEPTED = "The person has not accepted the plan yet. Nobody is hired before they do.";
@@ -526,7 +529,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   // The lead sees the section even for an empty plan, because writing it is the lead's first duty.
   if (input.plan && (planShown || input.plan.byLead)) {
     const p = input.plan;
-    lines.push("", "## Plan", p.byLead ? PLAN_LEAD : PLAN_LEAD_OTHERS, "", planShown ? plan : "The plan has no text yet.", "");
+    lines.push("", "## Plan", p.byLead ? PLAN_LEAD(p.functionName) : PLAN_LEAD_OTHERS(p.functionName), "", planShown ? plan : "The plan has no text yet.", "");
     if (planShown) lines.push(initiative);
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
     if (p.byLead) {
