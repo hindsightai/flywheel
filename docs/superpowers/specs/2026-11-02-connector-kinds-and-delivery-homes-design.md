@@ -260,8 +260,10 @@ It ranks nothing. The agent picks.
 `PLAN_HEADINGS` gets a seventh heading: "Where the work is delivered". The plan task names it.
 
 `assertPlanWrite` (`apps/server/src/services/plans.ts:49`) rejects a plan without every heading. A plan saved before
-this change has six. The lead's next write of it fails with the name of the missing heading, and the lead adds it.
-No migration edits saved plans. Every place that says "six" changes to "seven": `draftPlan`
+this change has six. So the migration that adds the heading also adds "## Where the work is delivered", with an
+empty body, to the end of every saved plan that lacks it. It writes a new revision with the system as the author
+and the reason "Added the heading Where the work is delivered.". The lead's next write then passes. A plan the
+person has not accepted yet keeps that state. Every place that says "six" changes to "seven": `draftPlan`
 (`solutions.ts:993`, which writes the new heading empty), `runtime/prompt.ts:537`, `plans.ts:28-30`,
 `routes/plans.ts:38`, `agent-me.ts:169` and `writing-a-plan/SKILL.md:15`.
 
@@ -311,7 +313,8 @@ this in one task per entry. The rule:
 - The slot key: a new connect task stores it; the migration fills it from today's titles; `connectionStates`
   matches on it.
 - `request_access` with an identity lists the ways. Without one it works as today.
-- A plan with six headings fails with the missing heading named. `draftPlan` writes seven.
+- The migration adds the heading to a saved six-heading plan, once. A second run changes nothing. `draftPlan` writes
+  seven.
 - `list_connections`: what an agent in a team can reach; a kind lists tools that are not connected.
 - The plan task names "Where the work is delivered".
 - No entry's delivery names a product.
