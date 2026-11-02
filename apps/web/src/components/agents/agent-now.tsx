@@ -46,8 +46,9 @@ export function AgentNow({ agent, slug }: { agent: Agent; slug: string }) {
           {latest && at ? (
             <Link href={`/c/${slug}/agents/${agent.id}/runs/${latest.id}`} className="flex items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground hover:underline">
               <RunStatusGlyph status={latest.status} label={tr(latest.status)} size="sm" />
-              <span>{t("lastRun", { status: tr(latest.status) })}</span>
-              <RelativeTime at={at} ago />
+              <span>
+                {t("lastRun", { status: tr(latest.status) })} <RelativeTime at={at} ago />
+              </span>
             </Link>
           ) : null}
         </div>
