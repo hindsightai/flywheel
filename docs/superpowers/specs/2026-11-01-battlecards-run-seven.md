@@ -300,3 +300,29 @@ Artifacts: the cards under `scratchpad/cards/hotsauce7/`, two screenshots and th
 The scratchpad is
 `/private/tmp/claude-501/-Users-christopher-repos-hindsight-os/86f0dfbc-a254-43dc-889e-99f6e6dd7aaf/scratchpad/`. The
 organization stays up for review.
+
+## Card quality, read side by side (added 2026-11-01)
+
+I read Paperclip's run-five cards (`BATA-2` rev 3 and the Letta refresh) and Hotsauce's run-seven final cards in full.
+Paperclip still writes the better card for Mem0 and Letta. Zep is even.
+
+| | Paperclip run five | Hotsauce run seven | Better |
+| --- | --- | --- | --- |
+| Mem0 win | Graph traversal and temporal search against Mem0 OSS v3, which removed its graph store. Qualified by edition: the win does not apply to Mem0 Platform. Sourced on both sides. | "Hindsight Cloud includes the models." An operations point, and the card says so. | Paperclip |
+| Mem0 open source vs Platform | Kept apart, and the objection answer starts with "qualify the edition". | Not named. The card compares hosted plans only. | Paperclip |
+| Zep win | Self-operated memory, compared with Graphiti and Zep BYOC. Soft. | No PostgreSQL backend in Zep (Konig) or Graphiti (Neo4j, FalkorDB, Neptune). Sourced on both sides. | Hotsauce |
+| Zep loss | Zep's four timestamps per fact, when the buyer needs that contract. | Hindsight Cloud meters recall; Zep lists retrieval at zero credits. | Paperclip |
+| Letta | "Adding memory or adopting a runtime" frames the choice in one line. Two losses. The dreaming objection is corrected with a source. | Long and defensive. The win is "these pages do not document one equivalent operation", followed by five sentences on what that does not prove. | Paperclip |
+| Prices | None. | On every card, with plan limits. | Hotsauce |
+| Words a seller can say | Seller lines on the Mem0 card; discovery questions on every card. | "Say:" lines on every card. No discovery questions. | Even |
+| Density | About 450 words per competitor, mostly facts with sources. | 500 to 840 words per card, one sentence per line, the same disclaimer in most sections. | Paperclip |
+
+**What makes the gap.** Hotsauce's cards lean on pricing and operations, where Paperclip's lean on capabilities.
+INFERRED causes, in the order I would test them:
+
+1. The Watcher reads home, pricing and customer pages (its charter), not the docs that describe capabilities.
+   The Writer drafts from that baseline.
+2. `battlecard-craft` asks for many limits on each claim, and the cards repeat "does not prove lower cost or better
+   answers" in most sections. The hedging fills the space a capability fact should take.
+3. The craft skill does not teach the edition check (open source against managed), which carried Paperclip's Mem0
+   win, or discovery questions.
