@@ -256,6 +256,13 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Task 3.3: a deliverable is a task, so its own done sends it out.
    */
   async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+    /*
+     * The wake detail names this finish, not only the task. A reviewer can reopen a task, and the task can finish again.
+     * The speed check of 2026-11-02 (F1) found that the second finish had the key of the first and made no wake.
+     * The parent then sat in To do with nothing queued. A second delivery of the same finish has the same stamp,
+     * so it still makes one wake.
+     */
+    const finish = `${closed.id}@${(closed.completedAt ?? closed.updatedAt).toISOString()}`;
     // A closed task owes the person nothing. Its pending requests are withdrawn, and its sentence is restated.
     if ((await withdrawPendingForTask(tx, companyId, closed.id)) > 0) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
@@ -270,7 +277,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           agentId: parent.assigneeId,
           taskId: parent.id,
           reason: closed.status === "cancelled" ? "cancelled" : "children_completed",
-          detail: closed.id,
+          detail: finish,
           requestedBy: actor,
           payload: { childTaskId: closed.id },
         });
@@ -292,7 +299,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { agent: owner?.name ?? "The agent", blocker: stillOpen.map((b) => b.identifier).join(", ") } });
         continue;
       }
-      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: closed.id, requestedBy: actor, payload: { blockerTaskId: closed.id } });
+      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id } });
       // The dependency is what closing this task resolved, and only that: whatever else the task is waiting on is
       // restated by the recompute, so an open approval's sentence is not wiped by a blocker going away.
       await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });

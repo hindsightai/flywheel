@@ -14,7 +14,8 @@ export type WhyNothingRuns =
   | { key: "settingUp"; fn: string; count: number; href: string }
   | { key: "allPaused"; href: string }
   | { key: "nothingToDo"; href: string }
-  | { key: "paused"; fn: string; href: string };
+  | { key: "paused"; fn: string; href: string }
+  | { key: "stalled"; count: number; lead: string | null; href: string };
 
 /**
  * The one reason nothing runs on this team, or null when something does.
@@ -25,8 +26,10 @@ export type WhyNothingRuns =
  * on a person is not here: the cause bar says that, and only when none of these hold.
  *
  * `routines` is undefined until the routines land. The team has nothing to do only once that is known.
+ * `liveAgentIds` names the agents with a run queued or running. It is undefined until the live runs land. The team
+ * has stalled only once that is known.
  */
-export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], routines: readonly Routine[] | undefined): WhyNothingRuns | null {
+export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], routines: readonly Routine[] | undefined, liveAgentIds?: ReadonlySet<string>): WhyNothingRuns | null {
   const mine = agents.filter((agent) => work.team.agentIds.includes(agent.id));
   // A run that failed at setup, or an agent with an error, stops before anything else can be the reason.
   const stopped = stoppedAgents(work, agents)[0];
@@ -38,6 +41,15 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
   if (routines && work.boardCount === 0 && work.runningCount > 0 && routinesOn(work, routines) === 0) return { key: "nothingToDo", href: companyHref(slug, "routines") };
   const paused = work.pausedFunctions[0];
   if (paused) return { key: "paused", fn: paused.name, href: functionHref(slug, paused.slug) };
+  /*
+   * The speed check of 2026-11-02, F1: work was open, no run was queued or running, and nothing waited on the
+   * person. The dashboard showed no cause, and the team did nothing until the person pressed Wake.
+   */
+  const runs = liveAgentIds !== undefined && (mine.some((agent) => agent.runtime.runningRuns > 0) || work.team.agentIds.some((id) => liveAgentIds.has(id)));
+  if (liveAgentIds !== undefined && !runs && work.boardCount > 0 && work.waitingCount === 0) {
+    const lead = work.team.leadAgentId;
+    return { key: "stalled", count: work.boardCount, lead: lead ? (work.team.leadAgentName ?? null) : null, href: lead ? companyHref(slug, `agents/${lead}`) : companyHref(slug, "agents") };
+  }
   return null;
 }
 
@@ -61,7 +73,11 @@ function routinesOn(work: TeamWork, routines: readonly Routine[]): number {
 export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
   const t = useTranslations("teams");
   const sentence =
-    why.key === "stopped"
+    why.key === "stalled"
+      ? why.lead
+        ? t("whyNothingRuns.stalled", { count: why.count, lead: why.lead })
+        : t("whyNothingRuns.stalledNoLead", { count: why.count })
+      : why.key === "stopped"
       ? t("whyNothingRuns.stopped", { agent: why.agent, sentence: why.sentence })
       : why.key === "settingUp" ? t("whyNothingRuns.settingUp", { fn: why.fn, count: why.count }) : why.key === "paused" ? t("whyNothingRuns.paused", { fn: why.fn }) : t(`whyNothingRuns.${why.key}`);
   return (
@@ -71,7 +87,9 @@ export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
         <p className="min-w-0 text-[13px] font-medium text-foreground">{sentence}</p>
       </div>
       <Button asChild size="sm">
-        <Link href={why.href}>{t(`whyNothingRunsAction.${why.key}`)}</Link>
+        <Link href={why.href}>
+          {why.key === "stalled" ? (why.lead ? t("whyNothingRunsAction.stalled", { lead: why.lead }) : t("whyNothingRunsAction.stalledNoLead")) : t(`whyNothingRunsAction.${why.key}`)}
+        </Link>
       </Button>
     </div>
   );

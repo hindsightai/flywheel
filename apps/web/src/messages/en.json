@@ -3289,14 +3289,18 @@
       "settingUp": "{fn} is still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before it starts.",
       "allPaused": "Every agent on this team is paused. Nothing runs until one is resumed.",
       "nothingToDo": "No routine is on and nothing is open. The team has nothing to do.",
-      "paused": "{fn} is paused."
+      "paused": "{fn} is paused.",
+      "stalled": "{count, plural, one {1 task is open} other {# tasks are open}}. No agent runs and nothing waits on you. Wake {lead} to start it again.",
+      "stalledNoLead": "{count, plural, one {1 task is open} other {# tasks are open}}. No agent runs and nothing waits on you. Wake an agent to start it again."
     },
     "whyNothingRunsAction": {
       "stopped": "Open the agent",
       "settingUp": "Open the queue",
       "allPaused": "Open the agents",
       "nothingToDo": "Open the routines",
-      "paused": "Open the function"
+      "paused": "Open the function",
+      "stalled": "Open {lead}",
+      "stalledNoLead": "Open the agents"
     },
     "causeWaiting": "{count, plural, one {1 work item waits on you} other {# work items wait on you}}",
     "causeWaitingDetail": "The team waits for your answer before it publishes.",

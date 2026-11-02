@@ -14,6 +14,7 @@ import { Link } from "@/i18n/navigation";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { useRoutines } from "@/lib/api/routines";
+import { useLiveRuns } from "@/lib/api/runs";
 import { lateRoutinesOf } from "@/lib/late-routines";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
@@ -58,6 +59,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const me = useMe();
   const agents = useAgents(company.id);
   const routines = useRoutines(company.id);
+  const live = useLiveRuns(company.id);
   const media = useDeliverableMedia(company.id);
   const handed = useArtifacts(company.id, {});
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
@@ -131,11 +133,15 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     (artifact) => artifact.taskId === null || !publishedIds.has(artifact.taskId),
   );
   const stopped = stoppedAgents(team, agents.data ?? []);
+  const liveAgentIds = live.data
+    ? new Set(live.data.items.map((item) => item.agent.id))
+    : undefined;
   const why = whyNothingRuns(
     company.slug,
     team,
     agents.data ?? [],
     routines.data?.items,
+    liveAgentIds,
   );
   const typeLabel = (item: Task) =>
     (item.deliverableTypeId
