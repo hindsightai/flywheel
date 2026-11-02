@@ -5,6 +5,7 @@ import { ListChecks } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@hindsight-os/ui";
 import { flattenTasks, useTasks, type TaskFilters } from "@/lib/api/tasks";
+import { useBusinessFunctions } from "@/lib/api/teams";
 import { sortTasks, type BoardLanes, type TasksGroup, type TasksSort, type TasksView } from "@/lib/task-view";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -41,7 +42,13 @@ export function TaskListView({
 }) {
   const t = useTranslations("tasks");
   const tasks = useTasks(companyId, filters);
-  const items = useMemo(() => sortTasks(flattenTasks(tasks.data), sort), [tasks.data, sort]);
+  const functions = useBusinessFunctions(companyId);
+  /*
+   * UX fixes, Task 3: an organization installed before the change keeps a standing task per function. Nobody works
+   * it, so no view shows it. Its children show as roots.
+   */
+  const standing = useMemo(() => new Set((functions.data?.items ?? []).flatMap((fn) => (fn.standingTaskId ? [fn.standingTaskId] : []))), [functions.data]);
+  const items = useMemo(() => sortTasks(flattenTasks(tasks.data), sort).filter((item) => !standing.has(item.id)), [tasks.data, sort, standing]);
 
   if (tasks.isPending) return <TableSkeleton rows={4} />;
   if (tasks.error) return <ErrorState error={tasks.error} onRetry={() => void tasks.refetch()} />;

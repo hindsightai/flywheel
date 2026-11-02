@@ -997,11 +997,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     // A child names no function of its own, so it works for its parent's function. A type names its own function.
     const parentFunctionId = !input.businessFunctionId && !input.deliverableTypeId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
     const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? parentFunctionId, deliverableTypeId: input.deliverableTypeId ?? null, fields: input.fields ?? {} });
-    /*
-     * Part 8, Task 8.3: a unit hangs under its goal. A deliverable that names no parent hangs under the function's
-     * standing task. A function installed before the rule has none, and the unit stays a root.
-     */
-    const parentTaskId = input.parentTaskId ?? (work.type && work.businessFunctionId ? ((await repo.findStandingTask(tx, companyId, work.businessFunctionId))?.id ?? null) : null);
+    // UX fixes, Task 3: a deliverable that names no parent has no parent. No standing task holds it.
+    const parentTaskId = input.parentTaskId ?? null;
     // A deliverable has one lasting home. A refresh is a child task under it, so a child of the home is not the home.
     const home = await homeOf(tx, companyId, work.type, work.fields);
     if (home && home.id !== parentTaskId) {

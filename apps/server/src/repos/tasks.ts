@@ -81,24 +81,12 @@ export interface TaskChanges {
 /**
  * Part 8, Task 8.3: the key of the document that marks a function's standing task.
  *
- * The install files one task per function in the backlog, with this document on it. The document holds what the
- * person asks of every unit. A unit the team files with no other parent hangs under that task.
+ * UX fixes, Task 3: the install makes no standing task now, and no work hangs under one. An organization installed
+ * between the two keeps its standing task. The function names it, so the board and the tree leave it out.
  */
 export const STANDING_INSTRUCTIONS_KEY = "standing-instructions";
 
-/** The function's standing task, or null for a function installed before the rule. */
-export async function findStandingTask(db: Executor, companyId: string, businessFunctionId: string): Promise<TaskRow | null> {
-  const [row] = await db
-    .select({ task: tasks })
-    .from(tasks)
-    .innerJoin(documents, and(eq(documents.ownerKind, "task"), eq(documents.ownerId, tasks.id), eq(documents.key, STANDING_INSTRUCTIONS_KEY)))
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), isNull(tasks.parentTaskId)))
-    .orderBy(asc(tasks.createdAt))
-    .limit(1);
-  return row?.task ?? null;
-}
-
-/** The standing task of each function, by function id. A function with none has no entry. */
+/** The old standing task of each function, by function id. A function with none has no entry. */
 export async function standingTasksOf(db: Executor, companyId: string, businessFunctionIds: readonly string[]): Promise<Map<string, string>> {
   if (businessFunctionIds.length === 0) return new Map();
   const rows = await db
@@ -108,7 +96,7 @@ export async function standingTasksOf(db: Executor, companyId: string, businessF
     .where(and(eq(tasks.companyId, companyId), inArray(tasks.businessFunctionId, [...businessFunctionIds]), isNull(tasks.parentTaskId)))
     .orderBy(asc(tasks.createdAt));
   const out = new Map<string, string>();
-  // The oldest one, as `findStandingTask` reads it.
+  // The oldest one.
   for (const row of rows) if (row.businessFunctionId && !out.has(row.businessFunctionId)) out.set(row.businessFunctionId, row.id);
   return out;
 }

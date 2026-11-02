@@ -436,7 +436,7 @@ describe("a pick that fails part way through", () => {
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
     await pick();
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 14, tasks: 10 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 14, tasks: 8 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
   });
 
@@ -474,7 +474,7 @@ describe("a case solution beside the video one", () => {
   }, 60_000);
 
   it("leaves two teams, two functions, two leads, eleven routines and ten setup tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 12 });
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 10 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.

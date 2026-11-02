@@ -134,7 +134,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    *
    * Codex sends every optional field, so a parent the agent never chose arrives as null. A unit hangs under the
    * task the run works. A run on another deliverable files the new one beside it, under that one's parent. Null
-   * lets the create hang it under the function's standing task.
+   * leaves it with no parent.
    *
    * UX fixes, Task 2: a unit filed in the plan run has no parent. The lead names the task for the result.
    */
