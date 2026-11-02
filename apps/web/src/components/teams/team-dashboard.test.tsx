@@ -370,6 +370,7 @@ const handedDocument = (n: number, overrides: Parameters<typeof videoArtifact>[0
     kind: "document",
     asset: null,
     title: `Brief ${n}`,
+    taskId: null,
     taskIdentifier: `ACME-${20 + n}`,
     producedByAgentId: ids.cmo,
     producedByAgentName: "Cleo",
@@ -385,6 +386,20 @@ describe("TeamDashboard hand-overs", () => {
     expect(links.map((link) => link.textContent)).toEqual(["Brief 3", "Brief 2", "Brief 1"]);
     expect(links[0]).toHaveAttribute("href", "/c/acme/tasks/ACME-23");
     expect(within(section).queryByText("Not ours")).toBeNull();
+  });
+
+  /** Friction item 5: the dashboard never repeats itself. A published deliverable shows once, under Published work. */
+  it("leaves out a hand-over of a task that is published", async () => {
+    render({ artifacts: [handedDocument(1), handedDocument(2, { title: "The published card", taskId: deliverable().id })] });
+    const section = (await screen.findByText("Handed over")).closest("section")!;
+    expect(within(section).getByText("Brief 1")).toBeInTheDocument();
+    expect(within(section).queryByText("The published card")).toBeNull();
+  });
+
+  it("leaves the section out when every hand-over is a published deliverable", async () => {
+    render({ artifacts: [handedDocument(1, { taskId: deliverable().id })] });
+    expect(await screen.findByTestId("deliverable-card")).toBeInTheDocument();
+    expect(screen.queryByText("Handed over")).toBeNull();
   });
 
   it("leaves the section out when the team handed nothing over", async () => {

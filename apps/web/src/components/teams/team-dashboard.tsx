@@ -125,7 +125,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const teamRoutines = routinesOfTeam(routines.data?.items ?? [], team);
   const requestsShown = requests.slice(0, WAITING_ON_THE_DASHBOARD);
   const publishedShown = team.published.slice(0, PUBLISHED_ON_THE_DASHBOARD);
-  const handedOver = teamHandOvers(team, handed.data?.items ?? []);
+  // The dashboard never repeats itself: a document of a published task already shows under Published work.
+  const publishedIds = new Set(team.published.map((item: Task) => item.id));
+  const handedOver = teamHandOvers(team, handed.data?.items ?? []).filter(
+    (artifact) => artifact.taskId === null || !publishedIds.has(artifact.taskId),
+  );
   const stopped = stoppedAgents(team, agents.data ?? []);
   const why = whyNothingRuns(
     company.slug,
