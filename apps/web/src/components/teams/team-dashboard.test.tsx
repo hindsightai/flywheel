@@ -317,10 +317,10 @@ describe("TeamDashboard", () => {
       expect(within(why).getByRole("link", { name: "Open the function" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
     });
 
-    it("falls back to the bar for work that waits on a person", async () => {
+    it("falls back to the bar for work that waits on you", async () => {
       render();
       const bar = await screen.findByTestId("cause-bar");
-      expect(bar).toHaveTextContent("1 work item waits for a person");
+      expect(bar).toHaveTextContent("1 work item waits on you");
       // P14: the bar says what the team does next.
       expect(bar).toHaveTextContent("The team waits for your answer before it publishes.");
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();

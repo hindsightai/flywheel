@@ -75,7 +75,7 @@ describe("Sidebar, the top-level menu", () => {
     renderSidebar("/c/acme/overview");
     const row = await within(nav()).findByRole("link", { name: "Video Production" });
     expect(row.querySelector("[aria-hidden]")).toHaveClass("rounded-full");
-    for (const gone of ["Dashboard", "Waiting on a person", "Task Board", "Published work", "Routines", "Generated Genius AI"]) {
+    for (const gone of ["Dashboard", "Task Board", "Published work", "Routines", "Generated Genius AI"]) {
       expect(within(nav()).queryByRole("link", { name: new RegExp(gone) })).toBeNull();
     }
     expect(within(nav()).queryByText("Business functions")).toBeNull();
@@ -144,14 +144,16 @@ describe("Sidebar, the team menu", () => {
     ]);
     expect(within(nav()).getByRole("link", { name: "All teams" })).toHaveAttribute("href", "/c/acme/overview");
     expect(within(nav()).getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav()).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("Waiting on a person1");
+    // One word for the queue in both menus.
+    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveTextContent("Waiting on you1");
+    expect(within(nav()).queryByText(/Waiting on a person/)).toBeNull();
     expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1");
     expect(within(nav()).getByText("Business functions")).toBeInTheDocument();
     expect(within(nav()).getByText("Agents")).toBeInTheDocument();
-    // The top-level menu is gone: no Search, no Home, no TEAMS list, no Waiting on you.
+    // The top-level menu is gone: no Search, no Home, no TEAMS list, no organization queue.
     expect(within(nav()).queryByRole("button", { name: "Search" })).toBeNull();
     expect(within(nav()).queryByText("Teams")).toBeNull();
-    expect(within(nav()).queryByRole("link", { name: /Waiting on you/ })).toBeNull();
+    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
     expect(within(nav()).queryByRole("link", { name: "Add a team" })).toBeNull();
     expect(within(nav()).queryByRole("link", { name: "Routines" })).toBeNull();
   });
@@ -262,7 +264,7 @@ describe("Sidebar, the team menu", () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/teams/video-production");
     await waitFor(() => expect(within(nav()).getByRole("link", { name: "Published work" })).toBeInTheDocument());
-    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["All teams", "Dashboard", "Waiting on a person", "Task Board", "Published work", "Settings"]);
+    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["All teams", "Dashboard", "Waiting on you", "Task Board", "Published work", "Settings"]);
     expect(within(nav()).queryByRole("heading")).toBeNull();
   });
 });
