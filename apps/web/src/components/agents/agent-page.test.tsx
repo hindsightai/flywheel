@@ -1,14 +1,16 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { agentKey, api, blocked, cmo, company, environment, environmentCapabilities, environmentTest, harness, harnessList, ids, me, run, task, writer } from "@/test/fixtures";
+import { agentKey, api, blocked, cmo, company, environment, environmentCapabilities, environmentTest, harness, harnessList, ids, liveRunItem, me, run, task, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { AgentPage } from "./agent-page";
 
 const base = api(`/companies/${ids.company}`);
 const agentPath = `${base}/agents/${ids.writer}`;
-const routes = (current = writer()): MockRoute[] => [
+const livePath = `${base}/runs/live`;
+const routes = (current = writer(), live: MockRoute["body"] = { items: [] }): MockRoute[] => [
+  { path: livePath, body: live },
   { path: agentPath, body: current },
   { path: `${base}/agents`, body: { items: [cmo(), current] } },
   { path: `${agentPath}/runs`, body: { items: [], nextCursor: null } },
@@ -319,7 +321,55 @@ describe("AgentPage", () => {
     const current = writer({ runtime: { ...writer().runtime, lastRunAt: started } });
     mockFetch([...routes(current).filter((r) => r.path !== `${agentPath}/runs`), { path: `${agentPath}/runs`, body: { items: [run({ startedAt: started, finishedAt: finished })], nextCursor: null } }]);
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
-    expect(await screen.findAllByText("2m ago")).toHaveLength(2);
+    // The latest run card, the Last run row, and the line under "Not working now." read one time.
+    expect(await screen.findAllByText("2m ago")).toHaveLength(3);
     expect(screen.queryByText("3m ago")).toBeNull();
+  });
+
+  describe("the top of the page: what the agent works on now", () => {
+    afterEach(() => jest.useRealTimers());
+    const now = () => screen.getByRole("region", { name: "Now" });
+
+    it("names the task it works on, links the task and the run, and says since when", async () => {
+      mockFetch(routes(writer(), { items: [liveRunItem()] }));
+      renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
+      expect(await within(await screen.findByRole("region", { name: "Now" })).findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
+      expect(now()).toHaveTextContent("Write the script");
+      expect(now()).toHaveTextContent(/since/);
+      expect(within(now()).getByRole("link", { name: "Open the run" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
+      expect(within(now()).queryByText("Not working now.")).toBeNull();
+    });
+
+    it("says Not working now. and links its last run", async () => {
+      const finished = new Date(Date.now() - 5 * 60_000).toISOString();
+      mockFetch([...routes().filter((r) => r.path !== `${agentPath}/runs`), { path: `${agentPath}/runs`, body: { items: [run({ finishedAt: finished })], nextCursor: null } }]);
+      renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
+      expect(await within(await screen.findByRole("region", { name: "Now" })).findByText("Not working now.")).toBeInTheDocument();
+      const last = await within(now()).findByRole("link", { name: /Last run/ });
+      expect(last).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/runs/${ids.run1}`);
+      expect(last).toHaveTextContent("5m ago");
+      expect(within(now()).queryByRole("link", { name: "Open the run" })).toBeNull();
+    });
+
+    it("says Not working now. for an agent that has not run", async () => {
+      mockFetch(routes());
+      renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
+      expect(await within(await screen.findByRole("region", { name: "Now" })).findByText("Not working now.")).toBeInTheDocument();
+      expect(within(now()).queryByRole("link")).toBeNull();
+    });
+
+    it("shows the task when a run starts, without a reload", async () => {
+      jest.useFakeTimers({ advanceTimers: true });
+      let live: { items: ReturnType<typeof liveRunItem>[] } = { items: [] };
+      mockFetch(routes(writer(), () => live));
+      renderWithProviders(<AgentPage agentId={ids.writer} section="charter" />, { company: company() });
+      expect(await within(await screen.findByRole("region", { name: "Now" })).findByText("Not working now.")).toBeInTheDocument();
+      live = { items: [liveRunItem()] };
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(16_000);
+      });
+      expect(await within(now()).findByRole("link", { name: "ACME-1" })).toBeInTheDocument();
+      expect(within(now()).queryByText("Not working now.")).toBeNull();
+    });
   });
 });
