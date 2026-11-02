@@ -284,9 +284,33 @@ describe("AgentPage", () => {
     await user.click(select);
     await user.click(await screen.findByRole("option", { name: "Every 30 minutes" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Check-ins updated"));
-    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ heartbeat: { intervalSec: 1800 } });
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ heartbeat: { intervalSec: 1800, enabled: true } });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 30 minutes"));
     expect(screen.getByText("1 active")).toBeInTheDocument(); // the API keys row
+  });
+
+  /**
+   * UX fixes, Task 10: a new agent starts with its timer off. The picker shows Off for a timer that is off, whatever
+   * the interval. Off turns the timer off, and an interval turns it on.
+   */
+  it("shows Off for an agent whose timer is off, and Off sends the timer off", async () => {
+    const user = userEvent.setup();
+    let current = writer({ heartbeat: { ...writer().heartbeat, enabled: false, intervalSec: 300 } });
+    const calls = mockFetch([
+      ...routes().filter((r) => r.path !== agentPath),
+      { path: agentPath, body: () => current },
+      { method: "PATCH", path: agentPath, body: (body: unknown) => (current = writer({ heartbeat: { ...current.heartbeat, ...(body as { heartbeat: object }).heartbeat } })) },
+    ]);
+    renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });
+    const select = await screen.findByRole("combobox", { name: "Check-ins" });
+    expect(select).toHaveTextContent("Off");
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: "Every 5 minutes" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ heartbeat: { intervalSec: 300, enabled: true } }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Check-ins" })).toHaveTextContent("Every 5 minutes"));
+    await user.click(screen.getByRole("combobox", { name: "Check-ins" }));
+    await user.click(await screen.findByRole("option", { name: "Off" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH").at(-1)?.body).toEqual({ heartbeat: { intervalSec: 0, enabled: false } }));
   });
 
   /** Task 6.5, B12: a solution sets check-ins every 5 minutes. The picker said "Off" while the runs came. */
