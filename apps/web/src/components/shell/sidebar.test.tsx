@@ -126,7 +126,7 @@ describe("Sidebar, the team menu", () => {
     window.localStorage.clear();
   });
 
-  it("shows only the team menu inside a team: back, the name, four rows with counts, the functions, Settings", async () => {
+  it("shows only the team menu inside a team: back, the name, four rows with counts, the plan, the agents, Settings", async () => {
     renderSidebar("/c/acme/teams/video-production");
     expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
     expect(within(nav()).queryByRole("link", { name: "Video Production" })).toBeNull();
@@ -138,8 +138,8 @@ describe("Sidebar, the team menu", () => {
       "/c/acme/teams/video-production/waiting",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
+      "/c/acme/f/generated-genius-ai/plan",
       `/c/acme/teams/video-production/agents/${ids.cmo}/overview`,
-      "/c/acme/f/generated-genius-ai",
       "/c/acme/teams/video-production/settings",
     ]);
     expect(within(nav()).getByRole("link", { name: "All teams" })).toHaveAttribute("href", "/c/acme/overview");
@@ -148,7 +148,9 @@ describe("Sidebar, the team menu", () => {
     expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveTextContent("Waiting on you1");
     expect(within(nav()).queryByText(/Waiting on a person/)).toBeNull();
     expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1");
-    expect(within(nav()).getByText("Business functions")).toBeInTheDocument();
+    // One function: the plan is one row, and no label lists the one function again.
+    expect(within(nav()).getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+    expect(within(nav()).queryByText("Business functions")).toBeNull();
     expect(within(nav()).getByText("Agents")).toBeInTheDocument();
     // The top-level menu is gone: no Search, no Home, no TEAMS list, no organization queue.
     expect(within(nav()).queryByRole("button", { name: "Search" })).toBeNull();
@@ -165,10 +167,10 @@ describe("Sidebar, the team menu", () => {
     expect(row.textContent).toMatch(/^Task Board\d*$/);
   });
 
-  it("shows its team's menu on a business function page", async () => {
-    renderSidebar("/c/acme/f/generated-genius-ai");
+  it("shows its team's menu on the plan page, with Plan marked", async () => {
+    renderSidebar("/c/acme/f/generated-genius-ai/plan");
     expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: /Generated Genius AI/ })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
     expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings");
     expect(within(nav()).queryByText("Teams")).toBeNull();
   });
@@ -177,6 +179,22 @@ describe("Sidebar, the team menu", () => {
     renderSidebar("/c/acme/teams/video-production/settings");
     expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
     expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  });
+
+  /** With several functions, each function row opens its function page, which leads with the plan. One Plan row would name one of them. */
+  it("lists the functions under Business functions, and draws no Plan row, when the team has more than one", async () => {
+    mockFetch(withFunctions(businessFunction(), sreFunction()));
+    globalThis.__hosTestPathname = "/c/acme/f/keep-the-site-up";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    expect(await within(nav()).findByRole("link", { name: "Keep the site up" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("link", { name: "Generated Genius AI" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    expect(within(nav()).getByText("Business functions")).toBeInTheDocument();
+    expect(within(nav()).queryByRole("link", { name: "Plan" })).toBeNull();
   });
 
   /** Spec section 3: a function that was never going to fill a gallery gets no row for one. */
@@ -189,7 +207,7 @@ describe("Sidebar, the team menu", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(await within(nav()).findByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
+    expect(await within(nav()).findByRole("link", { name: "Plan" })).toHaveAttribute("href", "/c/acme/f/keep-the-site-up/plan");
     expect(within(nav()).queryByRole("link", { name: /Published work/ })).toBeNull();
   });
 
@@ -208,14 +226,14 @@ describe("Sidebar, the team menu", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(await within(nav()).findByRole("link", { name: /Generated Genius AI/ })).toBeInTheDocument();
+    expect(await within(nav()).findByRole("link", { name: "Plan" })).toBeInTheDocument();
     expect(within(nav()).queryByRole("link", { name: /Published work/ })).toBeNull();
     // The type still leaves the organization, so the trait is the only reason the row is gone.
     expect(reviewsNothing.deliverableTypes.some((type) => type.isDeliverable)).toBe(true);
   });
 
   it("marks a paused function", async () => {
-    mockFetch(withFunctions(businessFunction({ status: "paused" })));
+    mockFetch(withFunctions(businessFunction({ status: "paused" }), sreFunction()));
     globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     renderWithProviders(
       <ShellProvider>
@@ -245,7 +263,7 @@ describe("Sidebar, the team menu", () => {
   it("drops only a whole word of the team's name from a function row", async () => {
     mockFetch([
       ...routes().filter((route) => !route.path.toString().includes("/teams") && !route.path.toString().includes("/business-functions")),
-      ...teamRoutes({ teams: [team({ name: "Video" })], functions: [businessFunction({ name: "Videos weekly" })] }).filter(
+      ...teamRoutes({ teams: [team({ name: "Video" })], functions: [businessFunction({ name: "Videos weekly" }), sreFunction()] }).filter(
         (route) => route.path.toString().includes("/teams") || route.path.toString().includes("/business-functions"),
       ),
     ]);
@@ -260,11 +278,11 @@ describe("Sidebar, the team menu", () => {
     expect(within(nav()).queryByRole("link", { name: "s weekly" })).toBeNull();
   });
 
-  it("is the icon rail when collapsed: back, the four rows, Settings", async () => {
+  it("is the icon rail when collapsed: back, the four rows, the plan, Settings", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/teams/video-production");
-    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Published work" })).toBeInTheDocument());
-    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["All teams", "Dashboard", "Waiting on you", "Task Board", "Published work", "Settings"]);
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Plan" })).toBeInTheDocument());
+    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["All teams", "Dashboard", "Waiting on you", "Task Board", "Published work", "Plan", "Settings"]);
     expect(within(nav()).queryByRole("heading")).toBeNull();
   });
 });
@@ -277,7 +295,7 @@ describe("Sidebar, the agents in the team menu", () => {
   afterEach(() => jest.useRealTimers());
 
   const renderTeam = (agents: ReturnType<typeof agent>[], live: MockRoute["body"]) => {
-    mockFetch(routes({ teams: [team({ agentIds: agents.map((one) => one.id) })], agents }, live));
+    mockFetch(routes({ teams: [team({ agentIds: agents.map((one) => one.id) })], agents, functions: [businessFunction(), sreFunction()] }, live));
     globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     return renderWithProviders(
       <ShellProvider>
