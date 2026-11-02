@@ -70,7 +70,9 @@ a few hundred. We do not assign all 1,622.
 Kinds do not replace the catalogue's `categories` (8 broad values). The connector browse filter keeps reading
 `categories`. Kinds serve the setup task, the agent tool and the plan.
 
-Some slots need a tool that the catalogue does not have: ChatGPT and Google Search Console. Each gets a definition
+Some slots need a tool that the catalogue does not have: ChatGPT and Google Search Console. ChatGPT is a new
+identity, `chatgpt`, with the sign-in page `https://chatgpt.com`. It is the assistant a person asks. The existing
+`openai` entry is the API, and it stays apart. Each gets a definition
 in `packages/shared/src/connectors/builtin.json`, so it has an identity. `scripts/ingest-connectors.mjs` then
 writes it into `catalogue.json` as it writes every built-in tool.
 
@@ -158,11 +160,17 @@ The setup task, the connector page and the access-request inbox all read this on
    - On the API key way, the Settings dialog saves the key, then starts the pending connect in the same tab.
 5. The pending connect is deleted when it finishes, fails, or is 1 hour old.
 
-**How a pending connect is found.** On the OAuth way, the server already mints the `state` the callback returns
-with (`aggregator-oauth.ts`). The pending connect is stored under that state, in a new table
-`pending_connects`: state, organization, aggregator, identity, return path, the person who clicked, and the time.
-The callback reads it by `state`. On the API key way there is no callback. The Settings dialog gets the pending
-connect's id in its URL and finishes it after it saves the key.
+**How a pending connect is found.**
+
+1. The click saves a row in a new table, `pending_connects`: id, organization, aggregator, identity, return path,
+   the person who clicked, the time, and an empty `oauth_state`.
+2. The page opens Settings with the row's id in the URL (`?pending=<id>`).
+3. On the OAuth way, Settings starts the aggregator sign-in with that id. The server mints the state there
+   (`newOAuthState()` in `apps/server/src/services/aggregators.ts:323`) and writes it to the row's `oauth_state`.
+4. The callback finds the row by `oauth_state`.
+5. On the API key way there is no callback. Settings saves the key, then finishes the row by its id.
+
+A row belongs to one organization. The server refuses a row of another organization.
 
 The callback page stays a page with no link back when there is no pending connect. With one, it redirects only to
 a link the aggregator returned, checked as `connector-connect.ts` checks links today.
@@ -212,15 +220,25 @@ Three new pieces:
 - `tool_connection_teams`: connection and team. Read only when the scope is `teams`.
 - `tool_connection_agent_off`: connection and agent. One row turns that agent off.
 
-An agent belongs to one team (`agents.team_id`). The catalog read that builds an agent's callable tools
-(`callableCatalog`) drops every entry of a connection the agent cannot reach. The agent can reach a connection when:
+An agent belongs to one team (`agents.team_id`). One function, `connectionsAgentReaches(db, companyId, agentId)`,
+answers which connections an agent can reach. Two places read it:
+
+- **The call.** `snapshotFor` in `apps/server/src/services/tool-policies.ts:137` reads it. When the tool's
+  connection is not reachable, `decide` denies with a new reason, `connection_out_of_scope`. A call by name
+  (`tool-invocations.ts:333` then `:358`) and the "what would happen" page both go through `decide`, so both see the
+  denial.
+- **The list.** The agent's tool list in `tool-invocations.ts:285` already has the agent. It drops the entries of a
+  connection the agent cannot reach. `callableCatalog(companyId)` stays without an agent.
+
+The agent can reach a connection when:
 
 - the scope is `organization`, or its team is in `tool_connection_teams`, and
 - no row in `tool_connection_agent_off` names it.
 
 An agent with no team reaches only connections with scope `organization`.
 
-A test covers each case: organization on, team on, team off, agent off, and an agent with no team.
+A test covers each case: organization on, team on, team off, agent off, and an agent with no team. Each case is
+tested on the call through `decide`, and on the list.
 
 ## 6. The lead picks where the work is delivered
 
