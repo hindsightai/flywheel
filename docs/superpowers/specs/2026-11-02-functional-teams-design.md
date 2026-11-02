@@ -19,8 +19,8 @@ into entries.
 | Key | Card title | Function name | Category | What it makes |
 | --- | --- | --- | --- | --- |
 | `automate-seo-strategy` | Automate SEO strategy | SEO content | marketing | Search articles, from the keyword gap to the publish. |
-| `get-recommended-in-ai-tools` | Get recommended in AI tools | AI optimization | marketing | A tracked set of buyer questions, a monthly citation report, and source pages written to win a question. |
-| `publish-long-form-content` | Publish long-form content | Content marketing | marketing | Long-form articles and explainer videos, built from the SEO research. |
+| `get-recommended-in-ai-tools` | Get recommended in AI tools | AI optimization | marketing | Source pages written to win tracked buyer questions. The lead reads the citations in each AI tool as numbers. |
+| `publish-long-form-content` | Publish long-form content | Content marketing | marketing | Long-form pieces, each an article or an explainer video, built from the SEO research. |
 | `distribute-content-on-social` | Distribute content on social | Social distribution | marketing | A channel version of each published asset, scheduled and posted. |
 
 - `automate-seo-strategy` takes the roles, steps, rules, numbers, plan and skills of `grow-organic-traffic`. Only
@@ -127,8 +127,13 @@ function name.
 
 `services/plans.ts` renames the team on acceptance only while the team still has the function's name. A
 functional team has another name, so it keeps it. "Build your own" starts as "New team" for both, so its team
-still takes the plan's name. One change: the rename applies only while the team holds one function. A team with
-two functions keeps its name. A test holds both rules.
+still takes the plan's name. The rule changes in two ways:
+
+- The rename applies only while the team holds one function. A team with two functions keeps its name.
+- The team's name may be the function's name or "New team". A second "Build your own" makes "New team 2" for both,
+  and a function the person names on the setup page differs from its team's "New team". Both still rename.
+
+A functional team, such as "Marketing team", never matches. Tests hold each rule.
 
 Existing teams keep their names and slugs.
 

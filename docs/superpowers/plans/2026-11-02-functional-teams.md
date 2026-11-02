@@ -26,11 +26,13 @@ lead.
 
 **Commands:**
 
-- Shared tests: `pnpm --filter @hindsight-os/shared test -- <file>`
-- Skills catalog tests: `pnpm --filter @hindsight-os/skills-catalog test -- <file>`
-- DB tests: `pnpm --filter @hindsight-os/db test -- src/migrate.test.ts`
-- Server tests: `pnpm --filter @hindsight-os/server test -- <file>`
+- Shared tests: `pnpm --filter @hindsight-os/shared test <file>`
+- Skills catalog tests: `pnpm --filter @hindsight-os/skills-catalog test <file>`
+- DB tests: `pnpm --filter @hindsight-os/db test src/migrate.test.ts`
+- Server tests: `pnpm --filter @hindsight-os/server test <file>`
 - Web tests: `cd apps/web && pnpm jest <file>`
+
+Do not put `--` before the file. With `--`, the filter is ignored and every test file in the package runs.
 
 ---
 
@@ -64,6 +66,11 @@ lead.
 | `apps/web/src/components/catalog/team-choice.tsx` | new |
 | `apps/web/src/components/teams/why-nothing-runs.tsx` | each function's lead |
 | `apps/web/src/messages/en.json` | the Team field copy |
+| `apps/web/src/components/catalog/solution-card.tsx` | two new marks in `MARKS` |
+| `packages/shared/src/api/kpis.ts` | the new count keys in `PUBLISHED_COUNT_KEYS` |
+| `apps/server/src/services/agents.ts` | `assertMayHire` call, `hireByAgent` writes the function |
+| `apps/server/src/services/business-functions.ts` | `assemble` carries `leadAgentId`; `createWithin` takes the lead |
+| `apps/server/src/routes/openapi.test.ts` | the new component name |
 
 ---
 
@@ -94,7 +101,7 @@ describe("the default team name", () => {
 Import `SolutionCategory`, `defaultTeamName` and `ANY_WORK_CATEGORY` from `../api/solutions`. If the order of
 `SolutionCategory.options` differs, change the order of the expected rows to match it. Do not change the enum.
 
-- [ ] **Step 2: Run it.** `pnpm --filter @hindsight-os/shared test -- the-twelve`. Expected: FAIL, `defaultTeamName`
+- [ ] **Step 2: Run it.** `pnpm --filter @hindsight-os/shared test the-twelve`. Expected: FAIL, `defaultTeamName`
   is not exported.
 
 - [ ] **Step 3: Write the code.** In `packages/shared/src/api/solutions.ts`, after `SolutionCategory`:
@@ -187,6 +194,18 @@ charters and the plan:
 
 Read the checks in `the-twelve.test.ts` before you write. The new entry must pass every one of them.
 
+Four facts about the schema that each entry must respect:
+
+- **One deliverable type.** Each new entry tracks and produces one type. `countDoneDeliverables` counts every
+  deliverable of a function, so a `count` number is right only when the function has one type.
+- **One promise.** `promises` is one `CommitmentUpsert`, not a list.
+- **Count keys.** Every `count` number's key must be in `PUBLISHED_COUNT_KEYS`
+  (`packages/shared/src/api/kpis.ts:119`), or the recount test at `solutions.test.ts:762` fails. Add the key there
+  in the same task.
+- **Icons.** `SolutionIdentity.icon` takes any string. The set the card can draw is `MARKS` in
+  `apps/web/src/components/catalog/solution-card.tsx:51`, one mark per entry. Add a new mark there in the same
+  task when the entry needs one.
+
 The common steps for each entry:
 
 - [ ] **Step 1: Write the failing test.**
@@ -215,10 +234,11 @@ it("<key> names its card and its function", () => {
 ### Task 3: Get recommended in AI tools
 
 - Key `get-recommended-in-ai-tools`, card title "Get recommended in AI tools", function name "AI optimization",
-  preset `artifact`, icon `sparkles`.
+  preset `artifact`, icon `sparkles`. Add `sparkles: Sparkles` (from `lucide-react`) to `MARKS`.
 - `oneLine`: "Finds the questions buyers ask AI tools, and writes the pages that get the organization cited."
-- Tracks and produces: `citation-report` (label "Citation report"), completed by `publish`. Also produces
-  `source-page` (label "Source page"), completed by `publish`.
+- Tracks and produces: `source-page` (label "Source page"), completed by `publish`. A source page is written to
+  win one tracked question. The citations in each AI tool are readings that the lead records with
+  `record_reading`. They are not a deliverable.
 - Roles:
   - The lead is the AI optimization lead (`ai-lead`). It owns the tracked questions, the report and the sign-off,
     and it hires.
@@ -226,33 +246,36 @@ it("<key> names its card and its function", () => {
   - A Writer writes the source page for a question.
 - Numbers:
   - "Questions that cite us" (unit `count`, source `browser`, origin `https://chatgpt.com`).
-  - "Source pages published" (source `count`, from the `source-page` rows).
-- Promise: one report a month (`rate`, count 1, period 43,200 minutes) and two source pages a month.
+  - "Source pages published" (source `count`, from the `source-page` rows). Add `source-pages-published` to
+    `PUBLISHED_COUNT_KEYS`.
+- Promise: two source pages a month (`rate`, count 2, period 43,200 minutes).
 - Plan: what it tries to achieve is a citation in more of the tracked questions. The measure is questions that
   cite us out of the tracked questions.
 
 ### Task 4: Publish long-form content
 
 - Key `publish-long-form-content`, card title "Publish long-form content", function name "Content marketing",
-  preset `artifact`, icon `file-text`.
+  preset `artifact`, icon `file-text`. Add `"file-text": FileText` (from `lucide-react`) to `MARKS`.
 - `oneLine`: "Writes long-form articles and explainer videos from the search research, on a monthly schedule."
-- Tracks and produces: `long-form-article` (label "Long-form article") and `explainer-video` (label "Explainer
-  video"), both completed by `publish`.
+- Tracks and produces: `long-form-piece` (label "Long-form piece"), completed by `publish`. A field `format` (text,
+  required) says "article" or "video".
 - Roles:
   - The lead is the Content lead (`content-lead`). It owns the topic list, the sign-off and the publish, and it
     hires.
-  - A Staff writer writes the articles.
+  - A Staff writer writes the articles. Its role key is `writer`, the same key "Automate SEO strategy" uses, so
+    Task 10 can test two functions in one team that share a role key.
   - A Video producer makes the explainer videos.
 - Numbers:
-  - "Long-form articles published" and "Explainer videos published" (source `count`).
-  - "Visits to long-form pages" (source `browser`, from the organization's web analytics page; use the same origin
-    rule the entry for SEO uses).
-- Promise: two articles and one video a month.
+  - "Long-form pieces published" (source `count`). Add `long-form-pieces-published` to `PUBLISHED_COUNT_KEYS`.
+  - "Visits to long-form pages" (source `browser`, from "Google Analytics", origin
+    `https://analytics.google.com`).
+- Promise: three pieces a month (`rate`, count 3, period 43,200 minutes).
 
 ### Task 5: Distribute content on social
 
 - Key `distribute-content-on-social`, card title "Distribute content on social", function name "Social
-  distribution", preset `artifact`, icon `share`.
+  distribution", preset `artifact`, icon `send`. "Run social media" already has `share`. Add `send: Send` (from
+  `lucide-react`) to `MARKS`.
 - `oneLine`: "Makes a channel version of each piece the organization published, and schedules it."
 - Tracks and produces: `social-post` (label "Social post"), completed by `publish`.
 - Roles:
@@ -260,11 +283,12 @@ it("<key> names its card and its function", () => {
   - A Writer writes the channel versions.
 - A rule in the entry says it posts only versions of work the organization already published. That is how it
   differs from "Run social media", and the charter says so.
-- Numbers: "Posts published" (source `count`).
+- Numbers: "Posts published" (source `count`). Use the key `social-posts-published`, and add it to
+  `PUBLISHED_COUNT_KEYS` unless "Run social media" already added a key of that name.
 - Promise: one post a day (`clock_slot`, one time, `09:00`).
 
-Use the icon names that `SolutionIdentity.icon` accepts. If `sparkles`, `file-text` or `share` is not in the set,
-pick the closest one and say which in the commit message.
+Run the catalog card tests (`cd apps/web && pnpm jest src/components/catalog`) after each of Tasks 3 to 5, because
+`MARKS` changes.
 
 ---
 
@@ -316,8 +340,8 @@ In `agents`, after `teamId`:
 businessFunctionId: uuid("business_function_id").references((): AnyPgColumn => businessFunctions.id, { onDelete: "set null" }),
 ```
 
-Run `pnpm --filter @hindsight-os/db generate`. Rename the generated SQL file to `0035_functional_teams.sql`, and
-fix its name in `migrations/meta/_journal.json`. Append the fill:
+Run `pnpm --filter @hindsight-os/db generate --name functional_teams`. It writes
+`0035_functional_teams.sql` and its journal entry. Append the fill:
 
 ```sql
 --> statement-breakpoint
@@ -344,9 +368,10 @@ UPDATE "hindsight_os"."business_functions" SET "solution_key" = 'automate-seo-st
 **Files:**
 - Modify: `packages/shared/src/api/solutions.ts` (`SolutionInstantiate`, line 841)
 - Modify: `packages/shared/src/api/business-functions.ts`
-- Modify: the server code that assembles the `BusinessFunction` row (find it with
-  `git grep -n "deliverableTypes:" apps/server/src/services`)
-- Test: `packages/shared/src/api/solutions.test.ts` (create it if it does not exist), and the server
+- Modify: `apps/server/src/services/business-functions.ts` (`assemble`, line 100; `createWithin`)
+- Modify: `apps/server/src/services/solutions.ts:119` (`PickInput`)
+- Modify: `apps/server/src/routes/openapi.test.ts:1048`
+- Test: `packages/shared/src/api/solutions.test.ts` (it exists), and the server
   business-function route test
 
 - [ ] **Step 1: Write the failing tests.**
@@ -379,8 +404,15 @@ export type SolutionTeamChoice = z.infer<typeof SolutionTeamChoice>;
 ```
 
 Add `team: SolutionTeamChoice.nullable().default(null)` to `SolutionInstantiate`, with a comment that names the
-default from section 3.3 of the spec. Add `leadAgentId: z.uuid().nullable()` to `BusinessFunction`, and set it
-from the new column where the server builds the row. Fix the web fixtures that build a `BusinessFunction`
+default from section 3.3 of the spec.
+
+- `PickInput` (`apps/server/src/services/solutions.ts:119`) omits fields of `SolutionInstantiate`. Add `team?:` to
+  it, the same as `strategies`, so the many `{ name, variables }` calls in the tests stay valid.
+- Add `SolutionTeamChoice` to the exact list of component names in `apps/server/src/routes/openapi.test.ts:1048`.
+- Add `leadAgentId: z.uuid().nullable()` to `BusinessFunction`. Set it in `assemble` in
+  `apps/server/src/services/business-functions.ts`, beside `standingTaskId` at line 100.
+- Give `businessFunctions.createWithin` an option `leadAgentId` beside `awaitsPlan`. Do not add it to the public
+  `BusinessFunctionCreate` schema. Fix the web fixtures that build a `BusinessFunction`
 (`apps/web/src/components/teams/test-fixtures.ts`, `apps/web/src/components/catalog/test-fixtures.ts`). Then run
 `pnpm typecheck` and fix each place it names.
 
@@ -395,7 +427,8 @@ from the new column where the server builds the row. Fix the web fixtures that b
 **Files:**
 - Modify: `apps/server/src/services/solutions.ts` (lines 440-571 and 730)
 - Modify: `apps/server/src/services/company-teams.ts` (add `addMembersWithin` beside `setRosterWithin`)
-- Test: `apps/server/src/services/solutions.test.ts`
+- Modify: `apps/server/src/services/plans.ts:186-196` (the rename rule)
+- Test: `apps/server/src/services/solutions.test.ts`, `apps/server/src/services/plans.test.ts`
 
 - [ ] **Step 1: Write the failing tests.** Add a `describe("the team a pick goes into", ...)` block to
   `solutions.test.ts`. Use the existing `ctx`, `companyId` and `operatorId`. Use this helper:
@@ -471,7 +504,18 @@ it("gives every agent the install hires the function's id", async () => {
 });
 ```
 
-Check how the existing tests read a `ValidationError` (`field`), and match the `rejects` line to it. Two existing
+Add `inArray` to the `drizzle-orm` import and `type SolutionInstantiate` to the `@hindsight-os/shared` import.
+
+Also add this test to `plans.test.ts`, because this task changes the rename rule:
+
+```ts
+it("renames a Build your own team to the plan's name, also the second one", async () => {
+  // Install start-from-nothing twice. Accept the second one's plan with the name "Research desk".
+  // Expect the second team's name to be "Research desk", and the first team's name to stay "New team".
+});
+```
+
+Two existing
 tests change meaning:
   - "builds a second team from the same solution, under its own slug" (line 412). With the default, a second
     YouTube pick joins Marketing team. Change the test to pass `team: { kind: "new", name: "Second channel" }`. Keep
@@ -481,6 +525,8 @@ tests change meaning:
 - [ ] **Step 2: Run them.** Expected: FAIL.
 
 - [ ] **Step 3: Write the code.**
+  - `solutions.ts` has no team lookup. Import `findTeam` and `listTeams` from `../repos/teams`. Add
+    `addMembersWithin` to the `Pick` that types `deps.teams`.
   - In `company-teams.ts`, add `addMembersWithin(tx, companyId, teamId, agentIds)`. It checks the agents with
     `requireAgents`, then sets `teamId` on those agents only. It does not touch the lead or the other members.
   - In `solutions.ts` `instantiate`, replace the line at 471 with a team step:
@@ -503,9 +549,13 @@ tests change meaning:
   - Keep `team_name: input.variables.team_name ?? name` at line 469. The spec, section 3.3, says why.
   - Find the team slug helper `teamSlugFor`. Keep it for the plan rename in `plans.ts`. The install no longer
     calls it.
+  - The rename at `plans.ts:186-196`: a second "Build your own" makes the function "New team 2" in a team called
+    "New team 2". A function the person names on the setup page has another name than its team. So the rename
+    applies when the team holds exactly one function, and the team's name is the function's name or
+    `defaultTeamName(ANY_WORK_CATEGORY)`. A functional team, such as "Marketing team", never matches.
 
-- [ ] **Step 4: Run** `solutions.test.ts`, `routes/solutions.test.ts`, `catalog-plan.test.ts` and
-  `routes/teams.test.ts`. Expected: PASS. Fix any test that read the team slug as the function slug. Run
+- [ ] **Step 4: Run** `solutions.test.ts`, `routes/solutions.test.ts`, `catalog-plan.test.ts`,
+  `routes/teams.test.ts` and `plans.test.ts` (its tests at lines 247-275 cover the rename). Expected: PASS. Fix any test that read the team slug as the function slug. Run
   `pnpm typecheck`.
 
 - [ ] **Step 5: Commit.** `feat(server): an install puts its function in a team, and a second function gets its own lead`
@@ -520,7 +570,10 @@ tests change meaning:
 - Modify: `apps/server/src/services/setup.ts:253-272`
 - Modify: `apps/server/src/repos/function-of-task.ts:251-256`
 - Modify: `apps/server/src/services/tasks.ts:815`, `:908`
-- Test: `apps/server/src/services/plans.test.ts`, `apps/server/src/repos/function-of-task.test.ts`
+- Modify: `apps/server/src/services/agents.ts:675` (the `assertMayHire` call passes `hirer.teamId` today)
+- Modify: `leadOfPipeline` (`git grep -n "function leadOfPipeline" apps/server/src`)
+- Test: `apps/server/src/services/plans.test.ts`, `apps/server/src/repos/function-of-task.test.ts`, the tasks
+  service test
 
 Each of these reads `teams.leadAgentId` through a join on the function's team. Change each to read
 `businessFunctions.leadAgentId`. In `tasks.ts`, keep the team's lead and add the function's lead: either one may
@@ -534,7 +587,10 @@ it("sends each function's plan task to its own lead", async () => { /* answer se
 it("lets the first function hire while the second function's plan waits", async () => { /* accept the first plan only; prepareRoleHire by the first lead does not throw */ });
 it("refuses the plan of the first function from the second function's lead", async () => { /* write_plan as lead two on function one: ForbiddenError */ });
 it("keeps the team's name when a plan is accepted in a team with two functions", async () => { /* accept with planName "Search"; team name stays "Marketing team" */ });
-it("renames a Build your own team on acceptance while it holds one function", async () => { /* today's rule */ });
+it("keeps Marketing team's name when the plan of its only function is accepted", async () => { /* one install; accept with planName "Search"; team stays "Marketing team" */ });
+it("lets only the function's lead or the team's lead hand the function's work on", async () => { /* tasks.ts:815 and :908: lead two hands on a task of function two; the team's lead may too; lead two on a task of function one is refused */ });
+it("lets the function's lead act as its lead, and refuses the other function's lead", async () => { /* team-lead.ts */ });
+it("finds the function's lead from its pipeline", async () => { /* leadOfPipeline of function two is lead two */ });
 ```
 
 Write each body in full. Use `test/open-the-plan.ts` and `test/setup-requests.ts` the way `solutions.test.ts`
@@ -544,8 +600,9 @@ lead.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 
 - [ ] **Step 3: Write the code.**
-  - `assertMayHire` (`plans.ts:62-70`) checks only the function the hirer leads, or the hirer's
-    `business_function_id`. Today it checks every function in the team.
+  - `assertMayHire` (`plans.ts:62-70`) takes the hirer's function: the function the hirer leads, or the hirer's
+    `business_function_id`. Today it takes a team and checks every function in it. Change its caller at
+    `services/agents.ts:675` to pass the hirer's function.
   - The rename at `plans.ts:186-196` applies only when the team has exactly one function and still has that
     function's name.
 
@@ -559,17 +616,19 @@ lead.
 ## Task 10: A hire belongs to the hirer's function
 
 **Files:**
-- Modify: `apps/server/src/services/solutions.ts`, `prepareRoleHire` (line 751) and the hire that uses it
+- Modify: `apps/server/src/services/solutions.ts`, `prepareRoleHire` (line 751)
+- Modify: `apps/server/src/services/agents.ts`, `hireByAgent` (lines 665-700), and `hireWithin`, which must take
+  `businessFunctionId`
 - Test: `apps/server/src/routes/agent-hire.test.ts`
 
 - [ ] **Step 1: Write the failing tests.**
   - In a team with "automate-seo-strategy" and "publish-long-form-content", both plans accepted, the second lead
-    hires `roleKey` "writer". Use whichever role key both entries share. If they share none, add a "writer" role
-    to Publish long-form content in Task 4.
+    hires `roleKey` "writer". Both entries have a `writer` role (Task 4).
   - The new agent's `business_function_id` is the second function.
   - Its title and charter come from the second entry.
   - Its instance count counts only the second function's writers.
   - It runs on the second lead's harness.
+  - A `hire_agent` call by the second lead with no `roleKey` also gives the new agent the second function's id.
 
 - [ ] **Step 2: Run it.** Expected: FAIL. Today the first function's role matches first.
 
@@ -599,6 +658,9 @@ lead.
   - In a team with two functions, `scopeOfCall` for the second lead with no task returns the second function.
   - `filesTypeOfItsTeam` for a writer of the second function returns the second function's type, also when the
     first function has a writer too.
+  - `deliverableTypesOfTeam` for that writer returns only the second function's types.
+  - The rules a run with no task gets, for the second lead, are only the second function's rules and the
+    organization's guardrails.
 
 - [ ] **Step 2: Run them.** Expected: FAIL.
 
@@ -618,7 +680,8 @@ lead.
 
 **Files:**
 - Modify: `apps/server/src/runtime/prompt.ts:348-351`, and its callers at `runtime/executor.ts:259`, `:416`
-- Test: the prompt test (`git grep -l PLAN_LEAD apps/server/src`)
+- Test: `apps/server/src/runtime/prompt.test.ts:597-649` and `apps/server/src/runtime/executor.test.ts:468`,
+  `:489`. Both use the `PLAN_LEAD` constants.
 
 - [ ] **Step 1: Write the failing test.** The Plan section for the lead of "SEO content" opens with "You lead SEO
   content, so you own the plan." The Plan section for another agent reads "The lead of SEO content owns this."
@@ -649,7 +712,7 @@ lead.
 it("selects the existing team with the category's name, and sends it", async () => { /* teams: [{ id: T1, name: "Marketing team" }]; the radio "Add to Marketing team" is checked; press start; the body's team is { kind: "existing", teamId: T1 } */ });
 it("offers a new team with the category's name when none exists, and sends the name the person typed", async () => { /* teams: []; the field "Team name" holds "Marketing team"; type "Growth"; press start; team is { kind: "new", name: "Growth" } */ });
 it("selects a new team for Build your own, also when a New team exists", async () => { /* ... */ });
-it("goes to the team the install answers with", async () => { /* the answer has teamSlug "marketing-team"; the router goes to /c/<org>/t/marketing-team/waiting */ });
+it("goes to the team the install answers with", async () => { /* the answer has teamSlug "marketing-team"; the router goes to /c/<org>/teams/marketing-team/waiting */ });
 ```
 
 Write each body in full, in the style of the tests already in that file.
@@ -711,7 +774,7 @@ Write each body in full, in the style of the tests already in that file.
 - [ ] **Step 3: Check in Chrome** at `http://localhost:3200`, on a new local organization. Do not change an
   existing organization.
   1. Open "Automate SEO strategy". The Team field shows "New team" with "Marketing team". Start it. The address is
-     `/t/marketing-team/waiting`.
+     `/c/<org>/teams/marketing-team/waiting`.
   2. Open "Get recommended in AI tools". The Team field selects "Add to Marketing team". Start it.
   3. On the Marketing team page, check two function cards. In the team menu, check both leads.
   4. Act as the person. Answer every setup request and accept both plans. Check that each lead hires its own
