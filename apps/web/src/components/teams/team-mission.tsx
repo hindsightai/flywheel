@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { MISSION_DOCUMENT, type Actor, type BusinessFunction, type DocumentRevisionSummary } from "@hindsight-os/shared";
+import { PLAN_DOCUMENT, type Actor, type BusinessFunction, type DocumentRevisionSummary } from "@hindsight-os/shared";
 import { Button, Label, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { useDocument, useDocuments, useRestoreRevision, useReviseDocument, useRevisions } from "@/lib/api/documents";
@@ -80,7 +80,7 @@ function FunctionMission({ pipelineId }: { pipelineId: string }) {
   const t = useTranslations("mission");
   const errorMessage = useApiErrorMessage();
   const documents = useDocuments(company.id, { ownerKind: "pipeline", ownerId: pipelineId });
-  const missionId = documents.data?.find((doc) => doc.key === MISSION_DOCUMENT.key)?.id ?? null;
+  const missionId = documents.data?.find((doc) => doc.key === PLAN_DOCUMENT.key)?.id ?? null;
   const mission = useDocument(company.id, missionId);
   const failed = documents.error ?? mission.error;
 

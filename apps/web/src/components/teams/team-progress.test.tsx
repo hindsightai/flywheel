@@ -27,7 +27,7 @@ const progress = (overrides: Partial<FunctionProgress> = {}): FunctionProgress =
     series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [12, null, 30, 41]),
   ],
   changes: [
-    { at: "2026-10-18T09:00:00.000Z", kind: "mission", title: null, revisionNumber: 2, agent: null, reason: "The Ford video got the most views.", author: { kind: "agent", id: ids.cmo } },
+    { at: "2026-10-18T09:00:00.000Z", kind: "plan", title: null, revisionNumber: 2, agent: null, reason: "The Ford video got the most views.", author: { kind: "agent", id: ids.cmo } },
     { at: "2026-10-19T15:00:00.000Z", kind: "rule_added", title: "Ask me before a video goes out.", revisionNumber: null, agent: null, reason: null, author: { kind: "user", id: ids.operator } },
   ],
   ...overrides,
@@ -86,7 +86,7 @@ describe("TeamProgress", () => {
     }
     expect(within(chart).queryAllByRole("button")).toHaveLength(0);
     expect(chart).toHaveAccessibleName(/with 2 changes$/);
-    expect(screen.getByRole("button", { name: /^Change 1: .* changed the mission: Revision 2\.$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Change 1: .* changed the plan: Revision 2\.$/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Change 2: .* added a rule: Ask me before a video goes out\.$/ })).toBeInTheDocument();
   });
 
@@ -101,7 +101,7 @@ describe("TeamProgress", () => {
     expect(screen.queryByTestId("progress-change")).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByTestId("progress-marker")[0]!);
     const detail = screen.getByTestId("progress-change");
-    expect(within(detail).getByText(/changed the mission: Revision 2\./)).toBeInTheDocument();
+    expect(within(detail).getByText(/changed the plan: Revision 2\./)).toBeInTheDocument();
     expect(within(detail).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
     expect(within(detail).getByText(/^By .+, /)).toBeInTheDocument();
 
@@ -119,7 +119,7 @@ describe("TeamProgress", () => {
     expect(await screen.findByText("No readings yet. The team records them as it works.")).toBeInTheDocument();
     expect(screen.queryByTestId("progress-chart")).not.toBeInTheDocument();
     // The changes the team made are still listed, and each one opens.
-    fireEvent.click(screen.getByRole("button", { name: /^Change 1: .* changed the mission: Revision 2\.$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Change 1: .* changed the plan: Revision 2\.$/ }));
     expect(within(screen.getByTestId("progress-change")).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
   });
 

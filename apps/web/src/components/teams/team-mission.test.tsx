@@ -38,7 +38,7 @@ function missionRoutes(revisions = start()): { routes: MockRoute[]; store: () =>
   let store = [...revisions];
   const current = () => store[store.length - 1]!;
   const detail = (): DocumentDetail => ({
-    ...documentRow({ id: missionId, ownerKind: "pipeline", ownerId: pipelineId, key: "mission", title: "Mission", currentRevisionId: current().id }),
+    ...documentRow({ id: missionId, ownerKind: "pipeline", ownerId: pipelineId, key: "plan", title: "Plan", currentRevisionId: current().id }),
     currentRevision: current(),
   });
   const add = (next: Omit<Partial<DocumentRevision>, "revisionNumber">) => {
@@ -46,7 +46,7 @@ function missionRoutes(revisions = start()): { routes: MockRoute[]; store: () =>
     return detail();
   };
   const routes: MockRoute[] = [
-    { path: `${docsUrl}?ownerKind=pipeline&ownerId=${pipelineId}`, body: () => ({ items: [documentRow({ id: missionId, ownerKind: "pipeline", ownerId: pipelineId, key: "mission", title: "Mission" }), documentRow({ ownerKind: "pipeline", ownerId: pipelineId })] }) },
+    { path: `${docsUrl}?ownerKind=pipeline&ownerId=${pipelineId}`, body: () => ({ items: [documentRow({ id: missionId, ownerKind: "pipeline", ownerId: pipelineId, key: "plan", title: "Plan" }), documentRow({ ownerKind: "pipeline", ownerId: pipelineId })] }) },
     { path: missionUrl, body: () => detail() },
     { path: `${missionUrl}/revisions`, body: () => ({ items: [...store].reverse().map(({ body: _body, companyId: _companyId, ...summary }) => summary) }) },
     { method: "PUT", path: missionUrl, status: 200, body: (input: { body: string; summary?: string }) => add({ body: input.body, summary: input.summary ?? null }) },

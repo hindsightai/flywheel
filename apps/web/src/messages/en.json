@@ -2306,6 +2306,14 @@
         "done": "{agent} wrote a document",
         "tried": "{agent} tried to write a document"
       },
+      "writePlan": {
+        "done": "{agent} wrote the plan",
+        "tried": "{agent} tried to write the plan"
+      },
+      "requestPlanApproval": {
+        "done": "{agent} asked you to accept the plan",
+        "tried": "{agent} tried to ask you to accept the plan"
+      },
       "handOver": {
         "done": "{agent} handed over a deliverable",
         "tried": "{agent} tried to hand over a deliverable"
@@ -3526,7 +3534,7 @@
     "charterTitle": "{agent}, revision {n}",
     "anAgent": "An agent",
     "kind": {
-      "mission": "{author} changed the mission: {title}.",
+      "plan": "{author} changed the plan: {title}.",
       "rule_added": "{author} added a rule: {title}",
       "rule_changed": "{author} changed a rule: {title}",
       "rule_accepted": "{author} accepted a rule: {title}",

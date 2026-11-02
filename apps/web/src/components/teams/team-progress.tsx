@@ -171,7 +171,7 @@ function useChangeText() {
   const tm = useTranslations("mission");
   const actorLabel = useActorLabel(company.id);
   const titleOf = (change: ProgressChange): string => {
-    if (change.kind === "mission") return t("missionTitle", { n: change.revisionNumber ?? 0 });
+    if (change.kind === "plan") return t("missionTitle", { n: change.revisionNumber ?? 0 });
     if (change.kind === "charter") return t("charterTitle", { agent: change.agent?.name ?? t("anAgent"), n: change.revisionNumber ?? 0 });
     return change.title ?? "";
   };
