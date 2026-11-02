@@ -5,6 +5,8 @@ import { SOLUTION_CATEGORIES } from "@hindsight-os/shared";
 export type Say = (key: string, values?: Record<string, string | number>) => string;
 
 const MINUTES_A_WEEK = 10_080;
+/** Thirty days. The catalog writes a month as this many minutes. */
+const MINUTES_A_MONTH = 43_200;
 const MINUTES_A_DAY = 1440;
 const MINUTES_AN_HOUR = 60;
 
@@ -17,6 +19,7 @@ const MINUTES_AN_HOUR = 60;
 export function rateLine(t: Say, count: number, periodMinutes: number): string {
   if (periodMinutes === MINUTES_A_WEEK) return t("rateAWeek", { count });
   if (periodMinutes === MINUTES_A_DAY) return t("rateADay", { count });
+  if (periodMinutes === MINUTES_A_MONTH) return t("rateAMonth", { count });
   return t("ratePromise", { count, hours: Math.max(1, Math.round(periodMinutes / MINUTES_AN_HOUR)) });
 }
 

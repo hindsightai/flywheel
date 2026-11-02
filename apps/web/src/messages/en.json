@@ -3302,6 +3302,7 @@
     "whyNothingRuns": {
       "stopped": "{agent} is stopped. {sentence}",
       "settingUp": "{fn} is still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before it starts.",
+      "settingUpMany": "{functions} functions are still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before they start.",
       "allPaused": "Every agent on this team is paused. Nothing runs until one is resumed.",
       "paused": "{fn} is paused.",
       "stalled": "{count, plural, one {1 task is open} other {# tasks are open}}. No agent runs and nothing waits on you. Wake {lead} to start it again.",
@@ -3310,6 +3311,7 @@
     "whyNothingRunsAction": {
       "stopped": "Open the agent",
       "settingUp": "Open the queue",
+      "settingUpMany": "Open the queue",
       "allPaused": "Open the agents",
       "paused": "Open the function",
       "stalled": "Open {lead}",
@@ -3362,6 +3364,7 @@
     "ratePromise": "{count} every {hours, plural, one {hour} other {# hours}}",
     "rateADay": "{count} a day",
     "rateAWeek": "{count} a week",
+    "rateAMonth": "{count} a month",
     "windowPromise": "An answer within {minutes, plural, one {1 minute} other {# minutes}}",
     "target": "Target {target}",
     "countedFromPublished": "Counted from {from}.",

@@ -12,6 +12,7 @@ import { companyHref, functionHref, teamHref } from "@/components/nav-items";
 export type WhyNothingRuns =
   | { key: "stopped"; agent: string; sentence: string; href: string }
   | { key: "settingUp"; fn: string; count: number; href: string }
+  | { key: "settingUpMany"; functions: number; count: number; href: string }
   | { key: "allPaused"; href: string }
   | { key: "paused"; fn: string; href: string }
   | { key: "stalled"; count: number; lead: string | null; href: string };
@@ -32,8 +33,12 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
   // A run that failed at setup, or an agent with an error, stops before anything else can be the reason.
   const stopped = stoppedAgents(work, agents)[0];
   if (stopped) return { key: "stopped", agent: stopped.name, sentence: renderBlockedSentence(stopped.runtime.blockedReason!), href: companyHref(slug, `agents/${stopped.id}`) };
-  const settingUp = work.functions.find((fn) => fn.status === "setting_up");
-  if (settingUp) return { key: "settingUp", fn: settingUp.name, count: work.waitingCount, href: teamHref(slug, work.team.slug, "waiting") };
+  // What waits under the functions that set up. A team with two functions counts each one's own requests.
+  const settingUp = work.functions.filter((fn) => fn.status === "setting_up");
+  const waitsUnder = (ids: string[]) => work.waiting.filter((group) => group.businessFunctionId !== null && ids.includes(group.businessFunctionId)).reduce((sum, group) => sum + group.questions.length + group.rules.length, 0);
+  const queue = teamHref(slug, work.team.slug, "waiting");
+  if (settingUp.length === 1) return { key: "settingUp", fn: settingUp[0]!.name, count: waitsUnder([settingUp[0]!.id]), href: queue };
+  if (settingUp.length > 1) return { key: "settingUpMany", functions: settingUp.length, count: waitsUnder(settingUp.map((fn) => fn.id)), href: queue };
   if (mine.length > 0 && mine.every((agent) => agent.status === "paused")) return { key: "allPaused", href: companyHref(slug, "agents") };
   const paused = work.pausedFunctions[0];
   if (paused) return { key: "paused", fn: paused.name, href: functionHref(slug, paused.slug) };
@@ -86,7 +91,7 @@ export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
         : t("whyNothingRuns.stalledNoLead", { count: why.count })
       : why.key === "stopped"
       ? t("whyNothingRuns.stopped", { agent: why.agent, sentence: why.sentence })
-      : why.key === "settingUp" ? t("whyNothingRuns.settingUp", { fn: why.fn, count: why.count }) : why.key === "paused" ? t("whyNothingRuns.paused", { fn: why.fn }) : t(`whyNothingRuns.${why.key}`);
+      : why.key === "settingUp" ? t("whyNothingRuns.settingUp", { fn: why.fn, count: why.count }) : why.key === "settingUpMany" ? t("whyNothingRuns.settingUpMany", { functions: why.functions, count: why.count }) : why.key === "paused" ? t("whyNothingRuns.paused", { fn: why.fn }) : t(`whyNothingRuns.${why.key}`);
   return (
     <div data-testid="why-nothing-runs" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
       <div className="flex min-w-0 items-start gap-2">

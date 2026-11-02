@@ -189,6 +189,22 @@ describe("TeamDashboard", () => {
       expect(screen.queryByTestId("cause-bar")).toBeNull();
     });
 
+    it("counts only what waits under the function that is setting up", async () => {
+      render({
+        functions: [businessFunction({ status: "setting_up" }), businessFunction({ id: functionIds.sre, name: "SEO content", slug: "seo-content" })],
+        groups: [waitingGroup({ questions: [ask(1)] }), waitingGroup({ businessFunctionId: functionIds.sre, businessFunctionName: "SEO content", businessFunctionSlug: "seo-content", questions: [ask(2), ask(3)] })],
+      });
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("Generated Genius AI is still setting up. 1 thing waits on you before it starts.");
+    });
+
+    it("names how many functions are setting up when there are several", async () => {
+      render({
+        functions: [businessFunction({ status: "setting_up" }), businessFunction({ id: functionIds.sre, name: "SEO content", slug: "seo-content", status: "setting_up" })],
+        groups: [waitingGroup({ questions: [ask(1)] }), waitingGroup({ businessFunctionId: functionIds.sre, businessFunctionName: "SEO content", businessFunctionSlug: "seo-content", questions: [ask(2), ask(3)] })],
+      });
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("2 functions are still setting up. 3 things wait on you before they start.");
+    });
+
     /** The run failed at setup. Nothing on the team's screens said so. The agent is the first reason, by name. */
     it("says an agent on the team is stopped, with its sentence, before any other reason", async () => {
       const stopped = agent({ name: "Wren Ito", runtime: { ...agent().runtime, blockedReason: blocked("setup_invalid", { agent: "Wren Ito", detail: "The 'sonnet' model is not supported" }) } });
