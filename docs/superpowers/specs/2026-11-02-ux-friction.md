@@ -109,3 +109,22 @@ is wrong. Fix items from this list. Do not close an item until the person sees t
   - "Which slot it takes: It promises nothing yet." and "The numbers it moves: The function reports no number yet."
     mean nothing to the person.
   - The card itself, the thing the person came to read, is the cut-off preview on the left.
+
+## 7. The agents spend their runs on bookkeeping
+
+- The person said: "Our agents are sitting there doing nothing while Paperclip does the work we asked for."
+- Measured in Plan From A Brief, from `run_events`, 2026-11-02:
+  - 32 runs made 943 tool calls.
+  - 108 calls (11%) were web research: the work the person asked for.
+  - 547 calls (58%) read the platform: 227 `get_document`, 209 `get_task_context`, 52 `list_documents`, 38
+    `list_tasks`.
+  - 288 calls (31%) wrote to the platform: progress, documents, task updates, comments, readings, new tasks.
+  - The agents read the plan 33 times, the person's answers 18 times and the Zep card 25 times. Every run starts with
+    no context and reads them again.
+  - Start-up is 5 to 7 s per run. Each run reads about 1 million input tokens, most from cache.
+- Paperclip's run five: one agent, one run, 6 web searches, all three cards in 156 s.
+- Causes:
+  - Each card passes through about 8 runs and 3 agents. Each run reads the whole context again.
+  - The prompt does not carry the plan, the person's answers or the inputs of the task, so the agent fetches them.
+  - Each agent runs one task at a time (`maxConcurrentRuns: 1`). Work waited 33 to 52 minutes for a busy agent.
+  - Timer runs with no task hold the agent's only slot: 18 to 22 minutes per org.
