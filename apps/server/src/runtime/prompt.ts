@@ -105,7 +105,7 @@ export interface PromptInput {
         /** Task 6.6: the function's count reports, as the server counted them for this run. */
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
         /** The function's stages in order, each with its owner's name. A move to a stage hands the task to its owner. */
-        stages?: Array<{ name: string; owner: string | null }> | undefined;
+        stages?: Array<{ key?: string | undefined; name: string; owner: string | null }> | undefined;
       }
     | null
     | undefined;
@@ -479,8 +479,22 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
   const failedReview = typeof payload.failedReview === "object" && payload.failedReview !== null ? (payload.failedReview as Record<string, unknown>) : null;
   if (failedReview && input.wakeReason !== "look_back") {
     const stage = typeof failedReview.stage === "string" && failedReview.stage ? ` to ${failedReview.stage}` : "";
-    lines.push("", "## A reviewer sent the deliverable back", `A reviewer moved ${String(failedReview.identifier ?? "this deliverable")} back${stage}. Make the change, then move it on again.`);
+    // Run seven, fault N2: a child task has no stage of its own to return to. Its owner hands it on for review again.
+    if (failedReview.childTask === true) lines.push("", "## A reviewer sent your task back", `A reviewer sent ${String(failedReview.identifier ?? "this task")} back to you. Make the change, then move it to the review stage again with move_task.`);
+    else lines.push("", "## A reviewer sent the deliverable back", `A reviewer moved ${String(failedReview.identifier ?? "this deliverable")} back${stage}. Make the change, then move it on again.`);
     if (typeof failedReview.note === "string" && failedReview.note.trim()) lines.push("The reviewer wrote:", fence(failedReview.note));
+  }
+  // Run seven, fault N2: the owner of a child task handed it on for review. The reviewer decides, with a note.
+  const childReview = typeof payload.childReview === "object" && payload.childReview !== null ? (payload.childReview as Record<string, unknown>) : null;
+  if (childReview && input.wakeReason !== "look_back") {
+    const parent = typeof childReview.parent === "string" && childReview.parent ? `, under ${childReview.parent},` : "";
+    lines.push("", "## A child task waits for your review", `${String(childReview.identifier ?? "This task")}${parent} is in your review stage. This is round ${String(childReview.round ?? 1)} of ${String(childReview.maxRounds ?? 3)}.`);
+    if (typeof childReview.note === "string" && childReview.note.trim()) lines.push("The owner wrote:", fence(childReview.note));
+    lines.push(
+      "To approve it, mark it done with update_task. Give resolution with one sentence on what you checked and why it passes.",
+      "To send it back, move it with move_task to the stage it was filed for. Say in the note what must change.",
+      "In the last round, approve it or cancel it. A child that needs another round needs a new brief.",
+    );
   }
   // Part 5, Task 5.3: a deliverable closed after a bad outcome. The look-back is why the run exists.
   if (input.wakeReason === "look_back") lines.push(...lookBackSection(input, payload));
@@ -537,6 +551,9 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
         // Run six: the Writer wrote each whole card before the Watcher's stage. The server refuses the extra fields.
         lines.push("- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.");
         lines.push("- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.");
+        // Run seven, fault N2: the agents set in_review by hand on their children, and nobody woke to review them.
+        const review = stages.find((stage) => stage.key === "review");
+        if (review) lines.push(`- A child task you hold that needs review: move it to ${flat(review.name)} with move_task. Its owner reviews it. A check that needs no review: mark it done with its result.`);
       }
       // A document is work product. Only a task of a declared type reaches Published work, and only done on one
       // is the act a rule holds. So the prompt hands over the two ids that filing one takes.

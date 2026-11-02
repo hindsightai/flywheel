@@ -163,6 +163,31 @@ describe("a deliverable a person sent back", () => {
   });
 });
 
+/** Run seven, fault N2: a child task's review is a stage on the child. The reviewer's wake says how to decide. */
+describe("a child task handed on for review", () => {
+  const payload = { childReview: { identifier: "ACME-14", parent: "ACME-12", round: 2, maxRounds: 3, note: "Checked the runtime docs." } };
+
+  it("names the child, its parent and the round, quotes the owner's note, and names both decisions", () => {
+    const { prompt } = buildRunPrompt({ ...base, wakeReason: "reassigned", wakeComments: [], wakePayload: payload });
+    expect(prompt).toContain("## A child task waits for your review\nACME-14, under ACME-12, is in your review stage. This is round 2 of 3.");
+    expect(prompt).toContain("The owner wrote:\n```\nChecked the runtime docs.\n```");
+    expect(prompt).toContain("To approve it, mark it done with update_task. Give resolution with one sentence on what you checked and why it passes.");
+    expect(prompt).toContain("To send it back, move it with move_task to the stage it was filed for. Say in the note what must change.");
+  });
+
+  it("tells a stage owner to hand a child on by a move to the review stage", () => {
+    const fn = { name: "Cards", functionId: "f1", pipelineId: "p1", deliverables: [], counts: [], stages: [{ key: "drafted", name: "Drafted", owner: "Writer" }, { key: "review", name: "Review", owner: "Analyst" }] };
+    const { prompt } = buildRunPrompt({ ...base, businessFunction: fn });
+    expect(prompt).toContain("- A child task you hold that needs review: move it to Review with move_task. Its owner reviews it. A check that needs no review: mark it done with its result.");
+  });
+
+  it("tells the owner of a child that came back to hand it on for review again", () => {
+    const { prompt } = buildRunPrompt({ ...base, wakeReason: "assigned", wakeComments: [], wakePayload: { failedReview: { identifier: "ACME-14", stage: null, note: "Cite the page.", childTask: true } } });
+    expect(prompt).toContain("## A reviewer sent your task back\nA reviewer sent ACME-14 back to you. Make the change, then move it to the review stage again with move_task.");
+    expect(prompt).toContain("The reviewer wrote:\n```\nCite the page.\n```");
+  });
+});
+
 /** Part 5, Task 5.3: a deliverable closed after a bad outcome. Its agent looks back. */
 describe("the look-back", () => {
   const payload = { lookBack: { identifier: "ACME-7", sendBacks: 1, failedReviews: 1, notes: [{ kind: "send_back", note: "Name the pricing tier." }, { kind: "failed_review", note: "The source is two years old." }] } };
