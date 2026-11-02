@@ -53,6 +53,19 @@ is wrong. Fix items from this list. Do not close an item until the person sees t
   the onboarding task.
 - The standing task of the function is PLANFR-1, named "Build your own", the catalog entry's name. See item 3.
 
+### 1c. A task called "Build your own" (image 21)
+
+- The person asked: "Why is there a task called 'Build your own'?"
+- It is PLANFR-1, the function's standing task. The install makes it in `apps/server/src/services/solutions.ts:706`
+  (Part 8, Task 8.3, 2026-11-01). It takes the function's name, which is the catalog entry's name.
+- What it is for: it is the parent of each deliverable that the team files with no parent. Its document "Standing
+  instructions" holds what the person asks of every deliverable.
+- What is wrong:
+  - It is a container. Nobody works it. It sits in the backlog with no assignee, and the board shows it as a task.
+  - In this run it holds nothing. The work went under "Write the plan" (item 1b).
+  - What the person asks of every deliverable belongs with the function: the plan or the rules. It does not belong in
+    a document on a task.
+
 ## 2. The left nav does not list the agents
 
 - The person wants the agents in the left nav, with a sign for each agent that works now.
