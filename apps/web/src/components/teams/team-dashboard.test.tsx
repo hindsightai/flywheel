@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { agent, api, blocked, company, ids, me } from "@/test/fixtures";
+import { agent, api, blocked, company, ids, liveRunItem, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import {
@@ -15,6 +15,7 @@ import {
   routineRun,
   sreFunction,
   stagedFunction,
+  team,
   teamRoutes,
   videoArtifact,
   waitingGroup,
@@ -315,6 +316,26 @@ describe("TeamDashboard", () => {
       const why = await screen.findByTestId("why-nothing-runs");
       expect(why).toHaveTextContent("Generated Genius AI is paused.");
       expect(within(why).getByRole("link", { name: "Open the function" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
+    });
+
+    /**
+     * The speed check of 2026-11-02, F1. Open work, no run queued or running, and nothing waits on the person.
+     * The dashboard said "Nothing waits on you" and gave no cause. The person waited until they pressed Wake.
+     */
+    it("says the team has stalled when work is open, nothing runs and nothing waits on you", async () => {
+      const lead = agent({ id: ids.cmo, name: "Team lead" });
+      mockFetch([...routes({ groups: [], agents: [lead], teams: [team({ leadAgentId: ids.cmo, leadAgentName: "Team lead" })] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
+      renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+      const why = await screen.findByTestId("why-nothing-runs");
+      expect(why).toHaveTextContent("1 task is open. No agent runs and nothing waits on you. Wake Team lead to start it again.");
+      expect(within(why).getByRole("link", { name: "Open Team lead" })).toHaveAttribute("href", `/c/acme/agents/${ids.cmo}`);
+    });
+
+    it("does not say the team has stalled while an agent on the team has a run queued or running", async () => {
+      mockFetch([...routes({ groups: [] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [liveRunItem({ agent: { id: ids.cmo, name: "Team lead", slug: "team-lead" } })] } }]);
+      renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+      expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByTestId("why-nothing-runs")).toBeNull());
     });
 
     it("falls back to the bar for work that waits on you", async () => {

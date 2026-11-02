@@ -176,5 +176,45 @@ describe("wake enqueue", () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${blocker.id}`, { status: "done" });
     expect((await wakesFor(agent.id)).filter((w) => w.reason === "dependency_cleared" && w.taskId === blocked.id)).toHaveLength(1);
   });
+
+  /**
+   * The speed check of 2026-11-02, F1. A reviewer reopened a child, the child finished again, and the parent got no
+   * wake: the second finish had the same key as the first. The team stalled with open work and nothing queued.
+   */
+  it("a reopened child that finishes again wakes the parent and the blocked task again", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" });
+    const parent = await createTask(ctx, companyId, { title: "Parent", assignee: { kind: "agent", id: agent.id }, status: "in_progress" });
+    const child = await createTask(ctx, companyId, { title: "Child", parentTaskId: parent.id });
+    const blocked = await createTask(ctx, companyId, { title: "Blocked", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${child.id}/relations`, { relatedTaskId: blocked.id, kind: "blocks" });
+    const finish = () => ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${child.id}`, { status: "done" });
+    const keys = async (reason: string, taskId: string) => (await wakesFor(agent.id)).filter((w) => w.reason === reason && w.taskId === taskId).map((w) => w.idempotencyKey);
+
+    await finish();
+    expect(await keys("children_completed", parent.id)).toHaveLength(1);
+    expect(await keys("dependency_cleared", blocked.id)).toHaveLength(1);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${child.id}`, { status: "in_progress" })).status).toBe(200);
+    await finish();
+
+    const parentKeys = await keys("children_completed", parent.id);
+    const blockedKeys = await keys("dependency_cleared", blocked.id);
+    expect(parentKeys).toHaveLength(2);
+    expect(new Set(parentKeys).size).toBe(2);
+    expect(blockedKeys).toHaveLength(2);
+    expect(new Set(blockedKeys).size).toBe(2);
+  });
+
+  it("a duplicate event for the same finish makes one wake", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" });
+    const parent = await createTask(ctx, companyId, { title: "Parent", assignee: { kind: "agent", id: agent.id }, status: "in_progress" });
+    const child = await createTask(ctx, companyId, { title: "Child", parentTaskId: parent.id });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${child.id}`, { status: "done" });
+    const [first] = (await wakesFor(agent.id)).filter((w) => w.reason === "children_completed");
+    const detail = first?.idempotencyKey.split(":").slice(3).join(":") ?? "";
+    expect(detail.startsWith(child.id)).toBe(true);
+    const again = await ctx.services.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: parent.id, reason: "children_completed", detail, requestedBy: null, payload: { childTaskId: child.id } });
+    expect(again.kind).not.toBe("enqueued");
+    expect((await wakesFor(agent.id)).filter((w) => w.reason === "children_completed")).toHaveLength(1);
+  });
 });
 
