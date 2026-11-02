@@ -86,6 +86,10 @@ describe("tool catalog", () => {
     expect(write.description).toContain("Only the team lead may do this.");
     expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
     await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
+    // UX fixes, Task 5: the lead may name the function in its plan. The name applies when the person accepts the plan.
+    expect(write.description).toContain("Give name");
+    expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan", reason: "x", name: "" }).success).toBe(false);
+    await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" }), api, env);
     const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
     expect(ask.description).toContain("Nobody is hired before the person accepts it.");
     await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
@@ -95,6 +99,7 @@ describe("tool catalog", () => {
     await hire.call(z.object(hire.input).parse({ role: "researcher", rationale: "Parallel work.", charter: "# Researcher" }), api, env);
     expect(calls).toEqual([
       { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "First version." } },
+      { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "Named.", name: "Field sales" } },
       { method: "POST", path: "/api/v1/agents/me/plan/approval", body: { businessFunctionId: fn } },
       { method: "POST", path: "/api/v1/agents/me/hires", body: { role: "researcher", rationale: "Parallel work.", charter: "# Researcher", taskId: "t1" } },
     ]);

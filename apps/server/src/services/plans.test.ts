@@ -228,6 +228,59 @@ describe("accepting the plan opens the work", () => {
   });
 });
 
+/**
+ * UX fixes, Task 5: the lead names the function in its plan. The name of the outcome is not the name of the team.
+ *
+ * The name applies when the person accepts the plan. The team takes it too, unless the person renamed the team.
+ */
+describe("the lead names the function in its plan", () => {
+  const names = async (made: { businessFunctionId: string; teamId: string }) => {
+    const [team] = await ctx.db.select({ name: teams.name }).from(teams).where(eq(teams.id, made.teamId));
+    return { fn: (await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).name, team: team!.name };
+  };
+
+  it("starts a team from nothing under the entry's function name", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    expect(await names(made)).toEqual({ fn: "New team", team: "New team" });
+  });
+
+  it("names the function and the team from the plan when the person accepts it", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    expect((await writePlan({ body: aPlan(), reason: "First version.", name: "Seller battlecards" })).status).toBe(200);
+    expect(await names(made)).toEqual({ fn: "Built From A Brief", team: "Built From A Brief" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    expect(await names(made)).toEqual({ fn: "Seller battlecards", team: "Seller battlecards" });
+  });
+
+  it("takes the name of the newest revision that gives one", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards" });
+    await writePlan({ body: aPlan("again"), reason: "The person asked for a change." });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    expect(await names(made)).toEqual({ fn: "Battlecards", team: "Battlecards" });
+  });
+
+  it("keeps the name of a team the person renamed", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/teams/${made.teamId}`, { name: "Sales enablement" })).status).toBe(200);
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Seller battlecards" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    expect(await names(made)).toEqual({ fn: "Seller battlecards", team: "Sales enablement" });
+  });
+
+  it("keeps the names when the plan gives none", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    expect(await names(made)).toEqual({ fn: "Built From A Brief", team: "Built From A Brief" });
+  });
+
+  it("refuses an empty name", async () => {
+    const { writePlan } = await aTeamFromNothing();
+    expect((await writePlan({ body: aPlan(), reason: "First version.", name: "  " })).status).toBe(400);
+  });
+});
+
 describe("a deliverable waits for approval by default", () => {
   it("holds each deliverable of a team from nothing for the person", async () => {
     const { made } = await aTeamFromNothing();
