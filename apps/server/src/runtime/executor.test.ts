@@ -463,7 +463,7 @@ describe("result contract", () => {
     expect(byLead!.prompt).toContain(PLAN_NOT_ACCEPTED);
     const [fn] = await ctx.db.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(byOther!.prompt).toContain(`## Plan\nThe lead of ${fn!.name} owns this.\n`);
-    expect(byOther!.prompt).toContain("Tell the team lead what should change.");
+    expect(byOther!.prompt).toContain(`Tell the lead of ${fn!.name} what should change.`);
     expect(byOther!.prompt).not.toContain("write_plan with businessFunctionId");
     const prompt = byLead!.prompt;
     expect(prompt).toContain(`## Plan\nYou lead ${fn!.name}, so you own the plan.`);

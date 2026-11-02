@@ -542,7 +542,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       }
     } else {
       if (!p.accepted) lines.push(PLAN_NOT_ACCEPTED);
-      lines.push("Tell the team lead what should change.");
+      lines.push(`Tell the lead of ${p.functionName} what should change.`);
     }
   }
   // Right after the Plan: the team's models, quoted as data.

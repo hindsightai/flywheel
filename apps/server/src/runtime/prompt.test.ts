@@ -632,7 +632,7 @@ describe("the plan in the prompt", () => {
     expect(section).toContain("call write_plan with businessFunctionId 01a1-fn");
     for (const heading of PLAN_HEADINGS) expect(section).toContain(JSON.stringify(heading));
     expect(section).toContain(PLAN_ACCEPTED);
-    expect(section).not.toContain("Tell the team lead what should change.");
+    expect(section).not.toContain("Tell the lead of SEO content what should change.");
     expect(sectionOf(buildRunPrompt({ ...base, tools: "http", plan }).prompt)).toContain("POST /api/v1/agents/me/plan with businessFunctionId 01a1-fn");
   });
 
@@ -653,7 +653,7 @@ describe("the plan in the prompt", () => {
   it("tells any other agent to tell the lead what should change", () => {
     const section = sectionOf(buildRunPrompt({ ...base, plan: { ...plan, byLead: false } }).prompt);
     expect(section.startsWith(`## Plan\n${PLAN_LEAD_OTHERS("SEO content")}\n`)).toBe(true);
-    expect(section).toContain("Tell the team lead what should change.");
+    expect(section).toContain("Tell the lead of SEO content what should change.");
     expect(section).not.toContain("write_plan");
     expect(section).not.toContain("Keep it current.");
   });

@@ -189,7 +189,8 @@ describe("accepting the plan opens the work", () => {
     expect(after.request).toMatchObject({ status: "accepted" });
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead));
     expect(wakes.length).toBe(before + 1);
-    expect(wakes.at(-1)).toMatchObject({ taskId: planTask.id, reason: "question_answered" });
+    // The rows come in no order, so the test finds the wake by its task.
+    expect(wakes.find((wake) => wake.taskId === planTask.id && wake.reason === "question_answered")).toBeDefined();
   });
 
   it("hires with the charter the lead wrote, and falls back to the role's charter", async () => {
