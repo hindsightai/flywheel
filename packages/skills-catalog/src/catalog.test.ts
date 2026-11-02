@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "setting-the-mission", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable"]);
+    expect(names).toEqual(["accounts-and-vault", "asking-the-operator", "channel-playbook", "delegation-and-handoffs", "hiring", "hosted-browser", "memory-protocol", "metrics-and-ledger", "operating-principles", "plans-to-tasks", "review-protocol", "suggesting-improvements", "supervising-the-company", "testing-a-strategy", "working-a-deliverable", "writing-a-plan"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -134,31 +134,40 @@ describe("the shipped skills", () => {
     expect(section).not.toMatch(/```|example|for instance|such as|e\.g\.|competitor|customer|video|channel/im);
   });
 
-  /** Task 2.5: the lead writes the mission from the answers. Every entry gives its lead the skill that teaches how. */
-  it("give setting-the-mission to the lead of every catalog entry, and to nobody else", () => {
+  /** Part 9, Task 9.2: the lead writes the plan first. Every entry gives its lead the skill that teaches how. */
+  it("give writing-a-plan to the lead of every catalog entry, and to nobody else", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       const lead = solution.roles.find((role) => role.lead)?.key;
-      const declared = solution.skills.filter((skill) => skill.slug === "setting-the-mission");
+      const declared = solution.skills.filter((skill) => skill.slug === "writing-a-plan");
       expect(declared.map((skill) => skill.roles), solution.key).toEqual([[lead]]);
+      expect(solution.skills.some((skill) => skill.slug === "setting-the-mission"), solution.key).toBe(false);
     }
   });
 
-  /** The skill teaches the method. It holds no mission and no rule an agent could copy. */
-  it("teach setting the mission as a method, with no sample to copy", () => {
-    const body = shippedSkills().find((skill) => skill.slug === "setting-the-mission")!.files[0]!.body;
-    expect(body).toContain("What the person told the team");
-    expect(body).toContain("propose_rule");
-    expect(body).toMatch(/Do not propose a rule that says what a guardrail says/);
+  /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
+  it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
+    expect(String(skill.frontmatter.version)).toBe("1");
+    const body = skill.files[0]!.body;
+    for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Propose the rules", "## 8. Ask the person to accept the plan", "## 9. Open the work"]) expect(body).toContain(step);
+    for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task"]) expect(body).toContain(tool);
+    expect(body).toContain("independent check");
+    expect(body).toContain("what it delivers, which agent owns it, how it works, and how often it runs");
+    expect(body).toMatch(/what to find out, from which sources, and which inputs/);
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
+    expect(body).not.toMatch(/video|channel|subscriber|follower|profile|battlecard|competitor|customer|views/i);
   });
 
-  /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. The skill said every hire waited. */
-  it("teach that a hire starts at once unless a rule holds it", () => {
+  /** Part 6: an agent's hire starts at once unless a rule from the person holds hires. Part 9: the plan decides who the work needs. */
+  it("teach that the plan decides the hires, each with a charter for the job, and that a hire starts at once unless a rule holds it", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "hiring")!;
-    expect(String(skill.frontmatter.version)).toBe("2");
+    expect(String(skill.frontmatter.version)).toBe("3");
     const body = skill.files[0]!.body;
     expect(body).toContain("the hire starts at once");
     expect(body).toContain("a rule from the person holds hires");
+    expect(body).toContain("Write the charter for this job");
+    expect(body).toContain("Nobody is hired before the person accepts the plan.");
+    expect(body).not.toMatch(/work that repeats|single piece of work|Do not write a charter/i);
     expect(body).not.toMatch(/waits for the operator|approval/i);
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });
@@ -181,13 +190,15 @@ describe("the shipped skills", () => {
    */
   it("teach testing a strategy as a method, with no sample to copy", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "testing-a-strategy")!;
-    expect(String(skill.frontmatter.version)).toBe("1");
+    expect(String(skill.frontmatter.version)).toBe("2");
     const body = skill.files[0]!.body;
-    for (const tool of ["read_progress", "record_reading", "upsert_document", "propose_rule"]) expect(body, tool).toContain(tool);
+    for (const tool of ["read_progress", "record_reading", "write_plan", "propose_rule"]) expect(body, tool).toContain(tool);
     expect(body).toContain("Keep everything else the same.");
     expect(body).toContain("It gives no other statistic.");
-    expect(body).toContain("What we are testing");
-    expect(body).toContain("What we learned");
+    // Part 9: the test and its result go into the plan, which replaces the function's mission.
+    expect(body).toContain("What we do not know yet");
+    expect(body).toContain("The process for each measure");
+    expect(body).not.toMatch(/\bmission\b|upsert_document|What we are testing|What we learned/);
     expect(body).toContain("Do not propose it as a rule.");
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
   });

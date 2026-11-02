@@ -1,7 +1,7 @@
 ---
 name: youtube-channel-playbook
 description: "How a team runs a YouTube channel: the registry it keeps, the style rules each channel decides, how a video is packaged, and the stages one video moves through."
-version: 1
+version: 2
 tags: [solution, youtube]
 ---
 
@@ -16,9 +16,9 @@ Four references sit beside this file. Read the one for the work in front of you.
 - `references/packaging.md`: the title, the thumbnail and the description, and how each is judged.
 - `references/stages-of-a-video.md`: the stages one video moves through, and what leaves each one.
 
-## The mission outranks this skill
+## The plan outranks this skill
 
-The team keeps a mission. Its strategy holds the next topics, the script direction and the channel upkeep. It also holds what the team is testing and what it learned. Where this skill and the mission disagree, follow the mission, and say in your comment that you did.
+The team keeps a plan. Its processes hold the next topics, the script direction and the channel upkeep. It also holds what the team does not know yet and is testing. Where this skill and the plan disagree, follow the plan, and say in your comment that you did.
 
 ## Slots
 

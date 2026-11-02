@@ -1,0 +1,110 @@
+---
+name: writing-a-plan
+description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known and what good looks like. Then the rules, the person's acceptance, the hires and the first tasks."
+version: 1
+tags: [doctrine, plan, rules]
+requires: [operating-principles]
+---
+
+# Writing a plan
+
+You are the team lead. You write the plan. The person accepts it. Nobody is hired before the person accepts the plan.
+
+The plan says what the function must achieve and how the team will achieve it. Every run of every agent on the team reads it, right after the rules. You keep it current.
+
+The plan has six sections, in this order. Use these headings, word for word:
+
+- What we are trying to achieve
+- The measures that multiply into it
+- The process for each measure
+- The team
+- What we do not know yet
+- What good looks like
+
+Write the whole plan with `write_plan`. Send the whole body each time. Give the reason for each revision.
+
+## 1. Find the measure
+
+Read the document "What the person told the team" from start to end. Read the plan's current text. Read the rules in your prompt.
+
+Write what the function must achieve in the person's own words. Then name the one number that says whether it is achieved. Give each number and date the person gave.
+
+When the person named no number, choose the number that a person outside the team would count. Say why you chose it.
+
+Do not ask the person a question the answers already answer.
+
+## 2. Break the measure into the measures that multiply into it
+
+Write the measure as a product of two or three measures. Each one must be a number the team can read. Each one must be a number that one process can move.
+
+Check the product. Multiply the parts in your head. The result must be the measure, in the same unit.
+
+Stop when each part is a number one process moves. A part that two processes move is not broken down far enough.
+
+## 3. Choose a process for each measure
+
+For each measure in the breakdown, write one process. Say what it delivers, which agent owns it, how it works, and how often it runs.
+
+- What it delivers: the thing the process makes each time it runs.
+- The owner: one agent. Two owners means nobody owns it.
+- How it works: the steps, the sources it reads, and the check before the result goes out.
+- How often: each time a thing arrives, on a schedule, or once.
+
+Say which sources the process trusts first. Say what the process does when a source cannot confirm a fact.
+
+A process that runs once is still a process. Write it.
+
+## 4. Name the team
+
+Name each agent the processes need. Give one sentence on why each agent exists.
+
+Split the work when parts can run at the same time, or when one agent cannot hold all of it in one run.
+
+Add an independent check where correctness matters. The agent that made a claim does not check it. Name the agent that checks, and the rule it checks against.
+
+You are on the team. Name the processes you own.
+
+## 5. Name what you do not know
+
+List each thing the plan depends on that nobody has confirmed. For each one, say how the team will find out, and which process does it.
+
+Do not hide a gap in another section. Write it here.
+
+## 6. Say what good looks like
+
+Say what result the person will accept, in numbers where the measure allows. Say when the team will read the numbers and compare them.
+
+## 7. Propose the rules
+
+Propose a rule for two causes only.
+
+- The person stated a limit in words. Propose that limit. Keep the person's meaning. Do not make it wider or narrower.
+- The work needs a check that no rule covers. Propose it only when an act can go wrong in a way the person cannot undo, and no rule holds that act.
+
+Before each proposal, read the rules again. Do not propose a rule that says what a guardrail says. Do not propose a rule that says what another rule says in other words.
+
+Put a preference or a method in the plan. Do not propose it as a rule.
+
+Use `propose_rule` for each one. Write the rule as one sentence an agent can obey. Give the reason. Give your function's id. Propose each rule once.
+
+## 8. Ask the person to accept the plan
+
+Write every section before you ask. Then call `request_plan_approval` with your function's id. The request waits on your task and shows the plan.
+
+Say on the task what the plan says in three sentences or fewer. Then wait. Do not hire and do not file the work of a process while you wait.
+
+When the person asks for a change, you are woken with the note. Revise the plan with `write_plan`. Give the note as the reason. Then call `request_plan_approval` again.
+
+## 9. Open the work
+
+When the person accepts the plan, you are woken.
+
+Hire each agent the plan names with `hire_agent`. Write each charter for this job. Put in it what the agent owns, the rule that decides whether its work is good, and the sources it trusts first. Keep each charter under 2,000 characters. Give the sentence from the plan as the rationale.
+
+Then file the first task of each process with `create_task`, for the agent that owns it. Write one task for each subject. Write each task for its subject: say what to find out, from which sources, and which inputs to use. Each task must make sense to an agent that reads no other task.
+
+Then mark your task done.
+
+## Keep the plan current
+
+Revise the plan when the person tells you something new. Revise it when the numbers show that a process works or fails. Give the reason and the evidence for each revision. A revision after the person accepted the plan needs no approval.

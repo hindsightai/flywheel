@@ -1,7 +1,7 @@
 ---
 name: memory-protocol
 description: "How to use what the company already learned, and where to write what you learn so the next run reads it."
-version: 2
+version: 3
 tags: [doctrine, memory]
 requires: [operating-principles]
 ---
@@ -20,7 +20,7 @@ You cannot add a line to that record yourself. It is written when a person corre
 
 A run ends and its working notes end with it. Three places survive a run.
 
-The living documents the work keeps. They hold the mission and the record. Write what you learned under the heading it belongs to, where the next run of this work will read it.
+The living documents the work keeps. They hold the plan and the record. Write what you learned under the heading it belongs to, where the next run of this work will read it.
 
 The task. A comment holds what you tried and what happened. The resolution sentence holds what the person who asked now has.
 

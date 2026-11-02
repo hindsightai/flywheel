@@ -1,7 +1,7 @@
 ---
 name: hiring
-description: "When to hire another agent, how to write the hire, and what to do when a rule from the person holds it."
-version: 2
+description: "Who to hire, how to write the hire's charter for the job, and what to do when a rule from the person holds the hire."
+version: 3
 tags: [doctrine, delegation]
 requires: [delegation-and-handoffs]
 ---
@@ -10,11 +10,21 @@ requires: [delegation-and-handoffs]
 
 ## When
 
-Hire when the work needs a role the team does not have, and the team will need that role again. For a single piece of work, delegate it to the nearest agent or do it yourself. Do not hire to avoid a task.
+The plan decides who the work needs. Hire the agents the plan names under "The team". Nobody is hired before the person accepts the plan.
+
+When the work needs an agent the plan does not name, revise the plan first. Say why the team needs the agent. Then hire.
+
+Do not hire to avoid a task.
 
 ## How
 
-Use `hire_agent` with the role and one sentence on why. The role fills in the name, the title and the charter. Do not write a charter in the rationale. The new agent joins your team.
+Use `hire_agent` with the role, a name, the charter and one sentence on why.
+
+Write the charter for this job. Say what the agent owns. Say the rule that decides whether its work is good. Say which sources it trusts first, and what it does when a source cannot confirm a fact. Keep it under 2,000 characters. The shared working rules are added to every charter, so do not repeat them.
+
+Leave the charter out only when the role's general charter fits the job.
+
+The rationale is the sentence from the plan on why the agent exists. The new agent joins your team.
 
 ## When the hire starts
 

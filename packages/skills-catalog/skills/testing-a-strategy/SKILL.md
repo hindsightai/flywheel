@@ -1,8 +1,8 @@
 ---
 name: testing-a-strategy
-description: "How a team tests two values of one choice of its deliverables, compares the medians from read_progress, and writes the result and the next strategy into the mission."
-version: 1
-tags: [doctrine, numbers, mission]
+description: "How a team tests two values of one choice of its deliverables, compares the medians from read_progress, and writes the result into the plan."
+version: 2
+tags: [doctrine, numbers, plan]
 requires: [operating-principles, metrics-and-ledger]
 ---
 
@@ -20,13 +20,13 @@ Pick the number the test must move. Use a number your function reports.
 
 Decide how many deliverables each side needs before the test starts. Read the daily points from `read_progress` first. When the number changes a lot from one deliverable to the next, each side needs more deliverables.
 
-Write the test into the mission under "What we are testing". Name the choice, the two values, the number, the first day, the last day and the count each side needs. Give the reason in the summary.
+Write the test into the plan under "What we do not know yet". Name the choice, the two values, the number, the first day, the last day and the count each side needs. Give the reason.
 
 ## 2. Run the two values for an equal time
 
 Give each value the same length of time. Run one value first and the other next, or change value on each deliverable. Do not give one value the better days.
 
-Keep everything else the same. Do not change the other choices. Do not change the times the work goes out. Do not change the amount of work. Do not change another part of the strategy while the test runs. If something else must change, stop the test. Start it again after the change.
+Keep everything else the same. Do not change the other choices. Do not change the times the work goes out. Do not change the amount of work. Do not change another part of the plan while the test runs. If something else must change, stop the test. Start it again after the change.
 
 ## 3. Set the value on each deliverable
 
@@ -56,22 +56,22 @@ Call it a tie when the two medians are close and the sample sizes are large. A t
 
 When the sample sizes of the two sides are far apart, say so with the result.
 
-## 7. Write the result and the next strategy into the mission
+## 7. Write the result into the plan
 
-The team lead rewrites the mission with `upsert_document`, key `mission`.
+The team lead revises the plan with `write_plan`.
 
-- Move the test from "What we are testing" to "What we learned". Give the choice, the two values, the two medians, the two sample sizes and the dates.
-- Put the value that won into "Our strategy now". Remove the value that lost.
-- Write the next test under "What we are testing", or leave the heading empty.
+- Remove the test from "What we do not know yet".
+- Put the value that won into "The process for each measure", under the process that sets the choice. Remove the value that lost.
+- Write the next test under "What we do not know yet", when there is one.
 
-Put the reason in the summary. The reason names the medians and the sample sizes.
+Give the reason. The reason names the choice, the two values, the two medians, the two sample sizes and the dates.
 
 When you are not the lead, write the medians and the sample sizes on the test's task. Tell the lead.
 
-Read the number again after the change. If it gets worse, write the earlier strategy back into the mission. Give that reason.
+Read the number again after the change. If it gets worse, write the earlier value back into the plan. Give that reason.
 
 ## 8. Propose a rule only when the person must decide
 
-The result of a test goes into the mission. It is a strategy. Do not propose it as a rule.
+The result of a test goes into the plan. It is a method. Do not propose it as a rule.
 
 Propose a rule only when the value that won needs an act that only the person can allow. Use `propose_rule`. Give the medians and the sample sizes as the reason.
