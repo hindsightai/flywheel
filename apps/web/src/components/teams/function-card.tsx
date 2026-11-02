@@ -45,8 +45,11 @@ export const deliverableLabels = (fn: BusinessFunction): string[] => fn.delivera
  *
  * Four of these side by side, each with its own numbers, its own kind of deliverable and its own approver, is
  * what makes the model legible. So every line on the card comes from the function rather than from the team.
+ *
+ * The guide of 2026-11-02 orders it: the name and status, the plan in a box, how many deliverables are out of
+ * all the function filed, then the deliverable, the approver and the link to the function.
  */
-export function FunctionCard({ slug, fn, published, waitingCount, approver }: { slug: string; fn: BusinessFunction; published: number; waitingCount: number; approver: string }) {
+export function FunctionCard({ slug, fn, published, filed, waitingCount, approver }: { slug: string; fn: BusinessFunction; published: number; filed: number; waitingCount: number; approver: string }) {
   const t = useTranslations("businessFunction");
   const solution = useSolution(fn.solutionKey);
   const company = useCompany();
@@ -54,15 +57,18 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
   const deliverables = deliverableLabels(fn);
 
   return (
-    <article data-testid="function-card" className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+    <article data-testid="function-card" className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          {platform ? (
-            <Badge variant="outline" data-testid="platform-chip">
-              {platform}
-            </Badge>
-          ) : null}
-          <h3 className="mt-2 truncate text-[15px] font-semibold text-foreground">
+          <div className="flex items-center gap-2">
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("cardEyebrow")}</span>
+            {platform ? (
+              <Badge variant="outline" data-testid="platform-chip">
+                {platform}
+              </Badge>
+            ) : null}
+          </div>
+          <h3 className="mt-1 truncate text-[18px] font-semibold text-foreground">
             <Link href={functionHref(slug, fn.slug)} className="hover:underline">
               {fn.name}
             </Link>
@@ -81,24 +87,50 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
           {fn.status === "paused" ? <Badge variant="neutral">{t("paused")}</Badge> : null}
           {fn.status === "setting_up" ? <Badge variant="warning">{t("settingUp")}</Badge> : null}
           {fn.status === "running" && waitingCount > 0 ? <Badge variant="warning">{t("waitForYou", { count: waitingCount })}</Badge> : null}
+          {fn.status === "running" && waitingCount === 0 ? (
+            <Badge variant="success">
+              <span className="mr-1 inline-block size-1.5 rounded-full bg-current" aria-hidden />
+              {t("running")}
+            </Badge>
+          ) : null}
         </div>
       </div>
 
       {/* Task 9.5: the plan in one line, with a link to it. */}
-      <PlanLine fn={fn} />
+      <div className="rounded-lg bg-muted/60 px-3 py-2.5">
+        <PlanLine fn={fn} />
+      </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-3 text-[12px]">
-        <dt className="text-muted-foreground">{t("deliverable")}</dt>
-        <dd className="min-w-0 truncate text-foreground">{deliverables.length > 0 ? deliverables.join(", ") : t("noDeliverable")}</dd>
-        <dt className="text-muted-foreground">{t("approves")}</dt>
-        <dd className="min-w-0 truncate text-foreground">{approver}</dd>
-      </dl>
+      {/* How many deliverables are out of all the function filed. No bar before the function files one. */}
+      {filed > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="text-right text-[12px] font-medium text-foreground">{t("delivered", { done: published, total: filed })}</div>
+          <div role="progressbar" aria-valuemin={0} aria-valuemax={filed} aria-valuenow={published} aria-label={t("delivered", { done: published, total: filed })} className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (published / filed) * 100)}%` }} />
+          </div>
+        </div>
+      ) : null}
 
       {/* This function's own numbers. Four cards side by side keep four rows of tiles, and nothing adds them. Task 9: only the numbers that have a reading. */}
       <KpiTiles functionId={fn.id} published={published} onlyRead />
 
-      <p className="text-[12px] text-muted-foreground">{t("publishedCount", { count: published })}</p>
       {published === 0 && solution.data?.firstOutputWithin ? <p className="text-[12px] text-muted-foreground">{t("firstOutput", { when: solution.data.firstOutputWithin })}</p> : null}
+
+      <div className="mt-auto flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4 text-[12px]">
+        <dl className="flex flex-wrap gap-x-8 gap-y-2">
+          <div className="min-w-0">
+            <dt className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("deliverable")}</dt>
+            <dd className="mt-0.5 truncate font-medium text-foreground">{deliverables.length > 0 ? deliverables.join(", ") : t("noDeliverable")}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("approves")}</dt>
+            <dd className="mt-0.5 truncate font-medium text-foreground">{approver}</dd>
+          </div>
+        </dl>
+        <Link href={functionHref(slug, fn.slug)} className="shrink-0 font-medium text-primary hover:underline">
+          {t("viewFunction")}
+        </Link>
+      </div>
     </article>
   );
 }

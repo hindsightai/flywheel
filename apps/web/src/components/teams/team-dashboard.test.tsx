@@ -65,105 +65,24 @@ describe("TeamDashboard", () => {
     expect(waitingTile()).toHaveTextContent("2");
   });
 
-  /** Four requests on the dashboard, and the rest behind "See all". The tile counts every one. */
-  it("shows four requests and counts all five on the tile", async () => {
+  /** The dashboard names the one thing to do next, and the queue holds the rest. The tile counts every one. */
+  it("names how many more wait, and links to the queue", async () => {
     render({ groups: [waitingGroup({ questions: [1, 2, 3, 4, 5].map(ask) })] });
-    expect(await screen.findAllByTestId("waiting-card")).toHaveLength(4);
+    const next = await screen.findByTestId("next-action");
     expect(waitingTile()).toHaveTextContent("5");
-    expect(screen.getAllByRole("link", { name: "See all" }).map((link) => link.getAttribute("href"))).toContain("/c/acme/teams/video-production/waiting");
-  });
-
-  /** P2: one grid holds every request, so a lone one does not hold a row to itself. */
-  it("puts every request in one grid", async () => {
-    render({ groups: [waitingGroup({ questions: [ask(1), ask(2)] })] });
-    const cards = await screen.findAllByTestId("waiting-card");
-    const grid = screen.getByTestId("waiting-grid");
-    for (const card of cards) expect(card.parentElement).toBe(grid);
+    expect(within(next).getByRole("link", { name: "4 more wait on you" })).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
+    expect(screen.queryByTestId("waiting-grid")).toBeNull();
   });
 
   /** Run six: the tile said 1 and the panel said nothing waits, because the panel left out the proposed rule. */
-  it("lists a proposed rule in the waiting panel, so the panel and the tile show the same count", async () => {
-    const rule = { id: "01a19270-0000-7000-8000-0000000000a1", kind: "rule" as const, text: "Never name a customer in a card.", reason: "The person said so in the setup answers.", agentId: ids.writer, agentName: "Wren Ito", teamSlug: "video-production", since: "2026-10-31T03:08:00.000Z" };
+  it("names a proposed rule as the next thing to do when it waited longest", async () => {
+    const rule = { id: "01a19270-0000-7000-8000-0000000000a1", kind: "rule" as const, text: "Never name a customer in a card.", reason: "The person said so in the setup answers.", agentId: ids.writer, agentName: "Wren Ito", teamSlug: "video-production", since: "2026-10-01T03:08:00.000Z" };
     render({ groups: [waitingGroup({ questions: [ask(1)], rules: [rule] })] });
-    const card = await screen.findByTestId("waiting-rule");
-    expect(within(card).getByText("Never name a customer in a card.")).toBeInTheDocument();
-    const grid = screen.getByTestId("waiting-grid");
-    expect(within(grid).getAllByTestId("waiting-card")).toHaveLength(1);
-    expect(within(grid).getAllByTestId("waiting-rule")).toHaveLength(1);
+    const next = await screen.findByTestId("next-action");
+    expect(next).toHaveTextContent("Never name a customer in a card.");
+    expect(within(next).getByRole("link", { name: "Decide" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings#rules");
+    expect(within(next).getByRole("link", { name: "1 more waits on you" })).toBeInTheDocument();
     expect(waitingTile()).toHaveTextContent("2");
-    expect(screen.queryByText("Nothing waits on you")).toBeNull();
-  });
-
-  /** The work product is in the same company and never counts as published. */
-  it("counts a deliverable as published and leaves the work product out", async () => {
-    render({ tasks: [deliverable(), workProduct({ status: "done", completedAt: "2026-10-28T09:00:00.000Z" })] });
-    expect((await screen.findByText("Published this week")).parentElement).toHaveTextContent("1");
-  });
-
-  it("gives each business function its own card, with its deliverable, its approver and its numbers", async () => {
-    render();
-    const card = await screen.findByTestId("function-card");
-    expect(within(card).getByText("Generated Genius AI")).toBeInTheDocument();
-    expect(await within(card).findByText("YouTube")).toBeInTheDocument();
-    expect(within(card).getByText("Short video")).toBeInTheDocument();
-    expect(within(card).getByText("Local Operator")).toBeInTheDocument();
-  });
-
-  /** Task 9: a measure that was never read takes space and says nothing. The function page still names it. */
-  it("shows a measure on the card only when it has a reading", async () => {
-    const read = kpiReading({ reading: { value: 22_140, readAt: "2026-10-28T11:45:00.000Z", source: "browser", verified: true, factCount: 1 } });
-    const [, watched] = youtubeReadings();
-    render({ readings: { [functionIds.shorts]: [read, watched!] } });
-    const card = await screen.findByTestId("function-card");
-    expect(await within(card).findByText("22,140")).toBeInTheDocument();
-    expect(within(card).getByText("Video views")).toBeInTheDocument();
-    expect(within(card).queryByText("Average percent watched")).toBeNull();
-    expect(within(card).queryByText(/Never read/)).toBeNull();
-  });
-
-  it("says when the first output arrives on a function with nothing published", async () => {
-    render({ tasks: [], solution: { firstOutputWithin: "the same day" } });
-    const card = await screen.findByTestId("function-card");
-    expect(await within(card).findByText("First output the same day")).toBeInTheDocument();
-  });
-
-  it("leaves the first output line out once the function has published", async () => {
-    render({ solution: { firstOutputWithin: "the same day" } });
-    const card = await screen.findByTestId("function-card");
-    expect(await within(card).findByText("YouTube")).toBeInTheDocument();
-    expect(within(card).queryByText(/First output/)).not.toBeInTheDocument();
-  });
-
-  /**
-   * Spec section 6.2 rule 3, and the mock: two functions that report the same number keep two tiles.
-   *
-   * Both functions here report impressions. The dashboard draws 14,820 and 6,240 on two cards. It never draws
-   * 21,060, which is a figure neither LinkedIn profile reported.
-   */
-  it("gives two functions that report the same number two tiles, and never one sum", async () => {
-    const second = businessFunction({ id: functionIds.sre, name: "DevRel", slug: "devrel" });
-    const impressions = (functionId: string, kpiId: string, measureId: string, value: number) =>
-      kpiReading({
-        kpi: kpi({ id: kpiId, businessFunctionId: functionId, key: "impressions", name: "Impressions", measureId }),
-        measureKey: "impressions",
-        measureName: "Impressions",
-        from: "LinkedIn analytics",
-        reading: { value, readAt: "2026-10-28T11:45:00.000Z", source: "browser", verified: true, factCount: 1 },
-      });
-    render({
-      functions: [businessFunction(), second],
-      readings: {
-        [functionIds.shorts]: [impressions(functionIds.shorts, kpiIds.views, measureIds.views, 14_820)],
-        [functionIds.sre]: [impressions(functionIds.sre, kpiIds.watched, measureIds.watched, 6_240)],
-      },
-      measures: { [functionIds.shorts]: [], [functionIds.sre]: [] },
-    });
-    const cards = await screen.findAllByTestId("function-card");
-    expect(cards).toHaveLength(2);
-    await waitFor(() => expect(screen.getAllByText("Impressions")).toHaveLength(2));
-    expect(screen.getByText("14,820")).toBeInTheDocument();
-    expect(screen.getByText("6,240")).toBeInTheDocument();
-    expect(screen.queryByText("21,060")).toBeNull();
   });
 
   /** Task 9: the tile says that nothing waits. A second, empty box said it again. */
@@ -175,25 +94,24 @@ describe("TeamDashboard", () => {
     expect(screen.queryByText("The team works on. It asks you when it reaches something only you can answer.")).toBeNull();
   });
 
-  /** Task 9: short rows, oldest first, and the oldest marked. The request's own words are on the task page. */
-  it("puts the oldest request first and marks it, in short rows", async () => {
+  /** The oldest request is the next thing to do. */
+  it("names the oldest request as the next thing to do", async () => {
     const newer = { ...ask(1), since: "2026-10-30T09:00:00.000Z" };
     const older = { ...ask(2), since: "2026-10-21T09:00:00.000Z" };
     render({ groups: [waitingGroup({ questions: [newer, older] })] });
-    const cards = await screen.findAllByTestId("waiting-card");
-    expect(within(cards[0]!).getByText("Task 2")).toBeInTheDocument();
-    expect(within(cards[0]!).getByText("Oldest")).toBeInTheDocument();
-    expect(within(cards[1]!).queryByText("Oldest")).toBeNull();
-    expect(screen.queryByTestId("question-title")).toBeNull();
+    const next = await screen.findByTestId("next-action");
+    expect(next).toHaveTextContent("Task 2");
+    expect(next).not.toHaveTextContent("Task 1");
+    expect(within(next).getByRole("link", { name: "Answer now" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
   });
 
-  /** Every request opens its task, where the request sits at the top. */
-  it("shows what waits on you, with its verb, and opens its task", async () => {
+  /** A deliverable to approve opens its task, where the request sits at the top. */
+  it("names a deliverable to approve, and opens its task", async () => {
     render();
-    const cards = await screen.findAllByTestId("waiting-card");
-    expect(cards).toHaveLength(1);
-    expect(within(cards[0]!).getByTestId("waiting-verb")).toHaveTextContent("Approve");
-    expect(within(cards[0]!).getByRole("link", { name: /Ford/ })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
+    const next = await screen.findByTestId("next-action");
+    expect(next).toHaveTextContent(deliverable().title);
+    expect(within(next).getByRole("link", { name: "Review now" })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
+    expect(screen.queryByTestId("cause-bar")).toBeNull();
   });
 
   /**
@@ -304,10 +222,12 @@ describe("TeamDashboard", () => {
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
 
-    it("says the team has nothing to do when no routine is on and nothing is open", async () => {
+    /** A team that finished its work is not broken. The bar says what is next in the calm style of the next action. */
+    it("says the team has nothing to do in the calm style when no routine is on and nothing is open", async () => {
       render({ functions: [businessFunction()], groups: [], tasks: [], routines: [] });
       const why = await screen.findByTestId("why-nothing-runs");
       expect(why).toHaveTextContent("No routine is on and nothing is open. The team has nothing to do.");
+      expect(why).toHaveAttribute("data-tone", "calm");
       expect(within(why).getByRole("link", { name: "Open the routines" })).toHaveAttribute("href", "/c/acme/routines");
     });
 
@@ -338,14 +258,32 @@ describe("TeamDashboard", () => {
       await waitFor(() => expect(screen.queryByTestId("why-nothing-runs")).toBeNull());
     });
 
-    it("falls back to the bar for work that waits on you", async () => {
+    it("shows the next action, and no red bar, when only a person's answer holds the team", async () => {
       render();
-      const bar = await screen.findByTestId("cause-bar");
-      expect(bar).toHaveTextContent("1 work item waits on you");
-      // P14: the bar says what the team does next.
-      expect(bar).toHaveTextContent("The team waits for your answer before it publishes.");
+      expect(await screen.findByTestId("next-action")).toBeInTheDocument();
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
+  });
+
+  /** The guide of 2026-11-02: what the team did last, beside the function card. */
+  it("lists what the team did last, newest first, and opens each task", async () => {
+    const filed = workProduct({ status: "todo", createdAt: "2026-10-27T09:00:00.000Z", completedAt: null });
+    render({ tasks: [deliverable(), filed] });
+    const feed = await screen.findByTestId("recent-activity");
+    const rows = within(feed).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent(deliverable().title);
+    expect(rows[0]).toHaveTextContent("Published");
+    expect(rows[1]).toHaveTextContent(filed.title);
+    expect(rows[1]).toHaveTextContent("Filed");
+    expect(within(rows[0]!).getByRole("link", { name: deliverable().title })).toHaveAttribute("href", `/c/acme/tasks/${deliverable().identifier}`);
+  });
+
+  it("counts the deliverables the function delivered out of all it filed", async () => {
+    const open = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f77", identifier: "MEDA-399", status: "in_progress", completedAt: null });
+    render({ tasks: [deliverable(), open, workProduct()] });
+    const card = await screen.findByTestId("function-card");
+    expect(within(card).getByText("1 of 2 delivered")).toBeInTheDocument();
+    expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
   });
 
   it("puts a platform chip on every published card", async () => {
@@ -435,7 +373,8 @@ describe("TeamDashboard and the team settings page", () => {
   it("leaves the plan block and the rules to the team settings page", async () => {
     render();
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(screen.getByTestId("team-progress")).toBeInTheDocument();
+    // The team has no readings, so the chart section is absent.
+    expect(screen.queryByTestId("team-progress")).toBeNull();
     expect(screen.queryByTestId("team-plans")).toBeNull();
     expect(screen.queryByTestId("team-rules")).toBeNull();
   });

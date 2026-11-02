@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { FunctionProgress, ProgressMeasure } from "@hindsight-os/shared";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
@@ -41,6 +41,10 @@ function renderProgress(body: FunctionProgress = progress()) {
   ]);
   renderWithProviders(<TeamProgress functions={[businessFunction()]} />, { company: company() });
 }
+
+/** True once the section asked the server for the progress of the video function. */
+const fetchedProgress = () =>
+  (globalThis.fetch as jest.Mock).mock.calls.some(([url]) => String(url).includes(`/business-functions/${functionIds.shorts}/progress`));
 
 describe("TeamProgress", () => {
   it("draws one chart per measure, and the pills pick the measure", async () => {
@@ -93,11 +97,11 @@ describe("TeamProgress", () => {
     expect(screen.queryByText("Each function has its own chart. This chart never adds numbers from different platforms.")).toBeNull();
   });
 
-  /** Task 9: one reading draws no chart. A month of empty axis said nothing. */
-  it("says the one reading in one line, with no chart", async () => {
+  /** One reading draws no chart, and a team with no chart draws no section. */
+  it("draws no section when no measure has two readings", async () => {
     renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "delivered", name: "Delivered battlecards" }, [null, null, null, 3])] }));
-    expect(await screen.findByText("Delivered battlecards: 3 on 20 Oct.")).toBeInTheDocument();
-    expect(screen.queryByTestId("progress-chart")).toBeNull();
+    await waitFor(() => expect(fetchedProgress()).toBe(true));
+    expect(screen.queryByTestId("team-progress")).toBeNull();
   });
 
   /** Task 9: the x axis starts at the first reading, not at the start of the window. */
@@ -109,15 +113,35 @@ describe("TeamProgress", () => {
     expect(chart).toHaveAccessibleName(/Oct 18, 2026 to Oct 20, 2026$/);
   });
 
-  it("says so when the team has recorded no readings", async () => {
+  it("draws no section when the team has recorded no readings", async () => {
     renderProgress(
       progress({
         measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views", lastReadAt: null }, [null, null, null, null])],
       }),
     );
-    expect(await screen.findByText("No readings yet. The team records them as it works.")).toBeInTheDocument();
-    expect(screen.queryByTestId("progress-chart")).not.toBeInTheDocument();
-    expect(screen.queryByText(/changed the plan/)).toBeNull();
+    await waitFor(() => expect(fetchedProgress()).toBe(true));
+    expect(screen.queryByTestId("team-progress")).toBeNull();
+    expect(screen.queryByText(/No readings yet/)).toBeNull();
+  });
+
+  it("draws no section when the function reports no numbers", async () => {
+    renderProgress(progress({ measures: [] }));
+    await waitFor(() => expect(fetchedProgress()).toBe(true));
+    expect(screen.queryByTestId("team-progress")).toBeNull();
+  });
+
+  /** A function with nothing to draw gets no pill. */
+  it("gives a pill only to a function that has a chart", async () => {
+    const other = businessFunction({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", name: "Chris Latimer", slug: "chris-latimer" });
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress() },
+      { path: api(`/companies/${ids.company}/business-functions/${other.id}/progress`), body: progress({ businessFunctionId: other.id, measures: [] }) },
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/agents`), body: { items: [agent()] } },
+    ]);
+    renderWithProviders(<TeamProgress functions={[businessFunction(), other]} />, { company: company() });
+    expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
+    expect(screen.queryByRole("group", { name: "Pick the business function" })).toBeNull();
   });
 
   it("starts the y axis below zero when a value is negative", async () => {

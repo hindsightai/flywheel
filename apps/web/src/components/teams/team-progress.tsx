@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type {
   BusinessFunction,
@@ -8,7 +9,7 @@ import type {
   ProgressMeasure,
 } from "@hindsight-os/shared";
 import { SectionLabel, cn } from "@hindsight-os/ui";
-import { useProgress } from "@/lib/api/business-functions";
+import { progressQuery, useProgress } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { formatDate, formatMeasureValue } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
@@ -82,23 +83,37 @@ const hasNoReadings = (progress: FunctionProgress) =>
     measure.points.every((point) => point.readings === 0),
   );
 
+/** True when a measure of the function has two readings or more in the window: enough to draw a line. */
+export const hasChart = (progress: FunctionProgress): boolean =>
+  progress.measures.some((measure) => measure.points.filter((point) => point.value !== null).length >= 2);
+
 /**
  * UX spec section 5.9 block 3: "Is this team getting better?"
  *
  * One chart per measure. The person picks the measure and the function with the pills. Task 9: the chart draws
- * no change markers, because the changes are internal records. The x axis starts at the first reading. A measure
- * with fewer than two readings gets one line and no chart.
+ * no change markers, because the changes are internal records. The x axis starts at the first reading.
+ *
+ * The section shows only when a function has a line to draw. A new team has no readings, and a box that says
+ * so tells the person nothing. A function with nothing to draw gets no pill.
  */
 export function TeamProgress({
   functions,
 }: {
   functions: readonly BusinessFunction[];
 }) {
+  const company = useCompany();
   const t = useTranslations("progress");
   const [picked, setPicked] = useState<string | null>(null);
-  if (functions.length === 0) return null;
+  const progress = useQueries({
+    queries: functions.map((fn) => progressQuery(company.id, fn.id)),
+  });
+  const charted = functions.filter((_, index) => {
+    const data = progress[index]?.data;
+    return data !== undefined && hasChart(data);
+  });
+  if (charted.length === 0) return null;
   const fn =
-    functions.find((candidate) => candidate.id === picked) ?? functions[0]!;
+    charted.find((candidate) => candidate.id === picked) ?? charted[0]!;
   return (
     <section
       id="progress"
@@ -106,14 +121,14 @@ export function TeamProgress({
       data-testid="team-progress"
     >
       <SectionLabel>{t("title")}</SectionLabel>
-      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
-        {functions.length > 1 ? (
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5">
+        {charted.length > 1 ? (
           <div
             role="group"
             aria-label={t("pickFunction")}
             className="flex flex-wrap gap-2"
           >
-            {functions.map((candidate) => (
+            {charted.map((candidate) => (
               <Pill
                 key={candidate.id}
                 active={candidate.id === fn.id}

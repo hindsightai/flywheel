@@ -3,7 +3,7 @@
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { isNeedsYou, type Agent, type Routine } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { Button, cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import type { TeamWork } from "@/lib/team-work";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
@@ -72,6 +72,7 @@ function routinesOn(work: TeamWork, routines: readonly Routine[]): number {
 /** The sentence and the one button that fixes it. */
 export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
   const t = useTranslations("teams");
+  const calm = why.key === "nothingToDo";
   const sentence =
     why.key === "stalled"
       ? why.lead
@@ -81,9 +82,14 @@ export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
       ? t("whyNothingRuns.stopped", { agent: why.agent, sentence: why.sentence })
       : why.key === "settingUp" ? t("whyNothingRuns.settingUp", { fn: why.fn, count: why.count }) : why.key === "paused" ? t("whyNothingRuns.paused", { fn: why.fn }) : t(`whyNothingRuns.${why.key}`);
   return (
-    <div data-testid="why-nothing-runs" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/20 bg-danger/10 p-3">
+    // A team that finished its work is not broken, so "nothing to do" takes the calm style of the next action.
+    <div
+      data-testid="why-nothing-runs"
+      data-tone={calm ? "calm" : "alert"}
+      className={cn("flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4", calm ? "border-primary/20 bg-primary/5" : "border-danger/20 bg-danger/10")}
+    >
       <div className="flex min-w-0 items-start gap-2">
-        <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
+        <CircleAlert className={cn("mt-0.5 size-4 shrink-0", calm ? "text-primary" : "text-danger")} aria-hidden />
         <p className="min-w-0 text-[13px] font-medium text-foreground">{sentence}</p>
       </div>
       <Button asChild size="sm">
