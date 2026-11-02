@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type SolutionCategory, type PresetName } from "../api/solutions";
+import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../api/solutions";
 import { slugify } from "../domain/slug";
 import { HOW_YOU_WORK } from "../domain/roles";
 import { SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
@@ -644,5 +644,19 @@ describe("what a role that never delegates is told to file", () => {
       for (const sentence of said.replace(/\n/g, " ").split(/(?<=\.)\s+/).filter((line) => /child task/i.test(line))) expect(sentence, `${key}/${role.key}`).toMatch(/forStage/);
       if (!filesAType && /\b(file|files)\b/i.test(said)) expect(said, `${key}/${role.key} files no type, so it files a child for a stage`).toMatch(/forStage/);
     }
+  });
+});
+
+describe("the default team name", () => {
+  it("names a team for each category, and New team for any work", () => {
+    expect(SolutionCategory.options.map((category) => [category, defaultTeamName(category)])).toEqual([
+      ["marketing", "Marketing team"],
+      ["sales", "Sales team"],
+      ["support", "Support team"],
+      ["finance", "Finance team"],
+      ["people", "People team"],
+      ["research", "Research team"],
+      [ANY_WORK_CATEGORY, "New team"],
+    ]);
   });
 });

@@ -71,6 +71,24 @@ export const ANY_WORK_CATEGORY = "general" as const;
 export const SolutionCategory = z.enum([...SOLUTION_CATEGORIES, ANY_WORK_CATEGORY]);
 export type SolutionCategory = z.infer<typeof SolutionCategory>;
 
+/**
+ * The name of a new team, by the category of the entry that makes it.
+ *
+ * A person who installs four marketing entries gets one Marketing team. "Build your own" has no category of work,
+ * so its team starts as "New team" and takes the plan's name when the person accepts the plan.
+ */
+export const DEFAULT_TEAM_NAMES: Record<SolutionCategory, string> = {
+  marketing: "Marketing team",
+  sales: "Sales team",
+  support: "Support team",
+  finance: "Finance team",
+  people: "People team",
+  research: "Research team",
+  [ANY_WORK_CATEGORY]: "New team",
+};
+
+export const defaultTeamName = (category: SolutionCategory): string => DEFAULT_TEAM_NAMES[category];
+
 export const SolutionIdentity = z
   .object({
     /** The card title: what a person gets. The business function does not take it. */
