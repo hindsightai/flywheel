@@ -3,15 +3,18 @@
 import { useState } from "react";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, TaskIdentifier, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
+import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type DocumentRevisionSummary, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
 import { Button, RelativeTime, SectionLabel, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useDocument, useRevisions } from "@/lib/api/documents";
 import { useAcceptInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
+import { useUserDirectory } from "@/lib/api/people";
 import { useSolution } from "@/lib/api/solutions";
 import { useTask, useTaskByIdentifier, useThread } from "@/lib/api/tasks";
 import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { reviewsItsOutput } from "@/lib/traits";
+import { useActorLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -19,8 +22,7 @@ import { ErrorState } from "@/components/error-state";
 import { functionHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { ApprovalChain } from "@/components/teams/approval-chain";
-import { DeliverableMedia, useDeliverableMedia } from "@/components/teams/deliverable-media";
-import { Markdown } from "@/components/markdown";
+import { DeliverableMedia, DeliverableText, useDeliverableMedia } from "@/components/teams/deliverable-media";
 import { CommitmentLine } from "@/components/teams/function-card";
 
 const CHANGES_SHOWN = 6;
@@ -40,24 +42,44 @@ function heldRequest(requests: readonly TaskInteraction[], taskId: string): Task
   return requests.filter((request) => request.kind === "approve" && (request.status === "pending" || request.status === "change_requested") && sendsThisOut(request)).at(-1) ?? null;
 }
 
-/** One line of what changed: a comment, or a move with its note. */
+/** One line of what changed: a version, a send-back, or a note from a person. */
 interface Change {
   id: string;
   text: string;
   at: string;
 }
 
-/** The comments on the task and the notes of its moves, newest first. */
-function changesOf(items: readonly ThreadItem[]): Change[] {
-  const changes: Change[] = [];
+/** The words of each kind of change. The page fills them from its messages. */
+interface ChangeWords {
+  version: (number: number) => string;
+  sentBack: (actor: Actor | null, note: string) => string;
+  note: (actor: Actor, note: string) => string;
+}
+
+/**
+ * What changed on the deliverable, newest first: its versions, each time a person sent it back, and the notes a
+ * person wrote on it.
+ *
+ * Friction item 6: an agent's comment carries task IDs, links and instructions to other agents. None of it is
+ * for the person, so no agent comment shows here.
+ */
+function changesOf(items: readonly ThreadItem[], revisions: readonly DocumentRevisionSummary[], words: ChangeWords): Change[] {
+  const changes: Change[] = revisions.map((revision) => ({ id: revision.id, text: words.version(revision.revisionNumber), at: revision.createdAt }));
   for (const item of items) {
-    if (item.type === "comment") changes.push({ id: item.comment.id, text: item.comment.body, at: item.comment.createdAt });
-    else if (item.type === "activity" && item.activity.kind === "transitioned" && typeof item.activity.data.note === "string" && item.activity.data.note.trim() !== "") {
-      changes.push({ id: item.activity.id, text: item.activity.data.note, at: item.activity.createdAt });
+    if (item.type === "comment" && item.comment.author?.kind === "user") changes.push({ id: item.comment.id, text: words.note(item.comment.author, item.comment.body), at: item.comment.createdAt });
+    else if (item.type === "activity" && item.activity.kind === "approval_decided" && item.activity.data.status === "change_requested") {
+      const note = typeof item.activity.data.note === "string" ? item.activity.data.note.trim() : "";
+      changes.push({ id: item.activity.id, text: words.sentBack(item.activity.actor, note), at: item.activity.createdAt });
     }
   }
   return changes.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, CHANGES_SHOWN);
 }
+
+/** True when the artifact is a file the page plays or shows as a picture. Everything else is text to read. */
+const isMedia = (artifact: Artifact) => {
+  const type = artifact.asset?.contentType ?? "";
+  return type.startsWith("video/") || type.startsWith("image/");
+};
 
 /** The task, read by its identifier or by its id. The route takes either. */
 function useReviewedTask(companyId: string, key: string) {
@@ -70,8 +92,9 @@ function useReviewedTask(companyId: string, key: string) {
 /**
  * Review a deliverable task, as UX spec section 5.5 describes it.
  *
- * The deliverable is the object on the screen. The video plays. Beside it: what it is, who signed it off,
- * what changed, which slot it takes, and the numbers it moves. The link to the task sits at the bottom,
+ * The deliverable is the object on the screen. The video plays. A written deliverable shows in full, rendered.
+ * Beside it: what it is, who signed it off, what changed, which slot it takes, and the numbers it moves. A line
+ * with nothing to say does not show. The link to the task sits at the bottom,
  * small. Two buttons: approve, and ask for a change. They answer the `approve` request a rule opened to hold the
  * deliverable before it goes out.
  *
@@ -87,6 +110,14 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   // The function's traits decide whether this screen exists, so the page waits for the function list too.
   const { functions, types, isPending: workPending } = useTeamWork(company.id);
   const media = useDeliverableMedia(company.id);
+  const tt = useTranslations("tasks");
+  const label = useActorLabel(company.id);
+  const directory = useUserDirectory(company.id);
+  const artifact = work ? media.of(work) : null;
+  // A written deliverable keeps its words in a document. The page reads the whole of it and its versions.
+  const documentId = artifact?.documentId ?? null;
+  const document = useDocument(company.id, documentId);
+  const revisions = useRevisions(company.id, documentId ?? "", { enabled: documentId !== null });
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState(false);
 
@@ -99,6 +130,10 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   const asked = held?.status === "change_requested" ? held : null;
   // Who signed it off: the requests on this task a person or an agent already approved.
   const signedOff = (requests.data ?? []).filter((request) => request.kind === "approve" && request.status === "accepted" && request.id !== held?.id);
+  const nameOf = (actor: Actor | null): string => {
+    const person = actor?.kind === "user" ? directory.data?.items.find((entry) => entry.userId === actor.id)?.displayName : undefined;
+    return person ?? label(actor) ?? tt("someone");
+  };
   const approve = useAcceptInteraction(company.id);
   const revise = useRequestChange(company.id);
 
@@ -135,30 +170,40 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
   }
 
   const type = work.deliverableTypeId ? types.get(work.deliverableTypeId) : undefined;
-  const artifact = media.of(work);
-  const changed = changesOf(thread.data?.items ?? []);
+  const changed = changesOf(thread.data?.items ?? [], revisions.data ?? [], {
+    version: (number) => t("version", { number }),
+    sentBack: (actor, note) => (note ? t("sentBackWith", { name: nameOf(actor), note }) : t("sentBackBy", { name: nameOf(actor) })),
+    note: (actor, note) => t("noteFrom", { name: nameOf(actor), note }),
+  });
   const busy = approve.isPending || revise.isPending;
+  const played = artifact && isMedia(artifact) ? artifact : null;
+  // The whole text: the document's current version, else the artifact's own words, else the task's.
+  const fullText = document.data?.currentRevision.body ?? (artifact ? (artifact.body ?? artifact.preview ?? work.description) : work.description);
+  const reports = (solution.data?.reports ?? []).map((report) => report.name).join(", ");
+  const promises = fn?.commitment ? fn : null;
 
   return (
     <PageContainer>
       <PageHeader title={t("title")} crumbs={fn ? [{ label: fn.name, href: functionHref(company.slug, fn.slug) }, { label: work.title }] : [{ label: work.title }]} />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+      {/* A video keeps its narrow player. A written deliverable takes the wide column: it is what the person reads. */}
+      <div className={played ? "grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
         {/* The deliverable itself, first and largest. Everything else on this screen is about it. */}
-        <div className="flex flex-col gap-3">
-          {artifact ? (
-            <DeliverableMedia artifact={artifact} className="aspect-[9/16] max-h-[70vh]" />
-          ) : work.description.trim() ? (
+        <div className="flex min-w-0 flex-col gap-3">
+          {played ? (
+            <DeliverableMedia artifact={played} className="aspect-[9/16] max-h-[70vh]" />
+          ) : fullText.trim() ? (
             // A text deliverable, read in full: this is what the person approves.
-            <div data-testid="deliverable-text" className="max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-card p-4">
-              <Markdown slug={company.slug}>{work.description}</Markdown>
-            </div>
+            <DeliverableText text={fullText} slug={company.slug} />
+          ) : artifact ? (
+            <DeliverableMedia artifact={artifact} className="aspect-[9/16] max-h-[70vh]" />
           ) : (
             <EmptyState icon={FileVideo} title={t("nothingToPlay")} description={t("nothingToPlayDetail", { title: work.title })} />
           )}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
+        {/* Beside a long document the decision stays in view while the person reads. */}
+        <div className={played ? "flex min-w-0 flex-col gap-5" : "flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:self-start"}>
           <header>
             <h2 className="text-[20px] font-semibold text-foreground">{work.title}</h2>
             <p className="mt-1 text-[13px] text-muted-foreground">{type ? t("whatItIs", { type: type.label, fn: fn?.name ?? "" }) : t("whatItIsUntyped", { fn: fn?.name ?? "" })}</p>
@@ -171,9 +216,8 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
             ) : (
               <ul className="flex flex-col gap-1">
                 {signedOff.map((done) => (
-                  <li key={done.id} className="flex items-center justify-between gap-3 text-[13px]">
-                    <span className="min-w-0 truncate text-foreground">{done.title}</span>
-                    {done.resolvedAt ? <RelativeTime at={done.resolvedAt} className="shrink-0 text-[12px] text-muted-foreground" /> : null}
+                  <li key={done.id} className="text-[13px] text-foreground">
+                    {t("signedOffBy", { name: nameOf(done.resolvedBy), when: formatDateTime(done.resolvedAt ?? done.updatedAt) })}
                   </li>
                 ))}
               </ul>
@@ -181,28 +225,38 @@ export function ReviewDeliverablePage({ taskId }: { taskId: string }) {
             {held ? <ApprovalChain request={held} /> : null}
           </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionLabel>{t("whatChanged")}</SectionLabel>
-            {changed.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">{t("nothingChanged")}</p>
-            ) : (
+          {changed.length > 0 ? (
+            <section className="flex flex-col gap-2">
+              <SectionLabel>{t("whatChanged")}</SectionLabel>
               <ul className="flex flex-col gap-1">
                 {changed.map((change) => (
                   <li key={change.id} className="flex items-start justify-between gap-3 text-[13px]">
-                    <span className="min-w-0 text-foreground">{change.text}</span>
+                    <span className="min-w-0 break-words text-foreground">{change.text}</span>
                     <RelativeTime at={change.at} className="shrink-0 text-[12px] text-muted-foreground" />
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          ) : null}
 
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px]">
-            <dt className="text-muted-foreground">{t("slot")}</dt>
-            <dd className="min-w-0 text-foreground">{fn ? <CommitmentLine fn={fn} /> : t("noSlot")}</dd>
-            <dt className="text-muted-foreground">{t("metric")}</dt>
-            <dd className="min-w-0 text-foreground">{(solution.data?.reports ?? []).map((report) => report.name).join(", ") || t("noMetric")}</dd>
-          </dl>
+          {promises || reports ? (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px]">
+              {promises ? (
+                <>
+                  <dt className="text-muted-foreground">{t("slot")}</dt>
+                  <dd className="min-w-0 text-foreground">
+                    <CommitmentLine fn={promises} />
+                  </dd>
+                </>
+              ) : null}
+              {reports ? (
+                <>
+                  <dt className="text-muted-foreground">{t("metric")}</dt>
+                  <dd className="min-w-0 text-foreground">{reports}</dd>
+                </>
+              ) : null}
+            </dl>
+          ) : null}
 
           <section className="flex flex-col gap-2">
             {step === null && asked ? (

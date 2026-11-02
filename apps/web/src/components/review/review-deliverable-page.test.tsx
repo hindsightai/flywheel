@@ -158,9 +158,8 @@ describe("ReviewDeliverablePage", () => {
     mockFetch([{ path: api(`/companies/${ids.company}/documents/${ids.document}`), body: doc }, { path: api(`/companies/${ids.company}/documents/${ids.document}/revisions`), body: { items: [revisionSummary()] } }, ...routes({ artifacts: [card] })]);
     renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
     const text = await screen.findByTestId("deliverable-text");
-    expect(await within(text).findByText("The last line of the card.")).toBeInTheDocument();
-    expect(within(text).getByRole("heading", { name: "Positioning" })).toBeInTheDocument();
-    expect(text.textContent).not.toMatch(/\*\*|#/);
+    // Jest renders react-markdown as its source, so the test reads the whole body. The browser check reads the rendering.
+    expect(await within(text).findByText(/## Positioning\s+The last line of the card\./)).toBeInTheDocument();
   });
 
   /** Friction item 6: the agents' comments carried task IDs and links for other agents. The person reads versions, send-backs and their own notes. */
