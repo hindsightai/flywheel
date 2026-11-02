@@ -16,7 +16,7 @@ import { connectionWorkTitle } from "./connection-work";
 
 /** The twelve, with the category and the preset each one declares. One row per card in the catalog mock. */
 const TWELVE: [key: string, category: SolutionCategory, preset: PresetName][] = [
-  ["grow-organic-traffic", "marketing", "artifact"],
+  ["automate-seo-strategy", "marketing", "artifact"],
   ["turn-visitors-into-customers", "sales", "experiment"],
   ["book-qualified-meetings", "sales", "case"],
   ["run-social-media", "marketing", "artifact"],
@@ -658,5 +658,14 @@ describe("the default team name", () => {
       ["research", "Research team"],
       [ANY_WORK_CATEGORY, "New team"],
     ]);
+  });
+});
+
+describe("the SEO entry", () => {
+  it("has no entry for Grow organic traffic, and SEO content in its place", () => {
+    expect(findSolution("grow-organic-traffic")).toBeNull();
+    const seo = findSolution("automate-seo-strategy")!;
+    expect(seo.identity.name).toBe("Automate SEO strategy");
+    expect(seo.identity.functionName).toBe("SEO content");
   });
 });

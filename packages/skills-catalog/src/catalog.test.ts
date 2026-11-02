@@ -312,12 +312,12 @@ describe("a solution's own skills", () => {
   it("are the eight the five solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
     expect(owned("run-a-youtube-channel")).toEqual(["motion-design", "script-craft", "visual-review", "youtube-channel-playbook"]);
-    expect(owned("grow-organic-traffic")).toEqual(["search-demand-research"]);
+    expect(owned("automate-seo-strategy")).toEqual(["search-demand-research"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-an-experiment"]);
     expect(owned("watch-competitors")).toEqual(["battlecard-craft"]);
     expect(owned("look-for-investment-opportunities")).toEqual(["diligence-notes"]);
     const general = new Set(shippedSkills().map((skill) => skill.slug));
-    for (const key of ["grow-organic-traffic", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities"]) {
+    for (const key of ["automate-seo-strategy", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities"]) {
       for (const skill of solutionSkills(key)) {
         expect(general.has(skill.slug), skill.slug).toBe(false);
         expect(skill.frontmatter.requires, skill.slug).toEqual([]);

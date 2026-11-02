@@ -1,7 +1,7 @@
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
- * Grow organic traffic: write pages people find in search, and report what search sent.
+ * Automate SEO strategy: write pages people find in search, and report what search sent.
  *
  * The function tracks an article and publishes it, so a person watches the draft before it goes out. That is
  * the artifact preset.
@@ -27,10 +27,10 @@ const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookE
 const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
-  key: "grow-organic-traffic",
+  key: "automate-seo-strategy",
   identity: {
-    name: "Grow organic traffic",
-    functionName: "Organic search",
+    name: "Automate SEO strategy",
+    functionName: "SEO content",
     oneLine: "Writes pages people find in search and reports what search sent.",
     forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
     category: "marketing",
@@ -317,4 +317,4 @@ const definition: SolutionInput = {
   },
 };
 
-export const GROW_ORGANIC_TRAFFIC = Solution.parse(definition);
+export const AUTOMATE_SEO_STRATEGY = Solution.parse(definition);

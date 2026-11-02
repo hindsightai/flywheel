@@ -1,7 +1,7 @@
 import { suggestedTeamSize, type Solution, type SolutionSummary } from "../api/solutions";
 import { ANSWER_SUPPORT_TICKETS } from "./answer-support-tickets";
+import { AUTOMATE_SEO_STRATEGY } from "./automate-seo-strategy";
 import { BOOK_QUALIFIED_MEETINGS } from "./book-qualified-meetings";
-import { GROW_ORGANIC_TRAFFIC } from "./grow-organic-traffic";
 import { KEEP_DOCUMENTATION_UP_TO_DATE } from "./keep-documentation-up-to-date";
 import { LOOK_FOR_INVESTMENT_OPPORTUNITIES } from "./look-for-investment-opportunities";
 import { ONBOARD_NEW_EMPLOYEES } from "./onboard-new-employees";
@@ -19,8 +19,8 @@ export { connectionWorkTitle, isSkippedResolution, SKIPPED, skippedResolution } 
 
 export {
   ANSWER_SUPPORT_TICKETS,
+  AUTOMATE_SEO_STRATEGY,
   BOOK_QUALIFIED_MEETINGS,
-  GROW_ORGANIC_TRAFFIC,
   KEEP_DOCUMENTATION_UP_TO_DATE,
   LOOK_FOR_INVESTMENT_OPPORTUNITIES,
   ONBOARD_NEW_EMPLOYEES,
@@ -50,7 +50,7 @@ export {
  */
 export const SOLUTIONS: Record<string, Solution> = {
   [RUN_A_YOUTUBE_CHANNEL.key]: RUN_A_YOUTUBE_CHANNEL,
-  [GROW_ORGANIC_TRAFFIC.key]: GROW_ORGANIC_TRAFFIC,
+  [AUTOMATE_SEO_STRATEGY.key]: AUTOMATE_SEO_STRATEGY,
   [TURN_VISITORS_INTO_CUSTOMERS.key]: TURN_VISITORS_INTO_CUSTOMERS,
   [BOOK_QUALIFIED_MEETINGS.key]: BOOK_QUALIFIED_MEETINGS,
   [RUN_SOCIAL_MEDIA.key]: RUN_SOCIAL_MEDIA,
