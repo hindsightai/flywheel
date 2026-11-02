@@ -35,7 +35,7 @@ export interface BoardCard {
   /** The task is blocked for a reason that needs action. True on a card in any lane, so the Blocked chip counts it. */
   blocked: boolean;
   /** The identifiers of the earlier tasks this task waits for, such as "PLANFR-7". Null when it waits for none. */
-  after: string | null;
+  after: string[] | null;
   /** What the person owes, when the queue says. */
   verb: AskVerb | null;
   /** The agent on the task, when one has it. */
@@ -81,12 +81,17 @@ const needsAction = (reason: BlockedReason): boolean => isNeedsYou(reason) || bl
 /** Blocked: the status is `blocked` and the reason needs action. The dependency gate sets the status with no reason. */
 export const isBlocked = (item: Task): boolean => item.status === "blocked" && item.blockedReason !== null && needsAction(item.blockedReason);
 
-/** The earlier tasks a task waits for, from its `dependency` reason. */
-export function afterOf(item: Task): string | null {
+/** The earlier tasks a task waits for, from its `dependency` reason. The server writes them as one list, joined by commas. */
+export function afterOf(item: Task): string[] | null {
   if (item.blockedReason?.code !== "dependency") return null;
   const blocker = item.blockedReason.params.blocker;
-  return typeof blocker === "string" && blocker.trim() !== "" ? blocker.trim() : null;
+  if (typeof blocker !== "string") return null;
+  const names = blocker.split(",").map((name) => name.trim()).filter((name) => name !== "");
+  return names.length > 0 ? names : null;
 }
+
+/** A card names this many earlier tasks. It counts the rest. */
+export const AFTER_SHOWN = 3;
 
 /** The status a glyph draws. A task that waits for an earlier task is not blocked, so it draws as To do. */
 export const shownStatus = (item: Task): TaskStatus => (item.status === "blocked" && !isBlocked(item) ? "todo" : item.status);

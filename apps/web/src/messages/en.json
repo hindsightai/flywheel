@@ -3758,6 +3758,8 @@
     },
     "blocked": "Blocked",
     "after": "After {blocker}",
+    "afterLast": "After {blocker} and {last}",
+    "afterMore": "After {blocker} and {count} more",
     "grouping": "Group the cards",
     "view": {
       "lanes": "By lane",

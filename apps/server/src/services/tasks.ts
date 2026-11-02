@@ -1427,6 +1427,20 @@ export function createTaskService(deps: TaskServiceDeps) {
         const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
         await record(tx, companyId, inserted.taskId, actor, event);
         await record(tx, companyId, inserted.relatedTaskId, actor, event);
+        /*
+         * The speed check of 2026-11-02, F2. An agent adds the blockers of a new task one at a time. Admission can
+         * refuse the task between two of them, and its sentence then names only the blockers it saw. Nothing restated
+         * the sentence, so the card said "After SPEEDC-4" for a task that waited on 4, 5 and 6.
+         */
+        if (inserted.kind === "blocks") {
+          const blocked = await repo.findTask(tx, companyId, inserted.relatedTaskId);
+          if (blocked && !isClosed(blocked.status) && blocked.blockedReasonCode === "dependency") {
+            const open = await relations.listOpenBlockersForTask(tx, companyId, blocked.id);
+            if (open.length > 0) {
+              await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { ...(blocked.blockedReasonParams ?? {}), blocker: open.map((b) => b.identifier).join(", ") } });
+            }
+          }
+        }
         return inserted;
       }));
       return relations.toTaskRelation(row);

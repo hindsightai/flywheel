@@ -22,7 +22,7 @@ import { Markdown } from "@/components/markdown";
 import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { TaskTree } from "@/components/tasks/task-tree";
-import { afterOf, boardLanes, isBlocked, nextStages, shownStatus, type AskVerb, type BoardCard, type BoardLane } from "./board-lanes";
+import { AFTER_SHOWN, afterOf, boardLanes, isBlocked, nextStages, shownStatus, type AskVerb, type BoardCard, type BoardLane } from "./board-lanes";
 
 /** The three ways the board is read. `all` is the board as it stands. Each chip counts cards the columns hold. */
 const FILTERS = ["all", "waiting", "blocked"] as const;
@@ -462,14 +462,22 @@ function WorkCard({
 }
 
 /** What the person owes, a block that needs action, and the earlier task the work waits for. A card and a tree row both show these. */
-function StateTags({ verb, blocked, after }: { verb: AskVerb | null; blocked: boolean; after: string | null }) {
+function StateTags({ verb, blocked, after }: { verb: AskVerb | null; blocked: boolean; after: string[] | null }) {
   const t = useTranslations("taskBoard");
   if (verb === null && !blocked && after === null) return null;
   return (
     <span className="flex shrink-0 flex-wrap gap-1.5">
       {verb !== null ? <Tag tone="waiting">{t(`verb.${verb}`)}</Tag> : null}
       {blocked ? <Tag tone="blocked">{t("blocked")}</Tag> : null}
-      {after !== null ? <Tag tone="after">{t("after", { blocker: after })}</Tag> : null}
+      {after !== null ? (
+        <Tag tone="after">
+          {after.length > AFTER_SHOWN
+            ? t("afterMore", { blocker: after.slice(0, AFTER_SHOWN).join(", "), count: after.length - AFTER_SHOWN })
+            : after.length > 1
+              ? t("afterLast", { blocker: after.slice(0, -1).join(", "), last: after[after.length - 1]! })
+              : t("after", { blocker: after[0]! })}
+        </Tag>
+      ) : null}
     </span>
   );
 }

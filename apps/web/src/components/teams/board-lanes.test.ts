@@ -81,7 +81,7 @@ describe("the board's lanes", () => {
   /** PLANFR-10 waited for PLANFR-7. The card names the task it waits for. */
   it("names the earlier task a waiting task comes after, and does not call it blocked", () => {
     const card = cardOf(workProduct({ status: "blocked", blockedReason: { code: "dependency", params: { agent: "Team lead", blocker: "PLANFR-7" }, since: "2026-10-30T09:00:00.000Z" } }));
-    expect(card).toMatchObject({ blocked: false, after: "PLANFR-7", column: "todo" });
+    expect(card).toMatchObject({ blocked: false, after: ["PLANFR-7"], column: "todo" });
   });
 
   it("calls a task blocked when its status is blocked for a reason that needs action", () => {
