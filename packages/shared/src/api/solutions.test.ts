@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "./business-functions";
-import { PRESETS, PRESET_NAMES, Solution, composeRoleCharter, declaredTypesOf, fillVariables, instanceName, traitsOfPreset } from "./solutions";
+import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, composeRoleCharter, declaredTypesOf, emptyPlanSections, fillVariables, instanceName, traitsOfPreset } from "./solutions";
 import { SOLUTIONS } from "../solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../solutions/run-a-youtube-channel";
 
@@ -164,5 +164,19 @@ describe("reading a template", () => {
     expect(charter).toContain("You own the channel.");
     expect(charter).toContain("Signs off every cut.");
     expect(charter).toContain("## How you work");
+  });
+});
+
+/** Part 9 pass test, M3: both leads wrote a process section as `###` subheadings, and the server read it as empty. */
+describe("emptyPlanSections", () => {
+  const plan = (process: string[]) =>
+    ["# Plan", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, ...(heading === PLAN_HEADINGS[2] ? process : ["Some text."]), ""])].join("\n");
+
+  it("counts text under a subheading as the text of its section", () => {
+    expect(emptyPlanSections(plan(["### The first measure", "Read each source.", "### The second measure", "Check each claim."]))).toEqual([]);
+  });
+
+  it("reads a section that holds only subheadings as empty", () => {
+    expect(emptyPlanSections(plan(["### The first measure", "### The second measure"]))).toEqual([PLAN_HEADINGS[2]]);
   });
 });

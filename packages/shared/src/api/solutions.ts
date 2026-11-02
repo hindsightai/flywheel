@@ -432,13 +432,18 @@ export function missingPlanHeadings(body: string): string[] {
 /** The plan's headings that have no text under them, in order. A heading the body lacks counts as empty. */
 export function emptyPlanSections(body: string): string[] {
   const text = new Map<string, boolean>();
-  let current: string | null = null;
+  const sections = new Set<string>(PLAN_HEADINGS.map((heading) => heading.toLowerCase()));
+  let current: { heading: string; level: number } | null = null;
   for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
-    const heading = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line)?.[1]?.trim().toLowerCase();
-    if (heading !== undefined) {
-      current = heading;
+    const match = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (match) {
+      const level = match[1]!.length;
+      const heading = match[2]!.trim().toLowerCase();
+      // Part 9 pass test, M3: a deeper heading under a plan section is a subheading. Its text is the section's text.
+      if (current !== null && level > current.level && sections.has(current.heading) && !sections.has(heading)) continue;
+      current = { heading, level };
       if (!text.has(heading)) text.set(heading, false);
-    } else if (current !== null && line.trim().length > 0) text.set(current, true);
+    } else if (current !== null && line.trim().length > 0) text.set(current.heading, true);
   }
   return PLAN_HEADINGS.filter((heading) => text.get(heading.toLowerCase()) !== true);
 }
