@@ -14,6 +14,7 @@ import { PageSkeleton, TableSkeleton } from "@/components/page-skeleton";
 import { RunList } from "@/components/runs/run-list";
 import { TaskListView } from "@/components/task-list-view";
 import { AgentHero } from "@/components/agents/agent-hero";
+import { AgentNow } from "@/components/agents/agent-now";
 import { AgentOverview } from "@/components/agents/agent-overview";
 import { ApiKeysRow } from "@/components/agents/api-key-reveal";
 import { CharterEditor } from "@/components/agents/charter-editor";
@@ -112,6 +113,8 @@ export function AgentPage({ agentId, section = "overview" }: { agentId: string; 
       <PageHeader title={tn("agents")} titleHref={`/c/${company.slug}/agents`} crumbs={[{ label: current.name }, ...(section !== "overview" ? [{ label: ts(section) }] : [])]} />
       {/* The dialog names where reports go, so the hero waits until the agents list says who the manager is. */}
       <AgentHero agent={current} managerName={agents.isPending ? undefined : (manager?.name ?? null)} />
+      {/* Task 4: the first thing under the name is what the agent works on now, on every section. */}
+      <AgentNow agent={current} slug={company.slug} />
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
         <SubNav data-testid="agent-nav" linkComponent={Link} groups={groups} className="w-full md:w-[200px]" />
         <div className="min-w-0 flex-1" data-section={section}>

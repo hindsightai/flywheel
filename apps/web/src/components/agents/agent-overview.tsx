@@ -41,7 +41,7 @@ function checkInOptions(current: number): number[] {
  * The latest run card read the run's finish. The "Last run" row read the agent's start time. They said 2m and
  * 3m. Both read this now: the latest run's finish, then its start, then the agent's own time with no run.
  */
-function useLastRunAt(agent: Agent): { at: string | null; latest: Run | null; isPending: boolean } {
+export function useLastRunAt(agent: Agent): { at: string | null; latest: Run | null; isPending: boolean } {
   const runs = useAgentRuns(agent.companyId, agent.id);
   const latest = runs.data?.pages[0]?.items[0] ?? null;
   const at = latest ? (latest.finishedAt ?? latest.startedAt ?? latest.createdAt) : agent.runtime.lastRunAt;

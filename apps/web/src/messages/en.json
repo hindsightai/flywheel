@@ -1845,6 +1845,14 @@
       "documents": "Documents",
       "budget": "Budget"
     },
+    "now": {
+      "heading": "Now",
+      "idle": "Not working now.",
+      "lastRun": "Last run: {status},",
+      "noTask": "A run with no task",
+      "since": "since {time} ({elapsed})",
+      "openRun": "Open the run"
+    },
     "overview": {
       "latestRun": "Latest run",
       "allRuns": "All runs",
