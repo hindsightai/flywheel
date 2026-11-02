@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Screen and schedule job applicants: read every application, answer it, and get the interview on a calendar.
@@ -89,20 +89,72 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to an applicant." },
     { text: "Ask me before you tell an applicant no." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Answer every applicant quickly, and book interviews with the ones who meet the bar.",
-      "Book each interview within a week of the application.",
+  /**
+   * Part 9, Task 9.4: the draft plan the Recruiter starts from. The Recruiter fits it to the person's answers,
+   * and the person accepts it before anybody else is hired. The team section suggests the Screener and the
+   * Coordinator.
+   */
+  plan: {
+    achieve: [
+      "Every applicant gets an answer in 2 days, and each applicant who meets the bar gets an interview.",
+      "The measure: interviews booked within 7 days of the application, out of applicants who meet the bar.",
     ],
-    [
-      "The Screener reads each application the day it arrives.",
-      "The Screener screens it against the written bar, point by point.",
-      "The Recruiter decides who moves on and who is told no.",
-      "The Coordinator offers times and books the interview on the panel's calendar.",
-      "Each week the team rewrites the bar points that were read wrongly twice.",
+    measures: [
+      "Interviews booked in time = applications screened × applicants who meet the bar × offers the applicant accepts.",
+      "Applications screened: applications screened against the written bar within 2 days, out of all applications.",
+      "Applicants who meet the bar: screenings the Recruiter confirms, out of the applicants passed.",
+      "Offers the applicant accepts: offered times an applicant picks, out of the offers sent.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Applications screened",
+        delivers: "One row per application, and a screening against the bar, point by point.",
+        ownerRole: "screener",
+        how: "Read the application itself and the bar for its role. For each point, say met, not met or unclear, and quote the line that says so. Judge the work. Ignore schools, employer names and gaps between jobs.",
+        often: "Twice each working day.",
+      },
+      {
+        measure: "Applicants who meet the bar",
+        delivers: "A decision on each screened applicant: move on, or a decline the person approves.",
+        ownerRole: "recruiter",
+        how: "Read each screening against the bar. Send each decline to the person with the screening and a recommendation. Rewrite a bar point that was read wrongly twice.",
+        often: "Each working day. The bar review once a week.",
+      },
+      {
+        measure: "Offers the applicant accepts",
+        delivers: "Three times the panel can hold, and the booked interview.",
+        ownerRole: "coordinator",
+        how: "Read the panel's calendar, not memory. Offer only times the panel can keep. On a pick, book it and tell the applicant who they meet, for how long and what to bring.",
+        often: "Each working day.",
+      },
+    ],
+    team: [
+      { role: "recruiter", reason: "Owns the plan, the bar and every decision. A person approves each decline through the Recruiter." },
+      {
+        role: "screener",
+        reason: "Screening hundreds of applications against one written bar is repeated work that needs one steady reader.",
+        charter:
+          "You are the Screener of the {{team_name}} team. You screen every application against the written bar. File one piece of work per application. Read what this function holds first, so one person and one role make one row. For each bar point, say met, not met or unclear. Quote the line in the application that says so. Never score a point from a feeling. Judge the work. Ignore schools, employer names and gaps between jobs. When you are unsure, mark it unclear for the Recruiter. You never message an applicant.",
+      },
+      {
+        role: "coordinator",
+        reason: "Scheduling waits on the applicant and the panel, and needs one owner who reads the calendar.",
+        charter:
+          "You are the Coordinator of the {{team_name}} team. You get each passed applicant on the panel's calendar. Read the panel's calendar and offer three times the panel can hold. A time the panel cannot keep costs the applicant more than a slower offer. When the applicant picks, book it. Tell them who they will meet, how long it takes and what to bring. A person approves the first message to each applicant. Name the applicant as the party the work waits on while they choose.",
+      },
+    ],
+    unknowns: [
+      "Which roles are open and what each needs. The person's answer names them.",
+      "Which bar points screeners read wrongly. The weekly bar review shows it.",
+      "How long the panel takes to free a time. The first two weeks of offers show it.",
+    ],
+    good: [
+      "Every applicant gets an answer within 2 days.",
+      "Every interview is booked within 7 days of the application.",
+      "The person changes fewer than 1 in 10 screening decisions.",
+      "No offered time is cancelled by the panel.",
+    ],
+  },
   roles: [
     {
       key: "recruiter",
@@ -115,7 +167,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns the bar and the answers: what each role needs, who moves on, and who is told no.",
       charter: [
-        "You are the Recruiter of the {{team_name}} team. You own how this company reads applications.",
+        "You are the Recruiter of the {{team_name}} team. You own how this organization reads applications.",
         "The person's answers in \"What the person told the team\" name the open roles.",
         "",
         "You write the bar for each open role before anybody screens: what the role needs, what it does not, and",
@@ -140,21 +192,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads each application into a row and screens it against the written bar, point by point.",
-      charter: [
-        "You are the Screener of the {{team_name}} team. You read every application.",
-        "",
-        "You file one piece of work per application, with the name, the role, the source and the date. File an",
-        "applicant once: read what this function already holds first, because one person may apply for two roles",
-        "and that is two rows, while one person applying twice for one role is one.",
-        "",
-        "Then you screen against the bar, point by point. For each point, say met, not met or unclear, and name",
-        "the line in the application that says so. Never score a point from a feeling.",
-        "",
-        "Judge the work. Ignore the school, the company names and the gaps between jobs. An application you are unsure",
-        "of goes to the Recruiter as unclear, which is an answer.",
-        "",
-        "You never message an applicant.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -166,19 +203,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Offers the times, books the interview on the panel's calendar, and tells the applicant who they will meet.",
-      charter: [
-        "You are the Coordinator of the {{team_name}} team. You get the interview on a calendar.",
-        "",
-        "You read the panel's calendar and offer three times the panel can actually hold. A time offered that the",
-        "panel then cannot keep costs the applicant more than a slower first offer.",
-        "",
-        "When the applicant picks a time, book it, and tell them who they will meet, how long it takes and what to",
-        "bring.",
-        "",
-        "You send nothing to an applicant without a person approving the first message, until the person changes",
-        "the rule. Say who holds each applicant: name them as the party the work waits on while they choose a",
-        "time, so the queue shows how long they have had it.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -285,14 +309,6 @@ const definition: SolutionInput = {
       { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", options: [{ provider: "google-calendar", label: "Google Calendar", signInUrl: "https://calendar.google.com" }] },
       { key: "email", label: "Gmail", purpose: "Offer the times and answer the applicant.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "applicant-tracking", label: "Where applications arrive", purpose: "Read the applications where they arrive. Pick one.", required: false, options: [{ provider: "applicant-tracking", label: "Hiring system", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-waiting-applications",
-        title: "Read the applications nobody has answered",
-        ownerRole: "screener",
-        instruction: "List every application nobody has answered and how long it has waited. Say which are already past two days, so the first screening run starts there.",
-      },
     ],
   },
 };

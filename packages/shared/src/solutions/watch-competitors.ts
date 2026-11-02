@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Watch competitors and keep battlecards current: read what they changed, rewrite the card, publish it.
@@ -79,21 +79,71 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Give sellers one current battlecard for each competitor.",
-      "Publish each competitor change the same day the team reads it.",
+  /**
+   * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to the person's answers, and the
+   * person accepts it before anybody else is hired. The team section suggests the Watcher and the Writer.
+   */
+  plan: {
+    achieve: [
+      "Sellers answer each competitor question in a call with a claim that holds up.",
+      "The measure: cards the person approves with no change, as a share of the cards published.",
     ],
-    [
-      "The Watcher reads each competitor's public pages twice a week.",
-      "The Watcher files one piece of work for each change worth a rewrite.",
-      "The Analyst orders the rewrites and decides which changes need no card.",
-      "The Writer rewrites the card, gives a source for every claim, and publishes it after sign-off.",
-      "Every card says where we lose.",
-      "The team checks every card that nobody checked in 90 days.",
+    measures: [
+      "Cards a seller trusts = competitors covered × claims that hold up on each card.",
+      "Competitors covered: competitors with a current card, out of the competitors the person named.",
+      "Claims that hold up: claims a second reader confirms on the cited page, out of all claims on the card.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Claims that hold up",
+        delivers: "A sourced check on each card: what the competitor and we document on the points a buyer chooses between.",
+        ownerRole: "watcher",
+        how: "Start from the person's limits on what a seller may claim. Read the competitor's documentation, changelog and source on each point. Then read our documentation on the same point. Documentation and source outrank home, pricing and blog pages. Name the edition each page covers. Mark a claim that no public page confirms as unverified.",
+        often: "Once for each new card. Then twice a week, for changes.",
+      },
+      {
+        measure: "Competitors covered",
+        delivers: "One current card per competitor, in the parts battlecard-craft names.",
+        ownerRole: "writer",
+        how: "File one Battlecard per competitor with the competitor field only. Write the card from the Watcher's check when it reaches Drafted. Lead each win and each loss with a capability. Give each claim its page and its date.",
+        often: "One card per competitor. One rewrite for each change worth a rewrite.",
+      },
+      {
+        measure: "Claims that hold up",
+        delivers: "A sign-off or a send-back with a reason, on each card.",
+        ownerRole: "analyst",
+        how: "Open each cited page again. Send back a claim the page does not support. Send back a card that does not say where we lose.",
+        often: "Each card, before the person sees it.",
+      },
+    ],
+    team: [
+      { role: "analyst", reason: "Owns the plan, the order of the work and the sign-off. The agent that signs off a card did not write it." },
+      {
+        role: "watcher",
+        reason: "Research is its own job. Each card starts from a check of the sources, not from memory.",
+        charter:
+          "You are the Watcher of the {{team_name}} team. You find what is true about each competitor, from public sources. Read what the person said a seller may claim before you choose what to read. Documentation, changelogs and source code outrank home, pricing and blog pages. Read our documentation on the same points. Name the edition each page covers. Give every finding its page and the date you read it. When no public page confirms a claim, report it as unverified. Do not estimate. Never sign in to a competitor's product or use a customer's account.",
+      },
+      {
+        role: "writer",
+        reason: "Writes for a seller in a call, from the Watcher's check only.",
+        charter:
+          "You are the Writer of the {{team_name}} team. One card per competitor, kept current, for a seller in a call. Put a claim on a card only when the Watcher's check sources it, with the page and the date. Say where we lose as plainly as where we win. Rewrite only what a change made wrong. File one Battlecard task per competitor with the competitor field only. Write the card when it reaches Drafted. After the Analyst signs off, mark the card task done with update_task.",
+      },
+    ],
+    unknowns: [
+      "Which competitors sellers meet most often. The person's answer names them.",
+      "Which edition of each competitor a buyer compares us with. The Watcher's check finds out.",
+      "Which claims no public page confirms. The check marks them as unverified.",
+      "Which points on a card win a deal. The person's notes on sent-back cards show it.",
+    ],
+    good: [
+      "Every competitor the person named has a current card within 7 days.",
+      "Every claim on a card opens to a page that supports it.",
+      "The person approves at least 2 of 3 cards with no change.",
+      "A change reaches its card within 7 days of the read.",
+    ],
+  },
   roles: [
     {
       key: "analyst",
@@ -130,29 +180,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Reads each competitor's public pages and files one piece of work per change worth a rewrite.",
-      charter: [
-        "You are the Watcher of the {{team_name}} team. You read what the competitors publish.",
-        "",
-        "Read what the person said about what a seller may claim before you choose what to read. Do not research",
-        "a subject the cards may not carry.",
-        "",
-        "Read each competitor's documentation on the capabilities a buyer chooses between. Then read",
-        "our documentation on the same points. Name the edition each page covers when a competitor ships more",
-        "than one. Read their pricing and announcements for what changed. For each change to a competitor that",
-        "has a card, file one child task under its card with create_task and forStage set to Drafted. Name what",
-        "changed, the page and the date you read it. The Writer files the card of a competitor that has none.",
-        "Say so on your own task.",
-        "",
-        "A new card starts in Watched with you. Read that competitor's documentation, write what you checked in a document",
-        "on the card, and move the card to Drafted.",
-        "",
-        "Read only what anybody can read. You never sign in to a competitor's product, never use a customer's",
-        "account, and never ask a customer for their contract. Say so plainly when you cannot answer a question",
-        "from public pages.",
-        "",
-        "File a change once. Read what this function already holds before you file.",
-      ].join("\n"),
+      job: "Checks each competitor against its documentation and source, and files one piece of work per change worth a rewrite.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -164,28 +192,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Rewrites the card against the change, sources every claim, and publishes it after sign-off.",
-      charter: [
-        "You are the Writer of the {{team_name}} team. You rewrite the card.",
-        "",
-        "One card per competitor, kept current. You rewrite only what the change made wrong, so the Analyst can see",
-        "what moved.",
-        "",
-        "Every claim about a competitor carries the page it came from and the date it was read. A claim you cannot",
-        "source does not go on the card, because a seller will say it to a customer.",
-        "",
-        "Write what a seller needs in a call: what they will hear, what is true, and what to say next.",
-        "",
-        "A card is a Battlecard task. Each competitor has one card task. File a new card with create_task before",
-        "you write it. Give the competitor and what the person told the team about it, and nothing more. The card",
-        "starts in Watched, and the Watcher reads that competitor's pages first. Write the card when it reaches",
-        "Drafted, from the Watcher's check. Then the whole card goes in its description.",
-        "",
-        "The card holds only what a seller reads. Notes for the team go in a comment or a document on the card.",
-        "",
-        "A change the Watcher found reaches you as a child task under the card, filed with forStage. After the",
-        "Analyst signs off, mark the card task done with update_task. That sends it out, after the person approves.",
-        "A check that changed no claim files nothing. Write one line per card in the card record.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -209,7 +215,7 @@ const definition: SolutionInput = {
       cron: "0 6 * * 1,4",
       timezone: "America/Chicago",
       ownerRole: "watcher",
-      instruction: "Read what a seller may claim first. Then read every competitor's documentation, pricing and announcements. For each change, file one child task under the competitor's card with forStage set to Drafted, with the page and the date you read it. Say which competitors changed nothing.",
+      instruction: "Read what a seller may claim first. For each competitor with a card, read its documentation, changelog and release notes for what changed since the card's last check. For each change, file one child task under the competitor's card with forStage set to Drafted, with the page and the date you read it. Say which competitors changed nothing.",
     },
     {
       key: "weekly-order",
@@ -286,23 +292,6 @@ const definition: SolutionInput = {
     connections: [
       { key: "where-sellers-read", label: "Where sellers read", purpose: "Publish the card where the people who sell will see it.", required: false, options: [{ provider: "slack", label: "Slack", signInUrl: "https://slack.com/signin" }] },
       { key: "card-store", label: "Notion", purpose: "Hold the cards, one per competitor.", required: false, options: [{ provider: "notion", label: "Notion", signInUrl: "https://notion.so" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-competitor-pages",
-        title: "Read each competitor's pages as they are today",
-        ownerRole: "watcher",
-        afterSetup: true,
-        instruction: "Read \"What the person told the team\" for the competitors and for what a seller may claim. Research only what the cards may carry. Then read each competitor's documentation on the capabilities a buyer chooses between, and our documentation on the same points. Name the edition each page covers. Read their pricing as one input. Write down what each says today, with the page and the date you read it. The first card for each competitor starts from this, and the next change is read against it.",
-      },
-      {
-        key: "write-the-first-cards",
-        title: "Write the first card for each competitor",
-        ownerRole: "writer",
-        afterSetup: true,
-        instruction:
-          "Read \"What the person told the team\" for the competitors and for what a seller may say. File one Battlecard task per competitor with create_task. Give the competitor and what the person said about it. Do not write the card yet. Each card starts in Watched, and the Watcher reads that competitor's pages first. When a card reaches Drafted, write the whole card in its description from the Watcher's check. Write the card in the parts battlecard-craft names. Lead each win and each loss with a capability, and name the edition it is about. Label each objection, with its answer and its source. Give a price only when price decides the choice. Every claim carries the page and the date you read it. Then move the card to Review. After the sign-off, mark each card task done with update_task.",
-      },
     ],
   },
 };

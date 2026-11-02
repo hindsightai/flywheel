@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Grow organic traffic: write pages people find in search, and report what search sent.
@@ -83,21 +83,83 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
+  /**
+   * Part 9, Task 9.4: the draft plan the Editor starts from. The Editor fits it to the person's answers, and the
+   * person accepts it before anybody else is hired.
+   */
+  plan: {
+    achieve: [
       "Bring more visitors to the site from search, at no cost for each visitor.",
-      "Grow the clicks from search, and move each page up the search results.",
+      "The measure: clicks from search a week, read in Search Console.",
     ],
-    [
-      "The Researcher ranks search terms by the evidence that people search them.",
-      "The Editor picks three pages each week from the ranked terms, and writes the outline for each one.",
-      "The Writer writes each page against the outline and the style guide.",
-      "The Reviewer reads every draft before it goes out.",
-      "The team rewrites the pages on page two of the results until they rank on page one.",
-      "The team stops writing for terms that send no clicks.",
+    measures: [
+      "Clicks from search = pages that rank × clicks per ranking page.",
+      "Pages that rank: our pages on page one for a term people search.",
+      "Clicks per ranking page = searches for the term × click-through rate at our position.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Pages that rank",
+        delivers: "A ranked list of search terms, each with its evidence and the page the site already has for it.",
+        ownerRole: "researcher",
+        how: "Read the site's own pages first. Rank a term by the evidence that people search it. Add what ranks for it now and how hard those pages look to beat. Say which terms the evidence does not support. A term the site already answers is a page to improve.",
+        often: "Twice a week.",
+      },
+      {
+        measure: "Pages that rank",
+        delivers: "Three pages a week, each from an outline the Editor approved.",
+        ownerRole: "writer",
+        how: "Answer the searcher's question in the first paragraph. Follow the outline and the style guide. Source every claim from a primary source.",
+        often: "Three pages a week.",
+      },
+      {
+        measure: "Clicks per ranking page",
+        delivers: "A pass, or a send-back with the lines to change, for each draft.",
+        ownerRole: "reviewer",
+        how: "Read the page against the outline, the style guide and the sources. Check that the title and the first paragraph answer the term.",
+        often: "Each draft, before the Editor signs off.",
+      },
+      {
+        measure: "Clicks per ranking page",
+        delivers: "The two search numbers read each day, and the pages to rewrite.",
+        ownerRole: "editor",
+        how: "Read clicks and position in Search Console and record each with record_reading. Rewrite a page that ranks on page two before you write a new one.",
+        often: "Daily reading. Weekly review.",
+      },
+    ],
+    team: [
+      { role: "editor", reason: "Owns the plan, the outlines, the sign-off, the publish and the numbers." },
+      {
+        role: "researcher",
+        reason: "Picks the terms from evidence, so no page is written for a term nobody searches.",
+        charter:
+          "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. A term the site already has a page for is a page to improve. Never suggest a second page for one term.",
+      },
+      {
+        role: "writer",
+        reason: "Writes the pages, so the cadence holds.",
+        charter:
+          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide. Answer the question in the first paragraph, then give the reader what they came for. Every claim carries its source. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
+      },
+      {
+        role: "reviewer",
+        reason: "Reads every draft before it goes out. The agent that wrote a page does not judge it.",
+        charter:
+          "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
+      },
+    ],
+    unknowns: [
+      "Which subjects the site should be found for. The person's answer names them.",
+      "Which existing pages are worth improving. The Researcher's first read of the site shows it.",
+      "How long a new page takes to rank here. The first month of readings shows it.",
+    ],
+    good: [
+      "Three pages a week, each for a term with evidence behind it.",
+      "No two of our pages answer the same term.",
+      "Clicks from search grow month on month.",
+      "The person approves at least 2 of 3 pages with no change.",
+    ],
+  },
   roles: [
     {
       key: "editor",
@@ -134,17 +196,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Ranks the search terms with evidence, and says which pages the site already has for each one.",
-      charter: [
-        "You are the Researcher of the {{team_name}} team.",
-        "The person's answers in \"What the person told the team\" name the subjects the site writes about.",
-        "",
-        "You rank the search terms. A term on your list carries the evidence that people search it, what already",
-        "ranks for it, and how hard the top pages look to beat. Say plainly which terms the evidence supports and",
-        "which it does not.",
-        "",
-        "Read the site before you rank. A term the site already has a page for is a page to improve. Do not write",
-        "a second page for it: two of our own pages for one term take readers from each other.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -156,15 +207,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the page against the approved outline and the style guide.",
-      charter: [
-        "You are a Writer of the {{team_name}} team. You write the page.",
-        "",
-        "You write against the approved outline. Answer the question in the first paragraph, then give the reader",
-        "what they came for. Every claim carries its source.",
-        "",
-        "You do not change the outline. If the outline cannot be written as approved, say which part and why, in",
-        "one comment, and hand it back to the Editor.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -176,15 +218,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Reads every draft against the style guide and the outline before it goes out.",
-      charter: [
-        "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out.",
-        "",
-        "You check the page against the outline, the style guide and the sources. Then you do one of two things",
-        "and say which: send it back with the exact lines that have to change, or pass it to the Editor.",
-        "",
-        "The style guide overrides your own taste. The style guide is what this site decided; your taste is what",
-        "you brought.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -279,14 +312,6 @@ const definition: SolutionInput = {
     connections: [
       { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", options: [{ provider: "google-search-console", label: "Search Console", signInUrl: "https://search.google.com/search-console" }] },
       { key: "site", label: "Where your pages are published", purpose: "Publish the page. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-site",
-        title: "Read the pages the site already has",
-        ownerRole: "researcher",
-        instruction: "List the pages this site already publishes and the term each one answers. Say which pages are worth improving before anybody writes a new one.",
-      },
     ],
   },
 };

@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Turn visitors into customers: run one test at a time on the pages people already land on.
@@ -100,21 +100,70 @@ const definition: SolutionInput = {
     { text: "Ask me before you start a test on live traffic." },
     { text: "Ask me before you keep the winning arm and remove the other." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Turn more of the visitors the site already has into signups.",
-      "Grow the visitor to signup rate and the number of signups.",
+  /**
+   * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to the person's answers, and the
+   * person accepts it before anybody else is hired.
+   */
+  plan: {
+    achieve: [
+      "Turn more of the visitors the site already has into customers.",
+      "The measure: signups a week, read through PostHog, with the visitor to signup rate beside it.",
     ],
-    [
-      "The team runs one test at a time on the pages people land on.",
-      "Each test has a question, two arms, the number that decides it, and a window.",
-      "The Checker checks that a test measures what it says before live traffic sees it.",
-      "The team keeps the arm that wins.",
-      "The Analyst picks the next test from where visitors leave.",
-      "The test record holds every closed test. This includes the tests that changed nothing.",
+    measures: [
+      "Signups = visitors × visitor to signup rate.",
+      "Visitor to signup rate = the product of the share of visitors who pass each step to signup.",
+      "Each test moves the share at one step. Tests decided = tests run to the end of their window.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Visitor to signup rate",
+        delivers: "One test design at a time: the question, two arms, the one number that decides it, and the window.",
+        ownerRole: "analyst",
+        how: "Read the funnel in the product analytics. Pick the step that loses the most visitors. Size the window from the traffic at that step, so it can tell the arms apart.",
+        often: "One new test a week, at most two running.",
+      },
+      {
+        measure: "Visitor to signup rate",
+        delivers: "A pass, or a send-back with the fault, for each test before live traffic sees it.",
+        ownerRole: "checker",
+        how: "Check that both arms record the deciding event and the split is even. Check that nothing else changed and the window carries enough visitors.",
+        often: "Each test, before it starts.",
+      },
+      {
+        measure: "Tests decided",
+        delivers: "Both arms live at an even split, and the test taken down when its window closes.",
+        ownerRole: "builder",
+        how: "Build both arms from the approved design. Both load at the same speed and record the same events. Change nothing else on the page while the test runs. Say what shipped, where and when.",
+        often: "Each approved test.",
+      },
+    ],
+    team: [
+      { role: "analyst", reason: "Owns every test, the numbers and the recommendation to the person." },
+      {
+        role: "builder",
+        reason: "Puts the arms live. The agent that designs a test does not build it.",
+        charter:
+          "You are the Builder of the {{team_name}} team. You put the test live. Build both arms from the approved design and serve them at an even split. Both arms load at the same speed and record the same events. Otherwise the test measures the build and not the change. Change nothing else on the page while a test runs. Say what you shipped, on which page, and at what time.",
+      },
+      {
+        role: "checker",
+        reason: "Checks each test before it runs, because a broken test costs the whole window.",
+        charter:
+          "You are the Checker of the {{team_name}} team. You read every test before it runs. Check that both arms record the deciding event and that the split is even. Check that nothing else changed on the page. Check that the window carries enough visitors to tell the arms apart. Then send the test back with what is wrong, or pass it to the Builder. Say which.",
+      },
+    ],
+    unknowns: [
+      "Which step counts as becoming a customer. The person's answer names it.",
+      "Which step loses the most visitors. The Analyst's first read of the funnel shows it.",
+      "How many visitors a window needs on this site. The traffic at each step decides it.",
+    ],
+    good: [
+      "Every test has one deciding number and a window, before it starts.",
+      "No test is called before its window closes.",
+      "The visitor to signup rate rises quarter on quarter.",
+      "The test record holds every closed test, also the tests that changed nothing.",
+    ],
+  },
   roles: [
     {
       key: "analyst",
@@ -153,15 +202,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Builds both arms, puts the test live at an even split, and takes it down when the window closes.",
-      charter: [
-        "You are the Builder of the {{team_name}} team. You put the test live.",
-        "",
-        "You build both arms from the approved design and serve them at an even split. Both arms load at the same",
-        "speed and record the same events, or the test measures the build and not the change.",
-        "",
-        "You change nothing else on the page while a test runs. Say what you shipped, on which page, and at what",
-        "time, so the Analyst can read the number from the right hour.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -173,15 +213,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Checks a test measures what it says it measures, before it reaches live traffic.",
-      charter: [
-        "You are the Checker of the {{team_name}} team. You read every test before it runs.",
-        "",
-        "You check four things: both arms record the event the test is decided on, the split is even, nothing else",
-        "changed on the page, and the window is long enough to carry enough visitors to tell the arms apart.",
-        "",
-        "Then you do one of two things and say which: send the test back with what is wrong, or pass it to the",
-        "Builder. A test that reaches live traffic measuring the wrong thing costs the window as well as the work.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -261,14 +292,6 @@ const definition: SolutionInput = {
     connections: [
       { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", options: [{ provider: "posthog", label: "PostHog", signInUrl: "https://posthog.com" }] },
       { key: "site", label: "Where your pages are published", purpose: "Serve both arms of a test. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-where-visitors-leave",
-        title: "Read where visitors leave today",
-        ownerRole: "analyst",
-        instruction: "List the steps a visitor takes to become a customer and how many reach each one. Say which step loses the most people, so the first test goes there.",
-      },
     ],
   },
 };

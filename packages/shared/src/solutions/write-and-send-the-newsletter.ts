@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Write and send the newsletter: one issue on a cadence, read by a person before it goes.
@@ -86,20 +86,69 @@ const definition: SolutionInput = {
     { text: "Hold every issue for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you add or remove people from the list." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Send one issue to the list every week, and get readers to open it.",
-      "Write issues the person approves with no change.",
+  /**
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * person accepts it before anybody else is hired. The team section suggests every other role.
+   */
+  plan: {
+    achieve: [
+      "Readers open the newsletter each week and do what each issue asks.",
+      "The measure: issues opened each week.",
     ],
-    [
-      "The Editor plans each issue: what it carries, in what order, and what the reader does at the end.",
-      "The Writer writes the issue, subject line first.",
-      "The Reviewer reads every issue and checks the list it goes to.",
-      "The Editor sends the approved issue on send day.",
-      "Each week the team compares the subject lines readers opened with the ones they did not.",
+    measures: [
+      "Issues opened = issues sent × readers on the list × open rate.",
+      "Issues sent: weeks with an approved issue sent on send day, out of all weeks.",
+      "Open rate: readers who open the issue, out of the readers it went to.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Issues sent",
+        delivers: "A plan for each issue: what it carries, in what order, and what the reader does at the end.",
+        ownerRole: "editor",
+        how: "Read the past issues and the send record first. Plan from the person's subject. Pick what a reader of this list needs this week.",
+        often: "Each Monday.",
+      },
+      {
+        measure: "Open rate",
+        delivers: "The issue, written against the plan, with the subject line written last.",
+        ownerRole: "writer",
+        how: "Write against the approved plan. Write the subject line last, in the words a reader would use for what they get. Open every link. Take every claim from a source you can point at.",
+        often: "Each week.",
+      },
+      {
+        measure: "Issues sent",
+        delivers: "A pass or a send-back with the exact lines to change, on each issue.",
+        ownerRole: "reviewer",
+        how: "Open every link. Check every claim, the subject line, the preview text and the list the issue goes to.",
+        often: "Each issue, before send day.",
+      },
+    ],
+    team: [
+      { role: "editor", reason: "Owns the issue plan, the sign-off, the send and the send record." },
+      {
+        role: "writer",
+        reason: "Writes the issue and its subject line, against the plan.",
+        charter:
+          "You are the Writer of the {{team_name}} team. You write the issue against the approved plan. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Take every claim from something you can point at. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
+      },
+      {
+        role: "reviewer",
+        reason: "A wrong list or a broken link cannot be recalled. So a second agent reads each issue.",
+        charter:
+          "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check every claim, the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
+      },
+    ],
+    unknowns: [
+      "Which subject lines this list opens. The weekly review compares them.",
+      "What the voice of the list already is. The past issues show it.",
+      "How many readers the list holds now. The email tool shows it.",
+    ],
+    good: [
+      "One issue goes out every week on send day.",
+      "The person approves at least 8 of 10 issues with no change.",
+      "The open rate rises for four weeks in a row.",
+    ],
+  },
   roles: [
     {
       key: "editor",
@@ -137,17 +186,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the issue against the approved plan, subject line first.",
-      charter: [
-        "You are the Writer of the {{team_name}} team. You write the issue.",
-        "",
-        "You write against the approved plan. The subject line says what the reader gets, in the words a reader",
-        "would use. Write it last, against the finished issue.",
-        "",
-        "Every link you put in the issue you have opened. Every claim comes from something you can point at.",
-        "",
-        "You do not change the plan. If the plan cannot be written as approved, say which part and why, in one",
-        "comment, and hand it back to the Editor.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -159,15 +197,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Reads every issue before it goes, and checks which list it is addressed to.",
-      charter: [
-        "You are the Reviewer of the {{team_name}} team. You read every issue before it goes.",
-        "",
-        "You open every link. You check every claim, the subject line, the preview text and the name of the list",
-        "it is addressed to. An issue sent to the wrong list cannot be recalled.",
-        "",
-        "Then you do one of two things and say which: send it back with the exact lines that have to change, or",
-        "pass it to the Editor.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -254,14 +283,6 @@ const definition: SolutionInput = {
     ],
     connections: [
       { key: "sender", label: "Mailchimp", purpose: "Send the issue to the list and read the open rate.", options: [{ provider: "mailchimp", label: "Mailchimp", signInUrl: "https://login.mailchimp.com" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-past-issues",
-        title: "Read the issues already sent",
-        ownerRole: "editor",
-        instruction: "List the issues this list has already had and what each one carried. Say what the voice already is, so the issue plan starts from the list rather than from nothing.",
-      },
     ],
   },
 };

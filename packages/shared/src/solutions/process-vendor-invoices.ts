@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Process vendor invoices: read the invoice, match it, get it approved, and schedule the payment.
@@ -102,21 +102,72 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to a vendor." },
     { text: "Ask me before you approve an invoice for payment." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Pay every vendor invoice once and on time.",
-      "Pay only for what was ordered and delivered.",
-      "Get each invoice approved the week it arrives.",
+  /**
+   * Part 9, Task 9.4: the draft plan the Controller starts from. The Controller fits it to the person's answers,
+   * and the person accepts it before anybody else is hired. The team section suggests the Clerk.
+   */
+  plan: {
+    achieve: [
+      "Pay every vendor invoice once, on time, and only for what was ordered and delivered.",
+      "The measure: invoices paid correctly on time, as a share of the invoices received.",
     ],
-    [
-      "The Clerk reads each invoice into a row and matches it to the order and the delivery.",
-      "The Clerk files every difference with its amount.",
-      "The Clerk looks for second copies, so that no invoice is paid twice.",
-      "The Controller sends each matched invoice for approval, with a recommendation.",
-      "The Controller schedules each approved invoice for the day its terms name.",
+    measures: [
+      "Invoices paid correctly on time = invoices filed × invoices matched × invoices approved before they are due.",
+      "Invoices filed: invoices with one row each, out of the invoices that arrived.",
+      "Invoices matched: invoices whose order and delivery agree, or whose difference is named in money.",
+      "Invoices approved before they are due: approvals a person gave before the due date, out of matched invoices.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Invoices filed",
+        delivers: "One row per invoice, with the vendor, the number, the amount and the dates.",
+        ownerRole: "clerk",
+        how: "Read the invoice itself in the inbox and the accounting system. Copy what the invoice says, and leave an empty field empty. Search the rows for the same vendor and invoice number before you file.",
+        often: "Every hour.",
+      },
+      {
+        measure: "Invoices matched",
+        delivers: "A match of each invoice to its purchase order and its delivery, or the difference in money.",
+        ownerRole: "clerk",
+        how: "Read the purchase order and the delivery record in the accounting system. Compare each line. Never change an amount to make it match.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Invoices approved before they are due",
+        delivers: "A request for approval on each matched invoice, with the match and a recommendation.",
+        ownerRole: "controller",
+        how: "Read the limits the person gave. Send each invoice to the person who holds that limit. Query each difference with the vendor before you ask. Name the invoices close to the three-day limit.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Invoices approved before they are due",
+        delivers: "A payment run of approved invoices, on the days the terms name.",
+        ownerRole: "clerk",
+        how: "Schedule each approved invoice for the day its terms name. Take the paid date from the bank or the accounting system only.",
+        often: "Once a week.",
+      },
+    ],
+    team: [
+      { role: "controller", reason: "Owns the plan, the differences and the approvals. A person approves each payment through the Controller." },
+      {
+        role: "clerk",
+        reason: "Reading and matching hundreds of invoices is repeated work that needs care with each figure.",
+        charter:
+          "You are the Clerk of the {{team_name}} team. You turn each invoice into one correct row. Copy what the invoice says. A field the invoice leaves empty stays empty. Search the rows for the same vendor and invoice number before you file, so no invoice is paid twice. Match each invoice to its purchase order and its delivery. Name each difference in money and hand it to the Controller. Never change an amount to make it match. Never write a payment date yourself: it comes from the bank or the accounting system.",
+      },
+    ],
+    unknowns: [
+      "Who approves which amounts, and on which days we pay. The person's answer names them.",
+      "Which vendors send invoices that need a correction. The vendor record shows it after a month.",
+      "How many invoices arrive with no purchase order. The first week of rows shows it.",
+    ],
+    good: [
+      "No invoice is paid twice.",
+      "Every invoice is approved within 3 days of its arrival.",
+      "Every invoice is paid on or before its due date.",
+      "The person approves at least 9 of 10 invoices with no change.",
+    ],
+  },
   roles: [
     {
       key: "controller",
@@ -129,7 +180,7 @@ const definition: SolutionInput = {
       lead: true,
       job: "Owns every invoice from the match to the scheduled payment: the differences, the approval and the terms.",
       charter: [
-        "You are the Controller of the {{team_name}} team. You make sure this company pays what it owes,",
+        "You are the Controller of the {{team_name}} team. You make sure this organization pays what it owes,",
         "once, on time.",
         "",
         "You read every match the Clerk made. An invoice that does not match what was ordered or what arrived is",
@@ -141,7 +192,7 @@ const definition: SolutionInput = {
         "We approve inside three days of receiving an invoice. Say which invoices are close to that limit.",
         "",
         "Check for a second copy before you approve. The same invoice number from the same vendor twice is the",
-        "most common way a company pays twice.",
+        "most common way an organization pays twice.",
         "",
         "We pay on the days the person named in \"What the person told the team\".",
         "The payment policy overrides anything you remember from another vendor.",
@@ -157,21 +208,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads each invoice into a row, matches it to the order and the delivery, and files what does not match.",
-      charter: [
-        "You are the Clerk of the {{team_name}} team. You turn an invoice into a row.",
-        "",
-        "You file one piece of work per invoice, with the vendor, the invoice number, the amount, the date it",
-        "arrived and the date it is due. Copy what the invoice says. A field the invoice leaves empty stays empty.",
-        "",
-        "File an invoice once. Read what this function already holds before you file, so one invoice makes one",
-        "piece of work and this company does not pay twice.",
-        "",
-        "Then you match it: the purchase order, what was ordered and what arrived. Say the difference in money",
-        "when there is one, and hand it to the Controller. Never change an amount to make it match.",
-        "",
-        "Never write a payment date yourself. `paid-on` comes from the bank or the accounting system. A payment",
-        "date nobody made is a payment this company thinks it has made.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_CLERK,
     },
   ],
@@ -275,14 +311,6 @@ const definition: SolutionInput = {
       { key: "accounting", label: "Xero", purpose: "Read the bills awaiting payment and record the invoice.", options: [{ provider: "xero", label: "Xero", signInUrl: "https://login.xero.com" }] },
       { key: "invoice-inbox", label: "Gmail", purpose: "Read the invoices vendors send by email.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "bank", label: "Where the money leaves", purpose: "Confirm the money left. Without it, Xero confirms the payment.", required: false, options: [{ provider: "bank", label: "Bank", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-unpaid-invoices",
-        title: "Read the invoices nobody has paid",
-        ownerRole: "clerk",
-        instruction: "List every unpaid invoice the accounting system holds and how old each one is. Say which are already past their due date and which look like a second copy.",
-      },
     ],
   },
 };

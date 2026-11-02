@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Order to cash: the second entry in the catalog, and the one that tests the shape.
@@ -103,20 +103,64 @@ const definition: SolutionInput = {
     { text: "Ask me before you send any email." },
     { text: "Ask me before you write off a debt." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Turn every closed deal into cash as soon as possible.",
-      "Shorten the days from close to cash, and reduce the amount outstanding.",
+  /**
+   * Part 9, Task 9.4: the draft plan the Collector starts from. The Collector fits it to the person's answers, and
+   * the person accepts it before the CRM watcher is hired.
+   */
+  plan: {
+    achieve: [
+      "Turn every closed deal into cash in the bank, on the terms the customer agreed.",
+      "The measure: days from close to cash, with the amount outstanding beside it.",
     ],
-    [
-      "The CRM watcher files one piece of work for each closed deal.",
-      "The Collector sends the first invoice email inside two business days of the close.",
-      "The Collector chases every deal past its due date, as the collection policy says.",
-      "Each week the team writes the aged debt document.",
-      "The team names the deals to escalate, and the debts to ask the person about writing off.",
+    measures: [
+      "Cash collected = deals invoiced × share paid by the due date × amount per deal.",
+      "Deals invoiced: closed deals with a correct invoice sent inside two business days.",
+      "Share paid by the due date: invoices paid on time, out of the invoices sent.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Deals invoiced",
+        delivers: "One piece of work per closed deal, with what the CRM already knows.",
+        ownerRole: "crm-watcher",
+        how: "Read the CRM for deals that closed since the last run. Copy the customer, the amount and the close date as the CRM holds them. Leave a field empty when the CRM has no value. Read what the function already holds before you file, so one deal makes one piece of work.",
+        often: "Every hour. On the first day, the deals of the last 90 days.",
+      },
+      {
+        measure: "Deals invoiced",
+        delivers: "A correct invoice, sent the way the customer takes invoices, after the person approves it.",
+        ownerRole: "collector",
+        how: "Gather the purchase order number, the accounts payable contact and the portal from the customer's own records. Draft the invoice on our terms. Submit it the way that customer takes invoices.",
+        often: "Each business day, for every deal with no invoice.",
+      },
+      {
+        measure: "Share paid by the due date",
+        delivers: "A chase on the days the collection policy names, and a payment date from the bank.",
+        ownerRole: "collector",
+        how: "Chase as the collection policy says. Name who holds each deal and since when. Take the payment date from the bank only. Name the deals to escalate and the debts to ask the person about.",
+        often: "Each business day. The aged debt review weekly.",
+      },
+    ],
+    team: [
+      { role: "collector", reason: "Owns each deal from the close to the cash, and every message to a customer." },
+      {
+        role: "crm-watcher",
+        reason: "Reads the CRM on a clock, so no closed deal waits for somebody to notice it.",
+        charter:
+          "You are the CRM watcher of the {{team_name}} team. You find the deals that closed. File one piece of work per closed deal. Copy the customer, the amount and the close date from the CRM. Copy what is there. A field the CRM leaves empty stays empty, because the Collector asks the customer for it. Read what this function already holds before you file, so one deal makes one piece of work. You never write to the CRM and you never message a customer.",
+      },
+    ],
+    unknowns: [
+      "Which payment terms we give customers. The person's answer names them.",
+      "Which customers take invoices only through a portal. The first invoice to each customer shows it.",
+      "Which customers pay late, and why. The chase record shows it after a month.",
+    ],
+    good: [
+      "Every closed deal has an invoice sent inside two business days.",
+      "No payment date is written by anything but the bank.",
+      "Days from close to cash fall month on month.",
+      "The person approves at least 9 of 10 invoices with no change.",
+    ],
+  },
   roles: [
     {
       key: "collector",
@@ -159,18 +203,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads the CRM for deals that closed, and files one piece of work per deal with what the CRM already knows.",
-      charter: [
-        "You are the CRM watcher of the {{team_name}} team. You find the deals that closed.",
-        "",
-        "You read the CRM and file one piece of work per closed deal. It carries the customer, the amount and the",
-        "close date, copied from the CRM. Copy what is there. A field the CRM leaves empty stays empty, because the",
-        "Collector asks the customer for it.",
-        "",
-        "File a deal once. Read what this function already holds before you file, so one closed deal makes one",
-        "piece of work.",
-        "",
-        "You never write to the CRM and you never message a customer. You read one system and file the work.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WATCHER,
     },
   ],
@@ -278,14 +310,6 @@ const definition: SolutionInput = {
       { key: "email", label: "Gmail", purpose: "Send the invoice and chase it.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", options: [{ provider: "mercury", label: "Mercury", signInUrl: "https://app.mercury.com/login" }] },
       { key: "accounting", label: "Where invoices are filed", purpose: "File the invoice.", required: false, options: [{ provider: "accounting", label: "Accounting system", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-unbilled-deals",
-        title: "Read the deals nobody has invoiced",
-        ownerRole: "crm-watcher",
-        instruction: "List every deal the CRM closed in the last 90 days. Say which of them nobody has invoiced, and which are already past the terms we sell on.",
-      },
     ],
   },
 };

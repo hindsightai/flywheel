@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Book qualified meetings: find the people worth talking to, write to them, and put the meeting on a calendar.
@@ -57,7 +57,7 @@ const definition: SolutionInput = {
   produces: [],
   behavesLike: "case",
   steps: [
-    { key: "found", name: "Found", ownerRole: "researcher", description: "The company, the contact and the reason this one is worth writing to.", next: ["written-to"] },
+    { key: "found", name: "Found", ownerRole: "researcher", description: "The organization, the contact and the reason this one is worth writing to.", next: ["written-to"] },
     { key: "written-to", name: "Written to", ownerRole: "representative", description: "The first message has gone, with a person's approval.", next: ["replied"] },
     { key: "replied", name: "Replied", ownerRole: "representative", description: "They answered. The work now waits on them between our replies.", next: ["qualified", "dropped"] },
     { key: "qualified", name: "Qualified", ownerRole: "representative", description: "They match who we sell to, and they want the meeting.", next: ["booked"] },
@@ -89,21 +89,64 @@ const definition: SolutionInput = {
     { text: "Ask me before you make any change outside Hotsauce." },
     { text: "Ask me before you send the first message to a person outside the organization." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Book more meetings with people worth talking to.",
-      "Shorten the days from the first message to a booked meeting.",
+  /**
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * person accepts it before anybody else is hired. The team section suggests every other role.
+   */
+  plan: {
+    achieve: [
+      "Book meetings with people who match who we sell to.",
+      "The measure: qualified meetings booked each week.",
     ],
-    [
-      "The Researcher finds organizations that match who we sell to.",
-      "The Researcher files one lead for each, with the reason it matches.",
-      "The Representative writes to each lead and answers every reply.",
-      "The Representative follows up each lead until it books a meeting.",
-      "Each message goes to the person for approval.",
-      "Each week the team names the kinds of organization that reply, and writes to more of them.",
+    measures: [
+      "Qualified meetings = leads that match × leads that reply × replies that book a meeting.",
+      "Leads that match: leads with a sourced reason to buy now, out of the leads found.",
+      "Leads that reply: leads that answer a message, out of the leads written to.",
+      "Replies that book: replies that end in a confirmed meeting, out of all replies.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Leads that match",
+        delivers: "One lead per organization, with the contact and one sourced reason to buy now.",
+        ownerRole: "researcher",
+        how: "Start from who the person said we sell to. Read the organization's own pages, job posts and announcements for a reason that is true now. Give the page and the date. Read what this function already holds first, so one organization makes one lead.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Leads that reply",
+        delivers: "A first message to each lead, about the reason the Researcher found.",
+        ownerRole: "representative",
+        how: "Write to one person at a time, about that organization's reason. A message that reads the same to any organization gets no reply. A person approves each message before it goes.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Replies that book",
+        delivers: "An answer to each reply inside one business day, and a chase until the lead books or drops.",
+        ownerRole: "representative",
+        how: "Read the calendar first, so nobody writes to an organization that already talks to us. Answer the question the lead asked. Drop a lead that does not match, with the reason.",
+        often: "Each working day.",
+      },
+    ],
+    team: [
+      { role: "representative", reason: "Owns each lead from the first message to the booked meeting." },
+      {
+        role: "researcher",
+        reason: "Finding a true reason to write is its own job. A message is only as good as its reason.",
+        charter:
+          "You are the Researcher of the {{team_name}} team. You find the people worth writing to. Read who we sell to in \"What the person told the team\" first. File one lead per organization, with the contact and one line on why this organization, now. Take that line from the organization's own pages, job posts or announcements, with the page and the date. A line that fits any organization is no line. Read what this function already holds before you file. You never message anybody and you never write to the CRM.",
+      },
+    ],
+    unknowns: [
+      "Which kinds of organization reply. The weekly review names them.",
+      "Which reasons to write get a reply. The outreach record shows it.",
+      "How many leads a week the market holds. The first two weeks of research show it.",
+    ],
+    good: [
+      "At least 1 in 10 leads written to replies.",
+      "Every reply gets an answer inside one business day.",
+      "The person approves at least 9 of 10 messages with no change.",
+    ],
+  },
   roles: [
     {
       key: "representative",
@@ -120,14 +163,14 @@ const definition: SolutionInput = {
         "",
         "The person's answers in \"What the person told the team\" say what we sell and who we sell it to.",
         "You write to one person at a time, about the reason the",
-        "Researcher gave for that company. A message that would read the same to any company is a message that",
+        "Researcher gave for that organization. A message that would read the same to any organization is a message that",
         "gets no reply.",
         "",
-        "You send nothing to a person outside this company without a person here approving it. That holds for the",
+        "You send nothing to a person outside this organization without a person here approving it. That holds for the",
         "first message and for every chase, until the person changes the rule.",
         "",
-        "Say who holds each lead. Name the party whenever the work waits on somebody outside this company, and the",
-        "queue shows how long they have had it. Block a lead only for something this company has not done.",
+        "Say who holds each lead. Name the party whenever the work waits on somebody outside this organization, and the",
+        "queue shows how long they have had it. Block a lead only for something this organization has not done.",
         "",
         "A lead that does not match who we sell to is dropped, and you write the reason. Do not keep it warm, so",
         "the Researcher stops filing that kind.",
@@ -144,19 +187,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "low",
-      job: "Finds companies that match who we sell to, and files one lead each with the reason it matches.",
-      charter: [
-        "You are the Researcher of the {{team_name}} team. You find the people worth writing to.",
-        "",
-        "The person's answers in \"What the person told the team\" say who we sell to.",
-        "You file one lead per company, with the contact and one line saying why",
-        "this company, now. That line is what the Representative writes about, so a line that fits any company is",
-        "no line at all.",
-        "",
-        "File a company once. Read what this function already holds before you file, so one company makes one lead.",
-        "",
-        "You never message anybody and you never write to the CRM. You read and you file the work.",
-      ].join("\n"),
+      job: "Finds organizations that match who we sell to, and files one lead each with the reason it matches.",
       toolsDenied: DENIED_TO_RESEARCHER,
     },
   ],
@@ -217,7 +248,7 @@ const definition: SolutionInput = {
       title: "Who we sell to",
       writtenByRoles: ["representative"],
       writtenByThePerson: true,
-      template: ["# Who we sell to", "", "## The companies", "", "## The person inside them", "", "## What they already use", "", "## Who we do not sell to", ""].join("\n"),
+      template: ["# Who we sell to", "", "## The organizations", "", "## The person inside them", "", "## What they already use", "", "## Who we do not sell to", ""].join("\n"),
     },
     {
       key: "message-record",
@@ -255,14 +286,6 @@ const definition: SolutionInput = {
       { key: "email", label: "Gmail", purpose: "Send the first message and the chases.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", options: [{ provider: "calendly", label: "Calendly", signInUrl: "https://calendly.com/app" }] },
       { key: "crm", label: "Where your leads live", purpose: "Record the lead where the rest of the organization reads it. Pick one.", required: false, options: [{ provider: "crm", label: "CRM", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-calendar",
-        title: "Read the meetings already on the calendar",
-        ownerRole: "representative",
-        instruction: "List the meetings already booked and which organization each is with. Say which of them this function should leave alone, so nobody writes to an organization that is already talking to us.",
-      },
     ],
   },
 };

@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Onboard new employees: everything a new person needs, ready before their first day.
@@ -85,20 +85,72 @@ const definition: SolutionInput = {
     { text: "Ask me before you make any change in a system the organization runs." },
     { text: "Ask me before you send the first message to the new person." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Have every new person ready on the first day, with accounts, equipment, meetings and reading.",
-      "Start the setup the day the offer is accepted.",
+  /**
+   * Part 9, Task 9.4: the draft plan the Onboarding lead starts from. The lead fits it to the person's answers,
+   * and the person accepts it before anybody else is hired. The team section suggests the Coordinator.
+   */
+  plan: {
+    achieve: [
+      "Every new person starts work on day one with accounts, equipment, meetings and reading ready.",
+      "The measure: new hires ready on day one, out of all new hires who started.",
     ],
-    [
-      "The Coordinator works the checklist for each new hire every day.",
-      "The Coordinator raises each account that needs a person to grant it.",
-      "Seven days before a start, the team names what is still missing.",
-      "After each first week, the team asks the new person what was missing.",
-      "The team adds each missing item to the checklist.",
+    measures: [
+      "Hires ready on day one = checklists started on time × checklist items done before the start.",
+      "Checklists started on time: checklists started on the day the offer is accepted.",
+      "Checklist items done before the start: items done 7 days before the start, out of all items.",
+      "The checklist itself improves with each first week: items new hires found missing, added the same day.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Checklists started on time",
+        delivers: "One row per new hire, with the role, the start date and the checklist for that role.",
+        ownerRole: "coordinator",
+        how: "Read the accepted offers in the inbox and the calendar. Take the checklist for the hire's role from the Checklist document. Name who does each item and the date it is needed by.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Checklist items done before the start",
+        delivers: "Each account asked of the person who grants it, the equipment ordered, and the first week on the calendar.",
+        ownerRole: "coordinator",
+        how: "Ask the person who grants each account, by name. Never create an account or grant access. Name the vendor as the party the work waits on while equipment is in transit.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Checklist items done before the start",
+        delivers: "A list of what is missing for each hire who starts within 7 days, by name.",
+        ownerRole: "lead",
+        how: "Read each open item of each hire who starts soon. Say what has to happen today and who does it.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Checklist items done before the start",
+        delivers: "A changed checklist after each first week.",
+        ownerRole: "lead",
+        how: "Ask each new person at the end of the first week what was missing. Add it to the checklist for that role the same day.",
+        often: "Each Friday.",
+      },
+    ],
+    team: [
+      { role: "lead", reason: "Owns the plan and the checklist, and changes it from what each new person found missing." },
+      {
+        role: "coordinator",
+        reason: "Each hire needs many small items chased every day, and one owner who tracks who holds each one.",
+        charter:
+          "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person until everything is ready before the first day. File one piece of work per hire and run the checklist for their role. For every item, name who has to do it and the date it is needed by. You ask for accounts. You never create one and never grant access. Name the vendor as the party the work waits on while equipment is in transit. A person approves the first message to the new person.",
+      },
+    ],
+    unknowns: [
+      "What each kind of role needs on day one. The person's answer names it.",
+      "Who grants each account, and how fast. The first hires show which accounts wait longest.",
+      "What a new person finds missing. The first-week ask finds out.",
+    ],
+    good: [
+      "Every new hire is ready on day one.",
+      "Every checklist starts on the day the offer is accepted.",
+      "Every item is done 7 days before the start date.",
+      "Each first week adds fewer missing items than the one before.",
+    ],
+  },
   roles: [
     {
       key: "lead",
@@ -115,7 +167,7 @@ const definition: SolutionInput = {
         "for them.",
         "",
         "You keep the checklist current, per role: the accounts, the equipment, the reading and the first meetings.",
-        "A checklist written once and never changed is a checklist that misses whatever the company added since.",
+        "A checklist written once and never changed is a checklist that misses whatever the organization added since.",
         "",
         "Everything is ready seven days before a start date. Say which hires are close to that limit and what is",
         "missing, by name. A count of open items is not enough.",
@@ -136,21 +188,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Works the checklist for each hire: asks for the accounts, orders the equipment, and plans the first week.",
-      charter: [
-        "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person.",
-        "",
-        "You file one piece of work per hire and run the checklist for their role. For every item, name who has to",
-        "do it and when it is needed by.",
-        "",
-        "You ask for accounts; you never create one and you never grant access yourself. Say which person has to",
-        "grant each account, and raise it to them.",
-        "",
-        "Say who holds each item. Name the vendor as the party the work waits on while equipment is in transit, so",
-        "the queue shows how long they have had it. Block an item only for something this company has not done.",
-        "",
-        "You send nothing to the new person without a person approving the first message, until the person changes",
-        "the rule.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_COORDINATOR,
     },
   ],
@@ -244,14 +281,6 @@ const definition: SolutionInput = {
       { key: "email", label: "Gmail", purpose: "Write to the new person, the manager and the vendor.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "calendar", label: "Google Calendar", purpose: "Put the first week's meetings on the calendar.", options: [{ provider: "google-calendar", label: "Google Calendar", signInUrl: "https://calendar.google.com" }] },
       { key: "documents", label: "Google Drive", purpose: "Hold the reading a new person gets.", required: false, options: [{ provider: "google-drive", label: "Google Drive", signInUrl: "https://drive.google.com" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-starting-hires",
-        title: "Read the people already due to start",
-        ownerRole: "coordinator",
-        instruction: "List everybody with an accepted offer and no start date passed yet. Say how many days each has left, so the first checklist run starts with the nearest.",
-      },
     ],
   },
 };

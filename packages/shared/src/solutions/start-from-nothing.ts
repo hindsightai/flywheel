@@ -1,4 +1,4 @@
-import { ANY_WORK_CATEGORY, Solution, startingPlan, type SolutionInput } from "../api/solutions";
+import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Part 6, Task 6.1: start from nothing.
@@ -40,8 +40,8 @@ const definition: SolutionInput = {
   behavesLike: "artifact",
   // No rules. The install writes the six standard guardrails, and a hold on each deliverable (Task 9.6).
   rules: [],
-  // The six headings of the plan, and nothing under any of them. The lead writes the first version.
-  mission: startingPlan(),
+  // Task 9.4: an empty draft. The install writes the six headings with nothing under them. The lead writes the plan.
+  plan: {},
   roles: [
     {
       key: "lead",

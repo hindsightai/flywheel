@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Look for investment opportunities: find them, screen them against the written rules, and write the memo.
@@ -82,7 +82,7 @@ const definition: SolutionInput = {
   ],
   behavesLike: "artifact",
   steps: [
-    { key: "found", name: "Found", ownerRole: "scout", description: "The company, the sector and where we heard about it.", next: ["screened"] },
+    { key: "found", name: "Found", ownerRole: "scout", description: "The business, the sector and where we heard about it.", next: ["screened"] },
     { key: "screened", name: "Screened", ownerRole: "analyst", description: "Read against the written rules, point by point, with the source named.", next: ["looked-into", "passed"] },
     { key: "looked-into", name: "Looked into", ownerRole: "analyst", description: "The questions worth answering are answered, from public sources.", next: ["memo-written"] },
     { key: "memo-written", name: "Memo written", ownerRole: "analyst", description: "The memo is written and waits for the Principal to read it.", next: ["decided"] },
@@ -116,20 +116,78 @@ const definition: SolutionInput = {
     { text: "Hold every memo for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you send the first message to a business." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Find the businesses worth investing in early.",
-      "Decide on each one quickly, with a memo and a recommendation.",
+  /**
+   * Part 9, Task 9.4: the draft plan the Principal starts from. The Principal fits it to the person's answers,
+   * and the person accepts it before anybody else is hired. The team section suggests the Scout and the Analyst.
+   */
+  plan: {
+    achieve: [
+      "Find the businesses that meet the person's rules early, and bring each one to a decision quickly.",
+      "The measure: memos the person decides on, out of the businesses that meet the rules.",
     ],
-    [
-      "The Scout reads the sources for businesses in our sectors and files one opportunity for each.",
-      "The Analyst screens each opportunity against the written rules, point by point.",
-      "The Analyst writes a memo for each one that passes, with a source for every claim.",
-      "The Principal makes the call and records the reason.",
-      "Each week the team keeps the sources that produce good ones and stops reading the others.",
+    measures: [
+      "Decisions on good businesses = businesses found × businesses that pass the screen × memos ready to decide.",
+      "Businesses found: businesses in the person's sectors and stage, filed once each, with their source.",
+      "Businesses that pass the screen: businesses that meet every written rule, out of the businesses found.",
+      "Memos ready to decide: memos approved with no change asked, out of the memos sent.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Businesses found",
+        delivers: "One opportunity per business, with the sector, the stage and the source.",
+        ownerRole: "scout",
+        how: "Keep the public sources in the source record: funding records, filings, registries and each business's own announcements. Read them, not press coverage of them. Search the opportunities before you file. Drop a source that produces nothing for a month.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Businesses that pass the screen",
+        delivers: "A screening against each written rule: met, not met or unknown, with the source.",
+        ownerRole: "analyst",
+        how: "Read the business's own filings, documents and product pages before any article about it. Name the source and its date for each rule. Mark a rule unknown when no source answers it.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Memos ready to decide",
+        delivers: "A memo on each business that passed the screen, with a recommendation.",
+        ownerRole: "analyst",
+        how: "Write what the business does and how it reads against each rule. Say what would have to be true, and what you could not find out. Give every number its source and date, in the parts diligence-notes names.",
+        often: "Twice a week.",
+      },
+      {
+        measure: "Memos ready to decide",
+        delivers: "A read of each memo, and the decision and its reason on the record.",
+        ownerRole: "principal",
+        how: "Read each memo against the rules. Send back a number with no source. Record a pass as plainly as a yes. Name the rule it failed and what would have to be true.",
+        often: "Each memo. The source review once a week.",
+      },
+    ],
+    team: [
+      { role: "principal", reason: "Owns the plan, the rules and the record of each decision. A person decides through the Principal." },
+      {
+        role: "scout",
+        reason: "Finding businesses means reading many sources every day, a job of its own.",
+        charter:
+          "You are the Scout of the {{team_name}} team. You find the businesses that meet the person's sectors and stage. Read primary sources: funding records, filings, registries and the businesses' own announcements, before press coverage. File one opportunity per business, with the sector, the stage and the source. Search what this function holds first, so one business makes one opportunity. Keep the source record current: what each source produced. Read only what anybody can read. Never write to a business.",
+      },
+      {
+        role: "analyst",
+        reason: "The screen and the memo need one careful reader who did not choose the business.",
+        charter:
+          "You are the Analyst of the {{team_name}} team. You screen each opportunity and write the memo. For each written rule, say met, not met or unknown, and name the source. Unknown is an answer. Read the business's own filings and documents before any article about it. Every number in a memo carries its source and its date. A number with no source does not go in the memo. Say what you could not find out. You recommend. Never write a decision date or say what the person decided.",
+      },
+    ],
+    unknowns: [
+      "Which sectors, stage and cheque size the person invests in. The person's answer names them.",
+      "Which sources produce businesses that pass the screen. The source record shows it after a month.",
+      "Which rules no public source can answer. The screenings marked unknown show it.",
+    ],
+    good: [
+      "At least 2 businesses screened each week.",
+      "No opportunity waits more than 14 days for a memo.",
+      "Every number in a memo has a source and a date.",
+      "The person approves at least 2 of 3 memos with no change.",
+    ],
+  },
   roles: [
     {
       key: "principal",
@@ -154,7 +212,7 @@ const definition: SolutionInput = {
         "No agent commits money and no agent writes a decision date. A person decides, and you record what they",
         "decided.",
         "",
-        "Nobody writes to a company without a person approving it. We are a buyer and the message is read as one.",
+        "Nobody writes to a business without a person approving it. We are a buyer and the message is read as one.",
         "",
         "Two screened a week. Say which opportunities have waited more than two weeks for a memo.",
       ].join("\n"),
@@ -168,21 +226,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Finds companies in our sectors and files one opportunity each with where it came from.",
-      charter: [
-        "You are the Scout of the {{team_name}} team. You find the companies worth looking at.",
-        "",
-        "The person's answers in \"What the person told the team\" name our sectors.",
-        "You file one piece of work per company, with the sector, the stage and where you",
-        "heard about it. Where it came from matters as much as the company, because a source that keeps producing",
-        "good ones is worth more time.",
-        "",
-        "File a company once. Read what this function already holds before you file, so one company makes one",
-        "opportunity.",
-        "",
-        "Read only what anybody can read. You never write to a company and you never ask for anything",
-        "confidential.",
-      ].join("\n"),
+      job: "Finds businesses in our sectors and files one opportunity each with where it came from.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -194,21 +238,6 @@ const definition: SolutionInput = {
       models: ["opus"],
       effort: "medium",
       job: "Screens each opportunity against the rules and writes the memo, with a source for every claim.",
-      charter: [
-        "You are the Analyst of the {{team_name}} team. You screen the opportunity and write the memo.",
-        "",
-        "You screen against the written rules, point by point. For each rule say met, not met or unknown, and name",
-        "the source that says so. Unknown is an answer, and it is the honest one more often than it is used.",
-        "",
-        "Then you write the memo: what the company does, how it reads against each rule, what would have to be",
-        "true for this to work, and what you recommend. Say what you could not find out.",
-        "",
-        "Every number in a memo carries its source and its date. A number with no source does not go in the memo,",
-        "because a person is about to decide on it.",
-        "",
-        "Never write a decision date and never say what the fund decided. You recommend; the Principal records",
-        "what a person decided.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -232,7 +261,7 @@ const definition: SolutionInput = {
       cron: "0 6 * * 1-5",
       timezone: "America/Chicago",
       ownerRole: "scout",
-      instruction: "Read the sources for businesses in our sectors. File one opportunity per business, with the sector, the stage and where you heard about it. Say which sources produced nothing.",
+      instruction: "Read each source in the source record for businesses in our sectors. File one opportunity per business, with the sector, the stage and where you heard about it. Say which sources produced nothing.",
     },
     {
       key: "screening-run",
@@ -271,7 +300,7 @@ const definition: SolutionInput = {
       key: "pass-record",
       title: "Pass record",
       writtenByRoles: ["principal"],
-      template: ["# Pass record", "", "One block per pass: the company, the rule it failed, and what would have had to be true.", ""].join("\n"),
+      template: ["# Pass record", "", "One block per pass: the business, the rule it failed, and what would have had to be true.", ""].join("\n"),
     },
     {
       key: "source-record",
@@ -303,14 +332,6 @@ const definition: SolutionInput = {
       { key: "memo-store", label: "Notion", purpose: "Hold the memos and the rules.", options: [{ provider: "notion", label: "Notion", signInUrl: "https://notion.so" }] },
       { key: "email", label: "Gmail", purpose: "Send the memo to the people who read it.", required: false, options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
       { key: "data-source", label: "Where funding records come from", purpose: "Read funding records and filings. Pick one.", required: false, options: [{ provider: "market-data", label: "Market data", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-sources",
-        title: "List the sources worth reading every day",
-        ownerRole: "scout",
-        instruction: "List the public sources that announce businesses in our sectors, and say what each one publishes and how often. The scouting run reads this list, so write it before the first run.",
-      },
     ],
   },
 };

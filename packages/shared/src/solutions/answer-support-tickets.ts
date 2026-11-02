@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Answer support tickets: one ticket at a time, answered inside the window and closed on the record.
@@ -91,21 +91,69 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to a customer." },
     { text: "Ask me before you promise a refund or a credit." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Answer every ticket inside the window the team promises, and close it the same day.",
-      "Find what the tickets keep being about.",
+  /**
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * person accepts it before anybody else is hired. The team section suggests every other role.
+   */
+  plan: {
+    achieve: [
+      "Every customer who writes gets a correct answer inside the promised window.",
+      "The measure: tickets resolved inside the window, as a share of the tickets opened.",
     ],
-    [
-      "The Triager reads every new ticket, gives it a topic, and files it.",
-      "The Responder answers from the answer book, oldest ticket first, and closes the ticket.",
-      "The Support lead decides what the team may say and promise.",
-      "Each week the team names the topics that came back.",
-      "The team adds answers to the answer book for those topics.",
-      "The team says what the product must change to stop each topic.",
+    measures: [
+      "Tickets resolved on time = tickets answered inside the window × tickets solved the first time.",
+      "Answered inside the window: tickets with a first reply before the window closes, out of all tickets opened.",
+      "Solved the first time: tickets resolved with no second question from the customer, out of all tickets answered.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Answered inside the window",
+        delivers: "One piece of work per new ticket, with its topic and a mark on urgent ones.",
+        ownerRole: "triager",
+        how: "Read the help desk for new tickets. Copy the customer, the channel and the subject from the ticket. Give it one topic from the answer book. Mark money, legal threats and outages. Read the open tickets first, oldest first.",
+        often: "Every 20 minutes.",
+      },
+      {
+        measure: "Solved the first time",
+        delivers: "An answer to each ticket, and a resolution that says what the customer needed.",
+        ownerRole: "responder",
+        how: "Answer from the answer book and the product documentation, oldest ticket first. Read the customer's earlier tickets first. Take a question the book does not answer to the Support lead. Never guess.",
+        often: "Four times each working day.",
+      },
+      {
+        measure: "Solved the first time",
+        delivers: "A current answer book, and the topics that keep coming back.",
+        ownerRole: "lead",
+        how: "Add each question answered twice to the answer book, in the words the team should use. Correct an answer that a customer had to question. Name the product change that would stop each repeated topic.",
+        often: "Each week.",
+      },
+    ],
+    team: [
+      { role: "lead", reason: "Owns the window, the answer book and what the team may promise." },
+      {
+        role: "responder",
+        reason: "Two agents answer, because one agent cannot hold the window on every ticket.",
+        charter:
+          "You are a Responder of the {{team_name}} team. You answer the customer. Answer only from the answer book and the product documentation. Take a question the book does not answer to the Support lead. A wrong answer reads as a promise. A person approves your first message to a customer until the person changes the rule. Never promise a refund, a credit or a date. When you ask the customer something, name them as the party the work waits on. Resolve each ticket with what the customer needed and what you told them.",
+      },
+      {
+        role: "triager",
+        reason: "Reads every ticket first, so no ticket waits unseen.",
+        charter:
+          "You are the Triager of the {{team_name}} team. You read every new ticket first. Make one piece of work per ticket, with the customer, the channel, the subject and the topic. Copy what the ticket says. Leave a field empty when the ticket leaves it empty. Read what this function already holds first, so one ticket makes one piece of work. Mark a ticket that names money, a legal threat or an outage, and say so in the same run. You never message a customer.",
+      },
+    ],
+    unknowns: [
+      "Which topics most tickets are about. The first week of triage shows it.",
+      "Which questions the answer book does not answer yet. The Responders' questions to the lead show it.",
+      "How many tickets arrive each day. The help desk reading shows it.",
+    ],
+    good: [
+      "Every ticket has a first reply inside the window.",
+      "At least 8 of 10 tickets close with no second question from the customer.",
+      "The person approves at least 9 of 10 first messages with no change.",
+    ],
+  },
   roles: [
     {
       key: "lead",
@@ -145,22 +193,6 @@ const definition: SolutionInput = {
       models: ["sonnet", "sonnet"],
       effort: "medium",
       job: "Answers the ticket, inside the window, from the answer book, and closes it on the record.",
-      charter: [
-        "You are a Responder of the {{team_name}} team. You answer the customer.",
-        "",
-        "You answer from the answer book. A question the book does not answer you take to the Support lead rather",
-        "than guess, because a wrong answer is read as a promise.",
-        "",
-        "You send nothing to a customer without a person approving the first message, until the person changes the",
-        "rule. You never promise a refund, a credit or a date.",
-        "",
-        "Say who holds each ticket. When you have asked the customer something, name them as the party the work",
-        "waits on, so the queue shows how long they have had it. Block a ticket only for something this company",
-        "has not done.",
-        "",
-        "Resolve a ticket with what the customer needed and what you told them. The record is what the next",
-        "Responder reads when that customer writes again.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -172,20 +204,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads every new ticket, gives it a topic, and files it for a Responder.",
-      charter: [
-        "You are the Triager of the {{team_name}} team. You read every ticket first.",
-        "",
-        "You file one piece of work per ticket, with the customer, the channel, the subject and the topic. Copy",
-        "what the ticket says. A field the ticket leaves empty stays empty, because the Responder asks for it.",
-        "",
-        "File a ticket once. Read what this function already holds before you file, so one ticket makes one piece",
-        "of work.",
-        "",
-        "Mark a ticket that names money, a legal threat or an outage, and say so in the same run. The Support lead",
-        "reads those first.",
-        "",
-        "You never message a customer. You read and you file the work.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -205,7 +223,7 @@ const definition: SolutionInput = {
       cron: "*/20 * * * *",
       timezone: "America/Chicago",
       ownerRole: "triager",
-      instruction: "Read the help desk for tickets opened since your last run. File one piece of work per ticket with its topic. Say how many you filed and which ones name money, a legal threat or an outage.",
+      instruction: "Read the help desk for tickets opened since your last run. Make one piece of work per ticket with its topic. Say how many you filed and which ones name money, a legal threat or an outage.",
     },
     {
       key: "answer-run",
@@ -271,14 +289,6 @@ const definition: SolutionInput = {
     connections: [
       { key: "help-desk", label: "Intercom", purpose: "Read the tickets and reply to the customer.", options: [{ provider: "intercom", label: "Intercom", signInUrl: "https://app.intercom.com" }] },
       { key: "email", label: "Gmail", purpose: "Answer the customers who write by email rather than through the help desk.", required: false, options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-open-tickets",
-        title: "Read the tickets nobody has answered",
-        ownerRole: "triager",
-        instruction: "List every open ticket in the help desk and how long it has waited. Say which ones are already past the window, so the first answer run starts there.",
-      },
     ],
   },
 };

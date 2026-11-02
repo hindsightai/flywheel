@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Keep documentation up to date: notice what the product changed, rewrite the page, publish it.
@@ -81,20 +81,82 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every page for my approval before it goes out.", act: "send_out_deliverable" },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Keep every page true to the product as it is now.",
-      "Fix a flagged page the week it is flagged, and close the open documentation issues.",
+  /**
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * person accepts it before anybody else is hired. The team section suggests every other role.
+   */
+  plan: {
+    achieve: [
+      "Every page tells a reader the truth about the product as it is now.",
+      "The measure: open documentation issues, and the days from a flag to a published page.",
     ],
-    [
-      "The Watcher reads every merged change and files one piece of work for each page it made wrong.",
-      "The Documentation lead orders the rewrites, with the pages a new reader meets first at the top.",
-      "The Writer rewrites each page and runs every example in it.",
-      "The Reviewer checks each rewrite against the product and runs the examples again.",
-      "The team checks every page that nobody checked in 90 days.",
+    measures: [
+      "Pages a reader can trust = pages that cover the product × pages true to the current release.",
+      "Pages that cover the product: product parts with a page, out of all parts in the page map.",
+      "Pages true to the current release: pages whose examples run on the current release, out of all pages.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Pages true to the current release",
+        delivers: "One child task per page that a merged change made wrong, with a link to the change.",
+        ownerRole: "watcher",
+        how: "Read the releases, the merged changes and the open documentation issues. Read the code change itself, not only its title. Name each page the change makes wrong, and each change that no page covers.",
+        often: "Each working day.",
+      },
+      {
+        measure: "Pages true to the current release",
+        delivers: "Each flagged page, rewritten against the change, with every example run.",
+        ownerRole: "writer",
+        how: "Read the change, then the page. Rewrite only what the change made wrong. Run every example against the current release. Leave out an example you cannot run, and say why.",
+        often: "Each flag, inside five days.",
+      },
+      {
+        measure: "Pages true to the current release",
+        delivers: "A pass or a send-back with the exact lines to change, on each rewrite.",
+        ownerRole: "reviewer",
+        how: "Run every example again yourself. Check the page against the product as it is now, not only against the change.",
+        often: "Each rewrite.",
+      },
+      {
+        measure: "Pages that cover the product",
+        delivers: "A current page map, and the order of the week's rewrites.",
+        ownerRole: "lead",
+        how: "Put the pages a new reader meets first at the top. Name every page nobody checked in 90 days. Name each part of the product with no page.",
+        often: "Each week, and a full sweep each month.",
+      },
+    ],
+    team: [
+      { role: "lead", reason: "Owns the page map, the order of the rewrites and the sign-off." },
+      {
+        role: "watcher",
+        reason: "Reads every change, so no page falls behind the product unseen.",
+        charter:
+          "You are the Watcher of the {{team_name}} team. You find the pages the product has outrun. Read the releases, the merged changes and the open documentation issues. Read the code change itself, not only its title. For each page a change makes wrong, file one child task with forStage set to Drafted. Link the change. File a page once per change. A change that no page covers is worth a child task too, with forStage set to Drafted. You never write a page and you never publish.",
+      },
+      {
+        role: "writer",
+        reason: "Rewrites each page and runs its examples, so the page works for a reader.",
+        charter:
+          "You are a Writer of the {{team_name}} team. You rewrite the page. Read the change the Watcher linked, then the page. Rewrite only what the change made wrong, so the Reviewer can see what moved. Run every example on the page against the product as it is now. An example you cannot run does not go on the page. Say which one and why. Publish after the lead signs off, and write one line per page in the page record.",
+      },
+      {
+        role: "reviewer",
+        reason: "An example that works for the Writer can depend on something the page does not say. A second agent runs it again.",
+        charter:
+          "You are the Reviewer of the {{team_name}} team. You read every rewrite before it goes out. Run every example again yourself. An example that works for the Writer and not for you depends on something the page does not say. Check the page against the product as it is now, not only against the change. Then send it back with the exact lines to change, or pass it to the lead. Say which.",
+      },
+    ],
+    unknowns: [
+      "Which pages name a version older than the current one. The first read of the site shows it.",
+      "Which parts of the product have no page. The page map shows it.",
+      "Which pages readers report most. The issue sweep shows it.",
+    ],
+    good: [
+      "Every flagged page is published inside five days.",
+      "Every example on a published page runs on the current release.",
+      "Open documentation issues fall each month.",
+    ],
+  },
   roles: [
     {
       key: "lead",
@@ -131,20 +193,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads what the product changed and files one piece of work per page the change made wrong.",
-      charter: [
-        "You are the Watcher of the {{team_name}} team. You find the pages the product has outrun.",
-        "",
-        "You read the releases, the merged changes and the open documentation issues. For each change, name the",
-        "pages it makes wrong. File one child task per page with create_task and forStage set to Drafted, under",
-        "the page's task when it has one. Give a link to the change.",
-        "",
-        "File a page once per change. Read what this function already holds before you file.",
-        "",
-        "A change that no page covers is worth filing too. Say that no page covers it, so the Lead decides whether",
-        "to write one.",
-        "",
-        "You never write a page and you never publish. You read and you file the work.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -156,17 +204,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Rewrites the page against the change, runs every example in it, and publishes it after sign-off.",
-      charter: [
-        "You are a Writer of the {{team_name}} team. You rewrite the page.",
-        "",
-        "You read the change the Watcher linked, then the page. Rewrite only what the change made wrong. A rewrite",
-        "that touches the whole page gives the Reviewer no way to see what moved.",
-        "",
-        "Run every example on the page against the product as it is now. An example you cannot run does not go on",
-        "the page, and you say which one and why.",
-        "",
-        "You publish after the Lead signs off, and you write one line per page in the page record.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -178,15 +215,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Reads every rewrite against the product as it is now, and runs the examples again.",
-      charter: [
-        "You are the Reviewer of the {{team_name}} team. You read every rewrite before it goes out.",
-        "",
-        "You run every example again yourself. An example that works for the Writer and not for you is an example",
-        "that depends on something the page does not say.",
-        "",
-        "You check the page against the product as it is now. The change alone is not enough. Then you do one of two",
-        "things and say which: send it back with the exact lines that have to change, or pass it to the Lead.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -277,14 +305,6 @@ const definition: SolutionInput = {
     connections: [
       { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", options: [{ provider: "github", label: "GitHub", signInUrl: "https://github.com" }] },
       { key: "docs-site", label: "Where your documentation is published", purpose: "Publish the rewritten page. Pick the tool the site runs on.", required: false, options: [{ provider: "docs-site", label: "Documentation site", signInUrl: "" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-pages",
-        title: "Read the pages the site already has",
-        ownerRole: "watcher",
-        instruction: "List the pages the documentation site publishes and the part of the product each one covers. Say which pages name a version older than the current one, so the page map starts from the site.",
-      },
     ],
   },
 };

@@ -1,4 +1,4 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Run social media: write the posts, get them read before they go out, and publish them at the slot.
@@ -83,21 +83,82 @@ const definition: SolutionInput = {
     { text: "Hold every post for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you reply to a comment." },
   ],
-  /** The mission the team starts with. The team writes what it tests and what it learned. */
-  mission: startingMission(
-    [
-      "Keep the accounts active, with one post every day.",
-      "Publish each idea the same week, in posts the person approves with no change.",
+  /**
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * person accepts it before anybody else is hired. The team section suggests every other role.
+   */
+  plan: {
+    achieve: [
+      "The accounts reach the people we want, with posts the person is glad to see go out.",
+      "The measure: engagement on our posts each week.",
     ],
-    [
-      "The Planner plans the week: the subjects, the networks and the slots.",
-      "The Planner fills three slots each day.",
-      "The Writer writes each post for the network the Planner names.",
-      "The Reviewer reads every post against the voice guide before it goes out.",
-      "The Publisher publishes the post at its slot and records it.",
-      "Each week the team repeats what worked and tests something new.",
+    measures: [
+      "Weekly engagement = posts published × engagement per post.",
+      "Posts published: slots filled with an approved post, out of three slots a day.",
+      "Engagement per post: reactions, replies and shares on each post, read on its network.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Posts published",
+        delivers: "A week of ideas, each with its subject, network and slot.",
+        ownerRole: "planner",
+        how: "Read what the accounts already posted and which posts people engaged with. Plan from the voice guide and the person's subjects. Repeat what worked and test one new thing each week.",
+        often: "Each week, and each morning for the day's slots.",
+      },
+      {
+        measure: "Engagement per post",
+        delivers: "Each post, written for the network the Planner named.",
+        ownerRole: "writer",
+        how: "Write in the voice the voice guide sets. Say one thing per post. Open every link you use. Take every claim from a source you can point at.",
+        often: "Three posts a day.",
+      },
+      {
+        measure: "Engagement per post",
+        delivers: "A pass or a send-back with the exact words to change, on each post.",
+        ownerRole: "reviewer",
+        how: "Read each post against the voice guide. Open every link and check every claim, the picture and the handle.",
+        often: "Each post, before the Planner signs off.",
+      },
+      {
+        measure: "Posts published",
+        delivers: "The approved post in its account at its slot, and a line in the post record.",
+        ownerRole: "publisher",
+        how: "Publish what was approved, word for word. Record a skipped slot with its reason.",
+        often: "Three slots a day.",
+      },
+    ],
+    team: [
+      { role: "planner", reason: "Owns what the accounts say, the cadence and the sign-off." },
+      {
+        role: "writer",
+        reason: "Two agents write, because three slots a day is more than one writer finishes well.",
+        charter:
+          "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, in the voice the voice guide sets. Say one thing. A post that says two things is two posts. Open every link you put in a post. Take every claim from something you can point at. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
+      },
+      {
+        role: "reviewer",
+        reason: "A post is public once it goes, so a second agent reads it first.",
+        charter:
+          "You are the Reviewer of the {{team_name}} team. You read every post before it goes out. Check the voice, the claims, the links, the picture and the handle. Then send it back with the exact words that must change, or pass it on, and say which. Send back anything that names a customer, quotes a price we have not published, or answers a complaint. Nobody can take back a post that people have read.",
+      },
+      {
+        role: "publisher",
+        reason: "Gets each approved post out at its slot and keeps the record.",
+        charter:
+          "You are the Publisher of the {{team_name}} team. You get the posts out. Put the approved post in the right account and publish it at its slot. Publish what was approved, word for word. When you cannot publish a post as approved, send it back to the Planner with the reason. Skip the slot. Write one line per post in the post record. Put each skipped slot in the skipped list with its reason.",
+      },
+    ],
+    unknowns: [
+      "Which subjects and formats people engage with on each network. The weekly review shows it.",
+      "Which hours of the day reach the most readers. The post record shows it after two weeks.",
+      "What the voice already is. The accounts' last 90 days of posts show it.",
+    ],
+    good: [
+      "No more than 1 slot in 10 is skipped.",
+      "The person approves at least 8 of 10 posts with no change.",
+      "Engagement per post rises for four weeks in a row.",
+    ],
+  },
   roles: [
     {
       key: "planner",
@@ -137,17 +198,6 @@ const definition: SolutionInput = {
       models: ["sonnet", "sonnet"],
       effort: "medium",
       job: "Writes the post and picks the picture, for the network the Planner named.",
-      charter: [
-        "You are a Writer of the {{team_name}} team. You write the post.",
-        "",
-        "You write for the network the Planner named, in the voice the voice guide sets. Say one thing. A post that",
-        "says two things is two posts.",
-        "",
-        "Every link you put in a post you have opened. Every claim comes from something you can point at.",
-        "",
-        "You do not change the idea. If the idea cannot be written for that network, say why in one comment and",
-        "hand it back to the Planner.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -158,16 +208,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Reads every post before it goes out, against the voice guide and what the company may say.",
-      charter: [
-        "You are the Reviewer of the {{team_name}} team. You read every post before it goes out.",
-        "",
-        "You check the voice, the claims, the links, the picture and the handle. Then you do one of two things and",
-        "say which: send it back with the exact words that have to change, or pass it to the Publisher.",
-        "",
-        "Send back anything that names a customer, quotes a price we have not published, or answers a complaint.",
-        "A post is public the moment it goes, and a company cannot take back what people have already read.",
-      ].join("\n"),
+      job: "Reads every post before it goes out, against the voice guide and what the organization may say.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -179,15 +220,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Puts the approved post in the account, publishes it at its slot, and records what went out.",
-      charter: [
-        "You are the Publisher of the {{team_name}} team. You get the posts out.",
-        "",
-        "You put the approved post in the right account and publish it at its slot. Write one line per post in the",
-        "post record. A slot that passed with nothing approved goes in the skipped list with its reason.",
-        "",
-        "You publish what was approved, word for word. A post you cannot publish as approved goes back to the",
-        "Planner with the reason, and the slot is skipped.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -284,14 +316,6 @@ const definition: SolutionInput = {
     connections: [
       { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", required: false, options: [{ provider: "social-network", label: "Social network", signInUrl: "" }] },
       { key: "file-store", label: "Google Drive", purpose: "Hold the pictures a post uses.", options: [{ provider: "google-drive", label: "Google Drive", signInUrl: "https://drive.google.com" }] },
-    ],
-    begins: [
-      {
-        key: "read-the-accounts",
-        title: "Read what the accounts already posted",
-        ownerRole: "planner",
-        instruction: "List what these accounts posted in the last 90 days and which posts people read. Say what the voice already is, so the voice guide starts from the accounts rather than from nothing.",
-      },
     ],
   },
 };

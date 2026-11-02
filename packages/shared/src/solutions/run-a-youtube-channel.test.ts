@@ -7,7 +7,7 @@ import { SOLUTIONS, findSolution, solutionSummaries } from "./index";
  * The catalog entry, against the schema and against the spec's own figures.
  *
  * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
- * figure moved when one does: five agents, eleven skills, seven routines, three documents and the mission, two work items.
+ * figure moved when one does: five agents, eleven skills, seven routines, three documents and the draft plan.
  */
 describe("run a YouTube channel", () => {
   it("parses against the schema", () => {
@@ -117,19 +117,22 @@ describe("run a YouTube channel", () => {
   });
 
   /**
-   * Task 2.2: the direction document was the mission in all but name. Its parts are now the strategy's.
-   *
-   * Nothing the agents read names a direction document any more, so no agent writes one.
+   * Task 9.4: the entry hands the Producer a draft plan. The four other roles are suggestions in it, each with a
+   * reason and a short charter. Nothing the agents read names a direction document.
    */
-  it("folds the direction document into the mission", () => {
-    const mission = RUN_A_YOUTUBE_CHANNEL.mission;
-    const strategy = mission.slice(mission.indexOf("## Our strategy now"), mission.indexOf("## What we are testing"));
-    expect(strategy).toContain("### Next topics");
-    expect(strategy).toContain("### Script direction");
-    expect(strategy).toContain("### Channel upkeep");
-    const agentText = [...RUN_A_YOUTUBE_CHANNEL.roles.flatMap((role) => [role.job, role.charter]), ...RUN_A_YOUTUBE_CHANNEL.routines.flatMap((routine) => [routine.name, routine.instruction])];
-    for (const text of agentText) expect(text).not.toMatch(/direction/i);
-    expect(RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter).toMatch(/mission/);
+  it("hands the Producer a draft plan that suggests the four other roles", () => {
+    const plan = RUN_A_YOUTUBE_CHANNEL.plan!;
+    expect(plan.team.map((member) => member.role)).toEqual(["producer", "researcher", "editor", "reviewer", "publisher"]);
+    for (const member of plan.team) expect(member.reason.length, member.role).toBeGreaterThan(0);
+    for (const member of plan.team.slice(1)) {
+      expect(member.charter.length, member.role).toBeGreaterThan(0);
+      expect(member.charter.length, member.role).toBeLessThanOrEqual(700);
+    }
+    for (const role of RUN_A_YOUTUBE_CHANNEL.roles.filter((candidate) => !candidate.lead)) expect(role.charter, role.key).toBe("");
+    expect(plan.measures[0]).toBe("Views a day = videos published a day × views per video.");
+    const agentText = [...RUN_A_YOUTUBE_CHANNEL.roles.flatMap((role) => [role.job, role.charter]), ...plan.team.map((member) => member.charter), ...RUN_A_YOUTUBE_CHANNEL.routines.flatMap((routine) => [routine.name, routine.instruction])];
+    for (const text of agentText) expect(text).not.toMatch(/direction|mission/i);
+    expect(RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter).toMatch(/write_plan/);
   });
 
   it("keeps three documents, and says who writes each", () => {
@@ -158,21 +161,9 @@ describe("run a YouTube channel", () => {
     expect(connections[0]?.options.map((option) => option.signInUrl)).toEqual(["https://accounts.google.com"]);
   });
 
-  /**
-   * Two lines of work that start with no answer, as `day-zero.html#team` draws them.
-   *
-   * The entry declared none, so a person who built the team watched five agents sit still until the next
-   * morning. Neither line needs the channel, which is what lets both run while the person is still answering.
-   */
-  it("starts two lines of work that need no answer and no channel", () => {
-    const { begins } = RUN_A_YOUTUBE_CHANNEL.startingWork;
-    expect(begins.map((begin) => [begin.key, begin.ownerRole])).toEqual([
-      ["read-what-is-connected", "producer"],
-      ["read-what-wins-on-youtube", "researcher"],
-    ]);
-    // Every owner is a role this solution hires, or the work is given to nobody.
-    const roles = new Set(RUN_A_YOUTUBE_CHANNEL.roles.map((role) => role.key));
-    for (const begin of begins) expect(roles.has(begin.ownerRole)).toBe(true);
+  /** Task 9.4: no work starts before the person accepts the plan. The Producer files the first task of each process. */
+  it("starts no work before the plan", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL.startingWork.begins).toEqual([]);
   });
 
   it("reads three numbers from a page, and holds each video for approval", () => {
@@ -182,7 +173,7 @@ describe("run a YouTube channel", () => {
     for (const report of RUN_A_YOUTUBE_CHANNEL.reports) {
       expect(report).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAt: "07:00" });
     }
-    // The old stop on a change of strategy is gone: the mission belongs to the agents. A reply to a comment
+    // The old stop on a change of strategy is gone: the plan belongs to the lead. A reply to a comment
     // started at never, so it has no rule, and an agent may reply.
     expect(RUN_A_YOUTUBE_CHANNEL.rules).toEqual([{ text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" }]);
   });

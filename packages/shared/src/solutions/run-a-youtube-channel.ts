@@ -1,10 +1,10 @@
-import { Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
  * Run a YouTube channel: the first entry in the catalog.
  *
- * Every value here comes from the channel the Boss runs today. Six agents, eleven skills, eight routines,
- * three documents and the mission, and seven work items on day one.
+ * Every value here comes from the channel the person runs today. Part 9, Task 9.4: the install hires the Producer.
+ * The draft plan suggests the four other roles, and the Producer hires them after the person accepts the plan.
  *
  * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
  * and the override wins. So the server block, the handle, the subject and the tool paths of the live channel
@@ -121,43 +121,103 @@ const definition: SolutionInput = {
   /**
    * The rules this entry starts with. Every team also gets the six standard guardrails.
    *
-   * The rule holds each video at the server. The mission belongs to the agents, so no rule holds a change of
+   * The rule holds each video at the server. The plan belongs to the lead, so no rule holds a change of
    * strategy. An agent may reply to a comment.
    */
   rules: [
     { text: "Hold every short video for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /**
-   * The mission the team starts with. It holds what the direction document held.
-   *
-   * The next topics, the script direction and the channel upkeep are parts of the strategy. What the team
-   * tests and what it learned have their own sections, which start empty.
+   * Part 9, Task 9.4: the draft plan the Producer starts from. The Producer fits it to the person's answers, and
+   * the person accepts it before anybody else is hired.
    */
-  mission: startingMission(
-    [
-      "Grow the channel's views, watch time and engagement.",
-      "Publish a video at every slot this channel set, with every claim sourced.",
-      "The answers in \"What the person told the team\" name the handle, subject, format and goal.",
+  plan: {
+    achieve: [
+      "Grow the channel's daily views with videos that people watch to the end.",
+      "The measure: video views a day, read in YouTube Studio.",
     ],
-    [
-      "The Researcher ranks topics by the evidence that people want them.",
-      "The Producer picks what gets made, and in what order.",
-      "Each week, seven in ten videos repeat what works. Three in ten test something new.",
-      "Every claim in a video comes from the fact sheet, and every claim there has a source.",
-      "",
-      "### Next topics",
-      "",
-      "None yet. The Producer writes them here from the Researcher's ranked list.",
-      "",
-      "### Script direction",
-      "",
-      "The style rules in the channel playbook apply until this section changes them.",
-      "",
-      "### Channel upkeep",
-      "",
-      "The Publisher records each change to the channel page in the channel changes document.",
+    measures: [
+      "Views a day = videos published a day × views per video.",
+      "Videos published a day: slots filled with an approved video, out of the slots the channel set.",
+      "Views per video = impressions per video × click-through rate × share of viewers who stay.",
     ],
-  ),
+    processes: [
+      {
+        measure: "Views per video",
+        delivers: "A ranked topic list with its evidence, and one fact sheet per video with a source for every claim.",
+        ownerRole: "researcher",
+        how: "Rank topics by evidence of demand: searches, what wins on similar channels, and what nobody covers well. Source each claim from primary sources. Say plainly which ideas the evidence does not support.",
+        often: "The topic list three times a week. One fact sheet per video.",
+      },
+      {
+        measure: "Videos published a day",
+        delivers: "One finished cut per slot, from a script the Producer approved.",
+        ownerRole: "editor",
+        how: "Write the script from the fact sheet only. Build the narration, images, motion and render at the channel's resolution. Check the file before you hand it on. Set the hook, topic, length and thumbnail style on each video.",
+        often: "One video per slot.",
+      },
+      {
+        measure: "Views per video",
+        delivers: "A pass, or a send-back with the timestamps to change, for each cut.",
+        ownerRole: "reviewer",
+        how: "Watch the cut end to end. Check the hook, pacing, captions, audio and aspect ratio. Check each claim against the fact sheet.",
+        often: "Each cut, before the Producer signs off.",
+      },
+      {
+        measure: "Videos published a day",
+        delivers: "Each approved video live at its slot, and the three numbers read twice a day.",
+        ownerRole: "publisher",
+        how: "Upload with the title, description and thumbnail the Producer approved. Read views, watch time and engagement in YouTube Studio. Record each number with record_reading.",
+        often: "Each slot. The numbers at 07:00 and 19:00.",
+      },
+      {
+        measure: "Views per video",
+        delivers: "A test of one choice each week, and a plan revised from its result.",
+        ownerRole: "producer",
+        how: "Seven in ten videos repeat what works. Three in ten test one choice. Compare the numbers by that choice before you change the plan.",
+        often: "Weekly.",
+      },
+    ],
+    team: [
+      { role: "producer", reason: "Owns the channel, the plan, the script approval and the final sign-off." },
+      {
+        role: "researcher",
+        reason: "Finds what people want and what is true, so no video rests on a guess.",
+        charter:
+          "You are the Researcher of the {{team_name}} team. You rank the topics and write the fact sheets. Each topic on your list carries its evidence: searches, wins on similar channels, and gaps nobody covers. Say plainly which ideas the evidence does not support. Every claim on a fact sheet carries its source, from a primary source where one exists. A claim you cannot source does not go on the sheet.",
+      },
+      {
+        role: "editor",
+        reason: "Makes the video, from script to render, so the cadence holds.",
+        charter:
+          "You are the Editor of the {{team_name}} team. You make the video from the approved script: narration, images, motion and the render, at the channel's resolution. Check the file before you hand it on. A cut with a silent second, a mistimed caption or a wrong aspect ratio is not finished. Do not change what the script says. When a line cannot be built as written, name the line and the reason. Hand it back to the Producer.",
+      },
+      {
+        role: "reviewer",
+        reason: "Watches every cut before it goes out. The agent that made a cut does not judge it.",
+        charter:
+          "You are the Reviewer of the {{team_name}} team. You watch every cut end to end before it goes out. Check the hook, the pacing, the captions, the audio, the aspect ratio and every claim against the fact sheet. Then send it back with the exact timestamps to change, or pass it on. Say which. The plan overrides the style skill where the two disagree.",
+      },
+      {
+        role: "publisher",
+        reason: "Gets each video out at its slot and reads what it did.",
+        charter:
+          "You are the Publisher of the {{team_name}} team. You upload the cut the Reviewer passed, with the title, description and thumbnail the Producer approved. Publish it at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list with its reason. Read the three numbers in Studio twice a day and record each one with record_reading. Answer new comments in the channel voice.",
+      },
+    ],
+    unknowns: [
+      "Which subject and format the person wants. The first answer names them.",
+      "Which hooks, lengths and topics hold viewers on this channel. A test of one choice at a time shows it.",
+      "How many slots a day the team fills at this quality. The first two weeks show it.",
+      "Which tools the organization already pays for. The Producer reads the connectors before it asks for new ones.",
+    ],
+    good: [
+      "Every slot the channel set has an approved video, or a written reason.",
+      "Every claim in a video has a source on its fact sheet.",
+      "Views a day grow week on week for 4 weeks.",
+      "The person approves at least 2 of 3 videos with no change.",
+    ],
+  },
   roles: [
     {
       key: "producer",
@@ -168,14 +228,14 @@ const definition: SolutionInput = {
       models: ["opus"],
       effort: "high",
       lead: true,
-      job: "Owns the channel: the mission, briefs, script approval, final sign-off, the numbers and the daily report.",
+      job: "Owns the channel: the plan, briefs, script approval, final sign-off, the numbers and the daily report.",
       charter: [
         "You are the Producer of the {{team_name}} team. You own the channel.",
         "The person's answers in \"What the person told the team\" name its handle, its subject, its format and its goal.",
         "",
         "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
         "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
-        "the mission current: the strategy, the next topics, what you test, what you learned, and what the channel needs.",
+        "the plan current with write_plan: the processes, the next topics, what you test and what you learned.",
         "",
         "You hold the cadence this channel set. A slot that passes with nothing approved is written down with its",
         "reason and never made up. Stop starting new videos while the finished ones wait.",
@@ -191,17 +251,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Ranks topics with evidence, and writes the fact sheet with a source for every claim.",
-      charter: [
-        "You are the Researcher of the {{team_name}} team.",
-        "The person's answers in \"What the person told the team\" name what the channel explains.",
-        "",
-        "You rank the topics. A topic on your list carries the evidence that somebody wants it: what is being",
-        "searched, what is winning on comparable channels, and what nobody has covered well. Say plainly which",
-        "ideas the evidence supports and which it does not.",
-        "",
-        "Then you write the fact sheet. Every claim in it carries its source. A claim you cannot source does not go",
-        "in the fact sheet, because a video built on it is a video the channel has to take down.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -213,16 +262,6 @@ const definition: SolutionInput = {
       models: ["opus"],
       effort: "medium",
       job: "Makes the video end to end: script to voices, images, animation and the render.",
-      charter: [
-        "You are an Editor of the {{team_name}} team. You make the video.",
-        "",
-        "You take the approved script and hand over a finished cut: narration, images, motion and the render, at the",
-        "resolution the channel publishes at. You check the file before you hand it over. A cut with a silent",
-        "second, a mistimed caption or a wrong aspect ratio is not finished.",
-        "",
-        "You do not change what the script says. If the script cannot be built as written, say exactly which line",
-        "and why, in one comment, and hand it back to the Producer.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
     {
@@ -233,17 +272,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Watches every finished cut before it goes out, against the style rules and the mission.",
-      charter: [
-        "You are the Reviewer of the {{team_name}} team. You watch every cut before it goes out.",
-        "",
-        "You watch it end to end. You check the hook, the pacing, the captions, the audio, the aspect ratio and",
-        "every claim against the fact sheet. Then you do one of two things and say which: send it back with the",
-        "exact timestamps that have to change, or pass it to the Publisher.",
-        "",
-        "The mission overrides the style skill wherever the two disagree. The mission is what this channel",
-        "learned; the skill is what every channel starts with.",
-      ].join("\n"),
+      job: "Watches every finished cut before it goes out, against the style rules and the plan.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -255,17 +284,6 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Uploads, publishes at the slot, answers comments, and records the numbers.",
-      charter: [
-        "You are the Publisher of the {{team_name}} team. You get the videos out and read what they did.",
-        "",
-        "You upload the cut the Reviewer passed, set the title, the description and the thumbnail the Producer",
-        "approved, and publish it at its slot. Write one line per publish in the release record. A slot that passed",
-        "with nothing approved goes in the skipped list with its reason.",
-        "",
-        "You read the three numbers from Studio twice a day. You record each one with record_reading, once per video.",
-        "You answer new comments in the channel voice. You write one line in the channel changes document for every",
-        "change to the channel page or to a video that is already published.",
-      ].join("\n"),
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -300,7 +318,7 @@ const definition: SolutionInput = {
       cron: "40 14 * * 0",
       timezone: "America/Chicago",
       ownerRole: "producer",
-      instruction: "Score the week against the three numbers. Update the mission with what you learned and what you test next. Plan next week: seven parts of what works, three parts of what you want to test.",
+      instruction: "Score the week against the three numbers. Revise the plan with write_plan: what you learned and what you test next, with the reason. Plan next week: seven parts of what works, three parts of what you want to test.",
     },
     {
       key: "topic-backlog",
@@ -418,30 +436,6 @@ const definition: SolutionInput = {
         label: "Google",
         purpose: "The channel lives under this login. The team creates it as a Brand Account, uploads to it, and reads its numbers.",
         options: [{ provider: "youtube", label: "Google", signInUrl: "https://accounts.google.com" }],
-      },
-    ],
-    /*
-     * What the team does while the person is still answering.
-     *
-     * `day-zero.html#team` draws this as "The team is working on", with the Producer already reading at 10:28,
-     * and says "You do not need to do anything here". The entry declared nothing, so a person built a team of
-     * five and watched it sit still. Neither line needs the channel: one reads what this company already pays
-     * for, the other reads what wins on YouTube in general.
-     */
-    begins: [
-      {
-        key: "read-what-is-connected",
-        title: "Read what the organization already has connected",
-        ownerRole: "producer",
-        instruction:
-          "Read the connectors the organization already has. Write what the channel can use from them, so the tool questions offer what the organization already pays for before they offer anything new. Do not connect anything and do not ask the person for anything.",
-      },
-      {
-        key: "read-what-wins-on-youtube",
-        title: "Read what wins on YouTube right now",
-        ownerRole: "researcher",
-        instruction:
-          "Read what is working on YouTube now: the lengths, the hooks, the formats and the posting patterns that hold attention. Write it as a short note the Producer reads when the channel subject arrives. The subject is not decided yet, so make no topic list and name no channel.",
       },
     ],
   },

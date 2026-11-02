@@ -52,7 +52,9 @@ describe("order to cash", () => {
     expect(ORDER_TO_CASH.promises).toMatchObject({ kind: "response_window", withinMinutes: 2880, wipCap: null, times: [] });
   });
 
-  it("hires two agents, the Collector leading", () => {
+  it("suggests two agents in its draft plan, the Collector leading", () => {
+    expect(ORDER_TO_CASH.plan!.team.map((member) => member.role)).toEqual(["collector", "crm-watcher"]);
+    expect(ORDER_TO_CASH.plan!.team[1]!.charter.length).toBeLessThanOrEqual(700);
     const byKey = new Map(ORDER_TO_CASH.roles.map((role) => [role.key, role]));
     expect(ORDER_TO_CASH.roles.reduce((total, role) => total + role.count, 0)).toBe(2);
     expect(byKey.get("collector")).toMatchObject({ models: ["sonnet"], effort: "medium", count: 1, lead: true });
@@ -113,7 +115,7 @@ describe("order to cash", () => {
     expect(byKey.get("chase-record")).toMatchObject({ writtenByRoles: ["collector"], writtenByThePerson: false });
   });
 
-  it("asks a person two things, needs four tools connected, and can begin one piece of work alone", () => {
+  it("asks a person two things, needs four tools connected, and starts no work before the plan", () => {
     const { asks, connections, begins } = ORDER_TO_CASH.startingWork;
     // Task 2.1: the terms are an answer now. Before, they were a hole the pick never filled.
     expect(asks.map((ask) => ask.key)).toEqual(["our-payment-terms", "vendor-portal-sign-in"]);
@@ -125,6 +127,6 @@ describe("order to cash", () => {
       ["bank", true],
       ["accounting", false],
     ]);
-    expect(begins.map((begin) => begin.ownerRole)).toEqual(["crm-watcher"]);
+    expect(begins).toEqual([]);
   });
 });
