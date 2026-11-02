@@ -190,3 +190,30 @@ What the agents fetched in Plan From A Brief, from `run_events`:
 - Our agents also read the plan or the answers 51 times, though the plan is in the prompt.
 
 Paperclip's run five, 7 min 56 s, used one agent with no plan and no team. It is not the comparison for a planned team.
+
+## 8. The team dashboard is a dump of everything
+
+- The person asked: "Who needs to see this set of information, and why?" Screen: Plan From A Brief 2, team
+  dashboard (image 22). The page is about ten screens tall.
+- What it shows, top to bottom:
+  1. Three tiles: Published this week 2, Waiting on you 0, Functions running 1 of 1.
+  2. An empty "Waiting on you" box that says the same as the tile.
+  3. The business function card: one cut-off line of the plan, the deliverable, who approves, and four measure tiles
+     that say "Never read".
+  4. Published work: two cards with long Markdown text.
+  5. "Is the team getting better?": a chart with a flat line, then 25 rows of events. Most rows are "Team lead changed
+     the plan. Revision 2" to "Revision 9", rules accepted, and numbers declared.
+  6. "What the team learned": six memory documents printed in full, each with "Correct this". "What works", "What we
+     know about Letta", "Mem0", "Zep", "What Chris Latimer sends back, and why".
+- What is wrong:
+  - Nothing says what the agents do now. The person cannot see who works on what.
+  - The page repeats itself: "Waiting on you" appears as a tile and as a box.
+  - Internal records fill most of the page: plan revisions, declared numbers, memory documents. The person did not
+    ask for them on a dashboard.
+  - The measures say "Never read", and the chart is flat. They take space and say nothing.
+- What Paperclip's dashboard shows (`ui/src/pages/Dashboard.tsx`), in this order:
+  1. Active agents: each agent and the task it works on now.
+  2. Four numbers: agents enabled, tasks in progress, spend this month, approvals that wait.
+  3. Four charts over 14 days: run activity, tasks by priority, tasks by status, success rate.
+  4. Recent activity and recent tasks, as short rows.
+- Paperclip puts no plan text, memory documents or revision history on its dashboard.
