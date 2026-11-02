@@ -85,8 +85,8 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
         <dd className="min-w-0 truncate text-foreground">{approver}</dd>
       </dl>
 
-      {/* This function's own numbers. Four cards side by side keep four rows of tiles, and nothing adds them. */}
-      <KpiTiles functionId={fn.id} published={published} />
+      {/* This function's own numbers. Four cards side by side keep four rows of tiles, and nothing adds them. Task 9: only the numbers that have a reading. */}
+      <KpiTiles functionId={fn.id} published={published} onlyRead />
 
       <p className="text-[12px] text-muted-foreground">{t("publishedCount", { count: published })}</p>
       {published === 0 && solution.data?.firstOutputWithin ? <p className="text-[12px] text-muted-foreground">{t("firstOutput", { when: solution.data.firstOutputWithin })}</p> : null}

@@ -110,14 +110,16 @@ export function unverifiedKey(tile: Tile): string | null {
  *
  * Spec section 6.2 rule 1: a tile shows a real number with the time it was read. A tile with no number names
  * what would fill it. The time sits on the tile and under no row, so no tile carries a number on its own. No
- * form writes a fact, so no number here is one a person typed.
+ * form writes a fact, so no number here is one a person typed. With `onlyRead`, a tile with no number is left out.
  */
-export function KpiTiles({ functionId, published, className }: { functionId: string; published?: number | undefined; className?: string }) {
+export function KpiTiles({ functionId, published, onlyRead = false, className }: { functionId: string; published?: number | undefined; onlyRead?: boolean | undefined; className?: string }) {
   const company = useCompany();
   const t = useTranslations("businessFunction");
   const readings = useKpiReadings(company.id, functionId);
   const measures = useMeasures(company.id, functionId);
-  const tiles = buildTiles(readings.data?.items ?? [], measures.data?.items ?? [], published);
+  const built = buildTiles(readings.data?.items ?? [], measures.data?.items ?? [], published);
+  // Task 9: the dashboard card shows a number only when it has one. The function page names every number.
+  const tiles = onlyRead ? built.filter((tile) => tile.value !== null) : built;
   if (tiles.length === 0) return null;
   return (
     <div className={cn("grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3", className)} data-testid="kpi-tiles">

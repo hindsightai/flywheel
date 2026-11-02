@@ -6,12 +6,12 @@ import { renderWithProviders } from "@/test/render";
 import { functionIds, kpi, kpiIds, kpiReading, measure, measureIds, youtubeMeasures, youtubeReadings } from "@/components/teams/test-fixtures";
 import { KpiTiles } from "./kpi-tiles";
 
-const render = (readings: KpiReading[], measures: Measure[], published?: number) => {
+const render = (readings: KpiReading[], measures: Measure[], published?: number, onlyRead?: boolean) => {
   mockFetch([
     { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/kpis`), body: { items: readings } },
     { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/measures`), body: { items: measures } },
   ]);
-  return renderWithProviders(<KpiTiles functionId={functionIds.shorts} published={published} />, { company: company() });
+  return renderWithProviders(<KpiTiles functionId={functionIds.shorts} published={published} onlyRead={onlyRead} />, { company: company() });
 };
 
 /** One reading of video views, read by `source` at 11:45 UTC on 28 October 2026. */
@@ -49,6 +49,16 @@ describe("KpiTiles", () => {
     expect(within(tiles[2]!).getByText("Never counted. It counts video rows.")).toBeInTheDocument();
     // Never zero. A nought is a number somebody could act on.
     expect(screen.queryByText("0")).toBeNull();
+  });
+
+  /** Task 9: the dashboard card shows a number only when something read it. */
+  it("leaves out a number nothing read when asked for read numbers only", async () => {
+    const [, watched] = youtubeReadings();
+    render([readBy("browser"), watched!], youtubeMeasures(), undefined, true);
+    const tiles = await screen.findAllByTestId("kpi-tile");
+    expect(tiles).toHaveLength(1);
+    expect(within(tiles[0]!).getByText("22,140")).toBeInTheDocument();
+    expect(screen.queryByText(/Never read/)).toBeNull();
   });
 
   /**
