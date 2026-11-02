@@ -224,6 +224,17 @@ describe("the team's standing task", () => {
     expect(made.taskIds).not.toContain(standing[0]!.id);
   });
 
+  /** The board hides the standing task. The web reads which task it is from the function. */
+  it("is named on the function", async () => {
+    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const [standing] = await standingOf(made.businessFunctionId);
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}`);
+    expect(((await res.json()) as { standingTaskId: string | null }).standingTaskId).toBe(standing!.id);
+    const list = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`);
+    const items = ((await list.json()) as { items: Array<{ id: string; standingTaskId: string | null }> }).items;
+    expect(items.find((item) => item.id === made.businessFunctionId)?.standingTaskId).toBe(standing!.id);
+  });
+
   it("holds a deliverable filed with no parent", async () => {
     const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     const [type] = await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true)));
