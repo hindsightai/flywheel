@@ -73,6 +73,9 @@
     "teamWaiting": "Waiting on a person",
     "teamBoard": "Task Board",
     "teamPublished": "Published work",
+    "teamAgents": "Agents",
+    "agentWorking": "{name}, working now",
+    "workingNow": "working now",
     "paused": "paused",
     "settingUp": "setup"
   },

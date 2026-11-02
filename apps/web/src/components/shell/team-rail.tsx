@@ -2,9 +2,13 @@
 
 import { ArrowLeft, Settings, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
+import type { Agent } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import type { TeamWork } from "@/lib/team-work";
+import { useAgents } from "@/lib/api/agents";
+import { useLiveRuns } from "@/lib/api/runs";
+import { useCompanyMaybe } from "@/components/company-context";
 import { catalogHref, companyHref, functionHref, teamHref, TEAM_ITEMS, type TeamNavCount } from "@/components/nav-items";
 import { navRowClass } from "@/components/shell/nav-row";
 
@@ -77,7 +81,7 @@ export function TeamRail({ slug, work, collapsed }: { slug: string; work: readon
  * The team menu. Inside a team the rail shows this menu and nothing else.
  *
  * UX spec section 4: a back row to Home, the team's name, the four rows of work with their counts, the
- * business functions under a label, then the team's settings. `work` is null while the teams load, so the
+ * team's agents under a label, the business functions under a label, then the team's settings. `work` is null while the teams load, so the
  * rows draw before the name and the counts.
  */
 export function TeamMenu({ slug, teamSlug, work, collapsed }: { slug: string; teamSlug: string; work: TeamWork | null; collapsed: boolean }) {
@@ -124,6 +128,7 @@ export function TeamMenu({ slug, teamSlug, work, collapsed }: { slug: string; te
           );
         })}
       </ul>
+      {work && !collapsed ? <TeamAgents slug={slug} work={work} /> : null}
       {work && work.functions.length > 0 && !collapsed ? (
         <div className="hidden flex-col gap-0.5 md:flex">
           <RailSeparator />
@@ -156,6 +161,51 @@ export function TeamMenu({ slug, teamSlug, work, collapsed }: { slug: string; te
             {collapsed ? null : <span className="hidden min-w-0 flex-1 truncate md:block">{t("settings")}</span>}
           </Link>
         </li>
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The team's agents, flat under one label. A dot shows beside an agent while it has a running run.
+ *
+ * The live runs are the query the rail already polls for its running signal, so this adds no request. The
+ * poll is what makes the dot come and go without a reload. A retired agent does no work, so it gets no row.
+ */
+function TeamAgents({ slug, work }: { slug: string; work: TeamWork }) {
+  const t = useTranslations("nav");
+  const pathname = usePathname();
+  const companyId = useCompanyMaybe()?.id ?? "";
+  const agents = useAgents(companyId, { enabled: companyId !== "" });
+  const live = useLiveRuns(companyId, { enabled: companyId !== "" });
+  const byId = new Map((agents.data ?? []).map((agent) => [agent.id, agent]));
+  const members = work.team.agentIds.map((id) => byId.get(id)).filter((agent): agent is Agent => agent !== undefined && agent.status !== "retired");
+  if (members.length === 0) return null;
+  const working = new Set((live.data?.items ?? []).filter((item) => item.run.status === "running").map((item) => item.agent.id));
+  return (
+    <div className="hidden flex-col gap-0.5 md:flex">
+      <RailSeparator />
+      <div className={labelClass}>{t("teamAgents")}</div>
+      <ul className="flex flex-col gap-0.5">
+        {members.map((agent) => {
+          const href = `/c/${slug}/agents/${agent.id}/overview`;
+          const active = pathname.startsWith(`/c/${slug}/agents/${agent.id}`);
+          const runs = working.has(agent.id);
+          return (
+            <li key={agent.id}>
+              <Link
+                href={href}
+                aria-current={active ? "page" : undefined}
+                aria-label={runs ? t("agentWorking", { name: agent.name }) : agent.name}
+                title={agent.name}
+                className={navRowClass(active, false)}
+              >
+                <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                {runs ? <span role="img" aria-label={t("workingNow")} className="size-1.5 shrink-0 rounded-full bg-success" /> : null}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

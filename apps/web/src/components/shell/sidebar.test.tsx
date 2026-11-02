@@ -130,6 +130,7 @@ describe("Sidebar, the team menu", () => {
     renderSidebar("/c/acme/teams/video-production");
     expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
     expect(within(nav()).queryByRole("link", { name: "Video Production" })).toBeNull();
+    expect(await within(nav()).findByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
     const links = within(nav()).getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(links).toEqual([
       "/c/acme/overview",
