@@ -840,7 +840,7 @@ export type SolutionInstantiated = z.infer<typeof SolutionInstantiated>;
 /** What the person called the function, and the holes they filled. The name is the only one P2 asks for. */
 export const SolutionInstantiate = z
   .object({
-    /** What this copy of the solution is called. Empty takes the solution's own name. */
+    /** What this copy of the solution is called. Empty takes the entry's function name. */
     name: z.string().trim().max(120).default(""),
     /** A value per variable the solution declares. A hole nothing fills stays as it was written. */
     variables: z.record(SolutionVariable, z.string().max(500)).default({}),

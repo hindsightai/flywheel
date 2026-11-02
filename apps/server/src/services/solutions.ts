@@ -458,9 +458,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      *
      * Two YouTube channels are two teams from one solution. The second one needs its own slug, because a
      * company's function slugs are unique: `freeSlug` takes the next number that is free and the name follows
-     * it, so the second team is "Run a YouTube channel 2" rather than a refusal.
+     * it, so the second team is "YouTube channel 2" rather than a refusal.
      */
-    const base = input.name || solution.identity.name;
+    // UX fixes, Task 5: the entry's function name, from the work. The card title is not the function's name.
+    const base = input.name || solution.identity.functionName;
     const taken = await functionSlugsTaken(tx, companyId);
     const { slug, ordinal } = freeSlug(slugFor(base, solution.key), taken);
     const name = ordinal === 1 ? base : `${base} ${ordinal}`;
