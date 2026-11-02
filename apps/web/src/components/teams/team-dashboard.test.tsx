@@ -222,13 +222,12 @@ describe("TeamDashboard", () => {
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
 
-    /** A team that finished its work is not broken. The bar says what is next in the calm style of the next action. */
-    it("says the team has nothing to do in the calm style when no routine is on and nothing is open", async () => {
+    /** A team that finished its work is not broken. "Open the routines" told the person nothing they needed. */
+    it("draws no bar when the team finished its work and no routine is on", async () => {
       render({ functions: [businessFunction()], groups: [], tasks: [], routines: [] });
-      const why = await screen.findByTestId("why-nothing-runs");
-      expect(why).toHaveTextContent("No routine is on and nothing is open. The team has nothing to do.");
-      expect(why).toHaveAttribute("data-tone", "calm");
-      expect(within(why).getByRole("link", { name: "Open the routines" })).toHaveAttribute("href", "/c/acme/routines");
+      expect(await screen.findByTestId("function-card")).toBeInTheDocument();
+      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+      expect(screen.queryByText(/The team has nothing to do/)).toBeNull();
     });
 
     it("says the function is paused, and links to it", async () => {
@@ -299,13 +298,38 @@ describe("TeamDashboard", () => {
     expect(screen.queryByText("Each card says which platform reported its numbers. Numbers from two platforms are never added.")).toBeNull();
   });
 
-  /** Friction item 5: a published document showed its Markdown as raw text in six lines of a large grey box. */
-  it("renders the Markdown of a published document across its card", async () => {
-    render({ artifacts: [videoArtifact({ kind: "document", asset: null, documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f82", preview: "# Hindsight against Mem0\n\n**Scope:** Self-hosted deployments." })] });
+  /**
+   * The guide of 2026-11-02: a written deliverable shows a sheet with its type and its heading, a plain summary in
+   * two lines, its number in the row, and the agent who made it.
+   */
+  it("draws a written deliverable as a sheet with its heading, a plain summary and its agent", async () => {
+    render({
+      artifacts: [
+        videoArtifact({
+          kind: "document",
+          asset: null,
+          documentId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f82",
+          preview: "# Hindsight against Mem0\n\n**Scope**\n\n**Scope:** Self-hosted deployments. Buyers who run their own stack.\n\n## Positioning\n\nMore text.",
+          producedByAgentName: "Battlecard writer",
+        }),
+      ],
+    });
     const card = await screen.findByTestId("deliverable-card");
-    // Jest stands react-markdown in with a div that prints the source, so the test asks that the source reaches it.
-    expect(within(card).getByTestId("markdown")).toHaveTextContent("# Hindsight against Mem0 **Scope:**");
-    expect(within(card).getByTestId("deliverable-text")).toHaveClass("overflow-hidden");
+    const sheet = within(card).getByTestId("deliverable-sheet");
+    expect(within(sheet).getByText("Hindsight against Mem0")).toBeInTheDocument();
+    expect(within(sheet).getByText("Short video")).toBeInTheDocument();
+    expect(within(sheet).getByText("Published")).toBeInTheDocument();
+    expect(within(card).getByText("01")).toBeInTheDocument();
+    expect(within(card).getByTestId("deliverable-summary")).toHaveTextContent("Scope: Self-hosted deployments. Buyers who run their own stack.");
+    expect(within(card).getByTestId("deliverable-summary")).not.toHaveTextContent("**");
+    expect(within(card).getByText("Battlecard writer")).toBeInTheDocument();
+  });
+
+  it("draws a deliverable with a video as its video, not as a sheet", async () => {
+    render();
+    const card = await screen.findByTestId("deliverable-card");
+    expect(within(card).getByTestId("deliverable-video")).toBeInTheDocument();
+    expect(within(card).queryByTestId("deliverable-sheet")).toBeNull();
   });
 
   /** Spec section 3: do not render a gallery for a team that was never going to fill one. */

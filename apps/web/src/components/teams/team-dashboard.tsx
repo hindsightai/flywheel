@@ -139,7 +139,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     company.slug,
     team,
     agents.data ?? [],
-    routines.data?.items,
     liveAgentIds,
   );
   const typeLabel = (item: Task) =>
@@ -156,7 +155,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           <span
             className={cn(
               "inline-block size-1.5 rounded-full",
-              why && why.key !== "nothingToDo" ? "bg-danger" : team.runningCount > 0 ? "bg-success" : "bg-muted-foreground",
+              why ? "bg-danger" : team.runningCount > 0 ? "bg-success" : "bg-muted-foreground",
             )}
             aria-hidden
           />
@@ -228,8 +227,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         />
       </div>
 
-      {/* One cause when something stops the team. Otherwise the one thing to do next, which is the request that waited longest. */}
-      {why && why.key !== "nothingToDo" ? (
+      {/* One cause when something stops the team. Otherwise the one thing to do next, which is the request that waited longest.
+          A team that finished its work draws no bar: nothing is wrong, and nothing waits on the person. */}
+      {why ? (
         <WhyNothingRunsBar why={why} />
       ) : requests[0] ? (
         <NextAction
@@ -238,8 +238,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           row={requests[0]}
           more={team.waitingCount - 1}
         />
-      ) : why ? (
-        <WhyNothingRunsBar why={why} />
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -334,7 +332,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           ) : (
             // Task 9: no note about platforms. It explains the data model.
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {publishedShown.map((item: Task) => (
+              {publishedShown.map((item: Task, index) => (
                 <DeliverableCard
                   key={item.id}
                   slug={company.slug}
@@ -342,6 +340,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                   fn={functionOf(item.businessFunctionId)}
                   artifact={media.of(item)}
                   agentName={agentNameOf(agents.data ?? [], item)}
+                  typeLabel={typeLabel(item)}
+                  index={index}
                   wide
                 />
               ))}
