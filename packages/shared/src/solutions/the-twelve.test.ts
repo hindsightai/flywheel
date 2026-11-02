@@ -60,6 +60,24 @@ describe("the twelve solutions", () => {
     }
   });
 
+  /**
+   * UX fixes, Task 5: the name of the business function is not the name of the catalog entry.
+   *
+   * The card says what a person gets. The function has a name from the work it does, in plain business words.
+   */
+  it("each declare a function name from the work, different from the card title", () => {
+    const names = Object.values(SOLUTIONS).map((solution) => solution.identity.functionName);
+    expect(new Set(names).size).toBe(names.length);
+    for (const solution of Object.values(SOLUTIONS)) {
+      const { name, functionName } = solution.identity;
+      expect(functionName, solution.key).toBeTruthy();
+      expect(functionName.toLowerCase(), solution.key).not.toBe(name.toLowerCase());
+      expect(functionName.split(/\s+/).length, `${solution.key}: ${functionName}`).toBeLessThanOrEqual(3);
+      expect(functionName, solution.key).not.toMatch(/build your own/i);
+    }
+    expect(findSolution("watch-competitors")!.identity.functionName).toBe("Battlecards");
+  });
+
   /** The six chips of the catalog mock, and how many cards sit behind each one. */
   it("fill all six categories, with the fifteen cards spread across them and one for any work", () => {
     const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
