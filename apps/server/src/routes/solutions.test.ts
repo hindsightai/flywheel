@@ -212,12 +212,13 @@ describe("the team's model What works", () => {
 });
 
 /**
- * Part 8, Task 8.3: each team keeps one standing task, the way a channel task holds its direction.
+ * UX fixes, Task 3 (friction item 1c): the install makes no standing task.
  *
- * The install files it in the backlog with nobody on it. Its document holds what the person asks of every unit.
- * A unit the team files with no other parent hangs under it, so no card is a root.
+ * Plan From A Brief 2: PLANFR-1 "Build your own" sat in the backlog with nobody on it, and held nothing. What the
+ * person asks of every deliverable is a rule of the function. An organization installed before the change keeps
+ * its standing task, and the function still names it, so the board and the tree leave it out.
  */
-describe("the team's standing task", () => {
+describe("no standing task", () => {
   const standingOf = async (functionId: string) => {
     const rows = await ctx.db
       .select({ task: tasks })
@@ -226,35 +227,39 @@ describe("the team's standing task", () => {
       .where(and(eq(tasks.businessFunctionId, functionId), eq(documents.key, "standing-instructions")));
     return rows.map((row) => row.task);
   };
+  const functionOf = async (functionId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${functionId}`)).json()) as { standingTaskId: string | null };
 
-  it("exists after the install, in the backlog, with nobody on it and its document on it", async () => {
+  it("is made by the install, and the function names none", async () => {
     const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    const standing = await standingOf(made.businessFunctionId);
-    expect(standing).toHaveLength(1);
-    expect(standing[0]).toMatchObject({ title: "Battlecards", status: "backlog", assigneeKind: null, parentTaskId: null });
-    // The setup work is the person's and the agents' first work, so the list of first tasks does not name it.
-    expect(made.taskIds).not.toContain(standing[0]!.id);
+    expect(await standingOf(made.businessFunctionId)).toEqual([]);
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
+    expect(rows.map((row) => row.id).sort()).toEqual([...made.taskIds].sort());
+    expect((await functionOf(made.businessFunctionId)).standingTaskId).toBeNull();
   });
 
-  /** The board hides the standing task. The web reads which task it is from the function. */
-  it("is named on the function", async () => {
-    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    const [standing] = await standingOf(made.businessFunctionId);
-    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}`);
-    expect(((await res.json()) as { standingTaskId: string | null }).standingTaskId).toBe(standing!.id);
-    const list = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`);
-    const items = ((await list.json()) as { items: Array<{ id: string; standingTaskId: string | null }> }).items;
-    expect(items.find((item) => item.id === made.businessFunctionId)?.standingTaskId).toBe(standing!.id);
-  });
-
-  it("holds a deliverable filed with no parent", async () => {
+  it("leaves a deliverable filed with no parent with no parent", async () => {
     const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     const [type] = await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true)));
     const identity = (type!.fields as Array<{ name: string; identity?: boolean }>).find((field) => field.identity)?.name ?? "competitor";
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Battlecard: Mem0", deliverableTypeId: type!.id, fields: { [identity]: "Mem0" } });
     expect(res.status, await res.clone().text()).toBe(201);
-    const [standing] = await standingOf(made.businessFunctionId);
-    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBe(standing!.id);
+    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
+  });
+
+  /** An organization from before the change: its standing task loads, the function names it, and new work skips it. */
+  it("keeps an old standing task loading and named on the function, and files no new work under it", async () => {
+    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    const old = await ctx.services.tasks.create(companyId, { title: "Battlecards", description: "The team's standing work.", status: "backlog", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, { kind: "user", id: ctx.operator.id });
+    await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: old.id, key: "standing-instructions", title: "Standing instructions", body: "# Standing instructions\n" }, { kind: "user", id: ctx.operator.id });
+    expect((await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${old.id}`)).status).toBe(200);
+    expect((await functionOf(made.businessFunctionId)).standingTaskId).toBe(old.id);
+    const list = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`);
+    const items = ((await list.json()) as { items: Array<{ id: string; standingTaskId: string | null }> }).items;
+    expect(items.find((item) => item.id === made.businessFunctionId)?.standingTaskId).toBe(old.id);
+    const [type] = await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true)));
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Battlecard: Zep", deliverableTypeId: type!.id, fields: { competitor: "Zep" } });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
   });
 });
 
@@ -302,9 +307,6 @@ describe("an answered setup", () => {
     for (const { task } of owed) expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]?.status, task.title).toBe("done");
     // The lead's plan task, woken once. Nothing else is assigned to an agent yet.
     expect(await planTasks()).toEqual([{ title: "Write the plan", status: "todo", wakes: 1 }]);
-    // The standing task is not held work. It stays in the backlog, and nobody is woken for it.
-    const standing = (await ctx.db.select({ task: tasks }).from(tasks).innerJoin(documents, and(eq(documents.ownerKind, "task"), eq(documents.ownerId, tasks.id), eq(documents.key, "standing-instructions"))).where(eq(tasks.businessFunctionId, made.businessFunctionId)))[0]!.task;
-    expect(standing.status).toBe("backlog");
   };
 
   /** Run five: the answers document held "Save the answer". The person's words are what it holds. */

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api, blocked, cmo, company, ids, me, project, secondTask, task, thirdTask, writer } from "@/test/fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { businessFunction } from "@/components/teams/test-fixtures";
 import { TasksPage } from "./tasks-page";
 
 const base = api(`/companies/${ids.company}`);
@@ -80,6 +81,23 @@ describe("TasksPage", () => {
     expect(within(items[0] as HTMLElement).getByRole("link", { name: /ACME-2/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Hide 1 subtask" }));
     expect(screen.queryByRole("link", { name: /ACME-2/ })).toBeNull();
+  });
+
+  /** UX fixes, Task 3 (item 1c): an old organization keeps its standing task. Nobody works it, so no view shows it. */
+  it("leaves a function's standing task out of the tree and the list, and shows its children as roots", async () => {
+    const user = userEvent.setup();
+    const standing = { ...thirdTask(), title: "Build your own", status: "backlog" as const };
+    mockFetch([
+      { path: `${base}/business-functions`, body: { items: [businessFunction({ standingTaskId: standing.id })] } },
+      ...routes([task(), { ...secondTask(), parentTaskId: standing.id }, standing]),
+    ]);
+    renderWithProviders(<TasksPage />, { company: company() });
+    await screen.findByRole("link", { name: /ACME-1/ });
+    await waitFor(() => expect(screen.queryByText("Build your own")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Tree view" }));
+    const tree = screen.getByRole("tree");
+    expect(within(tree).getByRole("link", { name: /ACME-2/ })).toBeInTheDocument();
+    expect(within(tree).queryByText("Build your own")).toBeNull();
   });
 
   it("sends the filters as the server's query string", async () => {

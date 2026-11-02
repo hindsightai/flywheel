@@ -59,10 +59,10 @@ describe("the install of a catalog entry", () => {
     expect(await routineOwners(made)).toEqual({ "Watch the competitors": null, "Weekly order": "Analyst", "Stale card sweep": "Analyst", "Weekly review": "Analyst" });
   });
 
-  it("files only the setup tasks and the standing task, and no work for any role", async () => {
+  it("files only the setup tasks, and no work for any role", async () => {
     const made = await install();
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
-    expect(rows.map((row) => row.title).sort()).toEqual(["Battlecards", "Connect Notion", "Connect Slack", "What may a seller say about a competitor?", "Who do we compete with, and who do sellers hear about?"].sort());
+    expect(rows.map((row) => row.title).sort()).toEqual(["Connect Notion", "Connect Slack", "What may a seller say about a competitor?", "Who do we compete with, and who do sellers hear about?"].sort());
     for (const row of rows) expect(row.assigneeKind, row.title).toBeNull();
   });
 
@@ -117,7 +117,8 @@ describe("the work the lead files in its plan run", () => {
     const type = await typeOf(made);
     const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Battlecard: Mem0", parentTaskId: null, deliverableTypeId: type.id, fields: { competitor: "Mem0" } }, lead.auth);
     expect(res.status, await res.clone().text()).toBe(201);
-    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).not.toBe(lead.planTask.id);
+    // UX fixes, Task 3: no standing task holds it either. It has no parent.
+    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
   });
 
   it("hangs work under the task for the result when the lead names it", async () => {

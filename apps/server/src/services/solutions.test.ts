@@ -90,8 +90,8 @@ describe("picking a solution", () => {
    */
   it("leaves one team, one function, the lead, seven routines and four setup tasks", async () => {
     // Four tasks: the three questions and the one account to connect. Task 9.4: no work starts before the plan.
-    // Part 8: and the team's standing task, which the list of first tasks does not name.
-    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 7, tasks: 5 });
+    // UX fixes, Task 3: the install makes no standing task. The list of first tasks names every task.
+    expect(await counts()).toEqual({ teams: 1, functions: 1, agents: 1, routines: 7, tasks: 4 });
     expect(made.agentIds).toHaveLength(1);
     expect(made.routineIds).toHaveLength(7);
     expect(made.taskIds).toHaveLength(4);
@@ -487,9 +487,9 @@ describe("a case solution beside the video one", () => {
   it("keeps the work of both functions in tasks, under the function that owns it", async () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
-    // Each function's first work, and its standing task.
-    expect(mine(video.businessFunctionId)).toBe(5);
-    expect(mine(cash.businessFunctionId)).toBe(7);
+    // Each function's first work. UX fixes, Task 3: no standing task.
+    expect(mine(video.businessFunctionId)).toBe(4);
+    expect(mine(cash.businessFunctionId)).toBe(6);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
     for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
@@ -668,8 +668,8 @@ describe("picking each of the twelve", () => {
       expect(made.measureIds).toHaveLength(left.measures);
       expect(made.kpiIds).toHaveLength(left.measures);
       expect(made.ruleIds).toHaveLength(left.rules);
-      // The tasks it lists, and the standing task it does not list.
-      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, tasks: left.tasks + 1 });
+      // The tasks it lists, and no other. UX fixes, Task 3: the install makes no standing task.
+      expect(await counts()).toEqual({ teams: 1, functions: 1, agents: left.agents, routines: left.routines, tasks: left.tasks });
       expect(suggestedTeamSize(findSolution(key)!)).toBe(left.team);
 
       const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId));
