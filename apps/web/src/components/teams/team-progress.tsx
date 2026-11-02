@@ -199,13 +199,19 @@ function MeasureChart({ measure, changes, from, to }: { measure: ProgressMeasure
 
   // A change sits on the day it happened, at its time of day. A marker too close to the one before it moves
   // right by one marker width, so the numbers never cover each other. Its hairline stays on the true time.
+  // A marker that moves past the right edge pushes the markers before it left, so the last ones do not stack.
+  const GAP = MARKER_R * 2 + 2;
   let lastCircle = -Infinity;
   const markers = changes.map((change, i) => {
     const x = Math.min(RIGHT, Math.max(LEFT, n <= 1 ? (LEFT + RIGHT) / 2 : LEFT + (((new Date(change.at).getTime() - start) / DAY_MS) * (RIGHT - LEFT)) / (n - 1)));
-    const circle = Math.max(x, lastCircle + MARKER_R * 2 + 2);
+    const circle = Math.max(x, lastCircle + GAP);
     lastCircle = circle;
-    return { change, n: i + 1, x, circle: Math.min(circle, W - MARKER_R) };
+    return { change, n: i + 1, x, circle };
   });
+  for (let i = markers.length - 1; i >= 0; i--) {
+    const limit = i === markers.length - 1 ? W - MARKER_R : markers[i + 1]!.circle - GAP;
+    markers[i]!.circle = Math.min(markers[i]!.circle, limit);
+  }
   const opened = open === null ? null : markers[open - 1];
 
   const onMove = (event: React.PointerEvent<SVGRectElement>) => {

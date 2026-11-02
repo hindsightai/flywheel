@@ -88,6 +88,16 @@ describe("TeamProgress", () => {
     expect(within(screen.getByTestId("progress-change")).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
   });
 
+  /** The live dashboard drew three changes of the last day on top of each other at the right edge. */
+  it("keeps markers on the last day apart, inside the chart", async () => {
+    const late = (minute: number) => ({ at: `2026-10-20T23:${minute}:00.000Z`, kind: "plan" as const, title: null, revisionNumber: minute, agent: null, reason: null, author: { kind: "agent" as const, id: ids.cmo } });
+    renderProgress(progress({ changes: [late(10), late(20), late(30)] }));
+    await screen.findByTestId("progress-chart");
+    const centres = screen.getAllByTestId("progress-marker").map((marker) => Number(marker.querySelectorAll("circle")[1]!.getAttribute("cx")));
+    for (let i = 1; i < centres.length; i++) expect(centres[i]! - centres[i - 1]!).toBeGreaterThanOrEqual(18);
+    expect(Math.max(...centres)).toBeLessThanOrEqual(720 - 9);
+  });
+
   it("names a charter change by the agent and the revision", async () => {
     renderProgress(progress({ changes: [{ at: "2026-10-18T09:00:00.000Z", kind: "charter", title: null, revisionNumber: 3, agent: { id: ids.cmo, name: "Editor" }, reason: null, author: { kind: "user", id: ids.operator } }] }));
     await screen.findByTestId("progress-chart");
