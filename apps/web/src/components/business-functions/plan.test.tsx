@@ -8,7 +8,7 @@ import { BusinessFunctionPage } from "@/components/business-functions/business-f
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TeamDashboard } from "@/components/teams/team-dashboard";
 import { TeamSettings } from "@/components/teams/team-settings";
-import { functionIds, noPlan, stagedFunction, teamRoutes } from "@/components/teams/test-fixtures";
+import { functionIds, kpiReading, noPlan, stagedFunction, teamRoutes } from "@/components/teams/test-fixtures";
 import { PlanPage } from "./plan-page";
 import { planSections, planSummary } from "./plan";
 
@@ -140,7 +140,10 @@ describe("The plan on the business function page", () => {
   });
 
   it("opens the page with the summary, the accepted state, the last revision and its reason", async () => {
-    renderPage(planRoutes().routes);
+    // Task 11: a tile shows only a number something read. So the page needs one reading to draw a tile.
+    const read = kpiReading({ reading: { value: 22_140, readAt: "2026-10-28T11:45:00.000Z", source: "browser", verified: true, factCount: 1 } });
+    mockFetch(withTeam(planRoutes().routes, { readings: { [functionIds.shorts]: [read] } }));
+    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
     const block = await screen.findByTestId("plan-block");
     expect(await within(block).findByTestId("plan-summary")).toHaveTextContent("Grow the channel to 100,000 views a day.");
     expect(within(block).getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");

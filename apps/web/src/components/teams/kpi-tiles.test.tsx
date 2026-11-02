@@ -28,12 +28,12 @@ describe("KpiTiles", () => {
     expect(within(tile).getByText("Read from the YouTube Studio page at Oct 28, 2026, 11:45 AM.")).toBeInTheDocument();
   });
 
-  /** Four sources, four sentences. Each one names the act that supplied the number. */
+  /** Four sources, four sentences. Each one names the act that supplied the number. An agent's own measure names no source: Task 11. */
   it.each<[ReportSource, string, string]>([
     ["connector", "YouTube Studio", "Read from YouTube Studio at Oct 28, 2026, 11:45 AM."],
     ["browser", "YouTube Studio", "Read from the YouTube Studio page at Oct 28, 2026, 11:45 AM."],
     ["count", "video rows", "Counted from video rows at Oct 28, 2026, 11:45 AM."],
-    ["agent", "YouTube Studio", "An agent read YouTube Studio and reported it at Oct 28, 2026, 11:45 AM."],
+    ["agent", "YouTube Studio", "An agent reported it at Oct 28, 2026, 11:45 AM."],
   ])("names what a %s read, and when", async (source, from, line) => {
     render([readBy(source, from)], [measure({ source, from, origin: source === "browser" ? "https://studio.youtube.com" : null })]);
     expect(await screen.findByText(line)).toBeInTheDocument();

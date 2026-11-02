@@ -24,7 +24,7 @@ import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
 import { useDeliverableMedia } from "@/components/teams/deliverable-media";
-import { CommitmentLine } from "@/components/teams/function-card";
+import { CommitmentLine, promises } from "@/components/teams/function-card";
 import { KpiTiles } from "@/components/teams/kpi-tiles";
 import { TeamLearned } from "@/components/teams/team-learned";
 import { serverHolds } from "@/components/teams/team-rules";
@@ -96,6 +96,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
   // The board belongs to the team, so a function with no team to read has no board to open.
   const teamPath = team ? teamHref(company.slug, team.team.slug) : `/c/${company.slug}`;
   const boardHref = team ? teamHref(company.slug, team.team.slug, "board") : null;
+  const stages = pipeline.data?.stages ?? [];
 
   return (
     <PageContainer>
@@ -119,7 +120,8 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       {/* Task 9.5: the page opens with the plan, as `mocks/catalog.html` draws "The plan". */}
       <PlanBlock fn={fn} />
 
-      <KpiTiles functionId={fn.id} published={published.length} />
+      {/* Task 11: a measure nothing has read takes no tile. */}
+      <KpiTiles functionId={fn.id} published={published.length} onlyRead />
 
       <section className="flex flex-col gap-3">
         <SectionLabel count={teamAgents.length}>{t("agents")}</SectionLabel>
@@ -137,29 +139,30 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
         )}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <SectionLabel
-          action={
-            <span className="flex gap-3">
-              {fn.pipelineId ? (
-                <Link href={`/c/${company.slug}/pipelines/${fn.pipelineId}/settings`} className="text-primary hover:underline">
-                  {t("editStages")}
-                </Link>
-              ) : null}
-              {boardHref ? (
-                <Link href={boardHref} className="text-primary hover:underline">
-                  {t("openTheBoard")}
-                </Link>
-              ) : null}
-            </span>
-          }
-        >
-          {t("pipeline")}
-        </SectionLabel>
-        {pipeline.data && pipeline.data.stages.length > 0 ? (
-          // One column per stage. A fixed grid of five left grey boxes beside a strip of four.
+      {/* Task 11: the stages show only when the function has them. */}
+      {stages.length > 0 ? (
+        <section className="flex flex-col gap-3">
+          <SectionLabel
+            action={
+              <span className="flex gap-3">
+                {fn.pipelineId ? (
+                  <Link href={`/c/${company.slug}/pipelines/${fn.pipelineId}/settings`} className="text-primary hover:underline">
+                    {t("editStages")}
+                  </Link>
+                ) : null}
+                {boardHref ? (
+                  <Link href={boardHref} className="text-primary hover:underline">
+                    {t("openTheBoard")}
+                  </Link>
+                ) : null}
+              </span>
+            }
+          >
+            {t("pipeline")}
+          </SectionLabel>
+          {/* One column per stage. A fixed grid of five left grey boxes beside a strip of four. */}
           <div className="flex flex-wrap gap-px overflow-hidden rounded-lg border border-border bg-border" data-testid="pipeline-stages">
-            {pipeline.data.stages.map((stage) => (
+            {stages.map((stage) => (
               <div key={stage.id} className="min-w-32 flex-1 bg-card p-3" data-testid="pipeline-stage">
                 <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{stage.name}</div>
                 <div className="mt-1 text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{stage.isTerminal ? publishedThisWeek : stage.openCount}</div>
@@ -167,17 +170,18 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               </div>
             ))}
           </div>
-        ) : (
-          <EmptyState icon={Workflow} title={t("noStages")} description={t("noStagesDetail")} />
-        )}
-      </section>
+        </section>
+      ) : null}
 
-      <section className="flex flex-col gap-3">
-        <SectionLabel>{t("commitment")}</SectionLabel>
-        <p className="rounded-lg border border-border bg-card p-4 text-[13px] text-foreground">
-          <CommitmentLine fn={fn} />
-        </p>
-      </section>
+      {/* Task 11: a function that promises nothing shows no promise block. */}
+      {promises(fn) ? (
+        <section className="flex flex-col gap-3">
+          <SectionLabel>{t("commitment")}</SectionLabel>
+          <p className="rounded-lg border border-border bg-card p-4 text-[13px] text-foreground">
+            <CommitmentLine fn={fn} />
+          </p>
+        </section>
+      ) : null}
 
       {/* Only a clock slot promise has slots to show. Its numbers above judge a rate or a response window. */}
       {fn.commitment?.kind === "clock_slot" ? <PublishSlots companyId={company.id} functionId={fn.id} commitment={fn.commitment} /> : null}

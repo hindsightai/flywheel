@@ -21,11 +21,20 @@ import { KpiTiles } from "@/components/teams/kpi-tiles";
 export function CommitmentLine({ fn }: { fn: BusinessFunction }) {
   const t = useTranslations("businessFunction");
   const promise = fn.commitment;
-  if (!promise) return <>{t("noCommitment")}</>;
+  if (!promises(fn) || !promise) return null;
   if (promise.kind === "clock_slot") return <>{t("slotsADay", { count: promise.times.length, times: promise.times.join(", ") })}</>;
-  if (promise.kind === "rate" && promise.count !== null && promise.periodMinutes !== null) return <>{rateLine(t, promise.count, promise.periodMinutes)}</>;
-  if (promise.kind === "response_window" && promise.withinMinutes !== null) return <>{t("windowPromise", { minutes: promise.withinMinutes })}</>;
-  return <>{t("noCommitment")}</>;
+  if (promise.kind === "rate") return <>{rateLine(t, promise.count!, promise.periodMinutes!)}</>;
+  return <>{t("windowPromise", { minutes: promise.withinMinutes! })}</>;
+}
+
+/** True when the function makes a promise a sentence can name. A screen shows no promise block without one. */
+export function promises(fn: BusinessFunction): boolean {
+  const promise = fn.commitment;
+  if (!promise) return false;
+  if (promise.kind === "clock_slot") return true;
+  if (promise.kind === "rate") return promise.count !== null && promise.periodMinutes !== null;
+  if (promise.kind === "response_window") return promise.withinMinutes !== null;
+  return false;
 }
 
 /** The deliverable types a function produces, named. Empty for a function that produces nothing. */
@@ -60,7 +69,7 @@ export function FunctionCard({ slug, fn, published, waitingCount, approver }: { 
           </h3>
           <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
             {deliverables.join(", ")}
-            {fn.commitment ? (
+            {promises(fn) ? (
               <>
                 {deliverables.length > 0 ? " · " : null}
                 <CommitmentLine fn={fn} />

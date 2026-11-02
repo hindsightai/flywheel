@@ -145,7 +145,10 @@ export function KpiTiles({ functionId, published, onlyRead = false, className }:
                 ? t("countedFromPublished", { from: tile.from })
                 : tile.readAt === null || tile.readBy === null
                   ? t(`neverRead.${tile.declared}`, { from: tile.from })
-                  : t(`readBy.${tile.readBy}`, { from: tile.from, at: formatDateTime(tile.readAt) })}
+                  : // Task 11: a measure an agent reads names how the agent reads it. That text is for the agent.
+                    tile.readBy === "agent" && tile.declared === "agent"
+                    ? t("readBy.agentOwn", { at: formatDateTime(tile.readAt) })
+                    : t(`readBy.${tile.readBy}`, { from: tile.from, at: formatDateTime(tile.readAt) })}
             </div>
             {warning === null ? null : (
               <p className="mt-1 flex items-start gap-1 text-[11px] text-warning" data-testid="kpi-unverified">
