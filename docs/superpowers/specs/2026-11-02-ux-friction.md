@@ -1,0 +1,64 @@
+# UX friction: what annoys the person
+
+Started 2026-11-02. The person adds to this list as they use the product. Each item says what the person saw and what
+is wrong. Fix items from this list. Do not close an item until the person sees the fix on screen.
+
+## 1. The task board shows nearly everything as blocked
+
+- The person said: "The task board is stupid about its states. I see everything in 'build built' and everything
+  blocked except one."
+- Screen: Plan From A Brief 2, Task Board, By agent (image 14). "10 tasks are open." Filter "Blocked 9".
+  - Battlecard writer: 3 drafts, all Blocked.
+  - Evidence checker: 3 verifications, all Blocked.
+  - Team lead: 3 "Prepare … for approval", all Blocked.
+  - Nobody: "Build your own", the standing task.
+- What is wrong:
+  - The lead files the whole chain for each card at once. Each later step waits on an earlier step, so the board
+    calls it Blocked. A task that waits for its turn is not blocked. Blocked must mean that something needs action.
+  - The person cannot see which work is running now.
+  - The filters disagree: "Deliverables 0" and "Work products 10".
+  - The standing task sits under "Nobody".
+
+## 2. The left nav does not list the agents
+
+- The person wants the agents in the left nav, with a sign for each agent that works now.
+- A click on an agent opens what the agent works on now.
+
+## 3. Team names
+
+- The person said: the name of the outcome is not the name of the team. The name of the business function is not the
+  name of the catalog entry.
+- Screen: Plan From A Brief 2, team menu (image 15). The team is "Build your own". Its only business function is also
+  "Build your own". Both take the catalog entry's name.
+- What is wrong: the team and the function must have names from the work. Here the work is battlecards for sellers.
+
+## 4. The menu is still wrong
+
+- The person said: "The menu is still annoying and not right."
+- Seen in image 15:
+  - The team menu says "Waiting on a person". The top menu says "Waiting on you". Two words for one thing.
+  - "Business functions" repeats the team name and adds nothing.
+- The person has not yet said what the right menu is. Ask before a redesign.
+
+## 5. Published deliverables do not show, and do not render
+
+- Screen: Plan From A Brief, Published work (image 16), and the review page of the Letta card (image 17).
+- What is wrong:
+  - The card preview shows raw Markdown: "# Hindsight against Letta", "**Scope:**".
+  - The preview cuts off after four lines. Most of the grey box is empty.
+  - The review page shows the same cut-off preview. The person cannot read the full card on it.
+  - The note under the cards, "Each card says which platform reported its numbers. Numbers from two platforms are
+    never added.", belongs to another kind of work. It has nothing to do with battlecards.
+  - The person said the published deliverables of Plan From A Brief are not visible. Find where they fail to show.
+
+## 6. The review page of a deliverable
+
+- The person asked: "What is this view?" (image 18, the review page of the Letta card).
+- What is wrong:
+  - "Who signed it off" shows the request title, "Send out the hindsight battlecard: PLANFR-18". It does not name the
+    person.
+  - "What changed" shows the agents' internal comments in full. They carry task IDs, raw `localhost:4800` links and
+    instructions to other agents. None of it is for the person.
+  - "Which slot it takes: It promises nothing yet." and "The numbers it moves: The function reports no number yet."
+    mean nothing to the person.
+  - The card itself, the thing the person came to read, is the cut-off preview on the left.
