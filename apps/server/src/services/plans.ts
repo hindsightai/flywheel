@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
 import { PLAN_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -9,6 +9,7 @@ import { toTaskInteraction } from "../repos/interactions";
 import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
+import { freeSlug, slugFor, teamSlugFor } from "./solutions";
 
 /** The refusal an agent reads when it is not the lead of the function's team. */
 export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
@@ -157,7 +158,8 @@ export function createPlanService(deps: PlanServiceDeps) {
       const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(db, p.companyId, doc.id, revision.revisionNumber - 1) : null;
       const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id };
       const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, p.taskId, p.runId, {
-        title: `Accept the plan of ${fn.name}`,
+        // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
+        title: `Accept the plan of ${fn.planName ?? fn.name}`,
         detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.`,
         effect,
         subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null },
@@ -178,7 +180,20 @@ export function createPlanService(deps: PlanServiceDeps) {
       const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
       await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
       if (name !== fn.name) {
-        await tx.update(teams).set({ name, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId), eq(teams.name, fn.name)));
+        /*
+         * The speed check of 2026-11-02, F3: the team kept the address `new-team-team` after it became "Sales
+         * Battlecards". The team's address now follows the name. The app has no redirect, so a link to the old
+         * address stops working.
+         *
+         * The function keeps its slug. Memory tags every item of the function `fn:<slug>`, and the install set the
+         * observation strategy and the model "What works" on that tag. A new slug would hide them from the team.
+         */
+        const [team] = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId), eq(teams.name, fn.name)));
+        if (team) {
+          const others = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), ne(teams.id, fn.teamId)));
+          const slug = freeSlug(teamSlugFor(slugFor(name, fn.slug)), new Set(others.map((row) => row.slug))).slug;
+          await tx.update(teams).set({ name, slug, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
+        }
       }
     },
   };
