@@ -4,7 +4,6 @@ import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { businessFunction, functionIds, teamRoutes } from "@/components/teams/test-fixtures";
-import { TeamDashboard } from "./team-dashboard";
 import { TeamLearned } from "./team-learned";
 
 const learnedUrl = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/learned`);
@@ -77,10 +76,11 @@ describe("TeamLearned", () => {
   });
 });
 
-describe("What the team learned, on the team page", () => {
-  it("shows the empty state on the team page when nothing is learned yet", async () => {
+describe("What the team learned, with nothing learned", () => {
+  /** Task 9: the block is off the team dashboard, so this test renders it alone. */
+  it("shows the empty state when nothing is learned yet", async () => {
     mockFetch([{ path: api("/me"), body: me() }, ...teamRoutes()]);
-    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    renderWithProviders(<TeamLearned functions={[businessFunction()]} />, { company: company() });
     const block = await screen.findByTestId("team-learned");
     expect(await within(block).findByText("Nothing learned yet. The team learns from verdicts, reviews, results and look-backs.")).toBeInTheDocument();
   });

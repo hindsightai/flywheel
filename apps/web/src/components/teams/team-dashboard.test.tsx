@@ -11,6 +11,8 @@ import {
   kpiReading,
   measureIds,
   oneOfEach,
+  routine,
+  routineRun,
   sreFunction,
   stagedFunction,
   teamRoutes,
@@ -19,14 +21,12 @@ import {
   waitingQuestion,
   withTrait,
   workProduct,
+  youtubeReadings,
 } from "@/components/teams/test-fixtures";
 import { TeamDashboard } from "./team-dashboard";
 
-const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
-  { path: api("/me"), body: me() },
-  { path: api(`/companies/${ids.company}/routines`), body: { items: [] } },
-  ...teamRoutes(extra),
-];
+// The dashboard draws the team's routines. A test that wants one names it.
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [{ path: api("/me"), body: me() }, ...teamRoutes({ routines: [], ...extra })];
 
 const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
   mockFetch(routes(extra));
@@ -48,6 +48,11 @@ describe("TeamDashboard", () => {
     expect(waitingTile()).toHaveTextContent("1");
     expect(screen.queryByText(/Waiting on a person/)).toBeNull();
     expect(screen.getByText("Functions running").parentElement).toHaveTextContent("1 of 1");
+    // Task 9: each count has one sentence that says what it means.
+    expect(screen.getByText("Published this week").parentElement).toHaveTextContent("1 published since the team started.");
+    expect(waitingTile()).toHaveTextContent("1 to approve and 0 to answer.");
+    expect(waitingTile()).toHaveTextContent(/The oldest has waited \d+ (minute|hour|day)s?\./);
+    expect(screen.getByText("Functions running").parentElement).toHaveTextContent("Every function runs.");
     // P14: the note about the data model is gone.
     expect(screen.queryByText(/This row counts work items/)).toBeNull();
   });
@@ -101,9 +106,18 @@ describe("TeamDashboard", () => {
     expect(await within(card).findByText("YouTube")).toBeInTheDocument();
     expect(within(card).getByText("Short video")).toBeInTheDocument();
     expect(within(card).getByText("Local Operator")).toBeInTheDocument();
-    // Spec section 6.2 rule 1: no number, and the line says what would fill it.
+  });
+
+  /** Task 9: a measure that was never read takes space and says nothing. The function page still names it. */
+  it("shows a measure on the card only when it has a reading", async () => {
+    const read = kpiReading({ reading: { value: 22_140, readAt: "2026-10-28T11:45:00.000Z", source: "browser", verified: true, factCount: 1 } });
+    const [, watched] = youtubeReadings();
+    render({ readings: { [functionIds.shorts]: [read, watched!] } });
+    const card = await screen.findByTestId("function-card");
+    expect(await within(card).findByText("22,140")).toBeInTheDocument();
     expect(within(card).getByText("Video views")).toBeInTheDocument();
-    expect(await within(card).findAllByText("Never read. The team reads the YouTube Studio page to fill it.")).toHaveLength(2);
+    expect(within(card).queryByText("Average percent watched")).toBeNull();
+    expect(within(card).queryByText(/Never read/)).toBeNull();
   });
 
   it("says when the first output arrives on a function with nothing published", async () => {
@@ -149,6 +163,27 @@ describe("TeamDashboard", () => {
     expect(screen.getByText("14,820")).toBeInTheDocument();
     expect(screen.getByText("6,240")).toBeInTheDocument();
     expect(screen.queryByText("21,060")).toBeNull();
+  });
+
+  /** Task 9: the tile says that nothing waits. A second, empty box said it again. */
+  it("draws no Waiting on you block when nothing waits", async () => {
+    render({ groups: [] });
+    expect(await screen.findByText("Published this week")).toBeInTheDocument();
+    expect(screen.getAllByText("Waiting on you")).toHaveLength(1);
+    expect(waitingTile()).toHaveTextContent("Nothing waits on you.");
+    expect(screen.queryByText("The team works on. It asks you when it reaches something only you can answer.")).toBeNull();
+  });
+
+  /** Task 9: short rows, oldest first, and the oldest marked. The request's own words are on the task page. */
+  it("puts the oldest request first and marks it, in short rows", async () => {
+    const newer = { ...ask(1), since: "2026-10-30T09:00:00.000Z" };
+    const older = { ...ask(2), since: "2026-10-21T09:00:00.000Z" };
+    render({ groups: [waitingGroup({ questions: [newer, older] })] });
+    const cards = await screen.findAllByTestId("waiting-card");
+    expect(within(cards[0]!).getByText("Task 2")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Oldest")).toBeInTheDocument();
+    expect(within(cards[1]!).queryByText("Oldest")).toBeNull();
+    expect(screen.queryByTestId("question-title")).toBeNull();
   });
 
   /** Every request opens its task, where the request sits at the top. */
@@ -344,14 +379,41 @@ describe("TeamDashboard hand-overs", () => {
 });
 
 describe("TeamDashboard and the team settings page", () => {
-  it("leaves the plan block, the rules and the routines to the team settings page", async () => {
+  it("leaves the plan block and the rules to the team settings page", async () => {
     render();
     expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(await screen.findByTestId("team-learned")).toBeInTheDocument();
     expect(screen.getByTestId("team-progress")).toBeInTheDocument();
     expect(screen.queryByTestId("team-plans")).toBeNull();
     expect(screen.queryByTestId("team-rules")).toBeNull();
-    expect(screen.queryByText("Routines")).toBeNull();
-    expect(screen.queryByText("No routines run yet")).toBeNull();
+  });
+
+  /** Task 9: what the team learned stays on the function page. */
+  it("leaves what the team learned off the dashboard", async () => {
+    render();
+    expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+    expect(screen.queryByTestId("team-learned")).toBeNull();
+    expect(screen.queryByText("What the team learned")).toBeNull();
+  });
+});
+
+describe("TeamDashboard routines", () => {
+  /** UX spec section 5.2 block 6: the team's routines, last on the dashboard. */
+  it("lists the routines of the team's functions, with their last run", async () => {
+    const own = routine({ lastRun: { ...routineRun(), outcome: "materialised" } });
+    const other = routine({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fe9", name: "Another team's start", businessFunctionId: functionIds.sre, agentId: ids.writer });
+    render({ routines: [own, other] });
+    const section = (await screen.findByTestId("team-routines")) as HTMLElement;
+    expect(within(section).getByText("Routines")).toBeInTheDocument();
+    expect(await within(section).findByText("Daily start")).toBeInTheDocument();
+    expect(within(section).getByText("The Producer plans the day.")).toBeInTheDocument();
+    expect(within(section).getByText(/Made a task/)).toBeInTheDocument();
+    expect(within(section).queryByText("Another team's start")).toBeNull();
+    expect(within(section).getByRole("link", { name: "Daily start" })).toHaveAttribute("href", `/c/acme/routines/${own.id}`);
+  });
+
+  it("leaves the block out when the team has no routine", async () => {
+    render({ routines: [] });
+    await screen.findByText("Published this week");
+    expect(screen.queryByTestId("team-routines")).toBeNull();
   });
 });
