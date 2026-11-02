@@ -91,9 +91,23 @@ export function createTeamService(deps: TeamServiceDeps) {
     await repo.setTeamMembers(tx, companyId, teamId, roster.agentIds);
   }
 
+  /**
+   * Functional teams: these agents join the team, on the caller's transaction.
+   *
+   * The team keeps its lead and every member it has. An install that joins an existing team calls this.
+   */
+  async function addMembersWithin(tx: Executor, companyId: string, teamId: string, agentIds: string[]): Promise<void> {
+    const current = await repo.findTeam(tx, companyId, teamId);
+    if (!current) throw new NotFoundError("Team not found", { companyId, teamId });
+    await requireAgents(tx, companyId, agentIds);
+    await repo.addTeamMembers(tx, companyId, teamId, agentIds);
+    await repo.updateTeam(tx, companyId, teamId, { updatedAt: now() });
+  }
+
   return {
     createWithin,
     setRosterWithin,
+    addMembersWithin,
 
     async list(companyId: string): Promise<Team[]> {
       await requireCompany(companyId);

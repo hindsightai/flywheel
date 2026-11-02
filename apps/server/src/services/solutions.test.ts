@@ -1,6 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { accessRequests, agentWakeupRequests, agents, businessFunctions, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
-import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiated } from "@hindsight-os/shared";
+import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
@@ -26,8 +26,8 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const pick = (name = "Generated Genius AI") =>
-  ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name, variables: { team_name: "Media Network" } }, { kind: "user", id: operatorId });
+const pick = (name = "Generated Genius AI", team: SolutionInstantiate["team"] = null) =>
+  ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name, variables: { team_name: "Media Network" }, team }, { kind: "user", id: operatorId });
 
 /** Task 9.4: setup answered, the plan written and accepted, and every suggested role hired by its key. */
 const open = (made: SolutionInstantiated, key = "run-a-youtube-channel") => openThePlan(ctx, companyId, made, key);
@@ -410,7 +410,8 @@ describe("picking a solution", () => {
    * slug and the name follows it, rather than being refused: the Boss runs two channels.
    */
   it("builds a second team from the same solution, under its own slug", async () => {
-    const second = await pick();
+    // With no team choice, a second marketing pick joins Marketing team. A second channel asks for its own team.
+    const second = await pick("Generated Genius AI", { kind: "new", name: "Second channel" });
     expect(second.businessFunctionSlug).toBe("generated-genius-ai-2");
     expect((await counts()).functions).toBe(2);
     expect((await ctx.services.businessFunctions.get(companyId, second.businessFunctionId)).name).toBe("Generated Genius AI 2");
@@ -451,7 +452,7 @@ describe("a pick that fails part way through", () => {
    */
   it("leaves the first team untouched when a second is built from the same solution", async () => {
     const first = await pick();
-    await pick();
+    await pick("Generated Genius AI", { kind: "new", name: "Second channel" });
     expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 14, tasks: 8 });
     expect((await ctx.services.businessFunctions.get(companyId, first.businessFunctionId)).slug).toBe("generated-genius-ai");
   });
@@ -1025,5 +1026,89 @@ describe("work that reads the answers", () => {
     } finally {
       SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
     }
+  });
+});
+
+/**
+ * Functional teams, Task 8: an install puts its function in a team.
+ *
+ * With no choice, the entry joins the team that has its category's name, or makes it. A function that joins a team
+ * gets its own lead, who reports to the team's lead.
+ */
+describe("the team a pick goes into", () => {
+  const install = (key: string, input: Partial<SolutionInstantiate> = {}) =>
+    ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {}, ...input }, { kind: "user", id: operatorId });
+  const teamOf = async (id: string) => (await ctx.db.select().from(teams).where(eq(teams.id, id)))[0]!;
+  const fnOf = async (id: string) => (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, id)))[0]!;
+
+  it("makes Marketing team for the first marketing entry, under its own slug", async () => {
+    const made = await install("automate-seo-strategy");
+    const team = await teamOf(made.teamId);
+    expect(team.name).toBe("Marketing team");
+    expect(team.slug).toBe("marketing-team");
+    expect(made.teamSlug).toBe("marketing-team");
+    expect((await fnOf(made.businessFunctionId)).leadAgentId).toBe(team.leadAgentId);
+  });
+
+  it("adds a second marketing entry to Marketing team, under a lead that reports to the team's lead", async () => {
+    const first = await install("automate-seo-strategy");
+    const before = await teamOf(first.teamId);
+    const membersBefore = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.teamId, first.teamId));
+    const second = await install("get-recommended-in-ai-tools");
+    expect(second.teamId).toBe(first.teamId);
+    expect(second.teamSlug).toBe("marketing-team");
+    const team = await teamOf(first.teamId);
+    expect(team.leadAgentId).toBe(before.leadAgentId);
+    const fn = await fnOf(second.businessFunctionId);
+    expect(fn.leadAgentId).not.toBe(before.leadAgentId);
+    const [lead] = await ctx.db.select().from(agents).where(eq(agents.id, fn.leadAgentId!));
+    expect(lead!.reportsToAgentId).toBe(before.leadAgentId);
+    expect(lead!.businessFunctionId).toBe(fn.id);
+    const membersAfter = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.teamId, first.teamId));
+    expect(membersAfter.map((row) => row.id)).toEqual(expect.arrayContaining(membersBefore.map((row) => row.id)));
+  });
+
+  it("makes a new team with the name the person gave", async () => {
+    const made = await install("automate-seo-strategy", { team: { kind: "new", name: "Growth" } });
+    expect((await teamOf(made.teamId)).name).toBe("Growth");
+    expect(made.teamSlug).toBe("growth");
+  });
+
+  it("puts the function in the existing team the person picked", async () => {
+    const sales = await install("book-qualified-meetings");
+    const made = await install("automate-seo-strategy", { team: { kind: "existing", teamId: sales.teamId } });
+    expect(made.teamId).toBe(sales.teamId);
+  });
+
+  it("makes the entry's lead the lead of an existing team that has no lead, and keeps its members", async () => {
+    const sales = await install("book-qualified-meetings");
+    const membersBefore = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.teamId, sales.teamId));
+    await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, sales.teamId));
+    const made = await install("automate-seo-strategy", { team: { kind: "existing", teamId: sales.teamId } });
+    const fn = await fnOf(made.businessFunctionId);
+    expect((await teamOf(sales.teamId)).leadAgentId).toBe(fn.leadAgentId);
+    const membersAfter = await ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.teamId, sales.teamId));
+    expect(membersAfter.map((row) => row.id)).toEqual(expect.arrayContaining([...membersBefore.map((row) => row.id), fn.leadAgentId]));
+  });
+
+  it("refuses a team of another organization, and writes nothing", async () => {
+    const other = (await createCompany(ctx, { name: "Northwind", slug: "northwind" })).id;
+    const theirs = await ctx.services.solutions.instantiate(other, "automate-seo-strategy", { name: "", variables: {} }, { kind: "user", id: operatorId });
+    const before = await counts();
+    await expect(install("automate-seo-strategy", { team: { kind: "existing", teamId: theirs.teamId } })).rejects.toMatchObject({ details: { field: "team" } });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("makes a new team for each Build your own", async () => {
+    const first = await install("start-from-nothing");
+    const second = await install("start-from-nothing");
+    expect(second.teamId).not.toBe(first.teamId);
+    expect((await teamOf(second.teamId)).slug).toBe("new-team-2");
+  });
+
+  it("gives every agent the install hires the function's id", async () => {
+    const made = await install("automate-seo-strategy");
+    const rows = await ctx.db.select({ fn: agents.businessFunctionId }).from(agents).where(inArray(agents.id, made.agentIds));
+    expect(rows.every((row) => row.fn === made.businessFunctionId)).toBe(true);
   });
 });

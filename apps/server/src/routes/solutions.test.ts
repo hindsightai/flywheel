@@ -27,7 +27,7 @@ const instantiate = async (body: Record<string, unknown> = {}, company = company
 
 describe("GET /api/v1/solutions", () => {
   /**
-   * Fourteen cards, and every one carries the six fields a card draws.
+   * Eighteen cards, and every one carries the six fields a card draws.
    *
    * The category is what the chips filter on, so every entry has one. The whole list is not written out here:
    * each solution has its own tests, and this says what the route answers per entry.
@@ -36,7 +36,7 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions");
     expect(res.status).toBe(200);
     const { items } = (await res.json()) as { items: Record<string, unknown>[] };
-    expect(items).toHaveLength(15);
+    expect(items).toHaveLength(18);
     for (const item of items) expect(Object.keys(item).sort()).toEqual(["behavesLike", "category", "key", "name", "oneLine", "roleCount", "routineCount"]);
     expect(items[0]).toEqual({ key: "run-a-youtube-channel", name: "Run a YouTube channel", oneLine: "Publishes short videos on a schedule and reports how they performed.", category: "marketing", behavesLike: "artifact", roleCount: 5, routineCount: 7 });
     expect(items.find((item) => item.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Send invoices and collect payment", oneLine: "Watches the CRM for closed deals and runs each one until the money arrives.", category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4 });
@@ -85,27 +85,32 @@ describe("POST .../solutions/{key}/instantiate", () => {
       traits: { reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false },
     });
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
-    expect(teams.items[0]).toMatchObject({ slug: "generated-genius-ai-team", leadAgentName: "Producer" });
+    // Functional teams, Task 8: the first marketing entry makes Marketing team, under a slug from its own name.
+    expect(teams.items[0]).toMatchObject({ name: "Marketing team", slug: "marketing-team", leadAgentName: "Producer" });
     expect(teams.items[0].agentIds).toHaveLength(1);
   });
 
-  /** UX fixes, Task 5: the function and the team take the entry's function name, not the card title. */
-  it("takes the entry's function name when the caller gives none, for the function and the team", async () => {
+  /**
+   * UX fixes, Task 5: the function takes the entry's function name, not the card title.
+   *
+   * Functional teams, Task 8: the team takes its category's name.
+   */
+  it("takes the entry's function name when the caller gives none, and the team takes its category's name", async () => {
     const { res } = await instantiate({});
     expect(res.status).toBe(201);
     const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
     expect(functions.items[0]).toMatchObject({ name: "YouTube channel", slug: "youtube-channel" });
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
-    expect(teams.items[0]).toMatchObject({ name: "YouTube channel" });
+    expect(teams.items[0]).toMatchObject({ name: "Marketing team" });
   });
 
-  it("names the battlecards team for its work", async () => {
+  it("names the battlecards function for its work, in Sales team", async () => {
     const { res } = await instantiate({}, companyId, "watch-competitors");
     expect(res.status).toBe(201);
     const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
     expect(functions.items.map((item: { name: string }) => item.name)).toEqual(["Battlecards"]);
     const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
-    expect(teams.items.map((item: { name: string }) => item.name)).toEqual(["Battlecards"]);
+    expect(teams.items.map((item: { name: string }) => item.name)).toEqual(["Sales team"]);
   });
 
   it("answers 404 for a solution nothing declares, and for a company that does not exist", async () => {
@@ -116,7 +121,8 @@ describe("POST .../solutions/{key}/instantiate", () => {
   /** A solution is a template: a second pick builds a second team under the next free slug. */
   it("answers 201 on a second pick under the same name, and builds a second team", async () => {
     await instantiate({ name: "Generated Genius AI" });
-    const { res, body } = await instantiate({ name: "Generated Genius AI" });
+    // With no team choice, a second marketing pick joins Marketing team. A second channel asks for its own team.
+    const { res, body } = await instantiate({ name: "Generated Genius AI", team: { kind: "new", name: "Second channel" } });
     expect(res.status).toBe(201);
     expect(body.businessFunctionSlug).toBe("generated-genius-ai-2");
     const agents = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents`)).json();

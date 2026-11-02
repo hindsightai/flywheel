@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, documents, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { boundAgent, createCompany, hireAgent, startRun } from "../test/fixtures";
@@ -247,7 +247,8 @@ describe("the lead names the function in its plan", () => {
   it("names the function and the team from the plan when the person accepts it", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     expect((await writePlan({ body: aPlan(), reason: "First version.", name: "Seller battlecards" })).status).toBe(200);
-    expect(await names(made)).toEqual({ fn: "Built From A Brief", team: "Built From A Brief" });
+    // Functional teams, Task 8: a Build your own team starts as "New team", whatever the function is called.
+    expect(await names(made)).toEqual({ fn: "Built From A Brief", team: "New team" });
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
     expect(await names(made)).toEqual({ fn: "Seller battlecards", team: "Seller battlecards" });
   });
@@ -268,12 +269,39 @@ describe("the lead names the function in its plan", () => {
   });
 
   it("takes the next free address when another team holds the new one", async () => {
-    await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "Sales Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
+    await ctx.services.teams.create(companyId, { name: "Sales Battlecards", slug: "sales-battlecards-team", leadAgentId: null, agentIds: [] });
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version.", name: "Sales Battlecards" });
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
     const [team] = await ctx.db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, made.teamId));
     expect(team!.slug).toBe("sales-battlecards-team-2");
+  });
+
+  it("renames a Build your own team to the plan's name, also the second one", async () => {
+    const first = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Research desk" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    expect((await names(made)).team).toBe("Research desk");
+    expect((await names(first)).team).toBe("New team");
+  });
+
+  it("keeps the name of a team that holds two functions", async () => {
+    const other = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    await ctx.db.update(businessFunctions).set({ teamId: made.teamId }).where(eq(businessFunctions.id, other.businessFunctionId));
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Research desk" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    expect((await names(made)).team).toBe("New team");
+  });
+
+  it("keeps the name of a functional team", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    expect((await names(made)).team).toBe("Sales team");
+    await ctx.db.update(businessFunctions).set({ planName: "Research desk" }).where(eq(businessFunctions.id, made.businessFunctionId));
+    const [doc] = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId), eq(documents.key, "plan")));
+    await ctx.db.transaction((tx) => ctx.services.plans.acceptWithin(tx, companyId, { kind: "accept_plan", businessFunctionId: made.businessFunctionId, documentId: doc!.id, revisionId: doc!.currentRevisionId! }));
+    expect(await names(made)).toEqual({ fn: "Research desk", team: "Sales team" });
   });
 
   it("keeps the address of a team the person renamed", async () => {
@@ -306,7 +334,7 @@ describe("the lead names the function in its plan", () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version." });
     await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
-    expect(await names(made)).toEqual({ fn: "Built From A Brief", team: "Built From A Brief" });
+    expect(await names(made)).toEqual({ fn: "Built From A Brief", team: "New team" });
   });
 
   it("refuses an empty name", async () => {

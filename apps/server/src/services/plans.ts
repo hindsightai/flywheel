@@ -1,6 +1,6 @@
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { PLAN_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction } from "../repos/business-functions";
@@ -174,8 +174,11 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
       if (fn.planAcceptedAt) return;
       /*
-       * UX fixes, Task 5: the function takes the name the lead gave in the plan. The team takes it too while the
-       * team still has the function's name. A team with another name is a team the person renamed, and it keeps it.
+       * UX fixes, Task 5: the function takes the name the lead gave in the plan.
+       *
+       * Functional teams, Task 8: the team takes the name too when it holds only this function, and its name is
+       * the function's name or "New team". A "Build your own" team starts as "New team". A team with another
+       * name, such as "Marketing team", keeps it. A team with two functions keeps its name too.
        */
       const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
       await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
@@ -188,8 +191,10 @@ export function createPlanService(deps: PlanServiceDeps) {
          * The function keeps its slug. Memory tags every item of the function `fn:<slug>`, and the install set the
          * observation strategy and the model "What works" on that tag. A new slug would hide them from the team.
          */
-        const [team] = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId), eq(teams.name, fn.name)));
-        if (team) {
+        const [team] = await tx.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
+        const [held] = await tx.select({ count: sql<number>`count(*)::int` }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, fn.teamId)));
+        const renames = team !== undefined && held?.count === 1 && (team.name === fn.name || team.name === defaultTeamName(ANY_WORK_CATEGORY));
+        if (renames) {
           const others = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), ne(teams.id, fn.teamId)));
           const slug = freeSlug(teamSlugFor(slugFor(name, fn.slug)), new Set(others.map((row) => row.slug))).slug;
           await tx.update(teams).set({ name, slug, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));

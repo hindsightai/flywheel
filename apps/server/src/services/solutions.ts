@@ -39,6 +39,8 @@ import {
   SYSTEM_ACTOR,
   DEFAULT_AGENT_PERMISSIONS,
   withDelegation,
+  ANY_WORK_CATEGORY,
+  defaultTeamName,
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { findAgent, setAgentPermissions } from "../repos/agents";
@@ -46,6 +48,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken } from "../repos/business-functions";
 import { findCompanyById, lockCompany } from "../repos/companies";
+import { findTeam, listTeams, membersOfTeams } from "../repos/teams";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
@@ -72,7 +75,7 @@ export interface HarnessModels {
 export interface SolutionServiceDeps {
   db: Database;
   log: Logger;
-  teams: Pick<TeamService, "createWithin" | "setRosterWithin">;
+  teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin">;
   /** Part 3: the lead's plan task, written at install when the function asks the person nothing. */
@@ -428,6 +431,31 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     return items;
   }
 
+  /**
+   * Functional teams, Task 8: the team the function goes into.
+   *
+   * The person picks an existing team or names a new one. With no choice, the entry joins the team that has its
+   * category's name, or makes that team. "Build your own" always makes a new "New team". A new team takes its slug
+   * from its own name, and the next free number when another team holds it.
+   */
+  async function teamOfPick(tx: Executor, companyId: string, solution: Solution, choice: SolutionInstantiate["team"]): Promise<{ id: string; slug: string; leadAgentId: string | null; made: boolean }> {
+    if (choice?.kind === "existing") {
+      const row = await findTeam(tx, companyId, choice.teamId);
+      if (!row) throw new ValidationError("Pick a team of this organization", { field: "team" });
+      return { id: row.id, slug: row.slug, leadAgentId: row.leadAgentId, made: false };
+    }
+    const category = solution.identity.category;
+    const rows = await listTeams(tx, companyId);
+    const name = choice?.kind === "new" ? choice.name : defaultTeamName(category);
+    if (!choice && category !== ANY_WORK_CATEGORY) {
+      const found = rows.find((row) => row.name === name);
+      if (found) return { id: found.id, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
+    }
+    const { slug } = freeSlug(slugFor(name, solution.key), new Set(rows.map((row) => row.slug)));
+    const id = await deps.teams.createWithin(tx, companyId, { name, slug, leadAgentId: null, agentIds: [] });
+    return { id, slug, leadAgentId: null, made: true };
+  }
+
   async function instantiateWithin(
     tx: Executor,
     companyId: string,
@@ -455,9 +483,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     /*
      * A solution is a template, so an organization may build it more than once.
      *
-     * Two YouTube channels are two teams from one solution. The second one needs its own slug, because a
+     * Two YouTube channels are two functions from one solution. The second one needs its own slug, because a
      * company's function slugs are unique: `freeSlug` takes the next number that is free and the name follows
-     * it, so the second team is "YouTube channel 2" rather than a refusal.
+     * it, so the second function is "YouTube channel 2" rather than a refusal.
      */
     // UX fixes, Task 5: the entry's function name, from the work. The card title is not the function's name.
     const base = input.name || solution.identity.functionName;
@@ -465,14 +493,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const { slug, ordinal } = freeSlug(slugFor(base, solution.key), taken);
     const name = ordinal === 1 ? base : `${base} ${ordinal}`;
     /*
-     * Task 2.1: the two holes the server can fill. The team and the function both take `name` below.
+     * Task 2.1: the two holes the server can fill. Both take the function's `name`. The entries write "the
+     * {{team_name}} team", so the team's own name, such as "Marketing team", would read "the Marketing team team".
      *
      * Every other fact comes from the person, after the pick, in a setup answer. So no entry declares a third
      * hole, and an installed text never shows "{{".
      */
     const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name };
 
-    const teamId = await deps.teams.createWithin(tx, companyId, { name, slug: teamSlugFor(slug), leadAgentId: null, agentIds: [] });
+    const team = await teamOfPick(tx, companyId, solution, input.team ?? null);
+    const teamId = team.id;
 
     /*
      * What a hire runs on: the harness and model the person chose, else what the solution asks for.
@@ -508,7 +538,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
           title: fillVariables(hire.role.title, values),
           charter: composeRoleCharter({ roleTitle: fillVariables(hire.role.title, values), roleCharter: fillVariables(hire.role.charter, values), job: fillVariables(hire.role.job, values) }),
           status: "active",
-          reportsToAgentId: hire.role.lead ? null : leadAgentId,
+          // The entry's lead reports to the lead of the team it joins. In a new team it reports to nobody.
+          reportsToAgentId: hire.role.lead ? team.leadAgentId : leadAgentId,
           /*
            * The effort the solution declares, on the harness the person chose.
            *
@@ -544,7 +575,18 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (!agentOfRole.has(hire.role.key)) agentOfRole.set(hire.role.key, agent.id);
       agentsOfRole.set(hire.role.key, [...(agentsOfRole.get(hire.role.key) ?? []), agent.id]);
     }
-    await deps.teams.setRosterWithin(tx, companyId, teamId, { leadAgentId, agentIds });
+    /*
+     * A new team takes the entry's lead as its lead. An existing team with a lead keeps it, and the hires join its
+     * members. An existing team with no lead takes the entry's lead, and keeps every member it has.
+     */
+    if (team.made) {
+      await deps.teams.setRosterWithin(tx, companyId, teamId, { leadAgentId, agentIds });
+    } else if (team.leadAgentId) {
+      await deps.teams.addMembersWithin(tx, companyId, teamId, agentIds);
+    } else {
+      const members = (await membersOfTeams(tx, companyId, [teamId])).get(teamId) ?? [];
+      await deps.teams.setRosterWithin(tx, companyId, teamId, { leadAgentId, agentIds: [...members, ...agentIds] });
+    }
 
     /**
      * P4.1: the SKILLS lines. One skill per line, given to every instance of every role the line names.
@@ -581,6 +623,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       deliverableTypes: typesOf(solution),
       commitment: solution.promises,
     }, { awaitsPlan: true, leadAgentId });
+    // Every agent the install hires works for this function. A team may hold several functions.
+    if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
 
     // The rules the team starts with. The six standard guardrails come first, then the entry's own rules.
@@ -731,7 +775,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
-    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: teamSlugFor(slug), businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
+    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
 
   /**

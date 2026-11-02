@@ -60,6 +60,11 @@ export async function setTeamMembers(db: Executor, companyId: string, teamId: st
   if (agentIds.length > 0) await db.update(agents).set({ teamId }).where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds)));
 }
 
+/** These agents join the team. Nobody leaves it. */
+export async function addTeamMembers(db: Executor, companyId: string, teamId: string, agentIds: string[]): Promise<void> {
+  if (agentIds.length > 0) await db.update(agents).set({ teamId }).where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds)));
+}
+
 /** The agents of this company among these ids, so a foreign id is refused rather than written. */
 export async function agentsInCompany(db: Executor, companyId: string, agentIds: string[]): Promise<string[]> {
   if (agentIds.length === 0) return [];
