@@ -69,54 +69,44 @@ describe("TeamProgress", () => {
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
     const pills = within(screen.getByRole("group", { name: "Pick the number" }));
     expect(pills.getByRole("button", { name: "Video engagement" })).toHaveAttribute("aria-pressed", "true");
-    // The number with no readings is still there to pick.
+    // The number with no readings is still there to pick. It has no chart.
     fireEvent.click(pills.getByRole("button", { name: "Video views" }));
-    expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
+    expect(screen.getByText("Video views: no reading yet.")).toBeInTheDocument();
+    expect(screen.queryByTestId("progress-chart")).toBeNull();
   });
 
-  /** Task 9: the list of changes under the chart is gone. Each marker is a button, so the keyboard reaches it. */
-  it("draws a marker on the time axis for each change, as a button, and no list under the chart", async () => {
+  /** Task 9: the changes are internal records. The dashboard chart draws no marker for them. */
+  it("draws no change markers and no list of changes", async () => {
     renderProgress();
     const chart = await screen.findByTestId("progress-chart");
-    const markers = screen.getAllByTestId("progress-marker");
-    expect(markers).toHaveLength(2);
-    expect(chart).toHaveAccessibleName(/with 2 changes$/);
-    expect(within(chart).getByRole("button", { name: /^Change 1: .* changed the plan: Revision 2\.$/ })).toBe(markers[0]);
-    expect(within(chart).getByRole("button", { name: /^Change 2: .* added a rule: Ask me before a video goes out\.$/ })).toBe(markers[1]);
-    expect(screen.queryByTestId("progress-changes")).toBeNull();
-    fireEvent.keyDown(markers[0]!, { key: "Enter" });
-    expect(within(screen.getByTestId("progress-change")).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("progress-marker")).toHaveLength(0);
+    expect(chart).not.toHaveAccessibleName(/change/);
+    expect(screen.queryByText(/changed the plan/)).toBeNull();
+    expect(screen.queryByText(/added a rule/)).toBeNull();
   });
 
-  /** The live dashboard drew three changes of the last day on top of each other at the right edge. */
-  it("keeps markers on the last day apart, inside the chart", async () => {
-    const late = (minute: number) => ({ at: `2026-10-20T23:${minute}:00.000Z`, kind: "plan" as const, title: null, revisionNumber: minute, agent: null, reason: null, author: { kind: "agent" as const, id: ids.cmo } });
-    renderProgress(progress({ changes: [late(10), late(20), late(30)] }));
-    await screen.findByTestId("progress-chart");
-    const centres = screen.getAllByTestId("progress-marker").map((marker) => Number(marker.querySelectorAll("circle")[1]!.getAttribute("cx")));
-    for (let i = 1; i < centres.length; i++) expect(centres[i]! - centres[i - 1]!).toBeGreaterThanOrEqual(18);
-    expect(Math.max(...centres)).toBeLessThanOrEqual(720 - 9);
-  });
-
-  it("names a charter change by the agent and the revision", async () => {
-    renderProgress(progress({ changes: [{ at: "2026-10-18T09:00:00.000Z", kind: "charter", title: null, revisionNumber: 3, agent: { id: ids.cmo, name: "Editor" }, reason: null, author: { kind: "user", id: ids.operator } }] }));
-    await screen.findByTestId("progress-chart");
-    expect(screen.getByRole("button", { name: /^Change 1: .* changed a charter: Editor, revision 3\.$/ })).toBeInTheDocument();
-  });
-
-  it("opens a marker to show the change's title, reason and author", async () => {
+  /** Task 9: the source line and the note about platforms are internal text. */
+  it("draws no source line and no note about platforms", async () => {
     renderProgress();
     await screen.findByTestId("progress-chart");
-    expect(screen.queryByTestId("progress-change")).not.toBeInTheDocument();
-    fireEvent.click(screen.getAllByTestId("progress-marker")[0]!);
-    const detail = screen.getByTestId("progress-change");
-    expect(within(detail).getByText(/changed the plan: Revision 2\./)).toBeInTheDocument();
-    expect(within(detail).getByText("Reason: The Ford video got the most views.")).toBeInTheDocument();
-    expect(within(detail).getByText(/^By .+, /)).toBeInTheDocument();
+    expect(screen.queryByText(/read from YouTube Studio on/)).toBeNull();
+    expect(screen.queryByText("Each function has its own chart. This chart never adds numbers from different platforms.")).toBeNull();
+  });
 
-    // A change with no reason says so.
-    fireEvent.click(screen.getAllByTestId("progress-marker")[1]!);
-    expect(within(screen.getByTestId("progress-change")).getByText("No reason given.")).toBeInTheDocument();
+  /** Task 9: one reading draws no chart. A month of empty axis said nothing. */
+  it("says the one reading in one line, with no chart", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "delivered", name: "Delivered battlecards" }, [null, null, null, 3])] }));
+    expect(await screen.findByText("Delivered battlecards: 3 on 20 Oct.")).toBeInTheDocument();
+    expect(screen.queryByTestId("progress-chart")).toBeNull();
+  });
+
+  /** Task 9: the x axis starts at the first reading, not at the start of the window. */
+  it("starts the x axis at the first reading", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "video-views", name: "Video views" }, [null, 3_400, null, 9_000])] }));
+    const chart = await screen.findByTestId("progress-chart");
+    expect(within(chart).getByText("18 Oct")).toBeInTheDocument();
+    expect(within(chart).queryByText("17 Oct")).toBeNull();
+    expect(chart).toHaveAccessibleName(/Oct 18, 2026 to Oct 20, 2026$/);
   });
 
   it("says so when the team has recorded no readings", async () => {
@@ -127,7 +117,6 @@ describe("TeamProgress", () => {
     );
     expect(await screen.findByText("No readings yet. The team records them as it works.")).toBeInTheDocument();
     expect(screen.queryByTestId("progress-chart")).not.toBeInTheDocument();
-    // Task 9: no list of plan revisions and rules in place of the chart.
     expect(screen.queryByText(/changed the plan/)).toBeNull();
   });
 
@@ -149,7 +138,7 @@ describe("TeamProgress", () => {
     renderWithProviders(<TeamProgress functions={[businessFunction(), other]} />, { company: company() });
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
     fireEvent.click(within(screen.getByRole("group", { name: "Pick the business function" })).getByRole("button", { name: "Chris Latimer" }));
-    expect(await screen.findByText(/^Chris Latimer, read from LinkedIn on /)).toBeInTheDocument();
+    expect(await screen.findByText("Impressions went from 10 on Oct 17, 2026 to 40 on Oct 20, 2026.")).toBeInTheDocument();
     expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "impressions");
   });
 });
