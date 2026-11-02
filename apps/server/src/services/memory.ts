@@ -1,6 +1,6 @@
 import { businessFunctions, newId, taskActivity, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { HindsightError, type MentalModel, type MentalModelInput, type RetainItem } from "@hindsight-os/hindsight-client";
-import { CHARTER_DOCUMENT, MISSION_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, deriveAgentScope, type Lookback, type LookbackRecord } from "@hindsight-os/shared";
 import { and, desc, eq } from "drizzle-orm";
 import { ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -494,14 +494,14 @@ export function createMemoryService(deps: MemoryServiceDeps) {
     },
 
     /**
-     * A mission or charter changed: `change:<document id>:r<revision>`, with the reason.
+     * A plan, the organization's mission or a charter changed: `change:<document id>:r<revision>`, with the reason.
      *
      * Revision 1 is the text the install wrote, so it is not a change. Any other document is not a change either.
      */
     async retainChange(doc: DocumentRow, revision: RevisionRow): Promise<void> {
       try {
         if (revision.revisionNumber <= 1) return;
-        const mission = doc.key === MISSION_DOCUMENT.key && (doc.ownerKind === "pipeline" || doc.ownerKind === "company");
+        const mission = (doc.key === PLAN_DOCUMENT.key && doc.ownerKind === "pipeline") || (doc.key === ORGANIZATION_MISSION_DOCUMENT.key && doc.ownerKind === "company");
         const charter = doc.key === CHARTER_DOCUMENT.key && doc.ownerKind === "agent";
         if (!mission && !charter) return;
         const company = await findCompanyById(db, doc.companyId);

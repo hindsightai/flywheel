@@ -1,0 +1,243 @@
+import { and, eq } from "drizzle-orm";
+import { agentApiKeys, agentWakeupRequests, agents, documents, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS } from "@hindsight-os/shared";
+import { generateAgentKey } from "../auth/agent-keys";
+import { boundAgent, createCompany, hireAgent, startRun } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+import { settleSetup } from "../test/setup-requests";
+import { PLAN_TASK_TITLE } from "./setup";
+
+/**
+ * Part 9, Tasks 9.1, 9.2, 9.3 and 9.6: the plan drives each business function.
+ *
+ * The lead writes the plan first. The person accepts it. Nobody is hired before that. Accepting it wakes the lead,
+ * which hires with a charter written for the job.
+ */
+
+let ctx: TestContext;
+let companyId: string;
+beforeAll(async () => {
+  ctx = await createTestContext({}, { databaseSuffix: "plans" });
+}, 120_000);
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+});
+afterAll(() => ctx.close());
+
+const BRIEF = "Write three battlecards against Mem0, Zep and Letta. Public sources only.";
+
+/** A complete plan under the six headings. */
+function aPlan(extra = ""): string {
+  return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading, index) => [`## ${heading}`, "", `Section ${index + 1}. ${extra}`.trim(), ""])].join("\n");
+}
+
+/** A team from nothing, set up with the brief. The lead has a key and a run on its first task. */
+async function aTeamFromNothing() {
+  const made = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "Built From A Brief", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  await settleSetup(ctx, companyId, made.businessFunctionId, BRIEF);
+  const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
+  const lead = team!.leadAgentId!;
+  const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+  const generated = generateAgentKey();
+  await ctx.db.insert(agentApiKeys).values({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f71", companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
+  const run = await startRun(ctx, companyId, lead, planTask!.id);
+  const auth = boundAgent(generated.token, run.id);
+  const writePlan = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: made.businessFunctionId, ...body }, auth);
+  const requestApproval = () => ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, auth);
+  const hire = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/hires", body, auth);
+  const plan = async () => (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/plan`)).json();
+  return { made, lead, planTask: planTask!, auth, writePlan, requestApproval, hire, plan };
+}
+
+const by = () => ({ kind: "user" as const, id: ctx.operator.id });
+
+describe("the plan is a document of the business function", () => {
+  it("installs a plan on the function's pipeline, and no function mission", async () => {
+    const { made } = await aTeamFromNothing();
+    const rows = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId)));
+    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "plan"]);
+    expect(rows.find((row) => row.key === "plan")?.title).toBe("Plan");
+  });
+
+  it("starts the plan of a catalog entry from the entry's text", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const plan = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId)).find((doc) => doc.key === "plan")!;
+    expect((await ctx.services.documents.get(companyId, plan.id)).currentRevision.body).toBe(WATCH_COMPETITORS.mission);
+  });
+
+  it("takes the lead's plan with a reason, as a new revision", async () => {
+    const { writePlan, plan } = await aTeamFromNothing();
+    const res = await writePlan({ body: aPlan(), reason: "The person asked for three cards." });
+    expect(res.status).toBe(200);
+    const body = await plan();
+    expect(body.document.key).toBe("plan");
+    expect(body.document.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The person asked for three cards.", body: aPlan() });
+    expect(body.acceptedAt).toBeNull();
+    expect(body.headings).toEqual([...PLAN_HEADINGS]);
+  });
+
+  it("refuses a plan with no reason, with a missing heading, or over 20,000 characters", async () => {
+    const { writePlan } = await aTeamFromNothing();
+    const noReason = await writePlan({ body: aPlan(), reason: " " });
+    expect(noReason.status).toBe(400);
+    expect((await noReason.json()).error.message).toBe("Say why the plan changed.");
+    const missing = await writePlan({ body: aPlan().replace(`## ${PLAN_HEADINGS[4]}`, "## Other"), reason: "First version." });
+    expect(missing.status).toBe(400);
+    expect((await missing.json()).error.message).toBe(`The plan needs all six headings. Add: "${PLAN_HEADINGS[4]}".`);
+    const long = await writePlan({ body: aPlan("x".repeat(20_001)), reason: "First version." });
+    expect(long.status).toBe(400);
+    expect((await long.json()).error.message).toBe("The plan is too long. Keep it under 20,000 characters.");
+  });
+
+  it("refuses the plan from an agent that is not the team lead, also through upsert_document", async () => {
+    const { made } = await aTeamFromNothing();
+    const other = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const [otherTask] = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId)).limit(1);
+    const run = await startRun(ctx, companyId, other.id, otherTask!.id);
+    const auth = boundAgent(other.apiKey.token, run.id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: made.businessFunctionId, body: aPlan(), reason: "Mine." }, auth);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.message).toBe("Only the team lead writes the plan. Tell the lead what should change.");
+    const upsert = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key: "plan", title: "Plan", body: aPlan(), summary: "Mine." }, auth);
+    expect(upsert.status).toBe(403);
+  });
+
+  it("lets the person restore an earlier revision, and the restore records its reason", async () => {
+    const { writePlan, plan } = await aTeamFromNothing();
+    await writePlan({ body: aPlan("one"), reason: "First version." });
+    await writePlan({ body: aPlan("two"), reason: "The numbers changed." });
+    const { document } = await plan();
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/documents/${document.id}/revisions/2/restore`);
+    expect(res.status).toBe(200);
+    const after = (await plan()).document.currentRevision;
+    expect(after).toMatchObject({ revisionNumber: 4, body: aPlan("one"), summary: "Restored revision 2." });
+  });
+});
+
+describe("the lead writes the plan first", () => {
+  it("gives the lead one task to write the plan, from the person's first request", async () => {
+    const { lead, planTask } = await aTeamFromNothing();
+    expect(planTask).toMatchObject({ assigneeKind: "agent", assigneeId: lead, status: "todo" });
+    expect(planTask.description).toContain(BRIEF);
+    expect(planTask.description).toContain("write_plan");
+    expect(planTask.description).toContain("request_plan_approval");
+    expect(planTask.description).toContain("propose_rule");
+    expect(planTask.description).toContain("writing-a-plan");
+  });
+});
+
+describe("accepting the plan opens the work", () => {
+  it("refuses a hire before the person accepts the plan", async () => {
+    const { hire } = await aTeamFromNothing();
+    const res = await hire({ role: "researcher", rationale: "Research in parallel." });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatchObject({ code: "plan_not_accepted", message: "Nobody is hired before the person accepts the plan. Write the plan with write_plan, then ask for approval with request_plan_approval." });
+  });
+
+  it("asks the person to approve the plan on the plan task, with the plan revision as the subject", async () => {
+    const { writePlan, requestApproval, planTask, plan } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    const res = await requestApproval();
+    expect(res.status).toBe(201);
+    const request = await res.json();
+    expect(request).toMatchObject({ taskId: planTask.id, kind: "approve", status: "pending" });
+    expect(request.payload.subject).toMatchObject({ kind: "plan", revisionNumber: 2, body: aPlan() });
+    expect(request.payload.effect).toMatchObject({ kind: "accept_plan" });
+    expect((await plan()).request).toMatchObject({ id: request.id, status: "pending" });
+  });
+
+  it("refuses to ask for approval of a plan with an empty section", async () => {
+    const { requestApproval, writePlan } = await aTeamFromNothing();
+    const empty = await requestApproval();
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).error.message).toBe(`Write every section of the plan before you ask. Empty: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`);
+    await writePlan({ body: aPlan().replace("Section 5.", ""), reason: "First version." });
+    expect((await (await requestApproval()).json()).error.message).toBe(`Write every section of the plan before you ask. Empty: "${PLAN_HEADINGS[4]}".`);
+  });
+
+  it("returns the plan to the lead with the person's note when they ask for a change, and the next ask reopens the same request", async () => {
+    const { writePlan, requestApproval, lead, planTask } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    const request = await (await requestApproval()).json();
+    await ctx.services.interactions.requestChange(companyId, request.id, { note: "Add an independent check of each claim." }, by());
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, lead), eq(agentWakeupRequests.taskId, planTask.id)));
+    const sentBack = wakes.map((wake) => (wake.payload as { sentBack?: { note?: string; again?: string } }).sentBack).find(Boolean);
+    expect(sentBack).toMatchObject({ note: "Add an independent check of each claim.", again: "request_plan_approval" });
+
+    await writePlan({ body: aPlan("with a checker"), reason: "The person asked for a check." });
+    const again = await (await requestApproval()).json();
+    expect(again.id).toBe(request.id);
+    expect(again).toMatchObject({ status: "pending" });
+    expect(again.payload.subject).toMatchObject({ revisionNumber: 3, body: aPlan("with a checker") });
+  });
+
+  it("accepts the plan on a yes, and wakes the lead to open the work", async () => {
+    const { writePlan, requestApproval, lead, planTask, plan } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    const request = await (await requestApproval()).json();
+    const before = (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead))).length;
+    await ctx.services.interactions.accept(companyId, request.id, {}, by());
+    const after = await plan();
+    expect(after.acceptedAt).not.toBeNull();
+    expect(after.acceptedRevisionNumber).toBe(2);
+    expect(after.request).toMatchObject({ status: "accepted" });
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead));
+    expect(wakes.length).toBe(before + 1);
+    expect(wakes.at(-1)).toMatchObject({ taskId: planTask.id, reason: "question_answered" });
+  });
+
+  it("hires with the charter the lead wrote, and falls back to the role's charter", async () => {
+    const { writePlan, requestApproval, hire } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+
+    const charter = "# Claim checker\n\nCheck each claim against its source. A claim that fails is a finding to report.";
+    const written = await hire({ role: "researcher", name: "Claim checker", rationale: "The one who found a claim should not check it.", charter });
+    expect(written.status).toBe(201);
+    const checker = (await written.json()).agent;
+    const [row] = await ctx.db.select().from(agents).where(eq(agents.id, checker.id));
+    expect(row!.charter).toBe(charter);
+    const charterDoc = (await ctx.services.documents.list(companyId, "agent", checker.id)).find((doc) => doc.key === "charter")!;
+    expect((await ctx.services.documents.get(companyId, charterDoc.id)).currentRevision.body).toBe(charter);
+
+    const plain = await (await hire({ role: "researcher", name: "Researcher", rationale: "Research in parallel." })).json();
+    const [fallback] = await ctx.db.select().from(agents).where(eq(agents.id, plain.agent.id));
+    expect(fallback!.charter).toBe(AGENT_ROLE_CHARTERS.researcher);
+
+    const long = await hire({ role: "researcher", name: "Long", charter: "x".repeat(2001) });
+    expect(long.status).toBe(400);
+  });
+
+  it("takes a revision after acceptance with a reason and asks for no approval", async () => {
+    const { writePlan, requestApproval, plan } = await aTeamFromNothing();
+    await writePlan({ body: aPlan(), reason: "First version." });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    const accepted = (await plan()).acceptedAt;
+    const res = await writePlan({ body: aPlan("the numbers moved"), reason: "Views per video fell for two weeks." });
+    expect(res.status).toBe(200);
+    const after = await plan();
+    expect(after.document.currentRevision).toMatchObject({ revisionNumber: 3, summary: "Views per video fell for two weeks." });
+    expect(after.acceptedAt).toBe(accepted);
+    const pending = await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.status, "pending")));
+    expect(pending).toHaveLength(0);
+    const again = await requestApproval();
+    expect(again.status).toBe(409);
+    expect((await again.json()).error.code).toBe("plan_accepted");
+  });
+});
+
+describe("a deliverable waits for approval by default", () => {
+  it("holds each deliverable of a team from nothing for the person", async () => {
+    const { made } = await aTeamFromNothing();
+    const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
+    expect(rules.filter((rule) => rule.act === "send_out_deliverable").map((rule) => [rule.text, rule.source, rule.status])).toEqual([["Hold every deliverable for my approval before it goes out.", "entry", "active"]]);
+    expect(await ctx.services.ruleHolds.check(companyId, made.businessFunctionId, null)).toBe("wait");
+  });
+
+  it("keeps the hold of an entry that already holds its deliverable, and adds none", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const holds = (await ctx.services.rules.list(companyId, made.businessFunctionId)).filter((rule) => rule.act === "send_out_deliverable");
+    expect(holds.map((rule) => rule.text)).toEqual(["Hold every battlecard for my approval before it goes out."]);
+  });
+});

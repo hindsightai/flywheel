@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { SOLUTIONS, STANDARD_GUARDRAILS, startingMission } from "@hindsight-os/shared";
+import { SOLUTIONS, STANDARD_GUARDRAILS, startingPlan } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -365,20 +365,20 @@ describe("every installed text is filled", () => {
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty mission and the six guardrails. The one answer the person gives becomes the lead's
- * first task, and the task carries the answer.
+ * One agent, an empty plan, the six guardrails and the hold on each deliverable. The one answer the person gives
+ * becomes the lead's first task, and the task carries the answer.
  */
 describe("start from nothing", () => {
   const FIRST_TASK = "Read every page of our help center and list the pages that contradict each other. Spend no money.";
 
-  it("installs one lead, the empty mission, the six guardrails and one question, and nothing else", async () => {
+  it("installs one lead, the empty plan, the six guardrails, the hold on each deliverable and one question, and nothing else", async () => {
     const { res, body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
     expect(res.status).toBe(201);
     expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toEqual([]);
     expect(body.measureIds).toEqual([]);
     expect(body.kpiIds).toEqual([]);
-    expect(body.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length);
+    expect(body.ruleIds).toHaveLength(STANDARD_GUARDRAILS.length + 1);
     expect(body.taskIds).toHaveLength(1);
 
     const [team] = await ctx.db.select().from(teams).where(eq(teams.id, body.teamId));
@@ -387,14 +387,15 @@ describe("start from nothing", () => {
     expect(lead).toMatchObject({ name: "Team lead", title: "Team lead", solutionRoleKey: "lead" });
 
     const installed = await ctx.db.select().from(rules).where(eq(rules.businessFunctionId, body.businessFunctionId));
-    expect(installed.map((rule) => rule.source)).toEqual(STANDARD_GUARDRAILS.map(() => "guardrail"));
+    expect(installed.map((rule) => rule.source).sort()).toEqual([...STANDARD_GUARDRAILS.map(() => "guardrail"), "entry"].sort());
+    expect(installed.filter((rule) => rule.act === "send_out_deliverable").map((rule) => rule.text)).toEqual(["Hold every deliverable for my approval before it goes out."]);
     expect(await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, body.businessFunctionId))).toEqual([]);
     expect(await ctx.db.select().from(measures).where(eq(measures.businessFunctionId, body.businessFunctionId))).toEqual([]);
     expect(await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, body.pipelineId))).toEqual([]);
 
-    const [mission] = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, body.pipelineId), eq(documents.key, "mission")));
-    const [revision] = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, mission!.id));
-    expect(revision?.body).toBe(startingMission([], []));
+    const [plan] = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, body.pipelineId), eq(documents.key, "plan")));
+    const [revision] = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, plan!.id));
+    expect(revision?.body).toBe(startingPlan());
 
     const owed = await setupRequestsOf(ctx, companyId, body.businessFunctionId);
     expect(owed.map(({ task }) => task.title)).toEqual(["What do you want this team to do first?"]);
@@ -417,7 +418,7 @@ describe("start from nothing", () => {
     expect(fn?.status).toBe("running");
     const first = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, body.businessFunctionId), eq(tasks.assigneeKind, "agent")));
     expect(first).toHaveLength(1);
-    expect(first[0]).toMatchObject({ title: "Write the mission and propose rules", assigneeId: body.agentIds[0], status: "todo" });
+    expect(first[0]).toMatchObject({ title: "Write the plan", assigneeId: body.agentIds[0], status: "todo" });
     expect(first[0]?.description).toContain(FIRST_TASK);
     expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, first[0]!.id))).toHaveLength(1);
   });

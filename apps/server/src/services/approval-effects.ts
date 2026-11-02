@@ -2,6 +2,7 @@ import type { Tx } from "@hindsight-os/db";
 import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import type { AgentService } from "./agents";
+import type { PlanService } from "./plans";
 import type { RuleHoldService } from "./rule-holds";
 import type { TaskService } from "./tasks";
 
@@ -41,6 +42,8 @@ export interface ApprovalEffectsDeps {
   tasks: Pick<TaskService, "sendOutWithin" | "doneWithin">;
   /** Task 3.16: `hire_agent` starts a held hire on a yes and retires it on a no. */
   agents: Pick<AgentService, "decideHireWithin">;
+  /** Part 9, Task 9.3: `accept_plan` marks the function's plan accepted, so its lead may hire. */
+  plans: Pick<PlanService, "acceptWithin">;
 }
 
 /**
@@ -116,6 +119,9 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
             break;
           case "hire_agent":
             await deps.agents.decideHireWithin(inner, companyId, effect.agentId, "approved", by);
+            break;
+          case "accept_plan":
+            await deps.plans.acceptWithin(inner, companyId, effect);
             break;
           // The tool layer makes a held call outside this transaction, because the call goes upstream. The
           // interaction service hands it over before it gets here.

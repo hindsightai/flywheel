@@ -1,0 +1,176 @@
+import { and, desc, eq, sql } from "drizzle-orm";
+import { businessFunctions, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
+import { PLAN_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import type { Logger } from "../log";
+import { findFunction } from "../repos/business-functions";
+import * as documentRepo from "../repos/documents";
+import { toTaskInteraction } from "../repos/interactions";
+import type { AgentApiService, BoundAgent } from "./agent-api";
+import type { DocumentService } from "./documents";
+import type { InteractionService } from "./interactions";
+
+/** The refusal an agent reads when it is not the lead of the function's team. */
+export const ONLY_THE_LEAD_WRITES_THE_PLAN = "Only the team lead writes the plan. Tell the lead what should change.";
+export const PLAN_NEEDS_REASON = "Say why the plan changed.";
+export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 characters.";
+/** The refusal of a hire before the person accepted the plan of the hiring agent's function. */
+export const HIRE_BEFORE_PLAN = "Nobody is hired before the person accepts the plan. Write the plan with write_plan, then ask for approval with request_plan_approval.";
+
+/** The sentence for a plan that lacks some of the six headings. */
+export function missingHeadingsSentence(missing: string[]): string {
+  return `The plan needs all six headings. Add: ${missing.map((heading) => JSON.stringify(heading)).join(", ")}.`;
+}
+
+/** The lead agent of the function's team, or null. */
+async function leadOfFunction(db: Executor, companyId: string, businessFunctionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ leadAgentId: teams.leadAgentId })
+    .from(businessFunctions)
+    .innerJoin(teams, eq(teams.id, businessFunctions.teamId))
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
+    .limit(1);
+  return row?.leadAgentId ?? null;
+}
+
+/** The function whose pipeline this is, or null. */
+async function functionOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
+  const [row] = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.pipelineId, pipelineId))).limit(1);
+  return row?.id ?? null;
+}
+
+/**
+ * Part 9, Task 9.1: what every agent write of a plan must pass. The lead writes it, with a reason, under the six
+ * headings and within the limit. Both doors use it: `write_plan` and `upsert_document` with key `plan`.
+ */
+export async function assertPlanWrite(db: Executor, companyId: string, agentId: string, pipelineId: string, body: string, reason: string | undefined): Promise<void> {
+  const functionId = await functionOfPipeline(db, companyId, pipelineId);
+  // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
+  if (!functionId || (await leadOfFunction(db, companyId, functionId)) !== agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
+  if (!reason?.trim()) throw new ValidationError(PLAN_NEEDS_REASON, { fields: [{ path: "reason", message: "required for the plan" }] });
+  if (body.length > PLAN_MAX_CHARS) throw new ValidationError(PLAN_TOO_LONG, { fields: [{ path: "body", message: `at most ${PLAN_MAX_CHARS} characters` }] });
+  const missing = missingPlanHeadings(body);
+  if (missing.length > 0) throw new ValidationError(missingHeadingsSentence(missing), { fields: [{ path: "body", message: "missing headings" }], missing });
+}
+
+/**
+ * Part 9, Task 9.3: an agent of a function whose plan the person has not accepted hires nobody.
+ *
+ * An agent on no team, or on a team whose functions all have an accepted plan, passes.
+ */
+export async function assertMayHire(db: Executor, companyId: string, teamId: string | null): Promise<void> {
+  if (!teamId) return;
+  const [waiting] = await db
+    .select({ id: businessFunctions.id })
+    .from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId), sql`${businessFunctions.planAcceptedAt} is null`))
+    .limit(1);
+  if (waiting) throw new ConflictError(HIRE_BEFORE_PLAN, { code: "plan_not_accepted", businessFunctionId: waiting.id });
+}
+
+/** The newest request to accept the function's plan, in any status. */
+async function newestRequest(db: Executor, companyId: string, businessFunctionId: string) {
+  const [row] = await db
+    .select()
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        eq(taskInteractions.kind, "approve"),
+        sql`${taskInteractions.payload}->'effect'->>'kind' = 'accept_plan'`,
+        sql`${taskInteractions.payload}->'effect'->>'businessFunctionId' = ${businessFunctionId}`,
+      ),
+    )
+    .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id))
+    .limit(1);
+  return row ?? null;
+}
+
+export interface PlanServiceDeps {
+  db: Database;
+  log: Logger;
+  documents: Pick<DocumentService, "get">;
+  agentApi: Pick<AgentApiService, "upsertDocument">;
+  interactions: Pick<InteractionService, "requestFromAgent">;
+}
+
+export function createPlanService(deps: PlanServiceDeps) {
+  const { db, log } = deps;
+
+  async function requireFunction(companyId: string, businessFunctionId: string) {
+    const fn = await findFunction(db, companyId, businessFunctionId);
+    if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId });
+    return fn;
+  }
+
+  /** The function's plan document, or null when it has none. */
+  async function planDocument(companyId: string, pipelineId: string | null) {
+    if (!pipelineId) return null;
+    return (await documentRepo.listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === PLAN_DOCUMENT.key) ?? null;
+  }
+
+  return {
+    /** The plan as the screens read it: the document, whether the person accepted it, and the newest request. */
+    async get(companyId: string, businessFunctionId: string): Promise<BusinessFunctionPlan> {
+      const fn = await requireFunction(companyId, businessFunctionId);
+      const doc = await planDocument(companyId, fn.pipelineId);
+      const accepted = fn.planAcceptedRevisionId ? await documentRepo.findRevisionById(db, companyId, fn.planAcceptedRevisionId) : null;
+      const request = await newestRequest(db, companyId, businessFunctionId);
+      return {
+        businessFunctionId,
+        headings: [...PLAN_HEADINGS],
+        document: doc ? await deps.documents.get(companyId, doc.id) : null,
+        acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString() : null,
+        acceptedRevisionNumber: accepted?.revisionNumber ?? null,
+        request: request ? toTaskInteraction(request) : null,
+      };
+    },
+
+    /** Task 9.1: the lead writes the whole plan, with the reason. A revision after acceptance asks for nothing. */
+    async write(p: BoundAgent, input: PlanWrite): Promise<DocumentDetail> {
+      const fn = await requireFunction(p.companyId, input.businessFunctionId);
+      if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
+      await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
+      return deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
+    },
+
+    /**
+     * Task 9.3: the lead asks the person to accept the plan's current revision, on the run's task.
+     *
+     * One request per task: a request the person sent back goes back to them with the new revision.
+     */
+    async requestApproval(p: BoundAgent, input: PlanApprovalCreate): Promise<TaskInteraction> {
+      const fn = await requireFunction(p.companyId, input.businessFunctionId);
+      if ((await leadOfFunction(db, p.companyId, fn.id)) !== p.agentId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
+      if (fn.planAcceptedAt) throw new ConflictError(`The person accepted the plan on ${fn.planAcceptedAt.toISOString().slice(0, 10)}. A revision needs no approval. Revise it with write_plan and give the reason.`, { code: "plan_accepted" });
+      if (!p.taskId) throw new ValidationError("Ask from a run on the task that writes the plan.", { field: "taskId" });
+      const doc = await planDocument(p.companyId, fn.pipelineId);
+      const revision = doc?.currentRevisionId ? await documentRepo.findRevisionById(db, p.companyId, doc.currentRevisionId) : null;
+      if (!doc || !revision) throw new ValidationError(missingHeadingsSentence([...PLAN_HEADINGS]), { field: "body" });
+      const missing = missingPlanHeadings(revision.body);
+      if (missing.length > 0) throw new ValidationError(missingHeadingsSentence(missing), { field: "body", missing });
+      const empty = emptyPlanSections(revision.body);
+      if (empty.length > 0) throw new ValidationError(`Write every section of the plan before you ask. Empty: ${empty.map((heading) => JSON.stringify(heading)).join(", ")}.`, { field: "body", empty });
+      const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(db, p.companyId, doc.id, revision.revisionNumber - 1) : null;
+      const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id };
+      const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, p.taskId, p.runId, {
+        title: `Accept the plan of ${fn.name}`,
+        detail: `Revision ${revision.revisionNumber}. Nobody is hired before you accept it. Ask for a change to send it back to the team lead with your note.`,
+        effect,
+        subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null },
+      });
+      log.info("the lead asked the person to accept the plan", { companyId: p.companyId, businessFunctionId: fn.id, revisionNumber: revision.revisionNumber, requestId: request.id });
+      return request;
+    },
+
+    /** The yes on a plan request, on the deciding transaction. The first acceptance stands. */
+    async acceptWithin(tx: Executor, companyId: string, effect: Extract<RequestEffect, { kind: "accept_plan" }>): Promise<void> {
+      const fn = await findFunction(tx, companyId, effect.businessFunctionId);
+      if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
+      if (fn.planAcceptedAt) return;
+      await tx.update(businessFunctions).set({ planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+    },
+  };
+}
+
+export type PlanService = ReturnType<typeof createPlanService>;

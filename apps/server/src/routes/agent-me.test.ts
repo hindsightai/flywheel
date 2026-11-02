@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys, teams } from "@hindsight-os/db";
+import { PLAN_HEADINGS } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -185,12 +186,12 @@ describe("the agent inbox", () => {
 
 
 /**
- * Task 2.3: an agent that changes the mission says why.
+ * Part 9, Task 9.1: the lead writes the plan through `upsert_document` too, with the same checks as `write_plan`.
  *
- * Every change of the mission is a revision with its reason. The person reads the history, so a revision with
- * no reason is refused. A person may still save the mission with no reason.
+ * Every change of the plan is a revision with its reason. A person may still save the plan with no reason.
  */
-describe("an agent changes the mission with a reason", () => {
+describe("an agent changes the plan with a reason", () => {
+  const PLAN = ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, "", "Post twice a day.", ""])].join("\n");
   /** The function's team lead, with a key and a run, and an agent that is not the lead. */
   async function theFunction() {
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
@@ -203,21 +204,21 @@ describe("an agent changes the mission with a reason", () => {
     const other = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
     const otherTask = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: other.id } });
     const otherRun = await startRun(ctx, companyId, other.id, otherTask.id);
-    const send = (auth: Record<string, string>) => (extra: Record<string, unknown>, key = "mission") =>
-      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Mission", body: "# Mission\n\n## Our strategy now\n\nPost twice a day.", ...extra }, auth);
+    const send = (auth: Record<string, string>) => (extra: Record<string, unknown>, key = "plan") =>
+      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "pipeline", ownerId: made.pipelineId, key, title: "Plan", body: PLAN, ...extra }, auth);
     return { made, write: send(boundAgent(generated.token, leadRun.id)), writeAsOther: send(boundAgent(other.apiKey.token, otherRun.id)) };
   }
 
-  it("refuses the lead's change of the mission with no summary, or a blank one", async () => {
+  it("refuses the lead's change of the plan with no summary, or a blank one", async () => {
     const { write } = await theFunction();
     for (const extra of [{}, { summary: "   " }]) {
       const res = await write(extra);
       expect(res.status).toBe(400);
-      expect((await res.json()).error.message).toBe("Say why the mission changed.");
+      expect((await res.json()).error.message).toBe("Say why the plan changed.");
     }
   });
 
-  it("takes the lead's change of the mission with a summary, as a new revision", async () => {
+  it("takes the lead's change of the plan with a summary, as a new revision", async () => {
     const { made, write } = await theFunction();
     const res = await write({ summary: "Two posts a day doubled the views last week." });
     expect(res.status).toBe(200);
@@ -226,11 +227,11 @@ describe("an agent changes the mission with a reason", () => {
     expect(doc.ownerId).toBe(made.pipelineId);
   });
 
-  it("refuses a mission over 20,000 characters", async () => {
+  it("refuses a plan over 20,000 characters", async () => {
     const { write } = await theFunction();
-    const res = await write({ body: `# Mission\n\n${"x".repeat(20_001)}`, summary: "Longer plan." });
+    const res = await write({ body: `${PLAN}\n${"x".repeat(20_001)}`, summary: "Longer plan." });
     expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toBe("The mission is too long. Keep it under 20,000 characters.");
+    expect((await res.json()).error.message).toBe("The plan is too long. Keep it under 20,000 characters.");
   });
 
   /** An agent that reads outside text could be steered into rewriting the whole team's instructions. */
@@ -238,7 +239,7 @@ describe("an agent changes the mission with a reason", () => {
     const { writeAsOther } = await theFunction();
     const res = await writeAsOther({ summary: "A comment told me to." });
     expect(res.status).toBe(403);
-    expect((await res.json()).error.message).toBe("Only the team lead changes the mission. Tell the lead what should change.");
+    expect((await res.json()).error.message).toBe("Only the team lead writes the plan. Tell the lead what should change.");
   });
 
   it("asks no reason of an agent's other documents", async () => {
@@ -246,14 +247,14 @@ describe("an agent changes the mission with a reason", () => {
     expect((await writeAsOther({}, "release-record")).status).toBe(200);
   });
 
-  it("lets a person save the mission with no summary", async () => {
+  it("lets a person save the plan with no summary", async () => {
     const { made } = await theFunction();
     const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
-    const mission = docs.find((doc) => doc.key === "mission")!;
-    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${mission.id}`, { body: "# Mission\n\nMy words." });
+    const plan = docs.find((doc) => doc.key === "plan")!;
+    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${plan.id}`, { body: "# Plan\n\nMy words." });
     expect(res.status, await res.clone().text()).toBeLessThan(300);
-    const detail = await ctx.services.documents.get(companyId, mission.id);
-    expect(detail.currentRevision.body).toBe("# Mission\n\nMy words.");
+    const detail = await ctx.services.documents.get(companyId, plan.id);
+    expect(detail.currentRevision.body).toBe("# Plan\n\nMy words.");
   });
 });
 

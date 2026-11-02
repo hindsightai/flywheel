@@ -2,7 +2,7 @@ import { and, asc, eq, gt, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import { agents, deliverableTypes, documentRevisions, documents, facts, measures as measureTable, routines, rules, type Database } from "@hindsight-os/db";
 import {
   CHARTER_DOCUMENT,
-  MISSION_DOCUMENT,
+  PLAN_DOCUMENT,
   PROGRESS_DEFAULT_DAYS,
   PROGRESS_MAX_DAYS,
   type Actor,
@@ -109,7 +109,7 @@ const BY_SOMEBODY: Array<"user" | "agent"> = ["user", "agent"];
  * Task 4.4: "Is this team getting better?"
  *
  * One function's numbers, one point per UTC day, and the changes made to the team in the same window. The
- * changes are the mission's revisions, the function's rules and the rules for every team, and the charters of
+ * changes are the plan's revisions, the function's rules and the rules for every team, and the charters of
  * the agents on the function's team, and the deliverable types, routines and measures a person or an agent
  * declared. What the install wrote is the starting point, so it is not a change: revision 1 of a document, a rule
  * the catalog entry or a guardrail wrote, and a type, routine or measure with no author or the system as author.
@@ -249,10 +249,10 @@ export function createProgressService(deps: ProgressServiceDeps) {
 
       const teamAgents = fn.teamId ? await db.select({ id: agents.id, name: agents.name }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.teamId, fn.teamId))) : [];
       const nameOf = new Map(teamAgents.map((agent) => [agent.id, agent.name]));
-      const missions = fn.pipelineId ? await documentChanges(companyId, "pipeline", [fn.pipelineId], MISSION_DOCUMENT.key, start, end) : [];
+      const plans = fn.pipelineId ? await documentChanges(companyId, "pipeline", [fn.pipelineId], PLAN_DOCUMENT.key, start, end) : [];
       const charters = await documentChanges(companyId, "agent", teamAgents.map((agent) => agent.id), CHARTER_DOCUMENT.key, start, end);
       const changes: ProgressChange[] = [
-        ...missions.map((row) => ({ at: row.createdAt.toISOString(), kind: "mission" as const, title: null, revisionNumber: row.revisionNumber, agent: null, reason: row.summary, author: actorOf(row.authorKind, row.authorId) })),
+        ...plans.map((row) => ({ at: row.createdAt.toISOString(), kind: "plan" as const, title: null, revisionNumber: row.revisionNumber, agent: null, reason: row.summary, author: actorOf(row.authorKind, row.authorId) })),
         ...charters.map((row) => ({
           at: row.createdAt.toISOString(),
           kind: "charter" as const,

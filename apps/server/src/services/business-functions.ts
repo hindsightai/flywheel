@@ -155,7 +155,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
    * Instantiating a solution makes all three. A function with no type is one no deliverable task can name, so a create
    * that gets halfway leaves a function nothing can be filed against.
    */
-  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate): Promise<string> {
+  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, options: { awaitsPlan?: boolean } = {}): Promise<string> {
     await requireTeam(tx, companyId, input.teamId);
     if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
     const id = newId();
@@ -170,6 +170,8 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         status: input.status,
         pipelineId: input.pipelineId,
         ...input.traits,
+        // Part 9, Task 9.3: an install waits for the person to accept the lead's plan. A function made by hand has no plan task.
+        planAcceptedAt: options.awaitsPlan ? null : new Date(),
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw slugTaken(input.slug);

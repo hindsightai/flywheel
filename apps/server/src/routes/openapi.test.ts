@@ -23,6 +23,8 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/inbox",
       "/api/v1/agents/me/interactions/{id}/withdraw",
       "/api/v1/agents/me/lookbacks",
+      "/api/v1/agents/me/plan",
+      "/api/v1/agents/me/plan/approval",
       "/api/v1/agents/me/projects",
       "/api/v1/agents/me/rules",
       "/api/v1/agents/me/secret-proposals",
@@ -102,6 +104,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/business-functions/{id}/kpis",
       "/api/v1/companies/{companyId}/business-functions/{id}/learned",
       "/api/v1/companies/{companyId}/business-functions/{id}/measures",
+      "/api/v1/companies/{companyId}/business-functions/{id}/plan",
       "/api/v1/companies/{companyId}/business-functions/{id}/progress",
       "/api/v1/companies/{companyId}/business-functions/{id}/slots",
       "/api/v1/companies/{companyId}/chat/endpoints",
@@ -531,6 +534,7 @@ describe("OpenAPI document", () => {
       "BusinessFunctionCreate",
       "BusinessFunctionList",
       "BusinessFunctionPatch",
+      "BusinessFunctionPlan",
       "CatalogEntry",
       "CatalogInstall",
       "CatalogList",
@@ -739,8 +743,10 @@ describe("OpenAPI document", () => {
       "PipelineStagePatch",
       "PipelineTransition",
       "PipelineTransitionsPut",
+      "PlanApprovalCreate",
       "PlanNode",
       "PlanTree",
+      "PlanWrite",
       "Plugin",
       "PluginBridgeRequest",
       "PluginBridgeResult",
@@ -1037,9 +1043,9 @@ describe("OpenAPI document", () => {
     expect(Object.keys(doc.components.schemas).sort()).toEqual([...components].sort());
     // P3 adds the `interaction` member: a comment, an activity row, or an interaction the agent asked about.
     expect(doc.components.schemas.ThreadItem.oneOf).toHaveLength(3);
-    // Five kinds of decision reach the inbox. Task 3.18: a request on a task is one kind. A request shows one of six subjects.
+    // Five kinds of decision reach the inbox. Task 3.18: a request on a task is one kind. A request shows one of seven subjects. Part 9 adds the plan.
     expect(doc.components.schemas.InboxDecision.oneOf).toHaveLength(5);
-    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(6);
+    expect(doc.components.schemas.ApprovalSubject.oneOf).toHaveLength(7);
     const status = doc.paths["/api/v1/companies/{companyId}/tasks"].get.parameters.find((p: { name: string }) => p.name === "status");
     expect(status.schema).toMatchObject({ type: "array", items: { type: "string" } });
     expect(doc.paths["/api/v1/companies/{companyId}/tasks/{id}"].delete.responses["204"]).toBeDefined();

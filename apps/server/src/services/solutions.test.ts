@@ -6,7 +6,7 @@ import { createCompany } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../test/setup-requests";
 import { instantOf } from "./routine-schedule";
-import { hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
+import { DEFAULT_DELIVERABLE_HOLD, hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "./solutions";
 
 let ctx: TestContext;
 let companyId: string;
@@ -111,10 +111,10 @@ describe("picking a solution", () => {
 
     expect([...bySlug.keys()].sort()).toEqual([
       "accounts-and-vault", "delegation-and-handoffs", "memory-protocol", "metrics-and-ledger", "motion-design",
-      "operating-principles", "review-protocol", "script-craft", "setting-the-mission", "testing-a-strategy", "visual-review", "working-a-deliverable", "youtube-channel-playbook",
+      "operating-principles", "review-protocol", "script-craft", "testing-a-strategy", "visual-review", "working-a-deliverable", "writing-a-plan", "youtube-channel-playbook",
     ]);
-    // Task 2.5: only the lead writes the mission, so only the lead holds the skill that teaches how.
-    expect(holders("setting-the-mission")).toEqual(["Producer"]);
+    // Part 9, Task 9.2: only the lead writes the plan, so only the lead holds the skill that teaches how.
+    expect(holders("writing-a-plan")).toEqual(["Producer"]);
     // Task 4.6: the lead runs a test of one choice, and the Editor sets the choice on each video.
     expect(holders("testing-a-strategy")).toEqual(["Editor", "Producer"]);
     // The seven every role gets, including the playbook this solution ships.
@@ -295,19 +295,19 @@ describe("picking a solution", () => {
     expect(owners).toEqual(new Set(["Producer", "Researcher", "Publisher"]));
   });
 
-  it("keeps the mission, the three declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
+  it("keeps the plan, the three declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
     const rows = await ctx.db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerId, made.pipelineId)));
-    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "mission", "release-record", "targets"]);
+    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "plan", "release-record", "targets"]);
     for (const row of rows) expect(row.ownerKind).toBe("pipeline");
     const detail = await ctx.services.documents.get(companyId, made.documentIds[1]!);
     expect(detail.currentRevision.revisionNumber).toBe(1);
     expect(detail.currentRevision.body).toContain("# Release record");
   });
 
-  /** Task 2.2: the entry's mission is the function's document `mission`, the first one the install writes. */
-  it("writes the entry's mission as the function document called Mission", async () => {
+  /** Part 9, Task 9.1: the entry's text is revision 1 of the function's document `plan`, the first one the install writes. */
+  it("writes the entry's text as revision 1 of the function document called Plan", async () => {
     const mission = await ctx.services.documents.get(companyId, made.documentIds[0]!);
-    expect(mission).toMatchObject({ key: "mission", title: "Mission", ownerKind: "pipeline", ownerId: made.pipelineId });
+    expect(mission).toMatchObject({ key: "plan", title: "Plan", ownerKind: "pipeline", ownerId: made.pipelineId });
     expect(mission.currentRevision.revisionNumber).toBe(1);
     expect(mission.currentRevision.body).toBe(RUN_A_YOUTUBE_CHANNEL.mission);
   });
@@ -581,15 +581,17 @@ describe("the rules a pick writes", () => {
     expect(entry.map((rule) => [rule.text, rule.act])).toEqual(ORDER_TO_CASH.rules.map((rule) => [rule.text, null]));
   });
 
-  it("writes the guardrails only, for an entry that declares no rule", async () => {
+  /** Part 9, Task 9.6: an entry that sends a deliverable out with no rule on it holds each deliverable for the person. */
+  it("writes the guardrails and a hold on each deliverable, for an entry that declares no rule", async () => {
     // The same entry with no rule. It keeps its key, because the skills it ships are found by the key.
     SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, rules: [] });
     try {
       const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
       const rules = await ctx.services.rules.list(companyId, made.businessFunctionId);
-      expect(rules.map((rule) => rule.source)).toEqual(STANDARD_GUARDRAILS.map(() => "guardrail"));
-      // No rule holds the card, so an agent sends it out without a person.
-      expect(await ctx.services.ruleHolds.check(companyId, made.businessFunctionId, null)).toBe("allow");
+      expect(rules.map((rule) => rule.source)).toEqual([...STANDARD_GUARDRAILS.map(() => "guardrail"), "entry"]);
+      expect(rules.at(-1)).toMatchObject({ text: DEFAULT_DELIVERABLE_HOLD, act: "send_out_deliverable", status: "active" });
+      // The card waits for the person until the person changes or drops the rule.
+      expect(await ctx.services.ruleHolds.check(companyId, made.businessFunctionId, null)).toBe("wait");
     } finally {
       SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
     }
@@ -882,8 +884,8 @@ describe("a function that starts catches up on today's routines", () => {
 describe("work that reads the answers", () => {
   const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
   const actor = () => ({ kind: "user" as const, id: operatorId });
-  const MISSION_TASK = "Write the mission and propose rules";
-  /** The BEGINS tasks: held by an agent, and not the lead's mission task. */
+  const MISSION_TASK = "Write the plan";
+  /** The BEGINS tasks: held by an agent, and not the lead's plan task. */
   const beginTasks = async (made: SolutionInstantiated) => {
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.assigneeKind, "agent")));
     return rows.filter((row) => row.title !== MISSION_TASK);
@@ -938,7 +940,7 @@ describe("work that reads the answers", () => {
     return { leadAgentId: team?.leadAgentId ?? null, rows };
   };
 
-  it("gives the lead one task to write the mission and propose rules when the last answer is saved", async () => {
+  it("gives the lead one task to write the plan when the last answer is saved", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
     expect((await missionTasks(made)).rows).toHaveLength(0);
 
@@ -948,7 +950,8 @@ describe("work that reads the answers", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ assigneeKind: "agent", assigneeId: leadAgentId, status: "todo" });
     expect(rows[0]?.description).toContain('"What the person told the team"');
-    expect(rows[0]?.description).toContain('"Mission"');
+    expect(rows[0]?.description).toContain("write_plan");
+    expect(rows[0]?.description).toContain("request_plan_approval");
     expect(rows[0]?.description).toMatch(/reason/i);
     expect(rows[0]?.description).toContain(made.businessFunctionId);
     expect(await wakesOf(rows[0]!.id)).toHaveLength(1);
@@ -971,8 +974,8 @@ describe("work that reads the answers", () => {
     expect((await missionTasks(made)).rows).toHaveLength(1);
   });
 
-  /** M7: a team with no lead has nobody to write the mission. Setup still finishes, and a warning names the function. */
-  it("gives no mission task to a team with no lead, and throws nothing", async () => {
+  /** M7: a team with no lead has nobody to write the plan. Setup still finishes, and a warning names the function. */
+  it("gives no plan task to a team with no lead, and throws nothing", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
     await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, made.teamId));
     const warn = vi.spyOn(silentLog, "warn");
@@ -980,7 +983,7 @@ describe("work that reads the answers", () => {
       await settle();
       expect((await missionTasks(made)).rows).toHaveLength(0);
       expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("no mission task"), expect.objectContaining({ businessFunctionId: made.businessFunctionId, leadAgentId: null }));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("no plan task"), expect.objectContaining({ businessFunctionId: made.businessFunctionId, leadAgentId: null }));
     } finally {
       warn.mockRestore();
     }
@@ -998,7 +1001,7 @@ describe("work that reads the answers", () => {
         expect(task.status, task.title).toBe("todo");
         expect(await wakesOf(task.id), task.title).toHaveLength(1);
       }
-      // No answer will come, so the lead writes the mission at once.
+      // No answer will come, so the lead writes the plan at once.
       const { leadAgentId, rows } = await missionTasks(made);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ assigneeId: leadAgentId, status: "todo" });

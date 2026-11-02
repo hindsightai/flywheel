@@ -476,7 +476,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        */
       const task = next === "revision_requested" ? await findTask(tx, companyId, row.taskId) : null;
       const open = task !== null && task.status !== "done" && task.status !== "cancelled";
-      const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : "request_approval";
+      const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : payload.effect?.kind === "accept_plan" ? "request_plan_approval" : "request_approval";
       const asked = task && open && again === null ? (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId) : row.requestedByAgentId;
       // A deliverable sent back leaves its stage for the reworker's earlier one, so review runs again (run six).
       const reworker = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note) : asked;

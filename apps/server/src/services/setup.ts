@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, teams, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, SolutionAsk, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
-import { InteractionCreate, MISSION_DOCUMENT, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
+import { InteractionCreate, PLAN_HEADINGS, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -21,26 +21,27 @@ import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedul
 
 export const SETUP_DONE = 'Setup is done. Every answer is in "What the person told the team".';
 
-/** Task 2.5: the lead's first task once the person has answered. The method is in the skill setting-the-mission. */
-export const MISSION_TASK_TITLE = "Write the mission and propose rules";
+/** Part 9, Task 9.2: the lead's first task once the person has answered. The method is in the skill writing-a-plan. */
+export const PLAN_TASK_TITLE = "Write the plan";
 
 /** The one question a `decide` ask becomes. The answer names it by this id. */
 export const SETUP_QUESTION_ID = "answer";
 
-/** The most of the person's answers the mission task quotes. The whole document stays on the team. */
+/** The most of the person's answers the plan task quotes. The whole document stays on the team. */
 const ANSWERS_QUOTED_MAX_CHARS = 8000;
 
-function missionTaskDescription(businessFunctionId: string, pipelineId: string, answers: string | null): string {
+function planTaskDescription(businessFunctionId: string, answers: string | null): string {
   const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
   return [
     'Read the document "What the person told the team". It holds every answer the person gave.',
     // Part 6: the answer is the lead's first task, so the task carries it. A team from nothing has nothing else.
     ...(quoted ? [`What the person told the team:\n\n${quoted}`] : []),
-    `Write the first version of the document "${MISSION_DOCUMENT.title}" from those answers. Say what the team is trying to achieve and its strategy now.`,
-    `The document has ownerKind "pipeline", ownerId ${pipelineId} and key "${MISSION_DOCUMENT.key}". Put the reason for the change in the summary.`,
+    `Write the plan of this business function from those answers and the plan's current text. Use the six headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
+    `Save it with write_plan and businessFunctionId ${businessFunctionId}. Give the reason for the change.`,
     `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
-    "Propose a check the work needs only when no rule covers it. Do not repeat a rule the team already has.",
-    "Only the person makes a proposal a rule. Follow the skill setting-the-mission.",
+    "Then ask the person to accept the plan with request_plan_approval. Nobody is hired before the person accepts it.",
+    "When the person accepts it, hire the agents the plan names, each with a charter you write for this job. Then file the first task of each process.",
+    "Follow the skill writing-a-plan.",
   ].join("\n\n");
 }
 
@@ -214,7 +215,7 @@ export function createSetupService(deps: SetupServiceDeps) {
       if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
       else await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
     }
-    await assignMissionWithin(tx, companyId, businessFunctionId);
+    await assignPlanWithin(tx, companyId, businessFunctionId);
     return true;
   }
 
@@ -230,13 +231,13 @@ export function createSetupService(deps: SetupServiceDeps) {
   }
 
   /**
-   * Task 2.5: the lead writes the mission and proposes rules from the person's answers.
+   * Part 9, Task 9.2: the lead writes the plan, proposes rules and asks the person to accept the plan.
    *
    * It runs once per function. The last answer calls it as the function starts, and a later answer finds the
    * function running and does not come here. A function that asks the person nothing gets it at install.
-   * A function with no pipeline has no mission document, and a team with no lead has nobody to write it.
+   * A function with no pipeline has no plan document, and a team with no lead has nobody to write it.
    */
-  async function assignMissionWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
+  async function assignPlanWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
     const [row] = await tx
       .select({ pipelineId: businessFunctions.pipelineId, leadAgentId: teams.leadAgentId })
       .from(businessFunctions)
@@ -244,8 +245,8 @@ export function createSetupService(deps: SetupServiceDeps) {
       .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, businessFunctionId)))
       .limit(1);
     if (!row?.pipelineId || !row.leadAgentId) {
-      // Nobody gets the mission task. The warning names the function, so the person can find the team.
-      log.warn("no mission task: the function has no pipeline or its team has no lead", { companyId, businessFunctionId, pipelineId: row?.pipelineId ?? null, leadAgentId: row?.leadAgentId ?? null });
+      // Nobody gets the plan task. The warning names the function, so the person can find the team.
+      log.warn("no plan task: the function has no pipeline or its team has no lead", { companyId, businessFunctionId, pipelineId: row?.pipelineId ?? null, leadAgentId: row?.leadAgentId ?? null });
       return null;
     }
     const answers = await answersBodyWithin(tx, companyId, row.pipelineId);
@@ -253,8 +254,8 @@ export function createSetupService(deps: SetupServiceDeps) {
       tx,
       companyId,
       {
-        title: MISSION_TASK_TITLE,
-        description: missionTaskDescription(businessFunctionId, row.pipelineId, answers),
+        title: PLAN_TASK_TITLE,
+        description: planTaskDescription(businessFunctionId, answers),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: row.leadAgentId },
@@ -348,7 +349,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     await startFunctionIfNothingOwed(tx, companyId, task.businessFunctionId);
   }
 
-  return { recordAnswerWithin, startFunctionIfNothingOwed, assignMissionWithin, lockDeclineWithin, answeredWithin, signInDecidedWithin };
+  return { recordAnswerWithin, startFunctionIfNothingOwed, assignPlanWithin, lockDeclineWithin, answeredWithin, signInDecidedWithin };
 }
 
 export type SetupService = ReturnType<typeof createSetupService>;

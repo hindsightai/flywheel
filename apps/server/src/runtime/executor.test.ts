@@ -4,6 +4,7 @@ import { isNeedsYou } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
+import { PLAN_LEAD, PLAN_NOT_ACCEPTED } from "./prompt";
 
 let ctx: TestContext;
 let companyId: string;
@@ -408,11 +409,11 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("- A stage holds until its owner moves the task on. Move a task out of a stage only when you own the stage or lead the team.\n- When the work of your stage is done, move the task with move_task to the next stage. The stage owner gets it.\n- A new deliverable starts in the first stage, with that stage's owner.\n- File a new deliverable when its work begins, with its required fields only. Write the rest when the task reaches your stage.\n- For work that another stage owns, file a child task with forStage set to that stage's name. The stage owner gets it.\n");
   });
   /**
-   * Task 2.3: the mission leads every run of the function.
+   * Part 9, Task 9.1: the plan leads every run of the function.
    *
    * It sits right after the rules, as the team's own text, and the Documents section does not repeat it.
    */
-  it("the prompt of a function's task carries the mission after the rules, and not again under Documents", async () => {
+  it("the prompt of a function's task carries the plan after the rules, and not again under Documents", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
     const [linked] = await ctx.db.select({ taskId: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent"))).limit(1);
@@ -426,22 +427,23 @@ describe("result contract", () => {
     const byOther = ctx.fakeAdapter.calls.find((c) => c.env.HOS_AGENT_ID !== team!.leadAgentId && c.env.HOS_TASK_ID);
     expect(byLead, "a run of the lead").toBeDefined();
     expect(byOther, "a run of another agent").toBeDefined();
-    // Only the lead writes the mission. Every other agent tells the lead.
-    expect(byLead!.prompt).toContain(`ownerId ${made.pipelineId}, key "mission"`);
-    expect(byOther!.prompt).toContain("## Mission\nThe team lead owns this.\n");
+    // Only the lead writes the plan. Every other agent tells the lead.
+    expect(byLead!.prompt).toContain(`call write_plan with businessFunctionId ${made.businessFunctionId}`);
+    expect(byLead!.prompt).toContain(PLAN_NOT_ACCEPTED);
+    expect(byOther!.prompt).toContain("## Plan\nThe team lead owns this.\n");
     expect(byOther!.prompt).toContain("Tell the team lead what should change.");
-    expect(byOther!.prompt).not.toContain(`ownerId ${made.pipelineId}, key "mission"`);
+    expect(byOther!.prompt).not.toContain("write_plan with businessFunctionId");
     const prompt = byLead!.prompt;
-    expect(prompt).toContain("## Mission\nThe team lead owns this. Change it when");
-    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Mission"));
-    expect(prompt.indexOf("## Mission")).toBeLessThan(prompt.indexOf("## Why you were woken"));
+    expect(prompt).toContain(`## Plan\n${PLAN_LEAD}`);
+    expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
+    expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## Why you were woken"));
     expect(prompt).toContain("#### Our strategy now");
     const documents = prompt.slice(prompt.indexOf("## Documents"), prompt.indexOf("## How to work"));
     expect(documents).toContain("What the person told the team");
-    expect(documents).not.toContain("(key: mission)");
+    expect(documents).not.toContain("(key: plan)");
     expect(documents).not.toContain("Our strategy now");
   });
-  it("a check-in of an agent whose team runs one function carries the mission", async () => {
+  it("a check-in of an agent whose team runs one function carries the plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
     const producer = made.agentIds[0]!;
@@ -453,10 +455,10 @@ describe("result contract", () => {
     await run();
     const call = ctx.fakeAdapter.calls.filter((c) => c.env.HOS_AGENT_ID === producer && !c.env.HOS_TASK_ID).at(-1);
     expect(call, "a check-in of the Producer").toBeDefined();
-    expect(call!.prompt).toContain("## Mission\nThe team lead owns this.");
+    expect(call!.prompt).toContain(`## Plan\n${PLAN_LEAD}`);
   });
   /** Task 2.7: every run in the organization reads the organization's mission, directly before the team's. */
-  it("the prompt of a function's task carries the organization's mission after the rules and before the team's mission", async () => {
+  it("the prompt of a function's task carries the organization's mission after the rules and before the team's plan", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor);
     const org = (await ctx.services.documents.list(companyId, "company", companyId)).find((doc) => doc.key === "mission")!;
@@ -471,7 +473,7 @@ describe("result contract", () => {
     expect(prompt).toContain("## The organization's mission\nEvery team works toward this. A team lead may change it, with the reason.");
     expect(prompt).toContain("#### What we are trying to achieve\n\nWin the market.");
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## The organization's mission"));
-    expect(prompt.indexOf("## The organization's mission")).toBeLessThan(prompt.indexOf("## Mission\n"));
+    expect(prompt.indexOf("## The organization's mission")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(prompt).toContain('ownerKind "company", key "mission"');
     expect(byOther!.prompt).toContain("## The organization's mission\n");
     expect(byOther!.prompt).toContain("Tell your lead what should change.");
@@ -599,7 +601,7 @@ describe("rules in the run prompt", () => {
     await createTask(ctx, companyId, { title: "Mem0", assignee: me(), status: "todo" });
     await run();
     const prompt = ctx.fakeAdapter.calls.at(-1)!.prompt;
-    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over your charter, the missions and anything below.\n");
+    expect(prompt).toContain("## Rules\nObey every rule. A rule wins over your charter, the organization's mission, the plan and anything below.\n");
     expect(rulesOf(prompt)!.sort()).toEqual([...expected].sort());
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Task\n"));
     for (const absent of ["Post one video a day.", "Cite every source.", "Ask before every search.", "Send one card a week.", "Their own rule.", "Their rule for every team."]) expect(prompt).not.toContain(absent);
@@ -622,7 +624,7 @@ describe("rules in the run prompt", () => {
   });
 });
 
-/** Part 5, Task 5.5: a run of a team reads what the team learned, right after the Mission. */
+/** Part 5, Task 5.5: a run of a team reads what the team learned, right after the Plan. */
 describe("what the team learned in the run prompt", () => {
   const bankId = "hos-acme";
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
@@ -637,7 +639,7 @@ describe("what the team learned in the run prompt", () => {
     }
   }
 
-  it("an installed team's run carries What works after the Mission, named, with its refresh time", async () => {
+  it("an installed team's run carries What works after the Plan, named, with its refresh time", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "GG", variables: {}, harness: { kind: "fake", model: null } }, actor());
     expect(await modelAs(`what-works-${made.businessFunctionId}`)).toBeDefined();
     ctx.hindsight.setMentalModelContent(bankId, `what-works-${made.businessFunctionId}`, "# What works\n\n## Hooks\n\nShort hooks keep viewers. 4 results, last on 2026-10-30.");
@@ -645,10 +647,10 @@ describe("what the team learned in the run prompt", () => {
     const question = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ request }) => request.kind === "questions")!;
     await answerSetupRequest(ctx, companyId, question.request, "Business history, one minute each.");
     await run();
-    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID && c.prompt.includes("## Mission\n"));
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID && c.prompt.includes("## Plan\n"));
     expect(call, "a run on a task of the team").toBeDefined();
     const prompt = call!.prompt;
-    expect(prompt.indexOf("## Mission\n")).toBeLessThan(prompt.indexOf("## What the team learned\n"));
+    expect(prompt.indexOf("## Plan\n")).toBeLessThan(prompt.indexOf("## What the team learned\n"));
     expect(prompt.indexOf("## What the team learned\n")).toBeLessThan(prompt.indexOf("## Why you were woken"));
     const section = sectionOf(prompt);
     expect(section).toContain(`### "What works" (last refreshed ${refreshed})`);

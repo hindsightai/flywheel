@@ -45,6 +45,7 @@ import { countRunningForAgent } from "../repos/runs";
 import { findTask, listOpenTasksForAgent } from "../repos/tasks";
 import { refusePendingWakesForAgent } from "../repos/wakes";
 import type { AgentKeyService } from "./agent-keys";
+import { assertMayHire } from "./plans";
 import type { HireHold } from "./rule-holds";
 import type { BlockerService } from "./blockers";
 import { charterDocumentWithin, reviseCharterWithin } from "./charter";
@@ -651,6 +652,8 @@ export function createAgentService(deps: AgentServiceDeps) {
         const rule = deps.hireHolds?.current ? await deps.hireHolds.current.ruleFor(tx, companyId, { agentId: requester.id, taskId: input.taskId }) : null;
         // Part 6: the hire joins the hiring agent's team, so the lead can give the new agent a routine of the team's function.
         const hirer = await repo.findAgent(tx, companyId, requester.id);
+        // Part 9, Task 9.3: the plan decides who the work needs, so nobody is hired before the person accepts it.
+        await assertMayHire(tx, companyId, hirer?.teamId ?? null);
         // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
         const hired = await hireWithin(
           tx,
@@ -658,6 +661,8 @@ export function createAgentService(deps: AgentServiceDeps) {
           {
             role: input.role,
             ...(input.name ? { name: input.name } : {}),
+            // The lead writes the charter for this job. The role's fixed charter is the fallback.
+            ...(input.charter ? { charter: input.charter } : {}),
             status: "active",
             ...(input.hiredForProjectId ? { hiredForProjectId: input.hiredForProjectId } : {}),
             ...(hirer?.teamId ? { teamId: hirer.teamId } : {}),

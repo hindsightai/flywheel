@@ -2,9 +2,10 @@ import { and, eq } from "drizzle-orm";
 import { newId, pipelines, routines, type Database, type Executor } from "@hindsight-os/db";
 import {
   CHARTER_MAX_CHARS,
-  MISSION_DOCUMENT,
   MISSION_MAX_CHARS,
   ORGANIZATION_MISSION_DOCUMENT,
+  PLAN_DOCUMENT,
+  PLAN_MAX_CHARS,
   Slug,
   slugify,
   type Document,
@@ -37,7 +38,7 @@ export interface DocumentServiceDeps {
    * bank's reflect mission follows the document.
    */
   onOrganizationMission?: ((companyId: string) => Promise<void>) | undefined;
-  /** Part 5: a mission or charter revision goes to memory after the commit, with its reason. */
+  /** Part 5: a mission, plan or charter revision goes to memory after the commit, with its reason. */
   memory?: Pick<MemoryService, "retainChange"> | undefined;
 }
 
@@ -47,17 +48,24 @@ const isOrganizationMission = (doc: { ownerKind: DocumentOwnerKind; key: string 
 /** The 400 a mission over the limit gets. */
 export const MISSION_TOO_LONG = "The mission is too long. Keep it under 20,000 characters.";
 
-/** True for a team's mission or the organization's mission. */
-const isMission = (doc: { ownerKind: DocumentOwnerKind; key: string }): boolean => doc.key === MISSION_DOCUMENT.key && (doc.ownerKind === "pipeline" || doc.ownerKind === "company");
+/** Part 9: true for a business function's plan. */
+export const isPlan = (doc: { ownerKind: DocumentOwnerKind; key: string }): boolean => doc.ownerKind === "pipeline" && doc.key === PLAN_DOCUMENT.key;
+
+/** The 400 a plan over the limit gets. */
+export const PLAN_OVER_LIMIT = "The plan is too long. Keep it under 20,000 characters.";
+
+/** True for the organization's mission or a function's plan: every prompt carries each, and memory keeps each change. */
+const isMission = (doc: { ownerKind: DocumentOwnerKind; key: string }): boolean => isOrganizationMission(doc) || isPlan(doc);
 
 /**
- * Every prompt shows the charter and the missions, so each one has a limit. A longer text is refused.
+ * Every prompt shows the charter, the organization's mission and the plan, so each one has a limit. A longer text is refused.
  *
  * The document's own limit is 500,000 characters, and the column and the prompt keep only 20,000.
  */
 function assertWithinLimit(doc: { ownerKind: DocumentOwnerKind; key: string }, body: string): void {
   if (isCharter(doc) && body.length > CHARTER_MAX_CHARS) throw new ValidationError(CHARTER_TOO_LONG, { fields: [{ path: "body", message: `at most ${CHARTER_MAX_CHARS} characters` }] });
-  if (isMission(doc) && body.length > MISSION_MAX_CHARS) throw new ValidationError(MISSION_TOO_LONG, { fields: [{ path: "body", message: `at most ${MISSION_MAX_CHARS} characters` }] });
+  if (isPlan(doc) && body.length > PLAN_MAX_CHARS) throw new ValidationError(PLAN_OVER_LIMIT, { fields: [{ path: "body", message: `at most ${PLAN_MAX_CHARS} characters` }] });
+  if (isOrganizationMission(doc) && body.length > MISSION_MAX_CHARS) throw new ValidationError(MISSION_TOO_LONG, { fields: [{ path: "body", message: `at most ${MISSION_MAX_CHARS} characters` }] });
 }
 
 async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<boolean> {

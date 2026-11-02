@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, MISSION_DOCUMENT, ORGANIZATION_MISSION_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ORGANIZATION_MISSION_DOCUMENT, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
@@ -32,7 +32,8 @@ import type { TaskService } from "../services/tasks";
 import type { TrustService } from "../services/trust";
 import type { WakeService } from "../services/wakes";
 import { detailParam, operatorDetail } from "./detail";
-import { buildRunPrompt, type AnsweredInteraction } from "./prompt";
+import { buildRunPrompt, type AnsweredInteraction, type PlanOfRun } from "./prompt";
+import { findFunction } from "../repos/business-functions";
 import { MAX_ATTEMPTS, planRetry } from "./retries";
 import type { RunService } from "./runs";
 import type { Watchdog } from "./watchdog";
@@ -246,14 +247,15 @@ export function createExecutor(deps: ExecutorDeps) {
     }
   }
 
-  /** The function's mission, read from its pipeline. Null when the function has no pipeline or no mission. */
-  async function missionOfFunction(functionId: string, agentId: string, companyId: string): Promise<{ body: string; pipelineId: string; byLead: boolean } | null> {
+  /** Part 9: the function's plan, read from its pipeline. Null when the function has no pipeline or no plan. */
+  async function planOfFunction(functionId: string, agentId: string, companyId: string): Promise<PlanOfRun | null> {
     const pipelineId = await pipelineOfFunction(db, companyId, functionId);
     if (!pipelineId) return null;
-    const d = (await listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === MISSION_DOCUMENT.key);
+    const d = (await listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === PLAN_DOCUMENT.key);
     const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
     if (!d || !rev) return null;
-    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId };
+    const fn = await findFunction(db, companyId, functionId);
+    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), pipelineId, businessFunctionId: functionId, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, accepted: Boolean(fn?.planAcceptedAt) };
   }
 
   /** The organization's mission. Null for an organization made before the mission was a document. */
@@ -294,7 +296,7 @@ export function createExecutor(deps: ExecutorDeps) {
       else thread.push(entry);
     }
     const documents = [];
-    let mission: { body: string; pipelineId: string; byLead: boolean } | null = null;
+    let plan: PlanOfRun | null = null;
     const fn = task ? await functionOfTask(db, run.companyId, task.id) : null;
     if (task) {
       // The task's own documents, then the function's. The function's answers document is the one that
@@ -306,11 +308,12 @@ export function createExecutor(deps: ExecutorDeps) {
           const rev = d.currentRevisionId ? await findRevisionById(db, run.companyId, d.currentRevisionId) : null;
           if (!rev) continue;
           const body = deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, run.agentId);
-          // The function's mission has its own section, right after the rules. Documents does not repeat it.
-          if (kind === "pipeline" && d.key === MISSION_DOCUMENT.key) mission = { body, pipelineId: id, byLead: (await leadOfPipeline(db, run.companyId, id)) === run.agentId };
-          else documents.push({ key: d.key, title: d.title, body });
+          // The function's plan has its own section, right after the rules. Documents does not repeat it.
+          if (kind === "pipeline" && d.key === PLAN_DOCUMENT.key) continue;
+          documents.push({ key: d.key, title: d.title, body });
         }
       }
+      if (fn?.pipelineId) plan = await planOfFunction(fn.functionId, run.agentId, run.companyId);
     }
     const answers: AnsweredInteraction[] = [];
     if (task) {
@@ -354,10 +357,10 @@ export function createExecutor(deps: ExecutorDeps) {
     // A check-in has no task, so its scope comes from the agent's team.
     const scope = await scopeOfCall(db, run.companyId, { agentId: agent.id, taskId: task?.id ?? null });
     const rules = (await listActiveRules(db, run.companyId, scope.functionIds)).map((rule) => rule.text);
-    // A check-in has no task. When the agent's team runs one function, the run still reads that function's mission.
-    // Each install makes one team for one function. A team that runs two or more functions gets no mission on a
+    // A check-in has no task. When the agent's team runs one function, the run still reads that function's plan.
+    // Each install makes one team for one function. A team that runs two or more functions gets no plan on a
     // check-in, because the server cannot choose one.
-    if (!task && scope.businessFunctionId) mission = await missionOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
+    if (!task && scope.businessFunctionId) plan = await planOfFunction(scope.businessFunctionId, run.agentId, run.companyId);
     // Part 5, Task 5.5: what the team learned, for the task's function or, on a check-in, the team's one function.
     const learnedFunctionId = fn?.functionId ?? (!task ? scope.businessFunctionId : null) ?? null;
     const learned =
@@ -392,7 +395,7 @@ export function createExecutor(deps: ExecutorDeps) {
       businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
       skills,
       rules,
-      mission,
+      plan,
       organizationMission: await missionOfOrganization(run.companyId, run.agentId),
       learned,
       memory,

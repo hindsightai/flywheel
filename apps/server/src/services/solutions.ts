@@ -5,7 +5,7 @@ import {
   composeRoleCharter,
   anyStrategyOn,
   fillVariables,
-  MISSION_DOCUMENT,
+  PLAN_DOCUMENT,
   findSolution,
   hiresOf,
   type Hire,
@@ -73,8 +73,8 @@ export interface SolutionServiceDeps {
   teams: Pick<TeamService, "createWithin" | "setRosterWithin">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin">;
-  /** Part 3: the lead's mission task, written at install when the function asks the person nothing. */
-  setup: Pick<SetupService, "assignMissionWithin">;
+  /** Part 3: the lead's plan task, written at install when the function asks the person nothing. */
+  setup: Pick<SetupService, "assignPlanWithin">;
   /** Part 3: the request each setup task carries to the person. */
   interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
@@ -325,7 +325,7 @@ export function teamSlugFor(functionSlug: string): string {
  * 8. One measure per REPORTS line, and one KPI that reads each measure. No facts: something has to read one.
  * 9. The routines, one per repeating piece of work, each owned by the agent that starts it. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
- * 10. The mission, then the documents, owned by the pipeline, each with the template the solution ships.
+ * 10. The plan, then the documents, owned by the pipeline, each with the template the solution ships.
  * 11. One task per line of STARTING WORK. A question and a connection carry a request, so a person owes them.
  */
 /** Part 8: what the standing task says, and what its document starts with. */
@@ -555,7 +555,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       traits: traitsOfPreset(solution.behavesLike),
       deliverableTypes: typesOf(solution),
       commitment: solution.promises,
-    });
+    }, { awaitsPlan: true });
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
 
     // The rules the team starts with. The six standard guardrails come first, then the entry's own rules.
@@ -566,6 +566,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
     for (const declared of solution.rules) {
       const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: declared.text, reason: null, act: declared.act ?? null, setting: declared.setting ?? null, source: "entry", status: "active" }, actor);
+      ruleIds.push(rule.id);
+    }
+    /*
+     * Part 9, Task 9.6: an entry with no rule on its deliverable holds each one for the person. The person changes
+     * or drops the rule to let deliverables go out. Before this, "Build your own" sent three cards out unasked.
+     */
+    // An entry that declares no type may declare a deliverable later. An entry whose types all stay inside sends nothing out.
+    const sendsOut = typesOf(solution).some((type) => type.isDeliverable) || (solution.tracks === null && solution.produces.length === 0);
+    if (sendsOut && !solution.rules.some((declared) => declared.act === "send_out_deliverable")) {
+      const rule = await deps.rules.createWithin(tx, companyId, { businessFunctionId, text: DEFAULT_DELIVERABLE_HOLD, reason: null, act: "send_out_deliverable", setting: null, source: "entry", status: "active" }, actor);
       ruleIds.push(rule.id);
     }
 
@@ -618,17 +628,16 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     const documentIds: string[] = [];
     /*
-     * The mission first: what the team is trying to achieve and its strategy now.
-     *
-     * The team's agents own it and rewrite it. Every run reads it right after the rules.
+     * Part 9, Task 9.1: the plan first. Revision 1 is the entry's text. The lead writes the plan under its six
+     * headings, and the person accepts it. Every run reads it right after the rules.
      */
-    const mission = await deps.documents.createWithin(
+    const plan = await deps.documents.createWithin(
       tx,
       companyId,
-      { ownerKind: "pipeline", ownerId: pipeline.id, key: MISSION_DOCUMENT.key, title: MISSION_DOCUMENT.title, body: fillVariables(solution.mission, values), summary: `Started by ${solution.identity.name}` },
+      { ownerKind: "pipeline", ownerId: pipeline.id, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: fillVariables(solution.mission, values), summary: `Started by ${solution.identity.name}` },
       actor,
     );
-    documentIds.push(mission.id);
+    documentIds.push(plan.id);
     for (const document of solution.documents) {
       // Owned by the pipeline: documents have no business function owner kind, and the pipeline is the
       // function's own row in every table that names an owner.
@@ -715,9 +724,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
     }
 
-    // Task 2.5: with nothing to ask, no answer comes to start the mission. So the lead writes it now.
+    // Task 2.5: with nothing to ask, no answer comes to start the plan. So the lead writes it now.
     if (!owesThePerson) {
-      const task = await deps.setup.assignMissionWithin(tx, companyId, businessFunctionId);
+      const task = await deps.setup.assignPlanWithin(tx, companyId, businessFunctionId);
       if (task) taskIds.push(task.id);
     }
 
@@ -783,6 +792,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     },
   };
 }
+
+/** Part 9, Task 9.6: the rule an install writes when the entry holds no deliverable. */
+export const DEFAULT_DELIVERABLE_HOLD = "Hold every deliverable for my approval before it goes out.";
 
 /** Re-exported: the roster lives in shared so the setup screen builds the same one. */
 export { hiresOf } from "@hindsight-os/shared";

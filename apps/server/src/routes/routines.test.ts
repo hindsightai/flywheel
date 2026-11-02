@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { newId, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
+import { businessFunctions, newId, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
 import type { Routine, RoutineCreate, RoutineRun, RoutineTrigger } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { nextDueAt } from "../services/routine-schedule";
@@ -667,6 +667,8 @@ describe("the lead of a team creates a routine", () => {
   it("answers 201 for a routine the lead gives to an agent it hired", async () => {
     const { made, lead } = await aTeamFromNothing(ctx, companyId);
     await settleSetup(ctx, companyId, made.businessFunctionId, "Write a weekly summary.");
+    // Part 9, Task 9.3: nobody is hired before the person accepts the plan. The plan flow has its own tests.
+    await ctx.db.update(businessFunctions).set({ planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
     const hire = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Summary writer", rationale: "The summary repeats each week." }, lead);
     expect(hire.status).toBe(201);
     const hired = ((await hire.json()) as { agent: { id: string; teamId: string | null } }).agent;

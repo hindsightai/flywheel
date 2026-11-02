@@ -106,8 +106,8 @@ describe("GET .../business-functions/{id}/progress", () => {
   });
 
   it("lists the changes in the window, each with its time, kind, title, reason and author", async () => {
-    const mission = (await ctx.services.documents.list(companyId, "pipeline", pipelineId)).find((doc) => doc.key === "mission")!;
-    await ctx.services.documents.revise(companyId, mission.id, { body: "# Mission\n\n## Our strategy now\n\nName a household name.", summary: "The Ford video got the most views." }, person());
+    const plan = (await ctx.services.documents.list(companyId, "pipeline", pipelineId)).find((doc) => doc.key === "plan")!;
+    await ctx.services.documents.revise(companyId, plan.id, { body: "# Plan\n\n## The process for each measure\n\nName a household name.", summary: "The Ford video got the most views." }, person());
     const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before a video goes out.", reason: "I want to see each one." }, person());
     await ctx.services.rules.drop(companyId, rule.id, person(), "The videos are good now.");
     const charter = (await ctx.services.documents.list(companyId, "agent", agentIds[0]!)).find((doc) => doc.key === "charter")!;
@@ -116,7 +116,7 @@ describe("GET .../business-functions/{id}/progress", () => {
     const { res, body } = await progress();
     expect(res.status).toBe(200);
     expect(body.changes).toEqual([
-      expect.objectContaining({ kind: "mission", title: null, revisionNumber: 2, agent: null, reason: "The Ford video got the most views.", author: person() }),
+      expect.objectContaining({ kind: "plan", title: null, revisionNumber: 2, agent: null, reason: "The Ford video got the most views.", author: person() }),
       expect.objectContaining({ kind: "rule_added", title: "Ask me before a video goes out.", revisionNumber: null, reason: "I want to see each one.", author: person() }),
       expect.objectContaining({ kind: "rule_dropped", title: "Ask me before a video goes out.", reason: "The videos are good now.", author: person() }),
       expect.objectContaining({ kind: "charter", title: null, revisionNumber: 2, agent: { id: agentIds[0], name: expect.any(String) }, reason: "Viewers left before the claim.", author: person() }),
