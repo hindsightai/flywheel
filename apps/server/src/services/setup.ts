@@ -24,6 +24,16 @@ export const SETUP_DONE = 'Setup is done. Every answer is in "What the person to
 /** Part 9, Task 9.2: the lead's first task once the person has answered. The method is in the skill writing-a-plan. */
 export const PLAN_TASK_TITLE = "Write the plan";
 
+/**
+ * UX fixes, Task 2: whether a task is the lead's plan task, which the system files with no parent.
+ *
+ * The plan task is never the default parent of new work. The lead files a task for the result and files the work
+ * under it.
+ */
+export function isPlanTask(task: { title: string; parentTaskId: string | null; createdByKind: string | null }): boolean {
+  return task.title === PLAN_TASK_TITLE && task.parentTaskId === null && task.createdByKind === SYSTEM_ACTOR.kind;
+}
+
 /** The one question a `decide` ask becomes. The answer names it by this id. */
 export const SETUP_QUESTION_ID = "answer";
 

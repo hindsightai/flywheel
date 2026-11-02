@@ -26,6 +26,7 @@ import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments
 import type { BlockerService } from "./blockers";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
+import { isPlanTask } from "./setup";
 import { findStageNamed, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
@@ -134,12 +135,32 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * Codex sends every optional field, so a parent the agent never chose arrives as null. A unit hangs under the
    * task the run works. A run on another deliverable files the new one beside it, under that one's parent. Null
    * lets the create hang it under the function's standing task.
+   *
+   * UX fixes, Task 2: a unit filed in the plan run has no parent. The lead names the task for the result.
    */
   async function parentOfUnit(p: BoundAgent): Promise<string | null> {
     if (!p.taskId) return null;
     const runTask = await findTask(db, p.companyId, p.taskId);
-    if (!runTask) return null;
+    if (!runTask || isPlanTask(runTask)) return null;
     return runTask.deliverableTypeId ? runTask.parentTaskId : runTask.id;
+  }
+
+  /**
+   * UX fixes, Task 2: the parent of a task that names no parent field at all.
+   *
+   * It is the task the run works, unless that task is the lead's plan task. Plan From A Brief 2: the lead filed the
+   * work in its plan run, and PLANFR-4 to PLANFR-12 all hung under "Write the plan".
+   */
+  async function defaultParentOf(p: BoundAgent): Promise<string | null> {
+    if (!p.taskId) return null;
+    const runTask = await findTask(db, p.companyId, p.taskId);
+    return runTask && isPlanTask(runTask) ? null : p.taskId;
+  }
+
+  /** The parent a create gives the new task: the one the agent names, or the default for its kind. */
+  async function parentOfNewTask(p: BoundAgent, input: CreateTaskInput): Promise<string | null> {
+    if (input.deliverableTypeId && !input.parentTaskId) return parentOfUnit(p);
+    return input.parentTaskId === undefined ? defaultParentOf(p) : input.parentTaskId;
   }
 
   /**
@@ -351,7 +372,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      */
     async filesForStageOfItsTeam(p: BoundAgent, input: CreateTaskInput): Promise<boolean> {
       if (!input.forStage) return false;
-      const parentTaskId = input.parentTaskId === undefined ? p.taskId : input.parentTaskId;
+      const parentTaskId = await parentOfNewTask(p, input);
       const functionId = await functionOfNewTask(p, input, parentTaskId);
       const fn = functionId ? await findFunction(db, p.companyId, functionId) : null;
       if (!fn?.pipelineId || !fn.teamId) return false;
@@ -361,7 +382,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     async createTask(p: BoundAgent, input: CreateTaskInput): Promise<Task & { reused?: true }> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const parentTaskId = input.deliverableTypeId && !input.parentTaskId ? await parentOfUnit(p) : input.parentTaskId === undefined ? p.taskId : input.parentTaskId;
+      const parentTaskId = await parentOfNewTask(p, input);
       const moves = await movesOf(p, input, parentTaskId);
       const assigneeAgentId = input.forStage ? await ownerOfStageFor(p, input, parentTaskId) : input.assigneeAgentId;
       const created = await deps.tasks.create(p.companyId, {

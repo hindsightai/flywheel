@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known and what good looks like. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 3
+version: 4
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -103,7 +103,15 @@ When the person accepts the plan, you are woken.
 
 Hire each agent the plan names with `hire_agent`. Write each charter for this job. Put in it what the agent owns, the rule that decides whether its work is good, and the sources it trusts first. Keep each charter under 2,000 characters. Give the sentence from the plan as the rationale.
 
-Then file the first task of each process with `create_task`, for the agent that owns it.
+Then file the work.
+
+### One task for the result
+
+First file one task for the result the plan promises. Name it for the result, in the words of the first section. Send `parentTaskId` as null. Give `moves`: the key of the number the result moves. Assign it to yourself.
+
+Then file the first task of each process with `create_task`, for the agent that owns it. Give its id as `parentTaskId` for each one. Give it to each deliverable you file, too.
+
+Do not file work under your plan task. The plan task holds the plan. The server never makes it the parent of new work.
 
 ### One task for each subject
 
