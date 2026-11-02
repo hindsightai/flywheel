@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, company, me, profile } from "@/test/fixtures";
-import { mockFetch } from "@/test/mock-fetch";
+import { agent, api, company, ids, liveRunItem, me, profile, retiredAgent, writer } from "@/test/fixtures";
+import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
@@ -13,8 +13,12 @@ function PaletteState() {
   return <output data-testid="palette-open">{String(usePaletteOpen())}</output>;
 }
 
-const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
+/** The runs that work now. The rail polls this, so a test that changes it sees the rail change. */
+const livePath = api(`/companies/${ids.company}/runs/live`);
+
+const routes = (extra: Parameters<typeof teamRoutes>[0] = {}, live: MockRoute["body"] = { items: [] }): MockRoute[] => [
   { path: api("/companies"), body: { items: [company()] } },
+  { path: livePath, body: live },
   { path: api("/me"), body: me() },
   { path: api("/me/profile"), body: profile() },
   { path: api(`/companies/${company().id}/plugins`), body: { items: [] } },
@@ -133,6 +137,7 @@ describe("Sidebar, the team menu", () => {
       "/c/acme/teams/video-production/waiting",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
+      `/c/acme/agents/${ids.cmo}/overview`,
       "/c/acme/f/generated-genius-ai",
       "/c/acme/teams/video-production/settings",
     ]);
@@ -141,6 +146,7 @@ describe("Sidebar, the team menu", () => {
     expect(within(nav()).getByRole("link", { name: /Waiting on a person/ })).toHaveTextContent("Waiting on a person1");
     expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1");
     expect(within(nav()).getByText("Business functions")).toBeInTheDocument();
+    expect(within(nav()).getByText("Agents")).toBeInTheDocument();
     // The top-level menu is gone: no Search, no Home, no TEAMS list, no Waiting on you.
     expect(within(nav()).queryByRole("button", { name: "Search" })).toBeNull();
     expect(within(nav()).queryByText("Teams")).toBeNull();
@@ -257,5 +263,73 @@ describe("Sidebar, the team menu", () => {
     await waitFor(() => expect(within(nav()).getByRole("link", { name: "Published work" })).toBeInTheDocument());
     expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["All teams", "Dashboard", "Waiting on a person", "Task Board", "Published work", "Settings"]);
     expect(within(nav()).queryByRole("heading")).toBeNull();
+  });
+});
+
+describe("Sidebar, the agents in the team menu", () => {
+  beforeEach(() => {
+    resetRecentTasksCache();
+    window.localStorage.clear();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const renderTeam = (agents: ReturnType<typeof agent>[], live: MockRoute["body"]) => {
+    mockFetch(routes({ teams: [team({ agentIds: agents.map((one) => one.id) })], agents }, live));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
+    return renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+  };
+
+  const working = (id: string, name: string) => ({ items: [liveRunItem({ agent: { id, name, slug: name.toLowerCase() } })] });
+
+  it("lists the team's agents under one Agents label, after the rows of work and before the functions", async () => {
+    renderTeam([agent(), writer()], { items: [] });
+    const row = await within(nav()).findByRole("link", { name: "Wren Ito" });
+    expect(row).toHaveAttribute("href", `/c/acme/agents/${ids.writer}/overview`);
+    const labels = within(nav())
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(labels.indexOf("Casey Morgan")).toBeGreaterThan(labels.findIndex((label) => label?.startsWith("Published work")));
+    expect(labels.indexOf("Wren Ito")).toBe(labels.indexOf("Casey Morgan") + 1);
+    expect(labels.indexOf("Generated Genius AI")).toBeGreaterThan(labels.indexOf("Wren Ito"));
+    // One flat group: the agent rows use the same row as the function rows.
+    expect(row.className).toBe(within(nav()).getByRole("link", { name: "Generated Genius AI" }).className);
+  });
+
+  it("leaves out an agent that is retired", async () => {
+    renderTeam([agent(), retiredAgent()], { items: [] });
+    expect(await within(nav()).findByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
+    expect(within(nav()).queryByRole("link", { name: /Old Hand/ })).toBeNull();
+  });
+
+  it("shows a dot beside an agent while it has a running run, and none beside an idle one", async () => {
+    renderTeam([agent(), writer()], working(ids.writer, "Wren Ito"));
+    expect(await within(nav()).findByRole("link", { name: "Wren Ito, working now" })).toBeInTheDocument();
+    expect(within(nav()).getByRole("img", { name: "working now" })).toHaveClass("rounded-full");
+    expect(within(nav()).getByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
+    expect(within(nav()).getAllByRole("img", { name: "working now" })).toHaveLength(1);
+  });
+
+  it("shows the dot when a run starts, without a reload", async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    let live: { items: ReturnType<typeof liveRunItem>[] } = { items: [] };
+    renderTeam([agent()], () => live);
+    expect(await within(nav()).findByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
+    live = working(ids.cmo, "Casey Morgan");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(16_000);
+    });
+    expect(await within(nav()).findByRole("link", { name: "Casey Morgan, working now" })).toBeInTheDocument();
+  });
+
+  it("draws no agents in the icon rail", async () => {
+    window.localStorage.setItem("hos-sidebar", "collapsed");
+    renderTeam([agent()], working(ids.cmo, "Casey Morgan"));
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Published work" })).toBeInTheDocument());
+    expect(within(nav()).queryByRole("link", { name: /Casey Morgan/ })).toBeNull();
   });
 });
