@@ -70,7 +70,7 @@
     "addTeam": "Add a team",
     "allTeams": "All teams",
     "teamDashboard": "Dashboard",
-    "teamWaiting": "Waiting on a person",
+    "teamWaiting": "Waiting on you",
     "teamBoard": "Task Board",
     "teamPublished": "Published work",
     "teamAgents": "Agents",
@@ -173,7 +173,7 @@
     "subtitle": "What the organization is doing right now.",
     "activeAgents": "Active agents",
     "openTasks": "Open tasks",
-    "awaitingYou": "Awaiting you",
+    "awaitingYou": "Waiting on you",
     "activity": "Recent activity",
     "allActivity": "View all",
     "folded": {
@@ -846,7 +846,7 @@
       "verdict": {
         "clear": "Clear",
         "watching": "Watching",
-        "needs_you": "Needs you",
+        "needs_you": "Waiting on you",
         "supervisor": "Supervisor",
         "paged": "Supervisor paged"
       },
@@ -1881,7 +1881,7 @@
       "active": "Active",
       "paused": "Paused",
       "retired": "Retired",
-      "pending_approval": "Waiting for you",
+      "pending_approval": "Waiting on you",
       "stopped": "Stopped"
     },
     "roles": {
@@ -3297,7 +3297,7 @@
       "nothingToDo": "Open the routines",
       "paused": "Open the function"
     },
-    "causeWaiting": "{count, plural, one {1 work item waits for a person} other {# work items wait for a person}}",
+    "causeWaiting": "{count, plural, one {1 work item waits on you} other {# work items wait on you}}",
     "causeWaitingDetail": "The team waits for your answer before it publishes.",
     "openQueue": "Open the queue",
     "waitingSince": "Waiting since",
