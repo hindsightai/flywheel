@@ -1001,6 +1001,32 @@ stage owner can be skipped, that a card has no tie to its goal, and that the tas
   `standing-instructions`. A deliverable with no other parent hangs under it. `create_task` takes `forStage`. The
   task page shows the parent and the child tasks above the thread. The team board has an All tasks view.
 
+### Task 8.4: A review is a stage on the task it reviews
+
+Spec: `docs/superpowers/specs/2026-10-31-data-strategy.md` section 2.4, and the faults N1 to N6 of
+`docs/superpowers/specs/2026-11-01-battlecards-run-seven.md`.
+
+- [x] A child task that needs review enters the function's review stage when its owner moves it there, from any
+  stage. The owner of the review stage holds it and is woken at once. Done with a resolution approves it and closes
+  it, which wakes the parent with `children_completed`. A move back with a note returns it to the agent that handed
+  it on. A child spends at most 3 rounds in review. A check closes with its result, as before. (N2)
+- [x] An agent that sets `in_review` by hand is refused. The sentence names `move_task` to the review stage and
+  `request_review`. (N2)
+- [x] A deliverable that went out and opens again goes back to the stage before review, with that stage's owner. A
+  person's comment, a person's status change and a child task filed under it each open it. (N4)
+- [x] Admission takes a checkout held by an ended run as stale, as `checkout` does. (N1)
+- [x] `move_task` and `forStage` take a stage key or name, in any case. (N3)
+- [x] The Watcher's charter and the baseline task read the person's limits first, then the documentation of both
+  products on the points a buyer chooses between. `operating-principles` teaches to read the limits before choosing
+  what to research. (N5)
+- [x] `battlecard-craft` version 4 teaches labelled objections with their answer and source, the edition check,
+  discovery questions, a capability before price, a gap stated once and never as a win, the limits stated once, and
+  a dense card. (N6)
+- [x] The prompt, `working-a-deliverable`, `delegation-and-handoffs` and `review-protocol` teach the review stage.
+  The task thread names a child's review round, a send-back from review and a deliverable opened again.
+- Done on 2026-11-01. The review stage of a function is its stage keyed `review`. Every catalog entry with a review
+  keys it so.
+
 - [x] **Part 8 passes when** battlecards run again through the screens: the Watcher researched every card, and the
   person can open each search and page from the card's task page. Passed in run seven, 2026-11-01.
 
