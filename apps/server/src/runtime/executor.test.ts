@@ -368,6 +368,34 @@ describe("result contract", () => {
     expect(call.env).toMatchObject({ HOS_COMPANY_ID: companyId, HOS_AGENT_ID: agentId, HOS_TASK_ID: t.id, HOS_WAKE_REASON: "assigned" });
     expect(call.mcp.args[0]).toMatch(/hos-agent-mcp\.mjs$/);
   });
+  /**
+   * UX fixes, Task 10 (friction item 7b): the agents read another task 155 times and its documents 172 times. The prompt
+   * carries what each finished child and each finished task this task depends on produced.
+   */
+  it("the prompt carries the summary and the document keys of each finished child and each finished task it depends on", async () => {
+    const parent = await createTask(ctx, companyId, { title: "Cards", assignee: me(), status: "todo" });
+    const child = await createTask(ctx, companyId, { title: "Research the first subject", parentTaskId: parent.id, status: "done" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${child.id}`, { resolution: "Found nine facts, each with a source." });
+    const evidence = await (await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: child.id, key: "evidence-one", title: "Evidence one", body: "# Facts" })).json();
+    const open = await createTask(ctx, companyId, { title: "Research the second subject", parentTaskId: parent.id, status: "todo" });
+    const input = await createTask(ctx, companyId, { title: "Collect the sources", status: "done" });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${input.id}/comments`, { body: "Twelve sources, ranked by trust." });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "task", ownerId: input.id, key: "sources", title: "Sources", body: "- one" });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${input.id}/relations`, { relatedTaskId: parent.id, kind: "blocks" })).status).toBeLessThan(300);
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === parent.id);
+    expect(call, "a run on the parent").toBeDefined();
+    const children = call!.prompt.slice(call!.prompt.indexOf("## What the finished subtasks produced"));
+    expect(children).toContain(`- ${child.identifier}: "Research the first subject"`);
+    expect(children).toContain('Summary: "Found nine facts, each with a source."');
+    expect(children).toContain(`"Evidence one" (key: evidence-one, id: ${evidence.id})`);
+    expect(children.split("## What the tasks this task depends on produced")[0]).not.toContain(open.identifier + ":");
+    const inputs = call!.prompt.slice(call!.prompt.indexOf("## What the tasks this task depends on produced"));
+    expect(call!.prompt).toContain("## What the tasks this task depends on produced");
+    expect(inputs).toContain(`- ${input.identifier}: "Collect the sources"`);
+    expect(inputs).toContain('Summary: "Twelve sources, ranked by trust."');
+    expect(inputs).toContain("(key: sources,");
+  });
   /** Task 2.8: an agent changes its own charter, and its next run reads the new text. */
   it("the next run's system prompt has the charter the agent wrote with upsert_document", async () => {
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "E", charter: "Edit hard.", harness: { kind: "fake", config: {} } });
