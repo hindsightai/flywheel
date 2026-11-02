@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known and what good looks like. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 1
+version: 2
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -101,7 +101,19 @@ When the person accepts the plan, you are woken.
 
 Hire each agent the plan names with `hire_agent`. Write each charter for this job. Put in it what the agent owns, the rule that decides whether its work is good, and the sources it trusts first. Keep each charter under 2,000 characters. Give the sentence from the plan as the rationale.
 
-Then file the first task of each process with `create_task`, for the agent that owns it. Write one task for each subject. Write each task for its subject: say what to find out, from which sources, and which inputs to use. Each task must make sense to an agent that reads no other task.
+Then file the first task of each process with `create_task`, for the agent that owns it.
+
+### One task for each subject
+
+A process that does the same work on several subjects gets one task for each subject.
+
+Before you write the task of a subject, learn what is particular about it. Read what the person said about it. Read what the team already knows about it, in memory and in the team's documents. Open its primary sources when you can reach them. Find what this subject does differently from the others, what changed in it, and what is hard to confirm about it.
+
+Then write the task for that subject. Say what to find out, from which sources, and which inputs to use. Name what to probe for this subject, and say why it matters to the person who reads the result. Name the sources that are strongest for this subject.
+
+Two tasks that differ only in the name of the subject are not ready. Write each one again until it names what is particular to its subject.
+
+Each task stands alone. An agent that reads no other task must be able to do it. Put in it the goal of the plan, who reads the result, the rule that decides whether the result is good, and what done looks like.
 
 Then mark your task done.
 

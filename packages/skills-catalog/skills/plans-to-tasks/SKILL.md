@@ -1,7 +1,7 @@
 ---
 name: plans-to-tasks
 description: "Turning an approved plan into tasks with real owners and real dependencies, and knowing when a plan needs no tasks at all."
-version: 2
+version: 3
 tags: [doctrine, planning]
 requires: [delegation-and-handoffs]
 inputs:
@@ -19,6 +19,12 @@ A plan one agent can finish in one run is one task. Splitting it is overhead wit
 ## Each task is an outcome
 
 The title says what will be true when it is done. The description says what inputs exist, what is already decided, and what done looks like. If you cannot write what done looks like, the task is not ready to create.
+
+## A task for each subject
+
+When the plan does the same work on several subjects, write the task of each subject for that subject. First learn what is particular about the subject. Then name what to probe for this subject, and the sources that are strongest for it. Two tasks that differ only in the name of the subject are not ready.
+
+Each task stands alone. An agent that reads no other task must be able to do it.
 
 ## Owners are specific
 
