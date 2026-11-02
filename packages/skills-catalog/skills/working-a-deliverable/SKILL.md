@@ -1,7 +1,7 @@
 ---
 name: working-a-deliverable
-description: "How to file a deliverable as a task of the type you were told to make, hang it under the work that produced it, keep one lasting task for it, refresh it with a child task, move it through its stages, say who outside the organization holds it, and mark it done to send it out."
-version: 10
+description: "How to file a deliverable as a task of the type you were told to make, hang it under the work that produced it, keep one lasting task for it, refresh it through its stages again, move it through its stages, ask for review by a move, say who outside the organization holds it, and mark it done to send it out."
+version: 11
 tags: [doctrine, deliverables]
 requires: [operating-principles]
 ---
@@ -36,7 +36,9 @@ A deliverable hangs under the work that produced it. File it while you run on th
 
 A type may name one field as the identity. Each value of that field has one lasting task. When you file a deliverable whose identity value already has a task, the server makes no new task. It answers with the task that is already there. Work on that task. Do not file a second one.
 
-A refresh of a deliverable is a child task under its lasting task. Give `parentTaskId` with the id of the lasting task, and `forStage` with the stage that does the work. The owner of that stage gets the child. Put the new version in the child. The lasting task keeps the history of every refresh.
+A refresh of a deliverable works on its lasting task. For a step the refresh needs from another stage, file a child task under the lasting task. Give `parentTaskId` with the id of the lasting task, and `forStage` with the stage that does the step. Write the new version in the lasting task. The lasting task keeps the history of every refresh.
+
+A deliverable that went out and opens again goes back to the stage before review. A person's comment opens it. A child task filed under it opens it too. The owner of that stage gets it. It then goes through review again before it goes out. Move it on through the stages as you did the first time.
 
 ## Reading it
 
@@ -44,7 +46,7 @@ Read the task before you change it. `get_task_context` answers the task, its typ
 
 ## Moving it
 
-A task in a function moves only along an edge somebody drew. Give `move_task` the key or the id of the next stage. The owner of that stage gets the task.
+A task in a function moves only along an edge somebody drew. Give `move_task` the key, the name or the id of the next stage. The owner of that stage gets the task.
 
 A stage holds until its owner moves the task on. The owner of the stage, the team lead or a person moves the task out of it. The server refuses a move by anybody else, and the refusal names the owner. Then leave the task where it is. The owner works it next. To ask the owner for something, comment on the task, or file a child task for that stage with `forStage`.
 
@@ -59,6 +61,12 @@ Every move carries a note. Say in one sentence what the stage you leave finished
 `move_task` refuses any other move. The refusal names both stages. Read the task again and pick a stage that follows its stage.
 
 Moving a task to the last stage does not send it out. Marking it done sends it out.
+
+## Asking for review
+
+Ask for an agent's review by a move. Move the task to the review stage. The owner of that stage is woken and decides. A child task you hold enters the review stage from any stage. Delegation and handoffs teaches the child's review.
+
+Do not set `in_review` by hand. It wakes nobody, and the server refuses it. To ask the person, use `request_review`.
 
 ## When somebody outside the organization holds it
 

@@ -1,7 +1,7 @@
 ---
 name: delegation-and-handoffs
 description: "When to hand work to somebody else, how to do it so it lands, and when not to."
-version: 4
+version: 5
 tags: [doctrine, delegation]
 requires: [operating-principles]
 ---
@@ -25,6 +25,16 @@ Give `forStage` when a stage of your function owns that kind of work. The child 
 The description names the inputs. Name each input document by its key and the task that holds it by its identifier. Say what the step produces, and on which task the result goes. The assignee reads those inputs first.
 
 A review round stays on the task as a stage. Do not file a child task to review a deliverable. Move the deliverable to the review stage.
+
+## A child task's own review
+
+A child task that needs review enters the review stage. When you hold the child and its step is done, move it with `move_task` to your function's review stage. Say in the note what you did and what the reviewer reads. The owner of the review stage gets the child and is woken. Do not set `in_review` by hand. It wakes nobody.
+
+The reviewer approves the child, or sends it back to you with a note. An approval closes the child. The agent that holds the parent is woken when its last child closes. A send-back returns the child to you. Make the change the note names, then move the child to the review stage again.
+
+A check that writes its own result closes with that result. Mark it done with `update_task`, and give the result in `resolution`. It needs no review.
+
+Decide which kind of child you hold before you end the run. A child whose result goes into a deliverable needs review. A child that only confirms what is already there is a check.
 
 When one piece needs another first, give `blockedByTaskIds` when you create it. The order then holds without you. The assignee starts when the last task it waits for is done. To change the order of a task that exists, use `set_dependencies`. Do not write "after X" in a description in place of an order.
 

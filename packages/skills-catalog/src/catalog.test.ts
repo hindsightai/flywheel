@@ -37,7 +37,7 @@ describe("the shipped skills", () => {
   /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands work on. */
   it("tell an agent to hand a deliverable on by moving it, and never by reassigning it", () => {
     const deliverable = shippedSkills().find((skill) => skill.slug === "working-a-deliverable")!;
-    expect(String(deliverable.frontmatter.version)).toBe("10");
+    expect(String(deliverable.frontmatter.version)).toBe("11");
     const body = deliverable.files[0]!.body;
     expect(body).toContain("Hand the work on by a move.");
     expect(body).toContain("Do not reassign the task to hand it on.");
@@ -77,14 +77,14 @@ describe("the shipped skills", () => {
   /** Run six, fault 8: a sweep with nothing to sweep asked the person to review its empty report. */
   it("teach that a check with nothing to do closes without a review", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!;
-    expect(String(skill.frontmatter.version)).toBe("2");
+    expect(String(skill.frontmatter.version)).toBe("3");
     expect(skill.files[0]!.body).toContain("A check that found nothing to do needs no review.");
   });
 
   /** Part 8: a step another agent does on its own inputs is a child task, and the child names those inputs. */
   it("teach a child task per step, with its inputs named, to the stage's owner", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     expect(body).toContain("forStage");
     expect(body).toContain("Name each input document by its key and the task that holds it by its identifier.");
@@ -92,6 +92,46 @@ describe("the shipped skills", () => {
     expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
     // The sample title an agent could copy is gone.
     expect(body).not.toContain("Landing page");
+  });
+
+  /**
+   * Run seven, fault N2: a child filed for a stage had no stage, and the agents set in_review by hand. Nobody woke
+   * to review it. A child's review is a stage on the child now.
+   */
+  it("teach a child task's review as a move to the review stage, and a check as a close with its result", () => {
+    const delegation = shippedSkills().find((candidate) => candidate.slug === "delegation-and-handoffs")!.files[0]!.body;
+    expect(delegation).toContain("A child task that needs review enters the review stage.");
+    expect(delegation).toContain("A check that writes its own result closes with that result.");
+    const deliverable = shippedSkills().find((candidate) => candidate.slug === "working-a-deliverable")!.files[0]!.body;
+    expect(deliverable).toContain("Do not set `in_review` by hand.");
+    for (const body of [delegation, deliverable]) expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
+  });
+
+  it("teach the reviewer of a child task to decide with a note, within three rounds", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "review-protocol")!.files[0]!.body;
+    expect(body).toContain("## Reviewing a child task");
+    expect(body).toContain("To approve it, mark it done with `update_task` and a `resolution`");
+    expect(body).toContain("To send it back, move it with `move_task` to the stage it was filed for");
+    expect(body).toContain("A child task has three rounds of review.");
+    expect(body).not.toMatch(/```|example|for instance|such as|e\.g\./m);
+  });
+
+  /** Run seven, fault N4: the refreshed Letta card stayed in Published while its children did the work. */
+  it("teach that a deliverable opened again goes back through its stages", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "working-a-deliverable")!.files[0]!.body;
+    expect(body).toContain("A deliverable that went out and opens again goes back to the stage before review.");
+  });
+
+  /** Run seven, fault N5: the Watcher searched for customer pages, and the person's answer forbids customer claims. */
+  it("teach an agent to read the limits before it chooses what to research, and to read the primary source", () => {
+    const skill = shippedSkills().find((candidate) => candidate.slug === "operating-principles")!;
+    expect(String(skill.frontmatter.version)).toBe("4");
+    const body = skill.files[0]!.body;
+    expect(body).toContain("## Read the limits before you research");
+    expect(body).toContain("Read them before you choose what to research.");
+    expect(body).toContain("Read the documentation of the thing itself.");
+    const section = body.slice(body.indexOf("## Read the limits before you research"), body.indexOf("## Do not invent decisions"));
+    expect(section).not.toMatch(/```|example|for instance|such as|e\.g\.|competitor|customer|video|channel/im);
   });
 
   /** Task 2.5: the lead writes the mission from the answers. Every entry gives its lead the skill that teaches how. */
@@ -229,7 +269,7 @@ describe("battlecard-craft", () => {
   const body = () => solutionSkills("watch-competitors").find((skill) => skill.slug === "battlecard-craft")!.files[0]!.body;
 
   it("names the parts of a card in order, from the buyer's decision to what to test", () => {
-    const parts = ["## 1. The decision a buyer makes", "## 2. Where we win", "## 3. Where we lose", "## 4. What a seller will hear, and the answer", "## 5. What to test before you believe either side"];
+    const parts = ["## 1. The decision a buyer makes", "## 2. Questions that find the buyer's side", "## 3. Where we win", "## 4. Where we lose", "## 5. Objections a seller will hear", "## 6. What to test before you believe either side"];
     const at = parts.map((part) => body().indexOf(part));
     for (const [index, position] of at.entries()) expect(position, parts[index]).toBeGreaterThan(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -243,6 +283,43 @@ describe("battlecard-craft", () => {
   it("keeps the team's notes off the card", () => {
     expect(body()).toContain("## What stays off the card");
     expect(body()).toMatch(/comment or a document/);
+  });
+
+  it("is version 4", () => {
+    expect(String(solutionSkills("watch-competitors").find((skill) => skill.slug === "battlecard-craft")!.frontmatter.version)).toBe("4");
+  });
+
+  /** Run seven, fault N6: the Zep and Letta objections were unlabelled "Buyer:" lines that read as recorded statements. */
+  it("labels each objection as an objection, with its answer and its source", () => {
+    expect(body()).toContain("Label each one as an objection.");
+    expect(body()).toContain("Give each objection its answer and the source of the answer.");
+    expect(body()).toContain("An objection is a thing a buyer may say. Never write it as a thing a buyer said.");
+  });
+
+  /** Run seven, card quality: Paperclip's Mem0 win held because it named the edition each claim was about. */
+  it("teaches the edition check", () => {
+    expect(body()).toContain("## Which edition a claim is about");
+    expect(body()).toContain("Qualify each win and each loss by edition.");
+  });
+
+  it("leads a win and a loss with a capability, and uses price only when price decides", () => {
+    expect(body()).toContain("Lead each win and each loss with a capability when the sources support one.");
+    expect(body()).toContain("Use price only when price decides the choice.");
+  });
+
+  it("asks for discovery questions, states the limits once, and keeps the card dense", () => {
+    expect(body()).toContain("Write the questions a seller asks to find which side of the choice the buyer is on.");
+    expect(body()).toContain("State the limits of the card once.");
+    expect(body()).toContain("Delete a sentence that adds no fact and no source.");
+  });
+
+  it("states a gap once, briefly, and never as the win", () => {
+    expect(body()).toContain("State a gap once, in one sentence. A gap is never a win.");
+    expect(body()).not.toContain("A named gap is more useful than a guess.");
+  });
+
+  it("sends the research to the documentation of both products", () => {
+    expect(body()).toContain("Read the documentation of both products on the capabilities the buyer chooses between.");
   });
 
   it("holds no sample card", () => {

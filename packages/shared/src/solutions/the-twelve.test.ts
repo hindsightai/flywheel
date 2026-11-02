@@ -197,6 +197,26 @@ describe("the twelve solutions", () => {
     expect(entry.firstOutputWithin).toBe("the same day");
   });
 
+  /**
+   * Run seven, fault N5 and the card quality read: the Watcher read home, pricing and customer pages, searched for
+   * customer stories the person forbids, and read no documentation. Its research now starts from the person's
+   * limits and reads the documentation of both products.
+   */
+  it("watch-competitors sends the Watcher to the person's limits first, then to both products' documentation", () => {
+    const entry = findSolution("watch-competitors")!;
+    const watcher = entry.roles.find((role) => role.key === "watcher")!.charter;
+    const baseline = entry.startingWork.begins.find((begin) => begin.key === "read-the-competitor-pages")!.instruction;
+    for (const text of [watcher, baseline]) {
+      expect(text).not.toMatch(/customers and announcements|customer pages/);
+      expect(text).toContain("what a seller may claim");
+      expect(text).toContain("documentation");
+      expect(text).toContain("our documentation on the same points");
+    }
+    const writer = entry.startingWork.begins.find((begin) => begin.key === "write-the-first-cards")!.instruction;
+    expect(writer).not.toContain("pricing posture");
+    expect(writer).toContain("Label each objection");
+  });
+
   /** One open card per competitor. The competitor field says which card a new one replaces. */
   it("watch-competitors names the competitor as the identity of a card", () => {
     const entry = findSolution("watch-competitors")!;

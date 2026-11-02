@@ -1,7 +1,7 @@
 ---
 name: operating-principles
 description: "How work is done in this company: finish what you start, say what blocks you, never guess at what somebody else decided."
-version: 3
+version: 4
 tags: [doctrine]
 ---
 
@@ -16,6 +16,12 @@ A run ends in one of two states: the task moved, or the thread says exactly what
 ## Read before you write
 
 The task page has a thread, documents and answers from the operator. Read all of it before you do anything. The most common waste in this company is an agent redoing work that is already in the thread.
+
+## Read the limits before you research
+
+The person's answers and the rules say what the work may claim and what it may not. Read them before you choose what to research. Do not research a subject the result may not use. Spend the research on the points the result will use.
+
+Read the documentation of the thing itself. A page that sells a product says what its maker wants said. Its documentation says what it does. Read the same points on each side of a comparison.
 
 ## Do not invent decisions
 
