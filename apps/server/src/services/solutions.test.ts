@@ -379,12 +379,12 @@ describe("picking a solution", () => {
   });
 
   /** A second company, because one company may pick one solution once. See the test below. */
-  it("takes the name the person gave, and falls back to the solution's own", async () => {
+  it("takes the name the person gave, and falls back to the entry's function name", async () => {
     const other = (await createCompany(ctx, { name: "Northwind", slug: "northwind" })).id;
     const second = await ctx.services.solutions.instantiate(other, "run-a-youtube-channel", { name: "", variables: {} }, { kind: "user", id: operatorId });
     const built = await ctx.services.businessFunctions.get(other, second.businessFunctionId);
-    expect(built.name).toBe("Run a YouTube channel");
-    expect(built.slug).toBe("run-a-youtube-channel");
+    expect(built.name).toBe("YouTube channel");
+    expect(built.slug).toBe("youtube-channel");
   });
 
   /**

@@ -89,11 +89,23 @@ describe("POST .../solutions/{key}/instantiate", () => {
     expect(teams.items[0].agentIds).toHaveLength(1);
   });
 
-  it("takes the solution's own name when the caller gives none", async () => {
+  /** UX fixes, Task 5: the function and the team take the entry's function name, not the card title. */
+  it("takes the entry's function name when the caller gives none, for the function and the team", async () => {
     const { res } = await instantiate({});
     expect(res.status).toBe(201);
     const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
-    expect(functions.items[0]).toMatchObject({ name: "Run a YouTube channel", slug: "run-a-youtube-channel" });
+    expect(functions.items[0]).toMatchObject({ name: "YouTube channel", slug: "youtube-channel" });
+    const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
+    expect(teams.items[0]).toMatchObject({ name: "YouTube channel" });
+  });
+
+  it("names the battlecards team for its work", async () => {
+    const { res } = await instantiate({}, companyId, "watch-competitors");
+    expect(res.status).toBe(201);
+    const functions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`)).json();
+    expect(functions.items.map((item: { name: string }) => item.name)).toEqual(["Battlecards"]);
+    const teams = await (await ctx.request("GET", `/api/v1/companies/${companyId}/teams`)).json();
+    expect(teams.items.map((item: { name: string }) => item.name)).toEqual(["Battlecards"]);
   });
 
   it("answers 404 for a solution nothing declares, and for a company that does not exist", async () => {
