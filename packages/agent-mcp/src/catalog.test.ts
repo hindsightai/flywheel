@@ -23,6 +23,8 @@ describe("tool catalog", () => {
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",
       "propose_rule",
+      "write_plan",
+      "request_plan_approval",
       "record_reading",
       "record_lookback",
       "read_progress",
@@ -54,6 +56,33 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
+  });
+
+  /** Part 9: the lead writes the plan and asks the person to accept it. The lead hires with a charter for the job. */
+  it("write_plan and request_plan_approval reach the plan routes, and hire_agent carries the lead's charter", async () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as never;
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
+    const write = CATALOG.find((t) => t.name === "write_plan")!;
+    expect(write.description).toContain("Only the team lead may do this.");
+    expect(z.object(write.input).safeParse({ businessFunctionId: fn, body: "# Plan" }).success).toBe(false);
+    await write.call(z.object(write.input).parse({ businessFunctionId: fn, body: "# Plan", reason: "First version." }), api, env);
+    const ask = CATALOG.find((t) => t.name === "request_plan_approval")!;
+    expect(ask.description).toContain("Nobody is hired before the person accepts it.");
+    await ask.call(z.object(ask.input).parse({ businessFunctionId: fn }), api, env);
+    const hire = CATALOG.find((t) => t.name === "hire_agent")!;
+    expect(hire.description).toContain("Write the charter for this job");
+    expect(z.object(hire.input).safeParse({ role: "researcher", charter: "x".repeat(2001) }).success).toBe(false);
+    await hire.call(z.object(hire.input).parse({ role: "researcher", rationale: "Parallel work.", charter: "# Researcher" }), api, env);
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/plan", body: { businessFunctionId: fn, body: "# Plan", reason: "First version." } },
+      { method: "POST", path: "/api/v1/agents/me/plan/approval", body: { businessFunctionId: fn } },
+      { method: "POST", path: "/api/v1/agents/me/hires", body: { role: "researcher", rationale: "Parallel work.", charter: "# Researcher", taskId: "t1" } },
+    ]);
   });
 
   /** Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. */

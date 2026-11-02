@@ -82,7 +82,8 @@ export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
  * What a yes to an `approve` request does.
  *
  * `send_out` marks a deliverable task done, which sends it out. `complete_task` marks a task done after a review.
- * `run_tool_call` makes the held tool call once, as it was sealed. `hire_agent` starts the held hire.
+ * `run_tool_call` makes the held tool call once, as it was sealed. `hire_agent` starts the held hire. `accept_plan`
+ * accepts a revision of a business function's plan.
  */
 export const RequestEffect = z
   .discriminatedUnion("kind", [
@@ -90,6 +91,8 @@ export const RequestEffect = z
     z.object({ kind: z.literal("complete_task"), taskId: Id }),
     z.object({ kind: z.literal("run_tool_call"), toolActionRequestId: Id }),
     z.object({ kind: z.literal("hire_agent"), agentId: Id }),
+    /** Part 9, Task 9.3: the person accepts this revision of the function's plan. Then the lead may hire. */
+    z.object({ kind: z.literal("accept_plan"), businessFunctionId: Id, documentId: Id, revisionId: Id }),
   ])
   .meta({ id: "RequestEffect" });
 export type RequestEffect = z.infer<typeof RequestEffect>;

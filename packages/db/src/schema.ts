@@ -4351,6 +4351,13 @@ export const businessFunctions = hos.table(
     hasArms: boolean("has_arms").notNull().default(false),
     /** Are there hundreds, all alike? Draws a list instead of a gallery. */
     manyInstances: boolean("many_instances").notNull().default(false),
+    /**
+     * Part 9, Task 9.3: when the person accepted the function's plan. Null until then, and an agent of the function
+     * hires nobody while it is null. A function made by hand starts accepted, because nobody writes it a plan task.
+     */
+    planAcceptedAt: tz("plan_accepted_at"),
+    /** The revision of the plan the person accepted. No foreign key: a revision is never deleted alone. */
+    planAcceptedRevisionId: uuid("plan_accepted_revision_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

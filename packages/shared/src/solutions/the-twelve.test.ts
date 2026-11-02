@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MISSION_HEADINGS, PRESETS, SOLUTION_CATEGORIES, Solution, startingMission, type SolutionCategory, type PresetName } from "../api/solutions";
+import { MISSION_HEADINGS, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, Solution, emptyPlanSections, startingMission, startingPlan, type SolutionCategory, type PresetName } from "../api/solutions";
 import { slugify } from "../domain/slug";
 import { HOW_YOU_WORK } from "../domain/roles";
 import { SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
@@ -388,7 +388,7 @@ describe("the mission each entry declares", () => {
     return out;
   }
 
-  it.each(Object.keys(SOLUTIONS))("%s opens with the title and has exactly the four headings", (key) => {
+  it.each(Object.keys(SOLUTIONS).filter((key) => key !== START_FROM_NOTHING.key))("%s opens with the title and has exactly the four headings", (key) => {
     const mission = SOLUTIONS[key]!.mission;
     expect(mission.split("\n")[0]).toBe("# Mission");
     expect(mission.split("\n").filter((line) => /^#{1,2} /.test(line))).toEqual(["# Mission", ...HEADINGS]);
@@ -528,13 +528,14 @@ describe("the entry that starts from nothing", () => {
     expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0 });
   });
 
-  it("starts with the four headings of the mission and nothing under any of them", () => {
-    expect(entry().mission).toBe(startingMission([], []));
+  it("starts with the six headings of the plan and nothing under any of them", () => {
+    expect(entry().mission).toBe(startingPlan());
     const lines = entry().mission.split("\n").filter((line) => line.trim() !== "");
-    expect(lines).toEqual(["# Mission", ...MISSION_HEADINGS.map((heading) => `## ${heading}`)]);
+    expect(lines).toEqual(["# Plan", ...PLAN_HEADINGS.map((heading) => `## ${heading}`)]);
+    expect(emptyPlanSections(entry().mission)).toEqual([...PLAN_HEADINGS]);
   });
 
-  it("declares no rule, so the install writes the six guardrails only", () => {
+  it("declares no rule, so the install writes the guardrails and the default hold on its deliverables", () => {
     expect(entry().rules).toEqual([]);
   });
 
@@ -558,7 +559,7 @@ describe("the entry that starts from nothing", () => {
 
   it("gives the lead the general skills, and no skill of a trade", () => {
     const slugs = entry().skills.map((skill) => skill.slug);
-    for (const slug of ["operating-principles", "setting-the-mission", "memory-protocol", "delegation-and-handoffs", "hiring", "testing-a-strategy"]) expect(slugs, slug).toContain(slug);
+    for (const slug of ["operating-principles", "writing-a-plan", "memory-protocol", "delegation-and-handoffs", "hiring", "testing-a-strategy"]) expect(slugs, slug).toContain(slug);
     for (const skill of entry().skills) expect(skill.roles, skill.slug).toEqual(["lead"]);
     expect(slugs).not.toContain("battlecard-craft");
     expect(slugs).not.toContain("channel-playbook");
@@ -571,10 +572,14 @@ describe("the entry that starts from nothing", () => {
   });
 
   /** The charter teaches a method. It names no domain and holds nothing an agent could copy. */
-  it("teaches the lead to do the first task, write the mission, propose rules, hire and shape the work", () => {
+  it("teaches the lead to write the plan first, propose rules, hire the team the plan names and shape the work", () => {
     const charter = entry().roles[0]!.charter;
     expect(charter).toContain("What the person told the team");
-    for (const tool of ["propose_rule", "hire_agent", "declare_deliverable_type", "create_routine", "declare_measure", "record_reading"]) expect(charter, tool).toContain(tool);
+    for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "declare_deliverable_type", "create_routine", "declare_measure", "record_reading"]) expect(charter, tool).toContain(tool);
+    // Part 9, Task 9.2: the plan decides who the work needs. The charter no longer forbids a team for one job.
+    expect(charter).not.toMatch(/work that repeats|single piece of work|Do the work yourself when you can|Do not wait for a/i);
+    expect(charter).toContain("Nobody is hired before the person accepts the plan.");
+    expect(charter).not.toMatch(/\bmission\b/i);
     expect(charter).toMatch(/moves/);
     expect(charter).toMatch(/reason/);
     expect(charter).not.toMatch(/```|example|for instance|such as|e\.g\./i);

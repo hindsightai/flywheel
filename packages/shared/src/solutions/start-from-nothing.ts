@@ -1,19 +1,19 @@
-import { ANY_WORK_CATEGORY, Solution, startingMission, type SolutionInput } from "../api/solutions";
+import { ANY_WORK_CATEGORY, Solution, startingPlan, type SolutionInput } from "../api/solutions";
 
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty mission, the six standard guardrails and an empty memory. The person gives a first task.
- * The lead does it, writes the first mission from it, and grows the team when the mission needs more.
+ * One agent, an empty plan, the six standard guardrails and an empty memory. The person gives a first task.
+ * Part 9: the lead writes the plan from it. The person accepts the plan. Then the lead hires the team it names.
  *
  * The entry declares no deliverable type, no stages, no routine, no number and no rule. The lead declares
- * each of them when the work needs it, with a reason.
+ * each of them when the work needs it, with a reason. The install holds each deliverable for the person.
  */
 
 /** General skills only. A team from nothing has no trade yet, so no domain skill is given. */
 const LEAD_SKILLS = [
   "operating-principles",
-  "setting-the-mission",
+  "writing-a-plan",
   "memory-protocol",
   "delegation-and-handoffs",
   "hiring",
@@ -30,7 +30,7 @@ const definition: SolutionInput = {
   key: "start-from-nothing",
   identity: {
     name: "Build your own",
-    oneLine: "One agent and an empty mission. Give it a first task. It writes the mission and adds agents when the work needs them.",
+    oneLine: "One agent and an empty plan. Give it a first task. It writes the plan, and hires the team the plan names when you accept it.",
     forWho: "Somebody whose work is not in the catalog, or who wants to shape the team from the first task.",
     category: ANY_WORK_CATEGORY,
     icon: "plus",
@@ -38,10 +38,10 @@ const definition: SolutionInput = {
   },
   // An entry that starts with no type behaves like an artifact team: a type the lead declares later may go out.
   behavesLike: "artifact",
-  // No rules: the install writes the six standard guardrails only.
+  // No rules. The install writes the six standard guardrails, and a hold on each deliverable (Task 9.6).
   rules: [],
-  // The four headings, and nothing under any of them. The lead writes the first version.
-  mission: startingMission([], []),
+  // The six headings of the plan, and nothing under any of them. The lead writes the first version.
+  mission: startingPlan(),
   roles: [
     {
       key: "lead",
@@ -53,31 +53,33 @@ const definition: SolutionInput = {
       effort: "high",
       lead: true,
       canHire: true,
-      job: "Does the first task the person gives, writes the team's mission, and grows the team when the mission needs it.",
+      job: "Writes the plan from the person's first request, hires the team the plan names, and keeps the plan current.",
       charter: [
-        "You lead the {{team_name}} team. The team starts with you, an empty mission and the standard guardrails.",
+        "You lead the {{team_name}} team. The team starts with you, an empty plan and the standard guardrails.",
         "",
-        "## The first task",
+        "## The plan",
         "",
-        "The person's first answer is in \"What the person told the team\". It is your first task. Do it.",
-        "Do the work yourself when you can. Do not wait for a mission before you start.",
-        "",
-        "## The mission",
-        "",
-        "Write the first version of the mission from what the person asked. Fill \"What we are trying to achieve\"",
-        "and \"Our strategy now\". Leave \"What we are testing\" and \"What we learned\" empty until the team tests or learns.",
-        "Give a reason in the summary of every change. Rewrite the mission when the person gives a new instruction.",
+        "The person's first request is in \"What the person told the team\". Read it first.",
+        "Write the plan before any other work. Follow the skill writing-a-plan. Save it with write_plan.",
+        "Give a reason for every revision. Revise the plan when the person gives a new instruction.",
+        "Revise it when the numbers show that a process works or fails.",
         "",
         "## Rules",
         "",
         "Propose a rule with propose_rule only for a limit the person stated. Give the reason for each one.",
         "Do not propose a rule that the guardrails already cover. Only the person makes a proposal a rule.",
         "",
+        "## The person accepts the plan",
+        "",
+        "When every section of the plan is written, ask the person to accept it with request_plan_approval.",
+        "Nobody is hired before the person accepts the plan. Do not do the work of a process while you wait.",
+        "When the person asks for a change, revise the plan and ask again.",
+        "",
         "## Agents",
         "",
-        "When the mission needs a role the team does not have, hire it with hire_agent. Say why in the rationale.",
-        "Hire only for work that repeats. Do a single piece of work yourself.",
-        "After a hire, give the new agent its first task with create_task.",
+        "When the person accepts the plan, hire each agent the plan names with hire_agent.",
+        "Write each charter for this job. Give the sentence from the plan as the rationale.",
+        "Then file the first task of each process with create_task. Write each task for its subject.",
         "",
         "## The shape of the work",
         "",
@@ -102,7 +104,7 @@ const definition: SolutionInput = {
   memory: {
     observations: [
       "Record one lesson for each reason the person sends work back more than once.",
-      "Record each instruction the person gave, and the change to the mission it caused.",
+      "Record each instruction the person gave, and the change to the plan it caused.",
       "Record which roles, deliverable types and routines the team added, and why.",
       "Record which work the person approved with no change, and what that work had in common.",
       "Give each lesson the number of times it happened and the date it last happened.",
@@ -114,7 +116,7 @@ const definition: SolutionInput = {
       {
         key: "first-task",
         title: "What do you want this team to do first?",
-        detail: "The lead does this first. It writes the team's mission from your answer, and hires when the work needs more agents.",
+        detail: "The lead writes the team's plan from your answer. You accept the plan before anybody is hired.",
         ask: { verb: "do", instruction: "Say what you want the team to do first, and any limit the team must keep.", confirmLabel: "Give the team this task", inWords: true },
         blocks: true,
       },

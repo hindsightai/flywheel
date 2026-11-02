@@ -22,6 +22,19 @@ export const ApprovalSubject = z
     }),
     /** A document, with the previous body when this revises one, so the web can mark what changed. */
     z.object({ kind: z.literal("document"), title: Title, body: z.string().max(500000), previousBody: z.string().max(500000).nullable().default(null), documentId: Id.nullable().default(null) }),
+    /**
+     * Part 9, Task 9.3: a business function's plan, as the revision the lead asks the person to accept. The previous
+     * body is the revision before it, so the web can mark what changed.
+     */
+    z.object({
+      kind: z.literal("plan"),
+      businessFunctionId: Id,
+      documentId: Id,
+      revisionNumber: z.number().int().min(1),
+      title: Title,
+      body: z.string().max(500000),
+      previousBody: z.string().max(500000).nullable().default(null),
+    }),
     /** An action on a task, in one sentence, with the task it acts on. */
     z.object({ kind: z.literal("task_action"), action: z.string().trim().min(1).max(500), taskIdentifier: z.string().trim().min(1).max(32), taskTitle: Title, taskId: Id.nullable().default(null) }),
     /** A hire: Paperclip's HireAgentPayload fields, in this product's vocabulary. */

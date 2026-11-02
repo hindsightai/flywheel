@@ -191,8 +191,8 @@ const definition: SolutionInput = {
     },
   ],
   skills: [
-    // Task 2.5: the lead writes the mission from the answers and proposes rules.
-    { slug: "setting-the-mission", roles: ["lead"] },
+    // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "writing-a-plan", roles: ["lead"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
     ...WATCHER_SKILLS.map((slug) => ({ slug, roles: ["watcher"] })),

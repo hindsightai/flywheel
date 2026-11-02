@@ -232,6 +232,13 @@
       "when": 1793548872621,
       "tag": "0032_one_person_in_open_source",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1793582720060,
+      "tag": "0033_the_plan",
+      "breakpoints": true
     }
   ]
 }

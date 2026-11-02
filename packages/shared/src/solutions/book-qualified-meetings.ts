@@ -161,8 +161,8 @@ const definition: SolutionInput = {
     },
   ],
   skills: [
-    // Task 2.5: the lead writes the mission from the answers and proposes rules.
-    { slug: "setting-the-mission", roles: ["representative"] },
+    // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "writing-a-plan", roles: ["representative"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...REPRESENTATIVE_SKILLS.map((slug) => ({ slug, roles: ["representative"] })),
     ...RESEARCHER_SKILLS.map((slug) => ({ slug, roles: ["researcher"] })),

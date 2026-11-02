@@ -1,0 +1,45 @@
+import { z } from "zod";
+import { Id } from "../domain/slug";
+import { DocumentDetail } from "./documents";
+import { TaskInteraction } from "./interactions";
+import { PLAN_MAX_CHARS } from "./solutions";
+
+/**
+ * Part 9: the plan of a business function.
+ *
+ * The plan is a document with key `plan` on the function's pipeline. The team lead writes it, with a reason on
+ * every revision. The person accepts the first version. Nobody of the function is hired by an agent before that.
+ */
+
+/** What the lead sends to `write_plan`: the whole body under the six headings, and why it changed. */
+export const PlanWrite = z
+  .object({
+    businessFunctionId: Id,
+    body: z.string().max(PLAN_MAX_CHARS * 25),
+    reason: z.string().max(500),
+  })
+  .meta({ id: "PlanWrite" });
+export type PlanWrite = z.infer<typeof PlanWrite>;
+
+/** What the lead sends to `request_plan_approval`. The request goes on the run's task and shows the current revision. */
+export const PlanApprovalCreate = z.object({ businessFunctionId: Id }).meta({ id: "PlanApprovalCreate" });
+export type PlanApprovalCreate = z.infer<typeof PlanApprovalCreate>;
+
+/**
+ * The plan as the screens read it.
+ *
+ * `document` is null for a function with no plan yet. Its revisions are at `GET /documents/{id}/revisions`, and a
+ * person restores one at `POST /documents/{id}/revisions/{n}/restore`. `request` is the newest request to accept the
+ * plan, in any status. `acceptedAt` is null until the person accepts a revision.
+ */
+export const BusinessFunctionPlan = z
+  .object({
+    businessFunctionId: Id,
+    headings: z.array(z.string()),
+    document: DocumentDetail.nullable(),
+    acceptedAt: z.iso.datetime().nullable(),
+    acceptedRevisionNumber: z.number().int().nullable(),
+    request: z.lazy(() => TaskInteraction).nullable(),
+  })
+  .meta({ id: "BusinessFunctionPlan" });
+export type BusinessFunctionPlan = z.infer<typeof BusinessFunctionPlan>;

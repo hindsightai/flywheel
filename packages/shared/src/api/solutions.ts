@@ -391,8 +391,59 @@ export type SolutionDocument = z.infer<typeof SolutionDocument>;
 /** The four sections every mission has, in order, under the title `# Mission`. */
 export const MISSION_HEADINGS = ["What we are trying to achieve", "Our strategy now", "What we are testing", "What we learned"] as const;
 
-/** The key and the title of the function document that holds the mission. */
-export const MISSION_DOCUMENT = { key: "mission", title: "Mission" } as const;
+// ---- PLAN ----
+
+/**
+ * Part 9, Task 9.1: the six sections every plan has, in order, under the title `# Plan`.
+ *
+ * The team lead writes the plan of its business function. The person accepts the first version. Every run of the
+ * function's agents carries it, after the rules.
+ */
+export const PLAN_HEADINGS = [
+  "What we are trying to achieve",
+  "The measures that multiply into it",
+  "The process for each measure",
+  "The team",
+  "What we do not know yet",
+  "What good looks like",
+] as const;
+
+/** The key and the title of the business function's document that holds its plan. */
+export const PLAN_DOCUMENT = { key: "plan", title: "Plan" } as const;
+
+/** The longest plan the lead may write. The prompt shows at most this much of one. */
+export const PLAN_MAX_CHARS = 20_000;
+
+/** The plan's headings that the body does not have as a heading line, in order. Empty when it has all six. */
+export function missingPlanHeadings(body: string): string[] {
+  const present = new Set(
+    body
+      .replace(/\r\n?/g, "\n")
+      .split("\n")
+      .map((line) => /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line)?.[1]?.trim().toLowerCase())
+      .filter((heading): heading is string => Boolean(heading)),
+  );
+  return PLAN_HEADINGS.filter((heading) => !present.has(heading.toLowerCase()));
+}
+
+/** The plan's headings that have no text under them, in order. A heading the body lacks counts as empty. */
+export function emptyPlanSections(body: string): string[] {
+  const text = new Map<string, boolean>();
+  let current: string | null = null;
+  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+    const heading = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line)?.[1]?.trim().toLowerCase();
+    if (heading !== undefined) {
+      current = heading;
+      if (!text.has(heading)) text.set(heading, false);
+    } else if (current !== null && line.trim().length > 0) text.set(current, true);
+  }
+  return PLAN_HEADINGS.filter((heading) => text.get(heading.toLowerCase()) !== true);
+}
+
+/** The plan a team from nothing starts with: the title and the six headings, with nothing under them. */
+export function startingPlan(): string {
+  return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, ""])].join("\n");
+}
 
 /** The key and the title of the organization's document that holds the organization's mission. */
 export const ORGANIZATION_MISSION_DOCUMENT = { key: "mission", title: "The organization's mission" } as const;
@@ -631,7 +682,7 @@ export const Solution = z
       for (const key of routine.reads) if (!reportKeys.has(key)) at(["routines", index, "reads"], `No number called ${key}`);
     });
     solution.documents.forEach((doc, index) => {
-      if (doc.key === MISSION_DOCUMENT.key) at(["documents", index, "key"], "The mission is its own part, not a document");
+      if (doc.key === PLAN_DOCUMENT.key || doc.key === "mission") at(["documents", index, "key"], "The plan is its own part, not a document");
       for (const role of doc.writtenByRoles) if (!roleKeys.has(role)) at(["documents", index, "writtenByRoles"], `No role called ${role}`);
     });
     solution.startingWork.begins.forEach((begin, index) => {

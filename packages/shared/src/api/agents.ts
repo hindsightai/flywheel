@@ -172,11 +172,19 @@ export const AgentMemory = z
 export type AgentMemory = z.infer<typeof AgentMemory>;
 
 /** The agent door's hire (`POST /api/v1/agents/me/hires`): a role, an optional name, why, and the task the hire is for. */
+/** The longest charter a lead may write for a hire. */
+export const HIRE_CHARTER_MAX_CHARS = 2000;
+
 export const AgentHireByAgent = z
   .object({
     role: AgentRole.default("general"),
     name: AgentName.optional(),
     rationale: z.string().trim().max(2000).default(""),
+    /**
+     * Part 9, Task 9.3: the charter the lead writes for this job. The role's fixed charter is the fallback when
+     * it is left out. The shared working rules are added to it on every run.
+     */
+    charter: z.string().trim().min(1).max(HIRE_CHARTER_MAX_CHARS).optional(),
     taskId: Id.nullable().default(null),
     /** P10c R20: an agent that needs a pair of hands for one project hires a temp, which goes when the project closes. */
     hiredForProjectId: Id.nullable().default(null),
