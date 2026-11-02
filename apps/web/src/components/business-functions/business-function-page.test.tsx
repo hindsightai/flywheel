@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import { api, company, ids, me } from "@/test/fixtures";
+import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
@@ -23,7 +23,33 @@ describe("BusinessFunctionPage", () => {
     render("generated-genius-ai");
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(await screen.findAllByText("YouTube")).not.toHaveLength(0);
-    expect(screen.getByText("Business function of the Video Production team. Local Operator approves its work.")).toBeInTheDocument();
+    // The guide of 2026-11-02: the status above the name, and who approves beside it.
+    expect(screen.getByText("Function running")).toBeInTheDocument();
+    expect(screen.getByText("Local Operator approves all work")).toBeInTheDocument();
+  });
+
+  /** The guide of 2026-11-02: one strip names each agent of the team, with its title and whether it runs. */
+  it("names each agent of the team in one strip, with its title and whether it runs", async () => {
+    mockFetch([
+      { path: api(`/companies/${ids.company}/agents`), body: { items: [agent({ name: "Battlecard writer", title: "Researcher" })] } },
+      ...routes(),
+      { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline() },
+    ]);
+    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    const strip = await screen.findByTestId("agent-team");
+    expect(await within(strip).findByText("Battlecard writer")).toBeInTheDocument();
+    expect(within(strip).getByText("Researcher")).toBeInTheDocument();
+    expect(within(strip).getByRole("link", { name: /Battlecard writer/ })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.cmo}`);
+  });
+
+  /** The approver card counts what the person approved, sent back, and still owes. */
+  it("counts what the approver approved, sent back and still owes", async () => {
+    render("generated-genius-ai", { tasks: [deliverable()], changing: [] });
+    const card = await screen.findByTestId("final-approver");
+    expect(within(card).getByText("Local Operator")).toBeInTheDocument();
+    expect(within(card).getByTestId("stat-approved")).toHaveTextContent("1");
+    expect(within(card).getByTestId("stat-sent-back")).toHaveTextContent("0");
+    expect(within(card).getByTestId("stat-waiting")).toHaveTextContent("1");
   });
 
   /** Task 11: a measure nothing has read takes no tile. A tile with a reading shows its number and when it was read. */
@@ -64,14 +90,15 @@ describe("BusinessFunctionPage", () => {
   });
 
   /** UX spec section 5.3, and Task 9: what the team learned is on the function page, above its published work. */
-  it("shows what the team learned in the left column, above the published work", async () => {
+  it("shows what the team learned in the left column, and the published work below both columns", async () => {
     const whatWorks = { id: `what-works-${functionIds.shorts}`, name: "What works", content: "A household name carries a video.", lastRefreshedAt: "2026-10-31T07:12:00.000Z" };
     render("generated-genius-ai", { learned: { [functionIds.shorts]: [whatWorks] } });
     const block = await screen.findByTestId("team-learned");
     expect(await within(block).findByText("What works")).toBeInTheDocument();
     const publishedLabel = screen.getByText("Published work");
     expect(block.compareDocumentPosition(publishedLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(block.parentElement).toBe(publishedLabel.closest("section")!.parentElement);
+    // The guide of 2026-11-02: the published work runs the full width below both columns.
+    expect(publishedLabel.closest("section")!.parentElement).not.toBe(block.parentElement);
   });
 
   it("names what it promises", async () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Activity, FileText, Layers, Sparkles, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { BusinessFunction, LearnedModel } from "@hindsight-os/shared";
 import { Button, cn, Label, SectionLabel, Textarea } from "@hindsight-os/ui";
@@ -9,6 +10,7 @@ import { useCorrectLearned, useLearned } from "@/lib/api/learned";
 import { formatDateTime } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";
+import { summaryOf } from "@/components/teams/deliverable-card";
 
 /**
  * What the team learned, as UX spec section 5.9 and the mock (`steady-state.html`, What the team learned) draw it.
@@ -74,11 +76,12 @@ export function TeamLearned({
                 ) : null}
                 {/* One column: the block sits in the left column of the function page. */}
                 <div className="flex flex-col gap-3">
-                  {models.map((model) => (
+                  {models.map((model, index) => (
                     <ModelCard
                       key={model.id}
                       model={model}
                       functionId={fn.id}
+                      index={index}
                     />
                   ))}
                 </div>
@@ -96,9 +99,11 @@ export function TeamLearned({
 function ModelCard({
   model,
   functionId,
+  index,
 }: {
   model: LearnedModel;
   functionId: string;
+  index: number;
 }) {
   const t = useTranslations("learned");
   const [correcting, setCorrecting] = useState(false);
@@ -109,78 +114,99 @@ function ModelCard({
   return (
     <article
       data-testid="learned-model"
-      className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-4"
+      className="flex gap-4 rounded-xl border border-border bg-card p-5 shadow-sm"
     >
-      <div>
-        <h4 className="text-[14.5px] font-semibold text-foreground">
-          {model.name}
-        </h4>
-        <p className="text-[11px] text-muted-foreground">
-          {model.lastRefreshedAt
-            ? t("refreshed", { time: formatDateTime(model.lastRefreshedAt) })
-            : t("notRefreshed")}
-        </p>
-      </div>
-      <div
-        data-testid="learned-content"
-        data-expanded={expanded}
+      <span
         className={cn(
-          !expanded &&
-            "max-h-[132px] overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
+          "flex size-10 shrink-0 items-center justify-center rounded-[12px] [&_svg]:size-[18px]",
+          MARKS[index % MARKS.length]!.tone,
         )}
+        aria-hidden
       >
-        {model.content.trim() ? (
-          <Markdown className="text-[12.5px] leading-normal">
-            {model.content}
-          </Markdown>
-        ) : (
-          <p className="text-[12.5px] text-muted-foreground">
-            {t("noContent")}
+        {MARKS[index % MARKS.length]!.icon}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <h4 className="text-[17px] font-medium text-foreground">
+            {model.name}
+          </h4>
+          <p className="text-[11px] text-muted-foreground">
+            {model.lastRefreshedAt
+              ? t("refreshed", { time: formatDateTime(model.lastRefreshedAt) })
+              : t("notRefreshed")}
           </p>
+        </div>
+        <div data-testid="learned-content" data-expanded={expanded}>
+          {!model.content.trim() ? (
+            <p className="text-[12.5px] text-muted-foreground">
+              {t("noContent")}
+            </p>
+          ) : expanded ? (
+            <Markdown className="text-[12.5px] leading-normal">
+              {model.content}
+            </Markdown>
+          ) : (
+            // Closed, the model is its first sentences as plain text. The Markdown heading repeats the name above.
+            <p
+              data-testid="learned-summary"
+              className="line-clamp-2 text-[13px] leading-5 text-muted-foreground"
+            >
+              {summaryOf(model.content)}
+            </p>
+          )}
+        </div>
+        {thanked ? (
+          <p role="status" className="text-[12px] text-foreground">
+            {t("thanks")}
+          </p>
+        ) : null}
+        {correcting ? (
+          <CorrectForm
+            model={model}
+            functionId={functionId}
+            onSent={() => {
+              setCorrecting(false);
+              setThanked(true);
+            }}
+            onCancel={() => setCorrecting(false)}
+          />
+        ) : (
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setThanked(false);
+                setCorrecting(true);
+              }}
+            >
+              {t("correct")}
+            </Button>
+            {model.content.trim() ? (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+                className="text-[12.5px] font-medium text-primary hover:underline"
+              >
+                {expanded ? t("showLess") : t("fullRead")}
+              </button>
+            ) : null}
+          </div>
         )}
       </div>
-      {model.content.trim() ? (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-          className="self-start text-[12px] text-primary hover:underline"
-        >
-          {expanded ? t("showLess") : t("fullRead")}
-        </button>
-      ) : null}
-      {thanked ? (
-        <p role="status" className="text-[12px] text-foreground">
-          {t("thanks")}
-        </p>
-      ) : null}
-      {correcting ? (
-        <CorrectForm
-          model={model}
-          functionId={functionId}
-          onSent={() => {
-            setCorrecting(false);
-            setThanked(true);
-          }}
-          onCancel={() => setCorrecting(false)}
-        />
-      ) : (
-        <div className="mt-auto flex flex-wrap gap-2 pt-1">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setThanked(false);
-              setCorrecting(true);
-            }}
-          >
-            {t("correct")}
-          </Button>
-        </div>
-      )}
     </article>
   );
 }
+
+/** The marks of the model cards, in turn. Our own colours, so cards side by side tell apart. */
+const MARKS = [
+  { icon: <Sparkles />, tone: "bg-primary/10 text-primary" },
+  { icon: <Layers />, tone: "bg-success/10 text-success" },
+  { icon: <FileText />, tone: "bg-warning/10 text-warning" },
+  { icon: <Activity />, tone: "bg-primary/10 text-primary" },
+  { icon: <Users />, tone: "bg-danger/10 text-danger" },
+];
 
 /** The person says what is wrong in their own words. The server keeps it and refreshes the model. */
 function CorrectForm({

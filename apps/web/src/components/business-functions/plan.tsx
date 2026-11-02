@@ -192,6 +192,64 @@ export function PlanBlock({ fn, label = true }: { fn: BusinessFunction; label?: 
   );
 }
 
+/**
+ * The plan at the top of a business function's page, as the guide of 2026-11-02 draws it.
+ *
+ * A band on the left carries the current revision's number. Then whether the person accepted it, the summary,
+ * the last revision and its reason in one box, and "Read the plan". Before the lead writes the first revision,
+ * one line says that the lead is writing it.
+ */
+export function PlanHero({ fn }: { fn: BusinessFunction }) {
+  const company = useCompany();
+  const t = useTranslations("plan");
+  const errorMessage = useApiErrorMessage();
+  const plan = usePlan(company.id, fn.id);
+  const revision = plan.data?.document?.currentRevision ?? null;
+
+  return (
+    <section data-testid="plan-block" className="flex overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div data-testid="plan-band" className="flex w-16 shrink-0 flex-col items-center gap-3 bg-primary py-5 text-primary-foreground sm:w-20">
+        <span className="text-[24px] font-semibold tabular-nums">{revision ? String(revision.revisionNumber).padStart(2, "0") : "–"}</span>
+        <span className="h-8 w-px bg-primary-foreground/40" aria-hidden />
+        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] [writing-mode:vertical-rl]">{t("band")}</span>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-3 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{t("currentPlan")}</span>
+          {plan.data?.document ? <PlanState plan={plan.data} /> : null}
+        </div>
+        {plan.isPending ? <p className="text-[13px] text-muted-foreground">{t("loading")}</p> : null}
+        {plan.error ? (
+          <p role="alert" className="text-[13px] text-danger">
+            {errorMessage(plan.error)}
+          </p>
+        ) : null}
+        {plan.data && !plan.data.document ? (
+          <p data-testid="plan-none" className="text-[14px] text-muted-foreground">
+            {t("writing")}
+          </p>
+        ) : null}
+        {plan.data?.document && revision ? (
+          <>
+            <p data-testid="plan-summary" className="line-clamp-3 text-[15px] leading-6 text-foreground">
+              {planSummary(revision.body, plan.data.headings) || t("noSummary")}
+            </p>
+            <div data-testid="plan-why" className="flex flex-col gap-1 rounded-lg bg-muted/60 px-4 py-3">
+              <span className="text-[12px] font-semibold text-foreground">{t("whyChanged")}</span>
+              <LastRevision plan={plan.data} />
+            </div>
+            <div className="flex justify-end">
+              <Link href={planHref(company.slug, fn.slug)} className="text-[12.5px] font-medium text-primary hover:underline">
+                {t("read")}
+              </Link>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 /** The plan in one line, for the function card on the team page: the summary and a link to the plan. */
 export function PlanLine({ fn }: { fn: BusinessFunction }) {
   const company = useCompany();

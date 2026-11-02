@@ -149,6 +149,10 @@ describe("The plan on the business function page", () => {
     expect(within(block).getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");
     await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Revision 3 by Casey Morgan, Oct 23, 2026.*Reason: Answer the hook by 8 seconds\.$/));
     expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
+    // The guide of 2026-11-02: the reason sits in its own box, and the revision number marks the plan.
+    expect(within(block).getByTestId("plan-why")).toHaveTextContent("Why the plan changed");
+    expect(within(block).getByTestId("plan-why")).toHaveTextContent("Answer the hook by 8 seconds.");
+    expect(within(block).getByTestId("plan-band")).toHaveTextContent("03");
     // The plan comes before the numbers, and the old strategy block is gone.
     expect(block.compareDocumentPosition(screen.getByTestId("kpi-tiles")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("The strategy the team follows")).toBeNull();

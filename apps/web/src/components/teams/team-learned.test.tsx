@@ -31,13 +31,17 @@ function renderLearned(items: LearnedModel[] = [whatWorks, ford, mine]) {
 const cardOf = async (name: string) => (await screen.findByRole("heading", { name })).closest("[data-testid='learned-model']") as HTMLElement;
 
 describe("TeamLearned", () => {
-  it("lists each model with its content as markdown and its refresh time", async () => {
+  /** The guide of 2026-11-02: a closed model shows a plain summary in two lines. Full read shows the Markdown. */
+  it("lists each model with a plain summary and its refresh time, and Full read shows the markdown", async () => {
     renderLearned();
     const block = await screen.findByTestId("team-learned");
     expect(within(block).getByRole("heading", { name: "What the team learned" })).toBeInTheDocument();
     const works = await cardOf("What works");
     expect(within(works).getByText(/^Refreshed /)).toBeInTheDocument();
-    // The content goes to the markdown renderer. Jest replaces the renderer with one that prints the source.
+    expect(within(works).getByTestId("learned-summary")).toHaveTextContent("A household name carries a video.");
+    expect(within(works).queryByTestId("markdown")).toBeNull();
+    fireEvent.click(within(works).getByRole("button", { name: "Full read" }));
+    // Jest replaces the renderer with one that prints the source.
     expect(within(works).getByTestId("markdown")).toHaveTextContent("A household name carries a video.");
     expect(within(await cardOf("What we know about Ford")).getByText("The two Ford videos are the best on the channel.")).toBeInTheDocument();
     expect(within(await cardOf("What Chris sends back, and why")).getByText("Not refreshed yet.")).toBeInTheDocument();
