@@ -39,6 +39,15 @@ describe("RunPage", () => {
     expect(await within(header).findByRole("link", { name: "ACME-1" })).toHaveAttribute("href", "/c/acme/tasks/ACME-1");
   });
 
+  /** A run opened from an agent inside a team stays inside the team, so the rail keeps the team menu. */
+  it("links the agent inside the team when the run opens from a team", async () => {
+    mockFetch(routes());
+    renderWithProviders(<RunPage agentId={ids.writer} runId={ids.run1} teamSlug="video-production" />, { company: company() });
+    const header = await screen.findByTestId("page-header");
+    expect(await within(header).findByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}`);
+    expect(within(header).queryByRole("link", { name: "Agents" })).toBeNull();
+  });
+
   it("asks what to do about a silent run and snoozes it for 30 minutes", async () => {
     const user = userEvent.setup();
     const calls = mockFetch([

@@ -381,6 +381,49 @@ describe("AgentPage", () => {
       expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}/runs`);
       expect(within(nav).getByRole("link", { name: "Charter" })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}/charter`);
     });
+
+    const teamRoot = "/c/acme/teams/video-production";
+    /** Every link on the page that opens an agent or a run. Inside a team, each one must stay inside the team. */
+    const agentLinks = () => screen.getAllByRole("link").map((link) => link.getAttribute("href") ?? "").filter((href) => href.includes("/agents"));
+    const withRuns = (current = writer(), live: MockRoute["body"] = { items: [] }) => [
+      ...routes(current, live).filter((r) => r.path !== `${agentPath}/runs`),
+      { path: `${agentPath}/runs`, body: { items: [run()], nextCursor: null } },
+    ];
+
+    it("keeps the latest run, the last run line and All runs inside the team", async () => {
+      mockFetch(withRuns());
+      renderWithProviders(<AgentPage agentId={ids.writer} teamSlug="video-production" />, { company: company() });
+      expect(await screen.findByRole("link", { name: "All runs" })).toHaveAttribute("href", `${teamRoot}/agents/${ids.writer}/runs`);
+      await waitFor(() => expect(agentLinks().filter((href) => href === `${teamRoot}/agents/${ids.writer}/runs/${ids.run1}`)).toHaveLength(2));
+      expect(agentLinks().filter((href) => !href.startsWith(`${teamRoot}/`))).toEqual([]);
+    });
+
+    it("keeps the running run's link inside the team", async () => {
+      mockFetch(withRuns(writer(), { items: [liveRunItem()] }));
+      renderWithProviders(<AgentPage agentId={ids.writer} teamSlug="video-production" />, { company: company() });
+      expect(await screen.findByRole("link", { name: "Open the run" })).toHaveAttribute("href", `${teamRoot}/agents/${ids.writer}/runs/${ids.run1}`);
+      expect(agentLinks().filter((href) => !href.startsWith(`${teamRoot}/`))).toEqual([]);
+    });
+
+    it("keeps the rows of the runs section inside the team", async () => {
+      mockFetch(withRuns());
+      renderWithProviders(<AgentPage agentId={ids.writer} section="runs" teamSlug="video-production" />, { company: company() });
+      await waitFor(() => expect(agentLinks()).toContain(`${teamRoot}/agents/${ids.writer}/runs/${ids.run1}`));
+      expect(agentLinks().filter((href) => !href.startsWith(`${teamRoot}/`))).toEqual([]);
+    });
+
+    it("keeps a direct report's link inside the team", async () => {
+      const cmoPath = `${base}/agents/${ids.cmo}`;
+      mockFetch([
+        ...routes(),
+        { path: cmoPath, body: cmo() },
+        { path: `${cmoPath}/runs`, body: { items: [], nextCursor: null } },
+        { path: `${cmoPath}/api-keys`, body: { items: [] } },
+      ]);
+      renderWithProviders(<AgentPage agentId={ids.cmo} teamSlug="video-production" />, { company: company() });
+      expect(await screen.findByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `${teamRoot}/agents/${ids.writer}`);
+      expect(agentLinks().filter((href) => !href.startsWith(`${teamRoot}/`))).toEqual([]);
+    });
   });
 
   it("puts no link inside a link when the latest run's summary links a task", async () => {
