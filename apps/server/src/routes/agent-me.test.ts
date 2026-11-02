@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
-import { agentApiKeys, teams } from "@hindsight-os/db";
 import { PLAN_HEADINGS } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
-import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { agentApiKeys, agents, teams } from "@hindsight-os/db";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -23,6 +23,23 @@ describe("the agent's own view", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ id: agent.id, companyId, slug: "writer", name: "Writer", charter: "# Be brief", runId: null, taskId: null });
     expect((await (await ctx.request("GET", "/api/v1/agents/me")).json()).error.code).toBe("unauthorized");
+  });
+
+  /** Part 9 pass test, M2: an agent could not read its function's deliverable types. It reads its own team's. */
+  it("GET /agents/me/deliverable-types lists the types of the agent's own team's functions, with their IDs", async () => {
+    const mine = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
+    const theirs = await createTeam(ctx, companyId, { name: "Media", slug: "media" });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: mine.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
+    await createBusinessFunction(ctx, companyId, { teamId: theirs.id, name: "Run a channel", slug: "run-a-channel", deliverableTypes: [{ key: "video", label: "Video" }] });
+    const agent = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead" });
+    await ctx.db.update(agents).set({ teamId: mine.id }).where(eq(agents.id, agent.id));
+    const res = await ctx.request("GET", "/api/v1/agents/me/deliverable-types", undefined, asAgent(agent.apiKey.token));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = (await res.json()) as { items: Array<{ id: string; key: string; businessFunctionId: string; functionName: string }> };
+    expect(body.items).toEqual([expect.objectContaining({ id: fn.deliverableTypes[0]!.id, key: "battlecard", label: "Battlecard", businessFunctionId: fn.id, functionName: "Watch competitors" })]);
+    // An agent on no team has no function, so it reads no type.
+    const loner = await hireAgent(ctx, companyId, { name: "Loner", title: "Loner" });
+    expect((await (await ctx.request("GET", "/api/v1/agents/me/deliverable-types", undefined, asAgent(loner.apiKey.token))).json()).items).toEqual([]);
   });
 
   it("GET /agents/me/inbox lists the agent's open assigned tasks with children and blockers, todo and in_progress only", async () => {

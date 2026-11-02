@@ -106,6 +106,8 @@ export interface PromptInput {
         counts?: Array<{ name: string; value: number; unit: MeasureUnit }> | undefined;
         /** The function's stages in order, each with its owner's name. A move to a stage hands the task to its owner. */
         stages?: Array<{ key?: string | undefined; name: string; owner: string | null }> | undefined;
+        /** Whether this agent leads the function's team. The lead assigns the deliverable work, so it reads every type's ID. */
+        byLead?: boolean | undefined;
       }
     | null
     | undefined;
@@ -596,8 +598,15 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       // as three Battlecards. An agent hired by hand has no role key and reads every line.
       const role = input.agent.solutionRoleKey ?? null;
       const files = (d: { filedBy?: string | null | undefined }) => !d.filedBy || role === null || d.filedBy === role;
-      for (const type of fn.functionId ? (fn.deliverables ?? []).filter(files) : []) {
+      for (const type of fn.functionId ? (fn.deliverables ?? []) : []) {
         const fields = type.fields.map((f) => (f.required ? `${f.name} (required)` : f.name)).join(", ");
+        // Part 9 pass test, M2: the lead assigns the work of a type another role files, so it needs the IDs.
+        if (!files(type)) {
+          if (!fn.byLead) continue;
+          lines.push(`- This function sends out ${JSON.stringify(type.label)}: businessFunctionId ${fn.functionId}, deliverableTypeId ${type.id}. The ${type.filedBy} role files one per piece. Give these IDs when you file or assign its work.`);
+          if (fields) lines.push(`  Fields: ${fields}.`);
+          continue;
+        }
         lines.push(`- This function sends out ${JSON.stringify(type.label)}. File one per ${stages.length > 0 ? "piece" : "finished piece"} with create_task with businessFunctionId ${fn.functionId}, deliverableTypeId ${type.id} and its fields.`);
         if (fields) lines.push(`  Fields: ${fields}.`);
         lines.push(`  When it is ready to ${type.completedBy ?? "go out"}, mark its task done with update_task. A rule may hold it for the person first.`);

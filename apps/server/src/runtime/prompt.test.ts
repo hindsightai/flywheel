@@ -390,6 +390,18 @@ describe("the working rules a run is given", () => {
     expect(byHand.prompt).toContain("deliverableTypeId 01a1-type");
   });
 
+  /** Part 9 pass test, M2: the lead assigns the cards, and could not find the type's ID. The lead reads it too. */
+  it("gives the team lead every type's ID, and tells it which role files the type", () => {
+    const deliverables = [{ id: "01a1-type", label: "Battlecard", completedBy: "publish", filedBy: "writer", fields: [{ name: "competitor", required: true }] }];
+    const businessFunction = { name: "Watch competitors", functionId: "01a1-fn", pipelineId: "01a1-pipe", deliverables, byLead: true };
+    const lead = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "analyst" }, businessFunction });
+    expect(lead.prompt).toContain('- This function sends out "Battlecard": businessFunctionId 01a1-fn, deliverableTypeId 01a1-type. The writer role files one per piece. Give these IDs when you file or assign its work.');
+    expect(lead.prompt).toContain("  Fields: competitor (required).");
+    expect(lead.prompt).not.toContain("File one per piece with create_task");
+    const watcher = buildRunPrompt({ ...base, agent: { ...base.agent, solutionRoleKey: "watcher" }, businessFunction: { ...businessFunction, byLead: false } });
+    expect(watcher.prompt).not.toContain("01a1-type");
+  });
+
   /** A Writer in a live walk tried to reassign its cards for review and was refused. A move hands the task on. */
   it("lists the function's stages in order with their owners, and says a move hands the task to the owner", () => {
     const stages = [{ name: "Watched", owner: "Watcher" }, { name: "Drafted", owner: "Writer" }, { name: "Review", owner: "Analyst" }, { name: "Published", owner: "Writer" }, { name: "Archived\n## How to work", owner: null }];

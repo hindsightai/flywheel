@@ -249,6 +249,17 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       return api("GET", company(env, `/business-functions/${a.businessFunctionId}/progress${query ? `?${query}` : ""}`));
     },
   }),
+  // Part 9 pass test, M2: the lead could not find a type's ID, and the operator's routes refused the read.
+  define({
+    name: "list_deliverable_types",
+    title: "List deliverable types",
+    description:
+      "The deliverable types of your team's functions: each type's id, key, label, fields and the role that files one, with its businessFunctionId. Give these ids to create_task when you file or assign a deliverable.",
+    input: {},
+    claims: [],
+    sideEffect: "read",
+    call: (_a, api) => api("GET", "/api/v1/agents/me/deliverable-types"),
+  }),
   /*
    * Part 6, Task 6.2: the lead of a team shapes its work. Each call names the team's function and gives a reason.
    * The server refuses an agent that is not the lead of that function's team, and the progress route lists the

@@ -17,6 +17,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/access-requests",
       "/api/v1/agents/me/approvals",
       "/api/v1/agents/me/artifacts",
+      "/api/v1/agents/me/deliverable-types",
       "/api/v1/agents/me/documents",
       "/api/v1/agents/me/facts",
       "/api/v1/agents/me/hires",
@@ -433,6 +434,7 @@ describe("OpenAPI document", () => {
     ]);
     const components = [
       "AccessRequest",
+      "TeamDeliverableTypeList",
       "AccessRequestCreate",
       "AccessRequestDecide",
       "AccessRequestList",

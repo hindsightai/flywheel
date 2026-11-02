@@ -4,7 +4,7 @@ import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError, ValidationError } from "../errors";
-import { filesTypeOfItsTeam, leadsATeam } from "../repos/function-of-task";
+import { deliverableTypesOfTeam, filesTypeOfItsTeam, leadsATeam } from "../repos/function-of-task";
 import { assertPlanWrite, ONLY_THE_LEAD_WRITES_THE_PLAN } from "../services/plans";
 import type { AgentApiService } from "../services/agent-api";
 import { CHARTER_NEEDS_REASON, CHARTER_NOT_YOURS, CHARTER_TOO_LONG, ensureCharter } from "../services/charter";
@@ -28,6 +28,33 @@ const inboxRoute = createRoute({
   tags,
   summary: "The agent's assigned todo and in-progress tasks with open subtasks, blockers, and the reason each is not moving",
   responses: { 200: { description: "Inbox", content: { "application/json": { schema: AgentInbox } } }, 401: errorResponse("No or invalid agent key") },
+});
+
+/** Part 9 pass test, M2: the types of the functions the agent's team owns, so the agent never has to guess a type's ID. */
+const TeamDeliverableTypeList = z
+  .object({
+    items: z.array(
+      z.object({
+        id: Id,
+        key: z.string(),
+        label: z.string(),
+        businessFunctionId: Id,
+        functionName: z.string(),
+        sendsOut: z.boolean(),
+        completedBy: z.string().nullable(),
+        filedBy: z.string().nullable(),
+        fields: z.array(z.object({ name: z.string(), required: z.boolean() })),
+      }),
+    ),
+  })
+  .meta({ id: "TeamDeliverableTypeList" });
+
+const deliverableTypesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/agents/me/deliverable-types",
+  tags,
+  summary: "The deliverable types of the functions the agent's team owns, with their IDs",
+  responses: { 200: { description: "Types", content: { "application/json": { schema: TeamDeliverableTypeList } } }, 401: errorResponse("No or invalid agent key") },
 });
 
 const checkoutRoute = createRoute({
@@ -102,6 +129,10 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(meRoute, async (c) => c.json(await deps.agentApi.me(await requireAgentPrincipal(deps.principal, c)), 200));
   app.openapi(inboxRoute, async (c) => c.json(await deps.agentApi.inbox(await requireAgentPrincipal(deps.principal, c)), 200));
+  app.openapi(deliverableTypesRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json({ items: await deliverableTypesOfTeam(deps.db, p.companyId, p.agentId) }, 200);
+  });
   app.openapi(checkoutRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });

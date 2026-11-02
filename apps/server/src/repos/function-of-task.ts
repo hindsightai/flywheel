@@ -283,3 +283,54 @@ export async function filesTypeOfItsTeam(db: Executor, companyId: string, agentI
   const filedBy = solution?.produces.find((type) => type.key === row.key)?.filedBy ?? (solution?.tracks?.key === row.key ? solution.tracks.filedBy : null) ?? null;
   return filedBy === null || agent.roleKey === null || agent.roleKey === filedBy;
 }
+
+/** One deliverable type of a function of the agent's team, as `GET /agents/me/deliverable-types` returns it. */
+export interface TeamDeliverableType {
+  id: string;
+  key: string;
+  label: string;
+  businessFunctionId: string;
+  functionName: string;
+  /** True when done on its task sends it out. A tracked type sends nothing out. */
+  sendsOut: boolean;
+  completedBy: string | null;
+  /** The solution role that files one. Null when the solution names none. */
+  filedBy: string | null;
+  fields: Array<{ name: string; required: boolean }>;
+}
+
+/**
+ * Part 9 pass test, M2: the deliverable types of the functions the agent's team owns. An agent on no team gets none.
+ *
+ * The lead files and assigns this work, and could not find a type's ID. It reads its own team's types here.
+ */
+export async function deliverableTypesOfTeam(db: Executor, companyId: string, agentId: string): Promise<TeamDeliverableType[]> {
+  const rows = await db
+    .select({
+      id: deliverableTypes.id,
+      key: deliverableTypes.key,
+      label: deliverableTypes.label,
+      isDeliverable: deliverableTypes.isDeliverable,
+      completedBy: deliverableTypes.completedBy,
+      fields: deliverableTypes.fields,
+      businessFunctionId: businessFunctions.id,
+      functionName: businessFunctions.name,
+      solutionKey: businessFunctions.solutionKey,
+    })
+    .from(agents)
+    .innerJoin(businessFunctions, and(eq(businessFunctions.companyId, agents.companyId), eq(businessFunctions.teamId, agents.teamId)))
+    .innerJoin(deliverableTypes, eq(deliverableTypes.businessFunctionId, businessFunctions.id))
+    .where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)))
+    .orderBy(asc(businessFunctions.name), asc(deliverableTypes.key));
+  return rows.map((row) => ({
+    id: row.id,
+    key: row.key,
+    label: row.label,
+    businessFunctionId: row.businessFunctionId,
+    functionName: row.functionName,
+    sendsOut: row.isDeliverable,
+    completedBy: row.completedBy,
+    filedBy: findSolution(row.solutionKey)?.produces.find((type) => type.key === row.key)?.filedBy ?? null,
+    fields: row.fields.map((f) => ({ name: f.name, required: f.required === true })),
+  }));
+}

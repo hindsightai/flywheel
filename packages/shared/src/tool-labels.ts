@@ -25,6 +25,7 @@ const COMPANY: Record<string, string> = {
   record_reading: "Recorded a reading",
   record_lookback: "Recorded a look-back",
   read_progress: "Read the team's progress",
+  list_deliverable_types: "Read the team's deliverable types",
   propose_rule: "Proposed a rule",
   write_plan: "Wrote the plan",
   request_plan_approval: "Asked the person to accept the plan",

@@ -28,6 +28,7 @@ describe("tool catalog", () => {
       "record_reading",
       "record_lookback",
       "read_progress",
+      "list_deliverable_types",
       "declare_deliverable_type",
       "create_routine",
       "declare_measure",
@@ -56,6 +57,20 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await upsert.call(z.object(upsert.input).parse({ key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/documents", body: { key: "competitor-list", title: "Competitor list", body: "# Competitor list", ownerKind: "pipeline", ownerId: "p1" } }]);
+  });
+
+  /** Part 9 pass test, M2: an agent could not find a deliverable type's ID. It reads its own team's types. */
+  it("list_deliverable_types reads the types of the agent's own team", async () => {
+    const list = CATALOG.find((t) => t.name === "list_deliverable_types")!;
+    const calls: { method: string; path: string }[] = [];
+    const api = (async (method: string, path: string) => {
+      calls.push({ method, path });
+      return { items: [] };
+    }) as Parameters<typeof list.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await list.call(z.object(list.input).parse({}), api, env);
+    expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/deliverable-types" }]);
+    expect(list.sideEffect).toBe("read");
   });
 
   /** Part 9: the lead writes the plan and asks the person to accept it. The lead hires with a charter for the job. */
