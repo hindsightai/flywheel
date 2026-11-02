@@ -17,6 +17,11 @@ export const PlanWrite = z
     businessFunctionId: Id,
     body: z.string().max(PLAN_MAX_CHARS * 25),
     reason: z.string().max(500),
+    /**
+     * The name of the function, from its work. The function and its team take it when the person accepts the plan.
+     * A team the person renamed keeps its name. A write with no name keeps the name an earlier write gave.
+     */
+    name: z.string().trim().min(1).max(120).optional(),
   })
   .meta({ id: "PlanWrite" });
 export type PlanWrite = z.infer<typeof PlanWrite>;

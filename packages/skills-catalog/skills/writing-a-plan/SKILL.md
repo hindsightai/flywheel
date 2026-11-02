@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
 description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known and what good looks like. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 2
+version: 3
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -22,6 +22,8 @@ The plan has six sections, in this order. Use these headings, word for word:
 - What good looks like
 
 Write the whole plan with `write_plan`. Send the whole body each time. Give the reason for each revision.
+
+In the first write, give the function a `name` in plain business words that say what work it does.
 
 ## 1. Find the measure
 

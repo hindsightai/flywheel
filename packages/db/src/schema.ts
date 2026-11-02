@@ -4358,6 +4358,11 @@ export const businessFunctions = hos.table(
     planAcceptedAt: tz("plan_accepted_at"),
     /** The revision of the plan the person accepted. No foreign key: a revision is never deleted alone. */
     planAcceptedRevisionId: uuid("plan_accepted_revision_id"),
+    /**
+     * UX fixes, Task 5: the name the lead gave the function in its plan. Null until the lead names it.
+     * The function and its team take it when the person accepts the plan.
+     */
+    planName: text("plan_name"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

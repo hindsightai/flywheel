@@ -131,7 +131,10 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fn = await requireFunction(p.companyId, input.businessFunctionId);
       if (!fn.pipelineId) throw new ConflictError("This business function has no pipeline, so it has no plan.", { businessFunctionId: fn.id });
       await assertPlanWrite(db, p.companyId, p.agentId, fn.pipelineId, input.body, input.reason);
-      return deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
+      const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
+      // UX fixes, Task 5: the lead's name for the function waits for the person to accept the plan.
+      if (input.name) await db.update(businessFunctions).set({ planName: input.name, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      return written;
     },
 
     /**
@@ -168,7 +171,15 @@ export function createPlanService(deps: PlanServiceDeps) {
       const fn = await findFunction(tx, companyId, effect.businessFunctionId);
       if (!fn) throw new Error("That business function no longer exists, so its plan was not accepted.");
       if (fn.planAcceptedAt) return;
-      await tx.update(businessFunctions).set({ planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+      /*
+       * UX fixes, Task 5: the function takes the name the lead gave in the plan. The team takes it too while the
+       * team still has the function's name. A team with another name is a team the person renamed, and it keeps it.
+       */
+      const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
+      await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+      if (name !== fn.name) {
+        await tx.update(teams).set({ name, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId), eq(teams.name, fn.name)));
+      }
     },
   };
 }
