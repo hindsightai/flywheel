@@ -1,4 +1,4 @@
-import type { Solution, SolutionSummary } from "../api/solutions";
+import { suggestedTeamSize, type Solution, type SolutionSummary } from "../api/solutions";
 import { ANSWER_SUPPORT_TICKETS } from "./answer-support-tickets";
 import { BOOK_QUALIFIED_MEETINGS } from "./book-qualified-meetings";
 import { GROW_ORGANIC_TRAFFIC } from "./grow-organic-traffic";
@@ -79,7 +79,8 @@ export function solutionSummary(solution: Solution): SolutionSummary {
     oneLine: solution.identity.oneLine,
     category: solution.identity.category,
     behavesLike: solution.behavesLike,
-    roleCount: solution.roles.reduce((total, role) => total + role.count, 0),
+    // Task 9.4: the team the draft plan suggests. The install hires only the lead; the lead hires the rest.
+    roleCount: suggestedTeamSize(solution),
     routineCount: solution.routines.length,
   };
 }

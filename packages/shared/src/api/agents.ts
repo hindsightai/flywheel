@@ -185,6 +185,11 @@ export const AgentHireByAgent = z
      * it is left out. The shared working rules are added to it on every run.
      */
     charter: z.string().trim().min(1).max(HIRE_CHARTER_MAX_CHARS).optional(),
+    /**
+     * Part 9, Task 9.4: the key of a role the draft plan suggests, such as `watcher`. The hire takes that role's
+     * hire preset, model, effort, skills, stages and routines from the catalog entry. Left out for any other hire.
+     */
+    roleKey: Slug.optional(),
     taskId: Id.nullable().default(null),
     /** P10c R20: an agent that needs a pair of hands for one project hires a temp, which goes when the project closes. */
     hiredForProjectId: Id.nullable().default(null),

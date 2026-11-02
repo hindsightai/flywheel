@@ -312,8 +312,11 @@ export const SolutionRole = z
     canHire: z.boolean().default(false),
     /** What the role owns, in one line. */
     job: z.string().min(1).max(500),
-    /** The instructions template. A company adds its own overrides on top, and the override wins. */
-    charter: z.string().min(1).max(20_000),
+    /**
+     * The lead's instructions template. Part 9, Task 9.4: only the lead has one. The install hires only the lead.
+     * Every other role is a suggestion in the draft plan, and the lead writes its charter when it hires it.
+     */
+    charter: z.string().max(20_000).default(""),
     /** The tools this role may not call. */
     toolsDenied: z.array(z.string().min(1).max(60)).max(40).default([]),
   })
@@ -444,6 +447,61 @@ export function emptyPlanSections(body: string): string[] {
 export function startingPlan(): string {
   return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, ""])].join("\n");
 }
+
+/** Task 9.4: the longest charter the draft plan suggests for one role. The lead rewrites it for the job. */
+export const SUGGESTED_CHARTER_MAX_CHARS = 700;
+
+/**
+ * Part 9, Task 9.4: one process of a draft plan. It moves one measure of the breakdown.
+ *
+ * `how` names the sources and the method that make the output good. It never gives the answer.
+ */
+export const SolutionPlanProcess = z
+  .object({
+    /** The measure of the breakdown that this process moves. */
+    measure: z.string().trim().min(1).max(200),
+    delivers: z.string().trim().min(1).max(400),
+    /** The role key that owns the process. */
+    ownerRole: Slug,
+    how: z.string().trim().min(1).max(1200),
+    often: z.string().trim().min(1).max(200),
+  })
+  .meta({ id: "SolutionPlanProcess" });
+export type SolutionPlanProcess = z.infer<typeof SolutionPlanProcess>;
+
+/**
+ * Task 9.4: one role the draft plan suggests, with the reason it exists and a short charter.
+ *
+ * The charter carries the rule that decides whether the role's work is good. The lead writes the real charter from
+ * it when it hires the role. The lead's own suggestion has no charter: the install hires the lead with its own.
+ */
+export const SolutionTeamSuggestion = z
+  .object({
+    role: Slug,
+    reason: z.string().trim().min(1).max(400),
+    charter: z.string().trim().max(SUGGESTED_CHARTER_MAX_CHARS).default(""),
+  })
+  .meta({ id: "SolutionTeamSuggestion" });
+export type SolutionTeamSuggestion = z.infer<typeof SolutionTeamSuggestion>;
+
+/**
+ * Task 9.4: the draft plan a catalog entry hands its lead, one part per heading of `PLAN_HEADINGS`.
+ *
+ * The install writes it as revision 1 of the plan. The lead fits it to the person's answers before the person
+ * accepts it. Every part may be empty: "Build your own" starts with nothing under any heading.
+ */
+export const SolutionDraftPlan = z
+  .object({
+    achieve: z.array(z.string().trim().min(1).max(400)).max(10).default([]),
+    measures: z.array(z.string().trim().min(1).max(400)).max(10).default([]),
+    processes: z.array(SolutionPlanProcess).max(12).default([]),
+    team: z.array(SolutionTeamSuggestion).max(20).default([]),
+    unknowns: z.array(z.string().trim().min(1).max(400)).max(10).default([]),
+    good: z.array(z.string().trim().min(1).max(400)).max(10).default([]),
+  })
+  .meta({ id: "SolutionDraftPlan" });
+export type SolutionDraftPlan = z.infer<typeof SolutionDraftPlan>;
+export type SolutionDraftPlanInput = z.input<typeof SolutionDraftPlan>;
 
 /** The key and the title of the organization's document that holds the organization's mission. */
 export const ORGANIZATION_MISSION_DOCUMENT = { key: "mission", title: "The organization's mission" } as const;
@@ -629,11 +687,16 @@ export const Solution = z
     routines: z.array(SolutionRoutine).max(40).default([]),
     documents: z.array(SolutionDocument).max(20).default([]),
     /**
-     * What the team is trying to achieve and its strategy now, as a document template.
+     * Part 9, Task 9.4: the draft plan the lead starts from. The install writes it as revision 1 of the plan.
      *
-     * The install writes it as the function document `mission`. The agents own it and rewrite it.
+     * Optional only so that an object written before Task 9.4 still parses. Every catalog entry declares one.
      */
-    mission: z.string().min(1).max(50_000),
+    plan: SolutionDraftPlan.optional(),
+    /**
+     * Deprecated by Task 9.4. Nothing reads it. The web's test fixtures still write it, so the field stays until
+     * they drop it. An entry declares `plan` instead.
+     */
+    mission: z.string().max(50_000).optional(),
     /** What the team's memory learns from. Null: the bank-wide observations apply to the team. */
     memory: SolutionMemory.nullable().default(null),
     startingWork: SolutionStartingWork,
@@ -688,6 +751,25 @@ export const Solution = z
     solution.startingWork.begins.forEach((begin, index) => {
       if (!roleKeys.has(begin.ownerRole)) at(["startingWork", "begins", index, "ownerRole"], `No role called ${begin.ownerRole}`);
     });
+    // Task 9.4: the install hires only the lead, with its own charter.
+    const lead = solution.roles.find((role) => role.lead);
+    if (lead && lead.charter.trim() === "") at(["roles"], "The lead needs a charter");
+    // Task 9.4: the draft plan suggests every role once, with a reason. Each role but the lead gets a short charter.
+    if (solution.plan) {
+      const suggested = new Set<string>();
+      solution.plan.team.forEach((member, index) => {
+        if (!roleKeys.has(member.role)) at(["plan", "team", index, "role"], `No role called ${member.role}`);
+        if (suggested.has(member.role)) at(["plan", "team", index, "role"], "Suggest each role once");
+        suggested.add(member.role);
+        const isLead = member.role === lead?.key;
+        if (!isLead && member.charter === "") at(["plan", "team", index, "charter"], "Suggest a charter for each role but the lead");
+      });
+      // An empty team is an empty draft, as "Build your own" has. A team that names anybody names everybody.
+      if (suggested.size > 0) for (const key of roleKeys) if (!suggested.has(key)) at(["plan", "team"], `The plan suggests no ${key}`);
+      solution.plan.processes.forEach((process, index) => {
+        if (!roleKeys.has(process.ownerRole)) at(["plan", "processes", index, "ownerRole"], `No role called ${process.ownerRole}`);
+      });
+    }
   })
   .meta({ id: "Solution" });
 export type Solution = z.infer<typeof Solution>;
@@ -783,20 +865,98 @@ export interface Hire {
   model: string;
 }
 
-/** Every agent the solution declares, in order, with the model each instance runs. The lead comes first. */
+/** One role of the draft plan's team: the role, why it exists, and the charter the plan suggests for it. */
+export interface SuggestedMember {
+  role: SolutionRole;
+  reason: string;
+  charter: string;
+}
+
+/**
+ * Task 9.4: the team the draft plan suggests, the lead first, in the plan's order.
+ *
+ * A role no switched-on strategy needs is left out. An entry with no draft plan suggests every role it declares,
+ * with no reason. The catalog's team size and its role chips read this.
+ */
+export function suggestedTeamOf(solution: Solution, chosen: readonly string[] | null = null): SuggestedMember[] {
+  const wanted = rolesWanted(solution, chosen);
+  const order = solution.plan && solution.plan.team.length > 0 ? solution.plan.team : solution.roles.map((role) => ({ role: role.key, reason: "", charter: "" }));
+  const members: SuggestedMember[] = [];
+  for (const member of order) {
+    const role = solution.roles.find((candidate) => candidate.key === member.role);
+    if (!role) continue;
+    if (!role.lead && wanted !== null && !wanted.has(role.key)) continue;
+    members.push({ role, reason: member.reason, charter: member.charter });
+  }
+  return members.sort((left, right) => Number(right.role.lead) - Number(left.role.lead));
+}
+
+/** The number of agents a team would be, as the plan suggests it: each suggested role as many times as it counts. */
+export function suggestedTeamSize(solution: Solution, chosen: readonly string[] | null = null): number {
+  return suggestedTeamOf(solution, chosen).reduce((total, member) => total + member.role.count, 0);
+}
+
+/** Every agent the plan suggests, in order, with the model each instance runs. The lead comes first. */
 export function hiresOf(solution: Solution, values: Record<string, string>, chosen: readonly string[] | null = null): Hire[] {
   const hires: Hire[] = [];
-  const wanted = rolesWanted(solution, chosen);
-  // The lead is hired first, so everybody else can report to it inside the same loop. The lead is always hired:
-  // somebody owns the function whatever the person switched off.
-  const roles = [...solution.roles].filter((role) => role.lead || wanted === null || wanted.has(role.key)).sort((left, right) => Number(right.lead) - Number(left.lead));
-  for (const role of roles) {
+  for (const { role } of suggestedTeamOf(solution, chosen)) {
     const base = fillVariables(role.name, values);
     for (let index = 0; index < role.count; index += 1) {
       hires.push({ role, name: instanceName(role, base, index), model: role.models[index] ?? role.models[0] ?? "" });
     }
   }
   return hires;
+}
+
+/**
+ * Task 9.4: the agents an install hires. Only the lead. The lead hires the rest after the person accepts the plan.
+ */
+export function installHiresOf(solution: Solution, values: Record<string, string>): Hire[] {
+  return hiresOf(solution, values).filter((hire) => hire.role.lead);
+}
+
+/**
+ * Task 9.4: the draft plan as the text of revision 1, under the six headings.
+ *
+ * The team section names each suggested role by its key, so the lead can hire it with hire_agent and `roleKey`.
+ * A process owned by a role that is left out is left out too. An entry with no draft plan gets the six empty
+ * headings.
+ */
+export function draftPlanOf(solution: Solution, values: Record<string, string> = {}, chosen: readonly string[] | null = null): string {
+  const plan = solution.plan;
+  if (!plan) return startingPlan();
+  // The team the plan names. An empty draft names nobody, so its team section stays empty too.
+  const team = plan.team.length > 0 ? suggestedTeamOf(solution, chosen) : [];
+  const kept = new Set(suggestedTeamOf(solution, chosen).map((member) => member.role.key));
+  const nameOf = (key: string) => solution.roles.find((role) => role.key === key)?.name ?? key;
+  const bullets = (lines: string[]) => lines.map((line) => `- ${line}`);
+  const processes = plan.processes
+    .filter((process) => kept.has(process.ownerRole))
+    .flatMap((process) => [
+      `- **${process.measure}**`,
+      `  - Delivers: ${process.delivers}`,
+      `  - Owner: ${nameOf(process.ownerRole)} (\`${process.ownerRole}\`)`,
+      `  - How: ${process.how}`,
+      `  - How often: ${process.often}`,
+    ]);
+  const members = team.flatMap((member) => {
+    const count = member.role.count > 1 ? `, ${member.role.count} agents` : "";
+    const head = `- **${member.role.name}** (\`${member.role.key}\`${count}). ${member.reason}`.trimEnd();
+    return member.charter ? [head, `  - Suggested charter: ${member.charter}`] : [head];
+  });
+  const [achieve, measures, process, teamHeading, unknown, good] = PLAN_HEADINGS;
+  const section = (heading: string, lines: string[]) => [`## ${heading}`, "", ...lines, ...(lines.length > 0 ? [""] : [])];
+  const text = [
+    "# Plan",
+    "",
+    ...section(achieve, plan.achieve),
+    ...section(measures, bullets(plan.measures)),
+    ...section(process, processes),
+    ...section(teamHeading, members),
+    ...section(unknown, bullets(plan.unknowns)),
+    ...section(good, bullets(plan.good)),
+  ].join("\n");
+  return fillVariables(text, values);
 }
 
 /** `{{function_name}}` in a template, replaced by what the company supplied. A hole nothing fills is left alone. */
@@ -901,11 +1061,8 @@ export function tallySolution(solution: Solution, chosen: readonly string[] | nu
   const droppedItems = new Set(withoutItems);
   const on = solution.strategies.filter((strategy) => strategyIsOn(strategy, chosen));
 
-  // The union of what the surviving strategies need, each role hired as many times as ROLES says.
-  const wanted = new Set<string>();
-  for (const strategy of on) for (const role of strategy.roles) wanted.add(role);
-  let agents = 0;
-  for (const role of solution.roles) if (role.lead || wanted.size === 0 || wanted.has(role.key)) agents += role.count;
+  // Task 9.4: the team the draft plan suggests for what is switched on, each role as many times as ROLES says.
+  const agents = suggestedTeamSize(solution, chosen);
 
   let assetsPerMonth = 0;
   for (const strategy of on) {
