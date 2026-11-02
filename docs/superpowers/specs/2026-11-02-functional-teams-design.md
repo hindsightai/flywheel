@@ -19,7 +19,7 @@ into entries.
 | Key | Card title | Function name | Category | What it makes |
 | --- | --- | --- | --- | --- |
 | `automate-seo-strategy` | Automate SEO strategy | SEO content | marketing | Search articles, from the keyword gap to the publish. |
-| `get-recommended-in-ai-tools` | Get recommended in AI tools | AI answers | marketing | A tracked set of buyer questions, a monthly citation report, and source pages written to win a question. |
+| `get-recommended-in-ai-tools` | Get recommended in AI tools | AI optimization | marketing | A tracked set of buyer questions, a monthly citation report, and source pages written to win a question. |
 | `publish-long-form-content` | Publish long-form content | Content marketing | marketing | Long-form articles and explainer videos, built from the SEO research. |
 | `distribute-content-on-social` | Distribute content on social | Social distribution | marketing | A channel version of each published asset, scheduled and posted. |
 
@@ -37,6 +37,40 @@ into entries.
 - The entry's own skills move from `packages/skills-catalog/solutions/grow-organic-traffic/` to
   `packages/skills-catalog/solutions/automate-seo-strategy/`. The new entries ship their own skill folders only
   when they declare a skill that teaches a trade.
+
+### 2.1 Every entry, its function and its team
+
+The whole catalog after this change, in the order the catalog screen shows it. "Function name" is the name of
+the business function the install makes. "Default team" is the name of the new team, or the existing team the
+setup page selects.
+
+| Entry (card title) | Key | Function name | Default team |
+| --- | --- | --- | --- |
+| Run a YouTube channel | `run-a-youtube-channel` | YouTube channel | Marketing team |
+| Automate SEO strategy | `automate-seo-strategy` | SEO content | Marketing team |
+| Get recommended in AI tools | `get-recommended-in-ai-tools` | AI optimization | Marketing team |
+| Publish long-form content | `publish-long-form-content` | Content marketing | Marketing team |
+| Distribute content on social | `distribute-content-on-social` | Social distribution | Marketing team |
+| Run social media | `run-social-media` | Social media | Marketing team |
+| Write and send the newsletter | `write-and-send-the-newsletter` | Newsletter | Marketing team |
+| Turn visitors into customers | `turn-visitors-into-customers` | Website conversion | Sales team |
+| Book qualified meetings | `book-qualified-meetings` | Outbound sales | Sales team |
+| Watch competitors and keep battlecards current | `watch-competitors` | Battlecards | Sales team |
+| Answer support tickets | `answer-support-tickets` | Customer support | Support team |
+| Keep documentation up to date | `keep-documentation-up-to-date` | Documentation | Support team |
+| Process vendor invoices | `process-vendor-invoices` | Accounts payable | Finance team |
+| Send invoices and collect payment | `order-to-cash` | Accounts receivable | Finance team |
+| Screen and schedule job applicants | `screen-and-schedule-job-applicants` | Recruiting | People team |
+| Onboard new employees | `onboard-new-employees` | Employee onboarding | People team |
+| Look for investment opportunities | `look-for-investment-opportunities` | Investment research | Research team |
+| Build your own | `start-from-nothing` | New team, then the plan's name | New team, then the plan's name |
+
+- 18 entries: 14 that stay, and 4 that replace "Grow organic traffic".
+- The function names of the 14 entries that stay do not change. Each one is the `functionName` the entry declares
+  today.
+- Seven entries share the Marketing team, three the Sales team, and two each the Support, Finance and People
+  teams. A person who installs all seven marketing entries with the defaults gets one Marketing team with seven
+  functions and seven leads. The first lead is the team's lead.
 
 ## 3. The team
 
