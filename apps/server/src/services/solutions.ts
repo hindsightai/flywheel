@@ -801,7 +801,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const leadModel = typeof base.config.model === "string" ? base.config.model : null;
       const picked = leadModel && leadModel !== leadDefault ? leadModel : null;
       const model = modelForHire({ picked, role: roleModel, known: known.ids, fallback: known.defaultModel });
-      const { model: _leadModel, ...config } = base.config;
+      // The lead's web access goes with the hire when the lead has it. Otherwise the hire's role decides.
+      const { model: _leadModel, webAccess, ...rest } = base.config;
+      const config = webAccess === true ? { ...rest, webAccess } : rest;
       const member = solution.plan?.team.find((candidate) => candidate.role === roleKey);
       const title = fillVariables(role.title, values);
       const suggestedCharter = fillVariables(member?.charter || role.charter, values);

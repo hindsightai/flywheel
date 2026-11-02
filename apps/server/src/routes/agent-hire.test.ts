@@ -131,6 +131,35 @@ describe("an agent hiring an agent", () => {
   });
 
   /**
+   * Part 9 pass test, M1: the "Build your own" lead hired without a role key, and the hires ran on the default
+   * harness with no web access. A hire by an agent runs on the hiring agent's harness, model and effort.
+   */
+  it("a hire by an agent takes the hiring agent's harness, model, effort and web access", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const res = await ctx.request("POST", `/api/v1/companies/${c.id}/agents`, {
+      role: "ceo",
+      name: "Lead",
+      harness: { kind: "claude_local", config: { model: "opus", effort: "high", webAccess: true } },
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const lead = (await res.json()) as { apiKey: { token: string } };
+    const hire = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "general", name: "Writer" }, asAgent(lead.apiKey.token));
+    expect(hire.status, await hire.clone().text()).toBe(201);
+    const { agent } = (await hire.json()) as { agent: { harness: { kind: string; config: Record<string, unknown> } } };
+    expect(agent.harness).toMatchObject({ kind: "claude_local", config: { model: "opus", effort: "high", webAccess: true } });
+  });
+
+  it("a hire by a lead with no web access still gets the web access its role suggests", async () => {
+    const c = (await createCompany(ctx)) as { id: string };
+    const res = await ctx.request("POST", `/api/v1/companies/${c.id}/agents`, { role: "ceo", name: "Lead", harness: { kind: "claude_local", config: { model: "opus" } } });
+    const lead = (await res.json()) as { apiKey: { token: string } };
+    const hire = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "researcher", name: "Reader" }, asAgent(lead.apiKey.token));
+    expect(hire.status, await hire.clone().text()).toBe(201);
+    const { agent } = (await hire.json()) as { agent: { harness: { kind: string; config: Record<string, unknown> } } };
+    expect(agent.harness).toMatchObject({ kind: "claude_local", config: { model: "opus", webAccess: true } });
+  });
+
+  /**
    * P10c R20. A temp is a pair of hands for one project, and the agent that asks for one says which project. The
    * field has to survive the governance door, because the project is what makes the hire finite — without it the
    * walk's four-project pile grows a staff list to match.

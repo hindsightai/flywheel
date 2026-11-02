@@ -158,6 +158,23 @@ describe("accepting the plan of a catalog team opens the work", () => {
     expect(await ctx.services.routines.runNow(companyId, watch.id, by())).toMatchObject({ outcome: "skipped", detail: ROUTINE_HAS_NO_OWNER });
   });
 
+  it("a role hire keeps the web access its role suggests when the lead has none, and takes the lead's when it has it", async () => {
+    const made = await install();
+    const lead = await leadOfInstall(ctx, companyId, made, ANSWER);
+    await lead.writePlan(await lead.draft());
+    await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
+    const runOn = (webAccess: boolean) => ctx.db.update(agents).set({ harness: { kind: "claude_local", config: { model: "opus", webAccess } } }).where(eq(agents.id, lead.lead));
+    const configOf = async (res: Response) => {
+      expect(res.status, await res.clone().text()).toBe(201);
+      const [row] = await ctx.db.select().from(agents).where(eq(agents.id, ((await res.json()) as { agent: { id: string } }).agent.id));
+      return row!.harness?.config;
+    };
+    await runOn(false);
+    expect(await configOf(await lead.hire({ roleKey: "watcher", rationale: "Research is its own job." }))).toMatchObject({ webAccess: true });
+    await runOn(true);
+    expect(await configOf(await lead.hire({ roleKey: "writer", rationale: "Writes for a seller in a call." }))).toMatchObject({ webAccess: true });
+  });
+
   it("refuses a role key the plan does not suggest, and the lead's own", async () => {
     const made = await install();
     const lead = await leadOfInstall(ctx, companyId, made, ANSWER);

@@ -184,6 +184,15 @@ export function createAgentService(deps: AgentServiceDeps) {
     return harness;
   }
 
+  /**
+   * The harness an agent's hire starts with: the hiring agent's kind and config. A hirer with web access gives it
+   * to the hire. A hirer without it gives nothing, so the hire's role decides in `harnessConfigForRole`.
+   */
+  function inheritedHarness(hirer: AgentHarness): AgentHarness {
+    const { webAccess, ...config } = hirer.config;
+    return { kind: hirer.kind, config: webAccess === true ? { ...config, webAccess } : config };
+  }
+
   /** The API shape with the live run count filled in, and what the agent is holding when a caller knows it. */
   async function present(executor: Executor, row: repo.AgentRow, working: Agent["working"] = null): Promise<Agent> {
     const agent = repo.toAgent(row);
@@ -664,6 +673,9 @@ export function createAgentService(deps: AgentServiceDeps) {
         const hirer = await repo.findAgent(tx, companyId, requester.id);
         // Part 9, Task 9.3: the plan decides who the work needs, so nobody is hired before the person accepts it.
         await assertMayHire(tx, companyId, hirer?.teamId ?? null);
+        // Part 9 pass test, M1: a hire runs where the hiring agent runs, on its model and effort. The hirer's web
+        // access goes with it when it has web access. Otherwise the hire's role decides.
+        const inherited = !fromPlan && hirer?.harness ? inheritedHarness(hirer.harness) : null;
         // P10c R20: an agent that needs a pair of hands for one project says which project, and the hire is a temp.
         const hired = await hireWithin(
           tx,
@@ -672,6 +684,7 @@ export function createAgentService(deps: AgentServiceDeps) {
             role: fromPlan?.role ?? input.role,
             ...(input.name ? { name: input.name } : fromPlan ? { name: fromPlan.name } : {}),
             ...(fromPlan ? { title: fromPlan.title, harness: fromPlan.harness, solutionRoleKey: fromPlan.roleKey } : {}),
+            ...(inherited ? { harness: inherited } : {}),
             // The lead writes the charter for this job. The plan's suggestion, then the role's fixed charter, is the fallback.
             ...(input.charter ? { charter: input.charter } : fromPlan ? { charter: fromPlan.charter } : {}),
             status: "active",
