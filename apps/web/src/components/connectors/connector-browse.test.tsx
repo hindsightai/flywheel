@@ -20,6 +20,7 @@ const item = (over: Partial<ConnectorListItem> = {}): ConnectorListItem => ({
   branding: { logo: null, darkLogo: null, remoteLogo: null },
   methods: [],
   docsUrl: null,
+  signInUrl: null,
   featured: false,
   connected: false,
   ...over,

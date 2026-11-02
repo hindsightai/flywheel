@@ -32,6 +32,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://slack.com/signin",
       "featured": true
     },
     {
@@ -65,6 +66,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://notion.so",
       "featured": true
     },
     {
@@ -176,6 +178,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://github.com",
       "featured": true
     },
     {
@@ -208,6 +211,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://mail.google.com",
       "featured": true
     },
     {
@@ -241,6 +245,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://drive.google.com",
       "featured": true
     },
     {
@@ -306,6 +311,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://calendar.google.com",
       "featured": true
     },
     {
@@ -589,6 +595,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://app.hubspot.com/login",
       "featured": false
     },
     {
@@ -741,6 +748,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://app.intercom.com",
       "featured": false
     },
     {
@@ -1032,6 +1040,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://posthog.com",
       "featured": false
     },
     {
@@ -1106,6 +1115,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://analytics.google.com",
       "featured": false
     },
     {
@@ -1636,6 +1646,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://www.perplexity.ai",
       "featured": false
     },
     {
@@ -1658,6 +1669,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://accounts.google.com",
       "featured": false
     },
     {
@@ -1744,6 +1756,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://login.mailchimp.com",
       "featured": false
     },
     {
@@ -1797,6 +1810,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://calendly.com/app",
       "featured": false
     },
     {
@@ -1871,6 +1885,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://login.xero.com",
       "featured": false
     },
     {
@@ -1951,6 +1966,72 @@
       ],
       "docsUrl": null,
       "featured": true
+    },
+    {
+      "identity": "chatgpt",
+      "slug": "chatgpt",
+      "name": "ChatGPT",
+      "description": "The assistant a person asks questions in a browser.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": "/brands/openai.svg",
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://chatgpt.com",
+      "featured": false
+    },
+    {
+      "identity": "googlesearchconsole",
+      "slug": "google_search_console",
+      "name": "Google Search Console",
+      "description": "Clicks, impressions and the average position of a site in search.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://search.google.com/search-console",
+      "featured": false
+    },
+    {
+      "identity": "mercury",
+      "slug": "mercury",
+      "name": "Mercury",
+      "description": "A business bank account.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": null,
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://app.mercury.com/login",
+      "featured": false
     }
   ]
 }

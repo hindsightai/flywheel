@@ -1,6 +1,6 @@
 {
   "source": "merged",
-  "verifiedAt": "2026-10-23",
+  "verifiedAt": "2026-11-02",
   "connectors": [
     {
       "slug": "0codekit",
@@ -5363,6 +5363,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://calendly.com/app",
       "featured": false
     },
     {
@@ -6343,6 +6344,28 @@
       "toolkits": {
         "composio": "chatforma"
       }
+    },
+    {
+      "identity": "chatgpt",
+      "slug": "chatgpt",
+      "name": "ChatGPT",
+      "description": "The assistant a person asks questions in a browser.",
+      "categories": [
+        "ai"
+      ],
+      "sources": [
+        "builtin"
+      ],
+      "toolkits": {},
+      "branding": {
+        "logo": "/brands/openai.svg",
+        "darkLogo": null,
+        "remoteLogo": null
+      },
+      "methods": [],
+      "docsUrl": null,
+      "signInUrl": "https://chatgpt.com",
+      "featured": false
     },
     {
       "slug": "chatwork",
@@ -14662,6 +14685,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://github.com",
       "featured": true
     },
     {
@@ -14915,6 +14939,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://mail.google.com",
       "featured": true
     },
     {
@@ -15147,6 +15172,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://analytics.google.com",
       "featured": false
     },
     {
@@ -15208,6 +15234,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://calendar.google.com",
       "featured": true
     },
     {
@@ -15378,6 +15405,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://drive.google.com",
       "featured": true
     },
     {
@@ -15450,27 +15478,30 @@
       }
     },
     {
+      "identity": "googlesearchconsole",
       "slug": "google_search_console",
       "name": "Google Search Console",
-      "description": "",
-      "remoteLogo": "https://logos.composio.dev/api/google_search_console",
+      "description": "Clicks, impressions and the average position of a site in search.",
+      "categories": [
+        "analytics"
+      ],
+      "sources": [
+        "builtin",
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "google_search_console"
+      },
       "branding": {
         "logo": "/brands/googlesearchconsole.svg",
         "darkLogo": null,
         "remoteLogo": "https://logos.composio.dev/api/google_search_console",
         "treatment": "none"
       },
-      "categories": [],
       "methods": [],
       "docsUrl": null,
-      "featured": false,
-      "identity": "googlesearchconsole",
-      "sources": [
-        "composio"
-      ],
-      "toolkits": {
-        "composio": "google_search_console"
-      }
+      "signInUrl": "https://search.google.com/search-console",
+      "featured": false
     },
     {
       "identity": "googlesheets",
@@ -17036,6 +17067,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://app.hubspot.com/login",
       "featured": false
     },
     {
@@ -17872,6 +17904,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://app.intercom.com",
       "featured": false
     },
     {
@@ -20809,6 +20842,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://login.mailchimp.com",
       "featured": false
     },
     {
@@ -21569,27 +21603,30 @@
       }
     },
     {
-      "slug": "mercury_mcp",
-      "name": "Mercury MCP",
-      "description": "",
-      "remoteLogo": "https://logos.composio.dev/api/mercury_mcp",
+      "identity": "mercury",
+      "slug": "mercury",
+      "name": "Mercury",
+      "description": "A business bank account.",
+      "categories": [
+        "commerce"
+      ],
+      "sources": [
+        "builtin",
+        "composio"
+      ],
+      "toolkits": {
+        "composio": "mercury_mcp"
+      },
       "branding": {
         "logo": "/brands/mercury.svg",
         "darkLogo": null,
         "remoteLogo": "https://logos.composio.dev/api/mercury_mcp",
         "treatment": "inverse"
       },
-      "categories": [],
       "methods": [],
       "docsUrl": null,
-      "featured": false,
-      "identity": "mercury",
-      "sources": [
-        "composio"
-      ],
-      "toolkits": {
-        "composio": "mercury_mcp"
-      }
+      "signInUrl": "https://app.mercury.com/login",
+      "featured": false
     },
     {
       "slug": "mermaid_chart_mcp",
@@ -23812,6 +23849,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://notion.so",
       "featured": true
     },
     {
@@ -26091,6 +26129,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://www.perplexity.ai",
       "featured": false
     },
     {
@@ -27315,6 +27354,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://posthog.com",
       "featured": false
     },
     {
@@ -31877,6 +31917,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://slack.com/signin",
       "featured": true
     },
     {
@@ -37537,6 +37578,7 @@
         }
       ],
       "docsUrl": null,
+      "signInUrl": "https://login.xero.com",
       "featured": false
     },
     {
@@ -37680,6 +37722,7 @@
       },
       "methods": [],
       "docsUrl": null,
+      "signInUrl": "https://accounts.google.com",
       "featured": false
     },
     {

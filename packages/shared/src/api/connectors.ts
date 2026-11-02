@@ -122,6 +122,11 @@ export const ConnectorDefinition = z
     branding: ConnectorBranding,
     methods: z.array(ConnectorMethod).default([]),
     docsUrl: z.string().max(2048).nullable().default(null),
+    /**
+     * The page where a person signs in to this tool in a browser. It can be an account page: YouTube signs in at
+     * accounts.google.com. Null when the tool has no browser sign-in that the product knows.
+     */
+    signInUrl: z.url().max(2048).nullable().default(null),
     featured: z.boolean().default(false),
   })
   .meta({ id: "ConnectorDefinition" });
