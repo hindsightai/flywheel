@@ -5,6 +5,7 @@ import { ZodError } from "zod";
 import type { ApiError, ApiErrorCode } from "@hindsight-os/shared";
 import { describeError } from "@hindsight-os/shared";
 import { HindsightError } from "@hindsight-os/hindsight-client";
+import { isLockConflict } from "./db/errors";
 import type { AppEnv } from "./env";
 
 export class DomainError extends Error {
@@ -53,6 +54,9 @@ const HTTP_CODES: Partial<Record<number, ApiErrorCode>> = {
   409: "conflict",
 };
 
+/** Part 9 pass test, M7: what the caller reads when Postgres aborted its request for a deadlock. */
+export const LOCK_CONFLICT = "Another change to the same records ran at the same time. Send the request again.";
+
 export function errorBody(code: ApiErrorCode, message: string, requestId: string, details?: Record<string, unknown>): ApiError {
   return { error: { code, message, requestId, ...(details ? { details } : {}) } };
 }
@@ -75,6 +79,11 @@ export function toErrorResponse(err: unknown, c: Context<AppEnv>): Response {
   if (err instanceof HTTPException) {
     const code = HTTP_CODES[err.status] ?? "internal";
     return c.json(errorBody(code, err.message || "Request failed", requestId), err.status);
+  }
+  // A deadlock is no fault of the request. The same request succeeds when the caller sends it again.
+  if (isLockConflict(err)) {
+    c.get("log").warn("a request met a lock conflict", { requestId, error: describeError(err) });
+    return c.json(errorBody("conflict", LOCK_CONFLICT, requestId), 409);
   }
   // Unknown failure: the detail (and stack) belong in the log, never in the response.
   c.get("log").error("Unhandled error", {

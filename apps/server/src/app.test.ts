@@ -7,7 +7,7 @@ import type { User } from "@hindsight-os/shared";
 import { createApp } from "./app";
 import type { Config } from "./config";
 import type { AppEnv } from "./env";
-import { NotFoundError } from "./errors";
+import { LOCK_CONFLICT, NotFoundError } from "./errors";
 import type { Logger } from "./log";
 
 const config: Config = {
@@ -175,6 +175,20 @@ describe("app", () => {
     const raw = JSON.stringify(body);
     expect(raw).not.toContain("kaboom");
     expect(raw).not.toContain("stack");
+  });
+
+  /** Part 9 pass test, M7: a deadlock in Postgres answered 500. The caller can send the request again, so it is a 409. */
+  it("maps a deadlock to 409 with a sentence that says to send the request again", async () => {
+    const app = createApp({ config, deps: deps() });
+    app.get("/deadlock", () => {
+      throw Object.assign(new Error("Failed query: insert into task_relations"), { cause: Object.assign(new Error("deadlock detected"), { code: "40P01" }) });
+    });
+    const res = await app.request("/deadlock");
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error.code).toBe("conflict");
+    expect(body.error.message).toBe(LOCK_CONFLICT);
+    expect(JSON.stringify(body)).not.toContain("task_relations");
   });
 
   it("echoes a caller-supplied request id in the header and the error body", async () => {

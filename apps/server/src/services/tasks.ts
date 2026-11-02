@@ -30,7 +30,7 @@ import type { CommentReaction, DeliverableField } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
 import { decodeCursor, encodeCursor } from "../db/cursor";
-import { isUniqueViolation } from "../db/errors";
+import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent, findAgentBySlug, toApiStatus } from "../repos/agents";
@@ -1405,7 +1405,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "relatedTaskId", message: "A task cannot relate to itself" }] });
       }
       await requireCompany(companyId);
-      const row = await db.transaction(async (tx) => {
+      // Part 9 pass test, M7: a deadlock with another write on one of the two tasks aborts this one. It runs again.
+      const row = await retryOnLockConflict(() => db.transaction(async (tx) => {
         await load(tx, companyId, taskId);
         if (!(await repo.findTask(tx, companyId, input.relatedTaskId))) {
           throw new NotFoundError("Related task not found in this company", { field: "relatedTaskId", relatedTaskId: input.relatedTaskId });
@@ -1423,19 +1424,19 @@ export function createTaskService(deps: TaskServiceDeps) {
         await record(tx, companyId, inserted.taskId, actor, event);
         await record(tx, companyId, inserted.relatedTaskId, actor, event);
         return inserted;
-      });
+      }));
       return relations.toTaskRelation(row);
     },
 
     async removeRelation(companyId: string, relationId: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
-      await db.transaction(async (tx) => {
+      await retryOnLockConflict(() => db.transaction(async (tx) => {
         const removed = await relations.deleteRelation(tx, companyId, relationId);
         if (!removed) throw new NotFoundError("Relation not found", { companyId, relationId });
         const event: ActivityEvent = { kind: "relation_removed", data: { relationId: removed.id, kind: removed.kind, taskId: removed.taskId, relatedTaskId: removed.relatedTaskId } };
         await record(tx, companyId, removed.taskId, actor, event);
         await record(tx, companyId, removed.relatedTaskId, actor, event);
-      });
+      }));
     },
 
     /** `silent: true` writes no wake trigger (the executor's stranded comment, the queued-comment delivery). */
