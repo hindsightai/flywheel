@@ -63,8 +63,16 @@ and its tools by catalogue identity. The first list:
 | `market-data` | Market data |
 | `ai-assistants` | AI assistants |
 
-A tool can be in two kinds. A tool in no kind is in "Other". We assign the tools that matter, a few hundred. We do
-not assign all 1,622.
+A kind lists its tools by catalogue `identity` (for example `googleanalytics`), not by `slug`
+(`google-analytics`). A tool can be in two kinds. A tool in no kind is in "Other". We assign the tools that matter,
+a few hundred. We do not assign all 1,622.
+
+Kinds do not replace the catalogue's `categories` (8 broad values). The connector browse filter keeps reading
+`categories`. Kinds serve the setup task, the agent tool and the plan.
+
+Some slots need a tool that the catalogue does not have: ChatGPT and Google Search Console. Each gets a definition
+in `packages/shared/src/connectors/builtin.json`, so it has an identity. `scripts/ingest-connectors.mjs` then
+writes it into `catalogue.json` as it writes every built-in tool.
 
 A test fails when a kind names an identity that is not in `catalogue.json`.
 
@@ -76,10 +84,35 @@ A test fails when a kind names an identity that is not in `catalogue.json`.
 - `suggested`: an identity in that kind, or null. The setup task lists it first unless another tool of the kind is
   already connected.
 - `options` is removed. The server derives the tools from the kind.
-- `signInUrl` moves from the slot to the catalogue entry of the tool, as `signInUrl` beside `docsUrl`.
+- `signInUrl` moves from the slot to the tool. It is written in `builtin.json` and carried into `catalogue.json` by
+  `ingest-connectors.mjs`, beside `docsUrl`. The value is the page where the person signs in, which can be an
+  account page: YouTube keeps `https://accounts.google.com`.
+- A slot that today names a job with no product (`cms`, `crm`, `bank`, `accounting`, `market-data`,
+  `applicant-tracking`, `social-network`, `video-host`, `docs-site`) gets the matching kind and no suggestion.
 
 The setup task "Connect Google Analytics" becomes "Connect web analytics". It lists the tools of the kind in this
 order: connected tools, then the suggested tool, then the rest by name.
+
+**The task carries its slot.** Today the screen finds a connect task by its title (`connectionStates` in
+`apps/web/src/lib/team-work.ts:262`, through `connectionWorkTitle`). A new title would lose every existing task.
+So a connect task gets a slot key: a new nullable column `tasks.setup_slot_key`. `connectionStates` matches on it.
+The migration fills it for existing connect tasks from a fixed map of today's titles to slot keys, one map per
+entry. A task the map does not match keeps no key and shows as not connected, as a missing task does today.
+
+**The tool the person picked.** When the person connects a tool of the kind, the task stores its identity in a new
+nullable column `tasks.setup_tool_identity`. Until then the slot's tool is the suggested one.
+
+**What replaces each reader of `options`:**
+
+| Reader | Today | After |
+| --- | --- | --- |
+| `chosenTool` (`apps/server/src/services/solutions.ts:145`) | the option the `picks` map names, else the only option | removed, with the unused `picks` argument |
+| `instructionFor` (:158) | "Sign in to the tool" from `options[0]` | a sentence from the kind and the suggested tool |
+| `originOfSlot` (:166) | the origin of `options[0].signInUrl` | the origin of the suggested tool's `signInUrl`, or null |
+| the task description (:424) | `Sign in at <signInUrl>` | the purpose and the kind. The ways show on the task, from §4 |
+| `connectionWorkTitle` | "Connect <tool>" or "Pick <label>" | "Connect <kind label>" |
+| `requested-connections.tsx:40,55` | `slot.options[0]` | the picked tool, else the suggested tool, else the kind label |
+| `platformOf` (`team-work.ts:283`) | the label of the first slot | the picked tool's name of the first read slot |
 
 A measure keeps its `from`. When the person connects a different tool, the measure reads from that tool. The
 measure's `source` does not change. The agent decides how it reads the number.
@@ -125,6 +158,12 @@ The setup task, the connector page and the access-request inbox all read this on
    - On the API key way, the Settings dialog saves the key, then starts the pending connect in the same tab.
 5. The pending connect is deleted when it finishes, fails, or is 1 hour old.
 
+**How a pending connect is found.** On the OAuth way, the server already mints the `state` the callback returns
+with (`aggregator-oauth.ts`). The pending connect is stored under that state, in a new table
+`pending_connects`: state, organization, aggregator, identity, return path, the person who clicked, and the time.
+The callback reads it by `state`. On the API key way there is no callback. The Settings dialog gets the pending
+connect's id in its URL and finishes it after it saves the key.
+
 The callback page stays a page with no link back when there is no pending connect. With one, it redirects only to
 a link the aggregator returned, checked as `connector-connect.ts` checks links today.
 
@@ -132,6 +171,10 @@ a link the aggregator returned, checked as `connector-connect.ts` checks links t
 
 A saved login covers the sites the person signed in to and nothing more. The product does not infer that a Google
 sign-in covers Calendar.
+
+`request_access` gets two optional fields: `identity` (a catalogue identity) and `kind`. With either one, the
+access request lists the ways from §4. Without them it works as today. Its description stops naming products: it
+now names YouTube Studio and Stripe.
 
 An agent that needs another site of the same account calls `request_access` with that site. The person sees one
 question: "Use your Google sign-in for Google Calendar too?" Yes adds the site to the saved login. No declines the
@@ -159,14 +202,25 @@ off without changing the connection's scope.
 
 ### 5.3 How it is stored
 
-The profile and grant layer in `tool-access.ts` already binds to `company`, `agent` and `project`. We add `team`
-as a target of `ToolProfileBinding` and as a kind of `ConnectionGrant`. An agent reaches a connection when:
+Connection grants (`connection_grants`) are stored but no access decision reads them
+(`apps/server/src/services/tool-gateways.ts:44-47`). `decideToolAccess` reads the tool entry, the agent, policies
+and profiles. So this design does not use grants, and it does not change `decideToolAccess`.
 
-- a grant of its organization, or of a team it belongs to, is active, and
-- no agent-level switch turns it off.
+Three new pieces:
 
-`decideToolAccess` gets the agent's team. A test covers each of the four cases: organization on, team on, team
-off, and agent off.
+- `tool_connections.scope`: `organization` (the default) or `teams`.
+- `tool_connection_teams`: connection and team. Read only when the scope is `teams`.
+- `tool_connection_agent_off`: connection and agent. One row turns that agent off.
+
+An agent belongs to one team (`agents.team_id`). The catalog read that builds an agent's callable tools
+(`callableCatalog`) drops every entry of a connection the agent cannot reach. The agent can reach a connection when:
+
+- the scope is `organization`, or its team is in `tool_connection_teams`, and
+- no row in `tool_connection_agent_off` names it.
+
+An agent with no team reaches only connections with scope `organization`.
+
+A test covers each case: organization on, team on, team off, agent off, and an agent with no team.
 
 ## 6. The lead picks where the work is delivered
 
@@ -183,6 +237,12 @@ It ranks nothing. The agent picks.
 ### 6.2 The plan
 
 `PLAN_HEADINGS` gets a seventh heading: "Where the work is delivered". The plan task names it.
+
+`assertPlanWrite` (`apps/server/src/services/plans.ts:49`) rejects a plan without every heading. A plan saved before
+this change has six. The lead's next write of it fails with the name of the missing heading, and the lead adds it.
+No migration edits saved plans. Every place that says "six" changes to "seven": `draftPlan`
+(`solutions.ts:993`, which writes the new heading empty), `runtime/prompt.ts:537`, `plans.ts:28-30`,
+`routes/plans.ts:38`, `agent-me.ts:169` and `writing-a-plan/SKILL.md:15`.
 
 `writing-a-plan` gets a method for that section:
 
@@ -201,6 +261,10 @@ home connects, the lead files the first task that delivers there.
 
 ## 7. The setup screens
 
+The setup page is `apps/web/src/components/catalog/solution-detail.tsx`. Today it shows a count of connections
+(line 89, from `tally.connections`).
+
+- The count counts read slots only. A second line says how many delivery homes the lead picks.
 - The setup page lists each read slot by kind, with the tools of the kind and each tool's ways. A tool through
   Composio shows its Composio mark, whether the organization holds Composio or not.
 - The setup page lists each delivery as "The lead picks this in the plan", with the kind.
@@ -222,7 +286,11 @@ this in one task per entry. The rule:
 - `waysToConnect`: connected; aggregator held; aggregator not held; direct only; browser only; ranked order.
 - The pending connect: OAuth way resumes and redirects; API key way resumes; an expired one is deleted; the
   callback with no pending connect stays a page with no link.
-- Access: organization on, team on, team off, agent off.
+- Access: organization on, team on, team off, agent off, an agent with no team. Each through `callableCatalog`.
+- The slot key: a new connect task stores it; the migration fills it from today's titles; `connectionStates`
+  matches on it.
+- `request_access` with an identity lists the ways. Without one it works as today.
+- A plan with six headings fails with the missing heading named. `draftPlan` writes seven.
 - `list_connections`: what an agent in a team can reach; a kind lists tools that are not connected.
 - The plan task names "Where the work is delivered".
 - No entry's delivery names a product.
