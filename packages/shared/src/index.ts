@@ -42,6 +42,7 @@ export * from "./api/secrets";
 export * from "./api/tool-access";
 export * from "./api/aggregators";
 export * from "./api/connectors";
+export * from "./connectors/kinds";
 export * from "./api/chat-channels";
 export * from "./api/public-mcp";
 export * from "./api/environments";
