@@ -93,6 +93,7 @@ export const businessFunction = (overrides: Partial<BusinessFunction> = {}): Bus
     updatedAt: at,
   },
   standingTaskId: null,
+  leadAgentId: null,
   createdAt: at,
   updatedAt: at,
   ...overrides,

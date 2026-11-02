@@ -855,6 +855,15 @@ export const SolutionInstantiated = z
   .meta({ id: "SolutionInstantiated" });
 export type SolutionInstantiated = z.infer<typeof SolutionInstantiated>;
 
+/** Where the install puts the function: a new team by name, or a team that exists. Null takes the default. */
+export const SolutionTeamChoice = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("new"), name: z.string().trim().min(1).max(120) }),
+    z.object({ kind: z.literal("existing"), teamId: z.uuid() }),
+  ])
+  .meta({ id: "SolutionTeamChoice" });
+export type SolutionTeamChoice = z.infer<typeof SolutionTeamChoice>;
+
 /** What the person called the function, and the holes they filled. The name is the only one P2 asks for. */
 export const SolutionInstantiate = z
   .object({
@@ -883,6 +892,13 @@ export const SolutionInstantiate = z
       .object({ kind: DetectedHarnessKind, model: z.string().max(80).nullable().default(null) })
       .nullable()
       .default(null),
+    /**
+     * The team the function goes in. `name` above still names the function.
+     *
+     * Null takes the default. The default is the existing team with the entry's default team name. When no team
+     * has that name, the install makes a new team with it. For "Build your own", null always makes a new team.
+     */
+    team: SolutionTeamChoice.nullable().default(null),
   })
   .meta({ id: "SolutionInstantiate" });
 export type SolutionInstantiate = z.infer<typeof SolutionInstantiate>;

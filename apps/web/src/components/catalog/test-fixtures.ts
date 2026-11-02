@@ -100,6 +100,7 @@ export const runningFunction = (overrides: Partial<BusinessFunction> = {}): Busi
     deliverableTypes: [],
     commitment: null,
     standingTaskId: null,
+    leadAgentId: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,

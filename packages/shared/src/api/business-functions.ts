@@ -242,6 +242,8 @@ export const BusinessFunction = z
     commitment: Commitment.nullable(),
     /** The task that holds the function's standing instructions. The board does not show it. Null when it has none. */
     standingTaskId: Id.nullable(),
+    /** The agent that leads the function. Null when the function has no lead yet. */
+    leadAgentId: z.uuid().nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

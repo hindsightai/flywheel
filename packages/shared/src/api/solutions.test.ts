@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "./business-functions";
-import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, composeRoleCharter, declaredTypesOf, emptyPlanSections, fillVariables, instanceName, traitsOfPreset } from "./solutions";
+import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, composeRoleCharter, declaredTypesOf, emptyPlanSections, fillVariables, instanceName, traitsOfPreset } from "./solutions";
 import { SOLUTIONS } from "../solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../solutions/run-a-youtube-channel";
 
@@ -178,5 +178,14 @@ describe("emptyPlanSections", () => {
 
   it("reads a section that holds only subheadings as empty", () => {
     expect(emptyPlanSections(plan(["### The first measure", "### The second measure"]))).toEqual([PLAN_HEADINGS[2]]);
+  });
+});
+
+describe("the install input", () => {
+  it("takes a new team by name, an existing team by id, or nothing", () => {
+    expect(SolutionInstantiate.parse({}).team).toBeNull();
+    expect(SolutionInstantiate.parse({ team: { kind: "new", name: " Growth " } }).team).toEqual({ kind: "new", name: "Growth" });
+    expect(SolutionInstantiate.parse({ team: { kind: "existing", teamId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50" } }).team?.kind).toBe("existing");
+    expect(SolutionInstantiate.safeParse({ team: { kind: "new", name: "" } }).success).toBe(false);
   });
 });

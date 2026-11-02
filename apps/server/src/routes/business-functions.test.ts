@@ -1,6 +1,6 @@
 import type { CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
-import { deliverableTypes } from "@hindsight-os/db";
+import { deliverableTypes, teams } from "@hindsight-os/db";
 import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -197,6 +197,23 @@ async function aTeamFromNothing(ctx: TestContext, companyId: string) {
   const other = (await hireAgent(ctx, companyId, { role: "general", name: "Not the lead" })) as { id: string; apiKey: { token: string } };
   return { made, leadId, lead, otherId: other.id, other: asAgent(other.apiKey.token) };
 }
+
+describe("the lead of a function", () => {
+  it("reads the team's lead as the function's lead after an install", async () => {
+    const { made, leadId } = await aTeamFromNothing(ctx, companyId);
+    const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
+    expect(team?.leadAgentId).toBe(leadId);
+    const res = await ctx.request("GET", `${base()}/${made.businessFunctionId}`);
+    expect(res.status).toBe(200);
+    expect((await res.json()).leadAgentId).toBe(leadId);
+  });
+
+  it("reads no lead for a function a person makes by hand", async () => {
+    const { res, body } = await post(theChannel());
+    expect(res.status).toBe(201);
+    expect(body.leadAgentId).toBeNull();
+  });
+});
 
 describe("the lead of a team declares a deliverable type", () => {
   const summaryType = {

@@ -98,6 +98,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       deliverableTypes: types.filter((type) => type.businessFunctionId === row.id).map(repo.toDeliverableType),
       commitment: promises.filter((promise) => promise.businessFunctionId === row.id).map(repo.toCommitment)[0] ?? null,
       standingTaskId: standing.get(row.id) ?? null,
+      leadAgentId: row.leadAgentId,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
@@ -158,7 +159,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
    * Instantiating a solution makes all three. A function with no type is one no deliverable task can name, so a create
    * that gets halfway leaves a function nothing can be filed against.
    */
-  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, options: { awaitsPlan?: boolean } = {}): Promise<string> {
+  async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, options: { awaitsPlan?: boolean; leadAgentId?: string | null } = {}): Promise<string> {
     await requireTeam(tx, companyId, input.teamId);
     if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
     const id = newId();
@@ -175,6 +176,8 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         ...input.traits,
         // Part 9, Task 9.3: an install waits for the person to accept the lead's plan. A function made by hand has no plan task.
         planAcceptedAt: options.awaitsPlan ? null : new Date(),
+        // The install names the lead it hired. A function made by hand has no lead until somebody names one.
+        leadAgentId: options.leadAgentId ?? null,
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw slugTaken(input.slug);

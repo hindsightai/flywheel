@@ -907,6 +907,7 @@ describe("OpenAPI document", () => {
       "SolutionStrategyItem",
       "SolutionSummary",
       "SolutionSummaryList",
+      "SolutionTeamChoice",
       "SolutionTeamSuggestion",
       "SolutionType",
       "SourceTrust",

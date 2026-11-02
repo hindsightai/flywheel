@@ -116,7 +116,11 @@ export interface SolutionServiceDeps {
  * caller picks the whole solution, so making it optional keeps those callers honest rather than making them
  * write an empty list they do not mean.
  */
-export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness"> & { strategies?: readonly string[] | null; harness?: SolutionInstantiate["harness"] };
+export type PickInput = Omit<SolutionInstantiate, "strategies" | "harness" | "team"> & {
+  strategies?: readonly string[] | null;
+  harness?: SolutionInstantiate["harness"];
+  team?: SolutionInstantiate["team"];
+};
 
 /** One setup task to write, and the request it carries to the person. */
 interface StartingItem {
@@ -576,7 +580,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       traits: traitsOfPreset(solution.behavesLike),
       deliverableTypes: typesOf(solution),
       commitment: solution.promises,
-    }, { awaitsPlan: true });
+    }, { awaitsPlan: true, leadAgentId });
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
 
     // The rules the team starts with. The six standard guardrails come first, then the entry's own rules.
