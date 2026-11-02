@@ -5,7 +5,7 @@ import { pipeline, stageIds } from "@/components/pipelines/test-fixtures";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
-import { businessFunction, deliverable, deliverableType, functionTasksPath, oneOfEach, routineRun, stagedFunction, teamRoutes, typeIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, deliverableType, functionTasksPath, oneOfEach, routineRun, stagedFunction, teamRoutes, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
 import { TaskBoardPage } from "./task-board-page";
 
 /** The queue holds a request on each of these tasks. A test that names no queue gets an empty one. */
@@ -72,41 +72,98 @@ describe("TaskBoardPage", () => {
     expect(within(screen.getByRole("region", { name: "Triage" })).getByText("Empty.")).toBeInTheDocument();
   });
 
-  it("puts what the person owes in a first column, ahead of the stages", async () => {
-    render({ tasks: [open(), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", stageId: stageIds.working })], groups: queueOf([open()]) });
+  /** The mock has no column for what the person owes. An owed task stays in its stage, and its card says what is owed. */
+  it("keeps what the person owes in its stage, with the verb on the card", async () => {
+    render({ tasks: [open({ stageId: stageIds.working })], groups: queueOf([open()], "questions") });
     const columns = await screen.findAllByRole("region");
-    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Waiting on you", "Triage", "Working", "Done"]);
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Triage", "Working", "Done"]);
+    expect(within(screen.getByRole("region", { name: "Working" })).getByText("Decide")).toBeInTheDocument();
   });
 
-  /** A deliverable stays on the board for seven days after it is published. Older ones belong to the gallery. */
-  it("leaves a deliverable published more than seven days ago off the board", async () => {
-    render({ tasks: [deliverable({ stageId: null, completedAt: "2026-01-01T09:00:00.000Z" })] });
-    expect(await screen.findByRole("region", { name: "Published" })).toBeInTheDocument();
-    expect(screen.queryByText("Ford's $5 day came with home inspectors")).toBeNull();
+  /** A done task stays in its last column. The drafts of Plan From A Brief 2 left the board when they finished. */
+  it("keeps a done task on the board in the column it finished in", async () => {
+    render({ functions: [businessFunction()], tasks: [deliverable({ stageId: null, completedAt: "2026-01-01T09:00:00.000Z" }), open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video", status: "done", completedAt: "2026-01-02T09:00:00.000Z", stageId: null })] });
+    const done = await screen.findByRole("region", { name: "Done" });
+    expect(within(done).getByText("Ford's $5 day came with home inspectors")).toBeInTheDocument();
+    expect(within(done).getByText("Script for the LEGO video")).toBeInTheDocument();
   });
 
-  it("draws the four lanes when no task sits in a stage, and puts each task where it stands", async () => {
-    const made = open({ stageId: null, title: "Letta battlecard", deliverableTypeId: typeIds.shortVideo, status: "in_progress" });
+  /** A function with no stages shows the task statuses. Nothing is invented. */
+  it("draws the four status columns for a function with no stages, and puts each task under its status", async () => {
+    const made = open({ stageId: null, title: "Letta battlecard", status: "in_progress" });
     const held = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, status: "in_review", completedAt: null, title: "Zep battlecard" });
-    const sentBack = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: null, status: "in_progress", completedAt: null, title: "Mem0 battlecard" });
+    const queued = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", stageId: null, status: "backlog", title: "Mem0 battlecard" });
     const published = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-391", stageId: null, title: "Cognee battlecard", completedAt: new Date().toISOString() });
-    render({ tasks: [made, held, sentBack, published], groups: queueOf([held], "approve"), changing: [sentBack.id] });
+    const dropped = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f37", identifier: "MEDA-392", stageId: null, status: "cancelled", title: "Old card" });
+    render({ functions: [businessFunction()], tasks: [made, held, queued, published, dropped], groups: queueOf([held], "approve") });
     const columns = await screen.findAllByRole("region");
-    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Being made", "Waiting on you", "Being changed", "Published"]);
-    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Letta battlecard")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByText("Zep battlecard")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Being changed" })).getByText("Mem0 battlecard")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Published" })).getByText("Cognee battlecard")).toBeInTheDocument();
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["To do", "In progress", "In review", "Done"]);
+    expect(within(screen.getByRole("region", { name: "To do" })).getByText("Mem0 battlecard")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "In progress" })).getByText("Letta battlecard")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "In review" })).getByText("Zep battlecard")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Done" })).getByText("Cognee battlecard")).toBeInTheDocument();
+    expect(screen.queryByText("Old card")).toBeNull();
   });
 
-  it("keeps a published card in Published while a newer version of it is made", async () => {
+  it("keeps a done card in Done while a newer version of it is made", async () => {
     const card = deliverableType({ fields: [{ name: "competitor", kind: "text", required: true, identity: true, choice: false }] });
     const published = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, completedAt: new Date().toISOString() });
     const making = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null });
-    render({ functions: [stagedFunction({ deliverableTypes: [card] })], tasks: [published, making] });
-    expect(within(await screen.findByRole("region", { name: "Published" })).getByText("Zep battlecard, 2026-10-29")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Zep battlecard, 2026-10-30")).toBeInTheDocument();
+    render({ functions: [businessFunction({ deliverableTypes: [card] })], tasks: [published, making] });
+    expect(within(await screen.findByRole("region", { name: "Done" })).getByText("Zep battlecard, 2026-10-29")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "In progress" })).getByText("Zep battlecard, 2026-10-30")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "1 task is open" })).toBeInTheDocument();
+  });
+
+  /** Item 1: the filters said "Deliverables 0" and "Work products 10". The chips count what the columns hold. */
+  it("has the chips All work, Waiting on you and Blocked, each counting the cards the columns hold", async () => {
+    const waits = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", title: "Script for the LEGO video", status: "blocked", blockedReason: { code: "dependency", params: { agent: "Writer", blocker: "MEDA-388" }, since: "2026-10-30T09:00:00.000Z" } });
+    render({ functions: [businessFunction()], tasks: [stopped({ stageId: null }), waits, open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f34", identifier: "MEDA-390", title: "Notes", status: "done", stageId: null })], groups: queueOf([waits]) });
+    const chips = await screen.findByRole("group", { name: "Filter the board" });
+    expect(within(chips).getAllByRole("button").map((chip) => chip.textContent)).toEqual(["All work 3", "Waiting on you 1", "Blocked 1"]);
+    expect(screen.getAllByTestId("board-card")).toHaveLength(3);
+  });
+
+  /** Item 1a: PLANFR-8 waited for its busy checker and PLANFR-10 waited for PLANFR-7. Neither is blocked. */
+  it("names the earlier task a card waits for, and calls neither a queued card nor a waiting card blocked", async () => {
+    const queued = open({ status: "todo", blockedReason: { code: "slot_full", params: { agent: "Evidence checker" }, since: "2026-10-30T09:00:00.000Z" }, stageId: null });
+    const waits = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "PLANFR-10", title: "Prepare the Mem0 battlecard for approval", status: "blocked", blockedReason: { code: "dependency", params: { agent: "Team lead", blocker: "PLANFR-7" }, since: "2026-10-30T09:00:00.000Z" }, stageId: null });
+    render({ functions: [businessFunction()], tasks: [queued, waits] });
+    const todo = await screen.findByRole("region", { name: "To do" });
+    expect(within(todo).getAllByTestId("board-card")).toHaveLength(2);
+    expect(within(todo).getByText("After PLANFR-7")).toBeInTheDocument();
+    expect(within(todo).queryByText("Blocked")).toBeNull();
+    expect(screen.getByRole("button", { name: /Blocked/ })).toHaveTextContent("0");
+  });
+
+  /** Item 1c: the standing task is a container. Nobody works it, so no view of the board shows it. */
+  it("leaves the function's standing task off the lanes, the agent lanes and the tree", async () => {
+    const standing = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f50", identifier: "MEDA-1", title: "Build your own", status: "backlog", stageId: null, assignee: null });
+    const child = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f51", identifier: "MEDA-2", title: "Mem0 battlecard", parentTaskId: standing.id, stageId: null });
+    render({ functions: [businessFunction({ standingTaskId: standing.id })], tasks: [standing, child] });
+    expect(await screen.findByText("Mem0 battlecard")).toBeInTheDocument();
+    expect(screen.queryByText("Build your own")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "1 task is open" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "By agent" }));
+    expect(screen.queryByText("Build your own")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "All tasks" }));
+    expect(within(screen.getByRole("tree")).getByText("Mem0 battlecard")).toBeInTheDocument();
+    expect(screen.queryByText("Build your own")).toBeNull();
+  });
+
+  /** The By agent view and the All tasks tree say the same thing about one task: the same glyph, the same words. */
+  it("gives a card and its tree row the same glyph and the same words", async () => {
+    const waits = open({ status: "blocked", blockedReason: { code: "dependency", params: { agent: "Team lead", blocker: "PLANFR-7" }, since: "2026-10-30T09:00:00.000Z" }, stageId: null, assignee: { kind: "agent", id: ids.cmo } });
+    render({ functions: [businessFunction()], tasks: [waits] });
+    await userEvent.click(await screen.findByRole("button", { name: "By agent" }));
+    const card = await screen.findByTestId("board-card");
+    expect(within(card).getByRole("img", { name: "Todo" })).toHaveAttribute("data-status", "todo");
+    expect(within(card).getByText("After PLANFR-7")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "All tasks" }));
+    const row = within(screen.getByRole("tree")).getAllByRole("treeitem")[0]!;
+    expect(within(row).getByRole("img", { name: "Todo" })).toHaveAttribute("data-status", "todo");
+    expect(within(row).getByText("After PLANFR-7")).toBeInTheDocument();
+    expect(within(row).queryByText(/Waiting on/)).toBeNull();
   });
 
   it("makes one card of two versions of one competitor's card, and says so", async () => {
@@ -130,13 +187,13 @@ describe("TaskBoardPage", () => {
 
   /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
   it("counts the queue on the waiting chip: a held deliverable and a question's card, and no sent-back card", async () => {
-    render(oneOfEach());
+    render({ functions: [businessFunction()], ...oneOfEach() });
     expect(await screen.findByText("Letta battlecard")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Waiting on you/ })).toHaveTextContent("2");
-    const lane = screen.getByRole("region", { name: "Waiting on you" });
-    expect(within(lane).getByText("Mem0 battlecard")).toBeInTheDocument();
-    expect(within(lane).getByText("Read the Zep pages")).toBeInTheDocument();
-    expect(within(lane).queryByText("Letta battlecard")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Waiting on you/ }));
+    expect(screen.getByText("Mem0 battlecard")).toBeInTheDocument();
+    expect(screen.getByText("Read the Zep pages")).toBeInTheDocument();
+    expect(screen.queryByText("Letta battlecard")).toBeNull();
   });
 
   it("says a task waits on a person, and on which verb", async () => {
@@ -168,7 +225,8 @@ describe("TaskBoardPage", () => {
     render({ tasks: [open({ stageId: stageIds.working, assignee: null })] });
     const card = await screen.findByTestId("board-card");
     expect(within(card).queryByText("Nobody has it")).toBeNull();
-    expect(within(card).queryByRole("img")).toBeNull();
+    // The one image is the status glyph. No face.
+    expect(within(card).getAllByRole("img").map((img) => img.getAttribute("data-status"))).toEqual(["todo"]);
   });
 
   it("moves a card to the next stage on drop, along the edge the function draws", async () => {
@@ -227,15 +285,15 @@ describe("TaskBoardPage", () => {
     expect(within(screen.getByRole("region", { name: "Nobody" })).getByText("Script for the LEGO video")).toBeInTheDocument();
   });
 
-  /** Part 8, Task 8.3: the lanes show open work and deliverables. All tasks shows every task, under its parent. */
+  /** Part 8, Task 8.3: All tasks shows every task, under its parent. */
   it("shows every task of the function under its parent in the All tasks view", async () => {
     const parent = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f40", identifier: "MEDA-380", title: "Write the first fact sheets", status: "done", stageId: null });
     const child = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41", identifier: "MEDA-381", title: "Fact sheet for the LEGO video", parentTaskId: parent.id, stageId: stageIds.working });
     const grandchild = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", identifier: "MEDA-382", title: "Correct the LEGO dates", parentTaskId: child.id, status: "done", stageId: null, deliverableTypeId: null });
     render({ tasks: [parent, child, grandchild] });
     expect(await screen.findByText("Fact sheet for the LEGO video")).toBeInTheDocument();
-    // The lanes leave the finished setup task out.
-    expect(screen.queryByText("Write the first fact sheets")).toBeNull();
+    // A finished task in no stage stays on the board under its status.
+    expect(screen.getAllByTestId("board-card").map((card) => card.textContent)).toContainEqual(expect.stringContaining("Write the first fact sheets"));
     const all = screen.getByRole("button", { name: "All tasks" });
     await userEvent.click(all);
     expect(all).toHaveAttribute("aria-pressed", "true");
@@ -251,19 +309,12 @@ describe("TaskBoardPage", () => {
     expect(within(under).getByText("Correct the LEGO dates")).toBeInTheDocument();
   });
 
-  /** A function that runs with no pipeline has no stages to draw. Its tasks still have the four lanes. */
-  it("draws the four lanes for a running function with no pipeline", async () => {
-    render({ functions: [businessFunction()], tasks: [open({ stageId: null })] });
-    expect(await screen.findByRole("region", { name: "Being made" })).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
-  });
-
   /** Part 6: a team from nothing has a pipeline with no stage, and its preset still says it has stages. */
-  it("draws the four lanes for a running function whose pipeline has no stage", async () => {
+  it("draws the status columns for a running function whose pipeline has no stage", async () => {
     render({ functions: [stagedFunction()], pipelines: [pipeline({ stages: [], transitions: [] })], tasks: [open({ stageId: null })] });
     const columns = await screen.findAllByRole("region");
-    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Being made", "Waiting on you", "Being changed", "Published"]);
-    expect(within(screen.getByRole("region", { name: "Being made" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
+    expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["To do", "In progress", "In review", "Done"]);
+    expect(within(screen.getByRole("region", { name: "To do" })).getByText("Fact sheet for the Ford video")).toBeInTheDocument();
   });
 
   it("lists the routines that ran today for this team's functions", async () => {

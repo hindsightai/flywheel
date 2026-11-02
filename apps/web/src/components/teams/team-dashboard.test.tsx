@@ -199,14 +199,15 @@ describe("TeamDashboard", () => {
    * `day-zero.html#team`: "Setting up the YouTube channel: 2 of 8 settled", then the four states as a row.
    *
    * The four states come from the setup tasks: settled is done; waits on you is a task with a request the
-   * queue holds; an agent is doing it when an agent moves its task; blocked when its task is blocked.
+   * queue holds; an agent is doing it when an agent moves its task; blocked when its task is blocked for a reason
+   * that needs action.
    */
   describe("setup progress", () => {
     const asked = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41";
     const setupItems = () => [
       workProduct({ id: asked, identifier: "MEDA-401", title: "Connect YouTube" }),
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", identifier: "MEDA-402", status: "in_progress", assignee: { kind: "agent", id: ids.cmo } }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", identifier: "MEDA-403", status: "blocked" }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", identifier: "MEDA-403", status: "blocked", blockedReason: { code: "agent_blocked", params: {}, since: "2026-10-30T02:00:00.000Z" } }),
       workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f44", identifier: "MEDA-404", status: "done", completedAt: "2026-10-30T02:00:00.000Z" }),
     ];
     /** The setup request on the first task, as the queue answers it. */

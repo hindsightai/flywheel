@@ -1,20 +1,16 @@
 import type { BusinessFunctionStatus, PipelineStage, Task } from "@hindsight-os/shared";
 import { pipeline, stageIds } from "@/components/pipelines/test-fixtures";
-import { businessFunction, deliverable, deliverableType, solution, typeIds, workProduct } from "@/components/teams/test-fixtures";
-import { indexTypes } from "@/lib/team-work";
+import { deliverable, deliverableType, solution, typeIds, workProduct } from "@/components/teams/test-fixtures";
 import { boardLanes, cardOf, foldVersions, identityFields, nextStages } from "./board-lanes";
 
 const stages = pipeline().stages;
 
-/** The lanes take cards. The screen makes them once; here each test starts from tasks. */
-const types = indexTypes([businessFunction()]);
-const now = Date.parse("2026-10-30T12:00:00.000Z");
 /** A second task, so two tasks never share an id. */
 const otherId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f45";
 /** The queue holds the second task. */
 const owed = new Set([otherId]);
 const lanesOf = (input: { status: BusinessFunctionStatus; stages: readonly PipelineStage[]; items: readonly Task[]; waiting?: ReadonlySet<string> }) =>
-  boardLanes({ status: input.status, stages: input.stages, cards: input.items.map((item) => cardOf(item, { waiting: input.waiting })), types, now });
+  boardLanes({ status: input.status, stages: input.stages, cards: input.items.map((item) => cardOf(item, { waiting: input.waiting })) });
 
 describe("the board's lanes", () => {
   it("is the four setup lanes while the function sets up, with a task the queue holds in waiting", () => {
@@ -24,7 +20,7 @@ describe("the board's lanes", () => {
   });
 
   it("puts a sent-back task in the agent's lane while the function sets up", () => {
-    const lanes = boardLanes({ status: "setting_up", stages, cards: [cardOf(workProduct(), { changing: new Set([workProduct().id]) })], types, now });
+    const lanes = boardLanes({ status: "setting_up", stages, cards: [cardOf(workProduct(), { changing: new Set([workProduct().id]) })] });
     expect(lanes[2]!.cards).toHaveLength(1);
   });
 
@@ -35,26 +31,34 @@ describe("the board's lanes", () => {
     expect(lanes[3]!.cards[0]!.state).toBe("settled");
   });
 
-  it("is one column per stage while it runs, with waiting first when something is owed", () => {
+  it("is one column per stage while it runs, with an owed task in its own stage", () => {
     const lanes = lanesOf({
       status: "running",
       stages,
-      items: [workProduct({ stageId: stageIds.working }), workProduct({ id: otherId, stageId: null })],
+      items: [workProduct({ stageId: stageIds.working }), workProduct({ id: otherId, stageId: stageIds.triage })],
       waiting: owed,
     });
-    expect(lanes.map((lane) => lane.key)).toEqual(["waiting", stageIds.triage, stageIds.working, stageIds.done]);
-    expect(lanes[2]!.cards[0]!.title).toBe("Fact sheet for the Ford video");
-  });
-
-  it("has no waiting column while nothing is owed, and keeps settled tasks off a running board", () => {
-    const lanes = lanesOf({ status: "running", stages, items: [workProduct({ stageId: stageIds.working }), workProduct({ id: otherId, status: "done", completedAt: "2026-10-30T09:00:00.000Z" })] });
     expect(lanes.map((lane) => lane.key)).toEqual([stageIds.triage, stageIds.working, stageIds.done]);
-    expect(lanes.flatMap((lane) => lane.cards).map((card) => card.id)).toEqual([workProduct().id]);
+    expect(lanes[0]!.cards.map((card) => card.id)).toEqual([otherId]);
+    expect(lanes[1]!.cards[0]!.title).toBe("Fact sheet for the Ford video");
   });
 
-  it("gives an unstaged task its own column before the stages, on a board whose tasks use stages", () => {
+  /** A done task stays in its last column. It does not leave the board. */
+  it("keeps a done task in the stage it finished in", () => {
+    const lanes = lanesOf({ status: "running", stages, items: [workProduct({ stageId: stageIds.working }), workProduct({ id: otherId, stageId: stageIds.done, status: "done", completedAt: "2026-10-30T09:00:00.000Z" })] });
+    expect(lanes.find((lane) => lane.key === stageIds.done)!.cards.map((card) => card.id)).toEqual([otherId]);
+  });
+
+  /** The stages come first, as the mock draws them. A status column after them shows only when it holds a task. */
+  it("puts a task in no stage under its status, after the stages, on a board with stages", () => {
     const lanes = lanesOf({ status: "running", stages, items: [workProduct({ stageId: null }), workProduct({ id: otherId, stageId: stageIds.working })] });
-    expect(lanes.map((lane) => lane.key)).toEqual(["no-stage", stageIds.triage, stageIds.working, stageIds.done]);
+    expect(lanes.map((lane) => lane.key)).toEqual([stageIds.triage, stageIds.working, stageIds.done, "todo"]);
+    expect(lanes[3]!.cards.map((card) => card.id)).toEqual([workProduct().id]);
+  });
+
+  it("leaves a cancelled task off a board with stages", () => {
+    const lanes = lanesOf({ status: "running", stages, items: [workProduct({ stageId: stageIds.working, status: "cancelled" })] });
+    expect(lanes.flatMap((lane) => lane.cards)).toEqual([]);
   });
 
   it("puts the task's agent and its stall on the card", () => {
@@ -62,10 +66,27 @@ describe("the board's lanes", () => {
     expect(card).toMatchObject({ agentId: "agent-1", state: "blocked", stall: "No competitors named.", taskIdentifier: "MEDA-388" });
   });
 
-  /** The dependency gate sets the status with no reason code. The card is blocked all the same, with no stall to show. */
-  it("treats a task in the blocked status as blocked, even with no reason", () => {
+  /** The dependency gate sets the status with no reason code. Nothing needs action, so the card is not blocked. */
+  it("does not call a task blocked for its status alone", () => {
     const card = cardOf(workProduct({ status: "blocked" }));
-    expect(card).toMatchObject({ state: "blocked", stall: null });
+    expect(card).toMatchObject({ blocked: false, stall: null, after: null });
+  });
+
+  /** PLANFR-8 waited for its checker, which runs one task at a time. That is a queue. */
+  it("does not call a task blocked while its agent is busy", () => {
+    const card = cardOf(workProduct({ status: "todo", blockedReason: { code: "slot_full", params: { agent: "Evidence checker" }, since: "2026-10-30T09:00:00.000Z" } }));
+    expect(card).toMatchObject({ blocked: false, state: "idle", after: null });
+  });
+
+  /** PLANFR-10 waited for PLANFR-7. The card names the task it waits for. */
+  it("names the earlier task a waiting task comes after, and does not call it blocked", () => {
+    const card = cardOf(workProduct({ status: "blocked", blockedReason: { code: "dependency", params: { agent: "Team lead", blocker: "PLANFR-7" }, since: "2026-10-30T09:00:00.000Z" } }));
+    expect(card).toMatchObject({ blocked: false, after: "PLANFR-7", column: "todo" });
+  });
+
+  it("calls a task blocked when its status is blocked for a reason that needs action", () => {
+    const card = cardOf(workProduct({ status: "blocked", blockedReason: { code: "retry_exhausted", params: {}, since: "2026-10-30T09:00:00.000Z" } }));
+    expect(card).toMatchObject({ blocked: true, state: "blocked" });
   });
 
   it("puts a moving task with an agent in the agent's lane, and one with nobody on it in no lane of its own", () => {
@@ -77,9 +98,9 @@ describe("the board's lanes", () => {
     expect(cardOf(workProduct({ id: otherId }), { waiting: owed, verbs: new Map([[otherId, "decide" as const]]) })).toMatchObject({ state: "waiting", verb: "decide" });
   });
 
-  it("names a stage lane and leaves the named lanes to the screen", () => {
+  it("names a stage lane and leaves the status lanes to the screen", () => {
     const lanes = lanesOf({ status: "running", stages, items: [workProduct({ id: otherId, stageId: null }), workProduct({ stageId: stageIds.working })], waiting: owed });
-    expect(lanes.map((lane) => lane.name)).toEqual([null, "Triage", "Working", "Done"]);
+    expect(lanes.map((lane) => lane.name)).toEqual(["Triage", "Working", "Done", null]);
   });
 });
 
@@ -102,53 +123,49 @@ describe("the stages a card may move to", () => {
 });
 
 /**
- * A running function whose tasks carry no stage.
+ * A running function with no stages.
  *
- * The agents file deliverables with no stage, so a stage column never fills. These four lanes follow the task
- * itself: an agent makes it, the person approves it, the person sends it back, and it is published.
+ * The columns are the task statuses: To do, In progress, In review, Done. Triage, backlog and a task that waits
+ * for another go under To do. A cancelled task does not show.
  */
-describe("the lanes of a board whose tasks carry no stage", () => {
-  const open = (overrides: Partial<Task> = {}) => deliverable({ status: "in_progress", completedAt: null, stageId: null, ...overrides });
-  const product = (overrides: Partial<Task> = {}) => workProduct({ stageId: null, ...overrides });
+describe("the columns of a board with no stages", () => {
   const laneOf = (lanes: ReturnType<typeof boardLanes>, id: string) => lanes.find((lane) => lane.cards.some((card) => card.id === id))?.key ?? null;
-  const flow = (cards: ReturnType<typeof cardOf>[]) => boardLanes({ status: "running", stages, cards, types, now });
+  const flow = (cards: ReturnType<typeof cardOf>[]) => boardLanes({ status: "running", stages: [], cards });
+  const task = (overrides: Partial<Task> = {}) => workProduct({ stageId: null, ...overrides });
 
-  it("draws the four lanes in order", () => {
-    expect(flow([cardOf(open())]).map((lane) => lane.key)).toEqual(["making", "waiting", "changing", "published"]);
+  it("draws the four status columns in order", () => {
+    expect(flow([cardOf(task())]).map((lane) => lane.key)).toEqual(["todo", "in_progress", "in_review", "done"]);
   });
 
-  it("puts a stageless open deliverable with no approval in Being made", () => {
-    expect(laneOf(flow([cardOf(open())]), open().id)).toBe("making");
+  it("puts each task in the column of its status", () => {
+    for (const [status, column] of [
+      ["triage", "todo"],
+      ["backlog", "todo"],
+      ["todo", "todo"],
+      ["blocked", "todo"],
+      ["in_progress", "in_progress"],
+      ["in_review", "in_review"],
+      ["done", "done"],
+    ] as const) {
+      expect(laneOf(flow([cardOf(task({ status }))]), workProduct().id)).toBe(column);
+    }
   });
 
-  it("puts it in Waiting on you while its approval is pending", () => {
-    expect(laneOf(flow([cardOf(open(), { waiting: new Set([open().id]) })]), open().id)).toBe("waiting");
+  it("keeps a task the person owes, or sent back, in the column of its status", () => {
+    expect(laneOf(flow([cardOf(task({ status: "in_review" }), { waiting: new Set([workProduct().id]) })]), workProduct().id)).toBe("in_review");
+    expect(laneOf(flow([cardOf(task({ status: "in_progress" }), { changing: new Set([workProduct().id]) })]), workProduct().id)).toBe("in_progress");
   });
 
-  it("puts it in Being changed while its approval is sent back", () => {
-    expect(laneOf(flow([cardOf(open(), { changing: new Set([open().id]) })]), open().id)).toBe("changing");
-  });
-
-  it("puts a deliverable done in the last 7 days in Published, newest first", () => {
-    const older = deliverable({ id: otherId, stageId: null, title: "Zep battlecard", completedAt: "2026-10-27T09:00:00.000Z" });
-    const newer = deliverable({ stageId: null, completedAt: "2026-10-29T09:00:00.000Z" });
+  /** The drafts of Plan From A Brief 2 left the board when they finished. A done task stays. */
+  it("keeps every done task in Done, newest first, whatever its type and age", () => {
+    const older = deliverable({ id: otherId, stageId: null, completedAt: "2026-01-01T09:00:00.000Z" });
+    const newer = task({ status: "done", completedAt: "2026-10-29T09:00:00.000Z" });
     const lanes = flow([cardOf(older), cardOf(newer)]);
-    expect(lanes.find((lane) => lane.key === "published")!.cards.map((card) => card.id)).toEqual([newer.id, older.id]);
-  });
-
-  it("leaves off a deliverable done more than 7 days ago", () => {
-    const lanes = flow([cardOf(deliverable({ stageId: null, completedAt: "2026-10-20T09:00:00.000Z" }))]);
-    expect(lanes.flatMap((lane) => lane.cards)).toEqual([]);
-  });
-
-  it("puts a stageless work product in Being made until it is done, and does not show it after", () => {
-    expect(laneOf(flow([cardOf(product())]), product().id)).toBe("making");
-    const done = product({ status: "done", completedAt: "2026-10-30T09:00:00.000Z" });
-    expect(flow([cardOf(done)]).flatMap((lane) => lane.cards)).toEqual([]);
+    expect(lanes.find((lane) => lane.key === "done")!.cards.map((card) => card.id)).toEqual([newer.id, older.id]);
   });
 
   it("leaves off a cancelled task", () => {
-    expect(flow([cardOf(open({ status: "cancelled" }))]).flatMap((lane) => lane.cards)).toEqual([]);
+    expect(flow([cardOf(task({ status: "cancelled" }))]).flatMap((lane) => lane.cards)).toEqual([]);
   });
 });
 
@@ -164,20 +181,20 @@ describe("one card per identity", () => {
     expect(cards[0]).toMatchObject({ id: second.id, versions: 2 });
   });
 
-  /** A published version stays in Published. A newer open version of the same competitor sits in its own lane. */
-  it("keeps a published version apart from an open version of the same identity", () => {
+  /** A done version stays in Done. A newer open version of the same competitor sits in its own column. */
+  it("keeps a done version apart from an open version of the same identity", () => {
     const published = deliverable({ stageId: null, title: "Zep battlecard, 2026-10-29", fields: { competitor: "Zep" }, completedAt: "2026-10-29T09:00:00.000Z" });
     const open = deliverable({ id: otherId, stageId: null, title: "Zep battlecard, 2026-10-30", fields: { competitor: "Zep" }, status: "in_progress", completedAt: null, createdAt: "2026-10-30T09:00:00.000Z" });
-    const lanes = boardLanes({ status: "running", stages, cards: foldVersions([cardOf(published), cardOf(open)], fields), types, now });
-    expect(lanes.find((lane) => lane.key === "published")!.cards.map((card) => [card.id, card.versions])).toEqual([[published.id, 1]]);
-    expect(lanes.find((lane) => lane.key === "making")!.cards.map((card) => [card.id, card.versions])).toEqual([[open.id, 1]]);
+    const lanes = boardLanes({ status: "running", stages: [], cards: foldVersions([cardOf(published), cardOf(open)], fields) });
+    expect(lanes.find((lane) => lane.key === "done")!.cards.map((card) => [card.id, card.versions])).toEqual([[published.id, 1]]);
+    expect(lanes.find((lane) => lane.key === "in_progress")!.cards.map((card) => [card.id, card.versions])).toEqual([[open.id, 1]]);
   });
 
-  it("shows the newest published version of an identity in Published", () => {
+  it("shows the newest done version of an identity in Done", () => {
     const older = deliverable({ stageId: null, fields: { competitor: "Zep" }, completedAt: "2026-10-28T09:00:00.000Z" });
     const newer = deliverable({ id: otherId, stageId: null, fields: { competitor: "Zep" }, completedAt: "2026-10-29T09:00:00.000Z" });
-    const lanes = boardLanes({ status: "running", stages, cards: foldVersions([cardOf(newer), cardOf(older)], fields), types, now });
-    expect(lanes.find((lane) => lane.key === "published")!.cards.map((card) => [card.id, card.versions])).toEqual([[newer.id, 2]]);
+    const lanes = boardLanes({ status: "running", stages: [], cards: foldVersions([cardOf(newer), cardOf(older)], fields) });
+    expect(lanes.find((lane) => lane.key === "done")!.cards.map((card) => [card.id, card.versions])).toEqual([[newer.id, 2]]);
   });
 
   it("keeps two identity values as two cards, each with one version", () => {
