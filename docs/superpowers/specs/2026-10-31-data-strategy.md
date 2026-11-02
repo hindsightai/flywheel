@@ -105,6 +105,10 @@ One object for all work. Cases merge into tasks.
   them: Waiting on you. This replaces the six kinds of request (approvals, `in_review`, case asks, agent
   questions, confirmations, decision cards).
 - **A routine creates tasks,** as today.
+- **An agent's review is a stage on the task it reviews** (decided 2026-11-01, as Paperclip does it today). A child
+  task that needs review carries its own review stage. A check that writes its own result, such as a claim check, is
+  a child task. A decision for a person stays a request on the task. A refreshed deliverable goes back through its
+  stages.
 
 What run four shows today: CASE-5 and MEMORY-1 are the same work, shown twice. So are CASE-6 and MEMORY-2. The three
 cards that wait on the person are approvals, on the waiting list, and they open on a third page. With one object,
