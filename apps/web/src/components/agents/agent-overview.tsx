@@ -51,14 +51,14 @@ export function useLastRunAt(agent: Agent): { at: string | null; latest: Run | n
 const CHIP = "h-7 w-auto max-w-full justify-end gap-1 border-transparent bg-transparent px-1.5 text-[13px] shadow-none hover:border-border hover:bg-accent/60";
 
 /** The agent's latest run: its outcome, what it was on, when, and what it said it did. */
-function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
+function LatestRun({ agent, agentsRoot }: { agent: Agent; agentsRoot: string }) {
   const t = useTranslations("agents.overview");
   const tr = useTranslations("runs.status");
   const { at, latest, isPending } = useLastRunAt(agent);
   if (isPending) return <CardSkeleton className="h-24" />;
   return (
     <section className="flex flex-col gap-2" aria-labelledby="agent-latest-run">
-      <SectionLabel id="agent-latest-run" action={<Link href={`/c/${slug}/agents/${agent.id}/runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allRuns")}</Link>}>
+      <SectionLabel id="agent-latest-run" action={<Link href={`${agentsRoot}/${agent.id}/runs`} className="text-muted-foreground hover:text-foreground hover:underline">{t("allRuns")}</Link>}>
         {t("latestRun")}
       </SectionLabel>
       {!latest ? (
@@ -69,7 +69,7 @@ function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
       ) : (
         // The summary can link a task, and a link must not hold a link. So the head row opens the run, and the summary sits below it.
         <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
-          <Link href={`/c/${slug}/agents/${agent.id}/runs/${latest.id}`} className="-m-1 flex items-center gap-2 rounded-md p-1 text-[12px] text-muted-foreground transition-colors hover:bg-accent/60">
+          <Link href={`${agentsRoot}/${agent.id}/runs/${latest.id}`} className="-m-1 flex items-center gap-2 rounded-md p-1 text-[12px] text-muted-foreground transition-colors hover:bg-accent/60">
             <RunStatusGlyph status={latest.status} label={tr(latest.status)} size="sm" />
             <span className="font-medium text-foreground">{tr(latest.status)}</span>
             <span className="font-mono text-[11px]">{latest.id.slice(0, 8)}</span>
@@ -90,9 +90,10 @@ function LatestRun({ agent, slug }: { agent: Agent; slug: string }) {
 
 /**
  * P9 W5: what an operator wants to know first — the latest run, who this is and who it reports to, and what runs it.
- * The manager and the check-in interval are set here as chips, as the old rail did.
+ * The manager and the check-in interval are set here as chips, as the old rail did. `agentsRoot` is where the
+ * agent pages sit, so the run links and the report links stay inside a team.
  */
-export function AgentOverview({ agent, agents, slug }: { agent: Agent; agents: Agent[]; slug: string }) {
+export function AgentOverview({ agent, agents, agentsRoot }: { agent: Agent; agents: Agent[]; agentsRoot: string }) {
   const t = useTranslations("agents.page");
   const to = useTranslations("agents.overview");
   const patch = usePatchAgent(agent.companyId, agent.id);
@@ -109,7 +110,7 @@ export function AgentOverview({ agent, agents, slug }: { agent: Agent; agents: A
 
   return (
     <div className="flex flex-col gap-6">
-      <LatestRun agent={agent} slug={slug} />
+      <LatestRun agent={agent} agentsRoot={agentsRoot} />
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-card">
           <ContextPaneSection title={to("identity")}>
@@ -130,7 +131,7 @@ export function AgentOverview({ agent, agents, slug }: { agent: Agent; agents: A
                 <ul className="flex flex-col gap-1">
                   {reports.map((report) => (
                     <li key={report.id}>
-                      <Link href={`/c/${slug}/agents/${report.id}`} className="font-medium text-primary hover:underline">
+                      <Link href={`${agentsRoot}/${report.id}`} className="font-medium text-primary hover:underline">
                         {report.name}
                       </Link>
                       <span className="text-muted-foreground"> · {report.title}</span>

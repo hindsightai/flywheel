@@ -185,6 +185,12 @@ export function teamOfPath(slug: string, pathname: string): { teamSlug: string }
 /** One business function's page. Functions are listed flat under a plain label, so this is a row like any other. */
 export const functionHref = (slug: string, functionSlug: string): string => `/c/${slug}/f/${functionSlug}`;
 
+/**
+ * Where the agent pages sit. Opened from a team, an agent page and its runs stay inside the team, so the rail
+ * keeps the team menu. Without a team they sit in the settings area.
+ */
+export const agentsHref = (slug: string, teamSlug?: string | undefined): string => (teamSlug ? `/c/${slug}/teams/${teamSlug}/agents` : `/c/${slug}/agents`);
+
 /** The plan of one business function. */
 export const planHref = (slug: string, functionSlug: string): string => `${functionHref(slug, functionSlug)}/plan`;
 

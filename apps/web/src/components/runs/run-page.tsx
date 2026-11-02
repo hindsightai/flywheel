@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { onBehalfOfRun } from "@hindsight-os/shared";
 import { Button, Card, CardContent } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { agentsHref } from "@/components/nav-items";
 import { useAgent } from "@/lib/api/agents";
 import { useRun, useRunTasks, useWatchdogDecision } from "@/lib/api/runs";
 import { useTask, useTasksByIds } from "@/lib/api/tasks";
@@ -19,9 +20,10 @@ import { TaskStatusBadge } from "@/components/task-status-badge";
 
 /**
  * One run: the header with who and on what, the controls, the silent-run decision when the watchdog asks for one,
- * on whose behalf it ran, the tasks it touched, and the transcript.
+ * on whose behalf it ran, the tasks it touched, and the transcript. With `teamSlug`, the run opened from an agent
+ * inside that team, and the agent link stays inside the team.
  */
-export function RunPage({ agentId, runId }: { agentId: string; runId: string }) {
+export function RunPage({ agentId, runId, teamSlug }: { agentId: string; runId: string; teamSlug?: string | undefined }) {
   const company = useCompany();
   const t = useTranslations("runs");
   const tn = useTranslations("nav");
@@ -47,9 +49,9 @@ export function RunPage({ agentId, runId }: { agentId: string; runId: string }) 
       {/* P10: the same sticky header as every other page. The agent and the task are its crumbs, and the controls its actions. */}
       <PageHeader
         title={tn("agents")}
-        titleHref={`/c/${company.slug}/agents`}
+        titleHref={teamSlug ? undefined : agentsHref(company.slug)}
         crumbs={[
-          { label: agent.data?.name ?? t("agent"), href: `/c/${company.slug}/agents/${agentId}` },
+          { label: agent.data?.name ?? t("agent"), href: `${agentsHref(company.slug, teamSlug)}/${agentId}` },
           task.data ? { label: task.data.identifier, href: `/c/${company.slug}/tasks/${task.data.identifier}`, mono: true } : { label: t("checkIn") },
         ]}
         actions={<RunControls run={current} companyId={company.id} />}

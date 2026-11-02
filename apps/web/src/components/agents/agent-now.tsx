@@ -14,9 +14,10 @@ import { useLastRunAt } from "@/components/agents/agent-overview";
  *
  * A running run names its task, links the task and the run, and says since when. With no running run, the
  * section says so and links the last run. The live runs are the query the rail polls, so the section changes
- * when a run starts or ends, with no reload.
+ * when a run starts or ends, with no reload. `agentsRoot` is where the agent pages sit, so a run link stays inside
+ * a team.
  */
-export function AgentNow({ agent, slug }: { agent: Agent; slug: string }) {
+export function AgentNow({ agent, slug, agentsRoot }: { agent: Agent; slug: string; agentsRoot: string }) {
   const t = useTranslations("agents.now");
   const tr = useTranslations("runs.status");
   const live = useLiveRuns(agent.companyId);
@@ -32,7 +33,7 @@ export function AgentNow({ agent, slug }: { agent: Agent; slug: string }) {
             <li key={item.run.id}>
               <Working
                 slug={slug}
-                runHref={`/c/${slug}/agents/${agent.id}/runs/${item.run.id}`}
+                runHref={`${agentsRoot}/${agent.id}/runs/${item.run.id}`}
                 since={item.run.startedAt ?? item.run.createdAt}
                 task={item.task ? { identifier: item.task.identifier, title: item.task.title } : null}
                 status={tr("running")}
@@ -44,7 +45,7 @@ export function AgentNow({ agent, slug }: { agent: Agent; slug: string }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-4 py-3 text-[13px]">
           <span className="text-muted-foreground">{t("idle")}</span>
           {latest && at ? (
-            <Link href={`/c/${slug}/agents/${agent.id}/runs/${latest.id}`} className="flex items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground hover:underline">
+            <Link href={`${agentsRoot}/${agent.id}/runs/${latest.id}`} className="flex items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground hover:underline">
               <RunStatusGlyph status={latest.status} label={tr(latest.status)} size="sm" />
               <span>
                 {t("lastRun", { status: tr(latest.status) })} <RelativeTime at={at} ago />

@@ -4,6 +4,7 @@ import { BookOpen, Coins, Cpu, FileText, KeyRound, LayoutDashboard, ListChecks, 
 import { useTranslations } from "next-intl";
 import { SubNav } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { agentsHref } from "@/components/nav-items";
 import { useAgent, useAgentRuns, useAgents } from "@/lib/api/agents";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -58,8 +59,9 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
   if (!current) return <PageSkeleton />;
   const all = agents.data ?? [];
   const manager = all.find((candidate) => candidate.id === current.reportsToAgentId) ?? null;
-  // Opened from a team, the sections stay inside the team, so the rail keeps the team menu.
-  const base = teamSlug ? `/c/${company.slug}/teams/${teamSlug}/agents/${current.id}` : `/c/${company.slug}/agents/${current.id}`;
+  // Opened from a team, the sections, the runs and the other agents stay inside the team, so the rail keeps the team menu.
+  const agentsRoot = agentsHref(company.slug, teamSlug);
+  const base = `${agentsRoot}/${current.id}`;
 
   const groups = GROUPS.map((group) => ({
     key: group.key,
@@ -93,7 +95,7 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
       case "tasks":
         return <TaskListView companyId={company.id} slug={company.slug} filters={{ assignee: { kind: "agent", id: current.id } }} empty={{ title: t("tasksEmpty"), description: t("tasksEmptyHint", { name: current.name }) }} />;
       case "runs":
-        return <AgentRunsSection companyId={company.id} agentId={current.id} slug={company.slug} name={current.name} />;
+        return <AgentRunsSection companyId={company.id} agentId={current.id} slug={company.slug} agentsRoot={agentsRoot} name={current.name} />;
       case "documents":
         return <DocumentsPanel ownerKind="agent" ownerId={current.id} />;
       case "budget":
@@ -105,17 +107,18 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
           </div>
         );
       default:
-        return <AgentOverview agent={current} agents={all} slug={company.slug} />;
+        return <AgentOverview agent={current} agents={all} agentsRoot={agentsRoot} />;
     }
   })();
 
   return (
     <PageContainer>
-      <PageHeader title={tn("agents")} titleHref={`/c/${company.slug}/agents`} crumbs={[{ label: current.name }, ...(section !== "overview" ? [{ label: ts(section) }] : [])]} />
+      {/* Inside a team, the title is no link: the organization's agents list would leave the team. */}
+      <PageHeader title={tn("agents")} titleHref={teamSlug ? undefined : agentsRoot} crumbs={[{ label: current.name }, ...(section !== "overview" ? [{ label: ts(section) }] : [])]} />
       {/* The dialog names where reports go, so the hero waits until the agents list says who the manager is. */}
       <AgentHero agent={current} managerName={agents.isPending ? undefined : (manager?.name ?? null)} />
       {/* Task 4: the first thing under the name is what the agent works on now, on every section. */}
-      <AgentNow agent={current} slug={company.slug} />
+      <AgentNow agent={current} slug={company.slug} agentsRoot={agentsRoot} />
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
         <SubNav data-testid="agent-nav" linkComponent={Link} groups={groups} className="w-full md:w-[200px]" />
         <div className="min-w-0 flex-1" data-section={section}>
@@ -127,12 +130,12 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
 }
 
 /** The agent's runs, newest first, with loading, error, and empty states; rows open the run page. */
-function AgentRunsSection({ companyId, agentId, slug, name }: { companyId: string; agentId: string; slug: string; name: string }) {
+function AgentRunsSection({ companyId, agentId, slug, agentsRoot, name }: { companyId: string; agentId: string; slug: string; agentsRoot: string; name: string }) {
   const t = useTranslations("agents.page");
   const runs = useAgentRuns(companyId, agentId);
   if (runs.isPending) return <TableSkeleton rows={3} />;
   if (runs.error) return <ErrorState error={runs.error} onRetry={() => void runs.refetch()} />;
   const items = runs.data.pages.flatMap((page) => page.items);
   if (items.length === 0) return <EmptyState icon={Play} title={t("runsEmpty")} description={t("runsEmptyHint", { name })} />;
-  return <RunList runs={items} slug={slug} hasMore={runs.hasNextPage} loadMore={() => void runs.fetchNextPage()} loading={runs.isFetchingNextPage} />;
+  return <RunList runs={items} slug={slug} agentsRoot={agentsRoot} hasMore={runs.hasNextPage} loadMore={() => void runs.fetchNextPage()} loading={runs.isFetchingNextPage} />;
 }

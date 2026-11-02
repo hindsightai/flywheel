@@ -14,8 +14,27 @@ function duration(run: Run): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-/** Status, (agent,) trigger, started, duration, comments, cost (not on a subscription); rows link to the run page. `agentNames` adds the agent column, for lists across agents. */
-export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: { runs: Run[]; slug: string; hasMore: boolean; loadMore: () => void; loading: boolean; agentNames?: ReadonlyMap<string, string> | undefined }) {
+/**
+ * Status, (agent,) trigger, started, duration, comments, cost (not on a subscription); rows link to the run page. `agentNames` adds the agent column, for lists across agents.
+ * `agentsRoot` is where the agent pages sit. An agent page inside a team passes the team's, so a row stays inside the team.
+ */
+export function RunList({
+  runs,
+  slug,
+  agentsRoot = `/c/${slug}/agents`,
+  hasMore,
+  loadMore,
+  loading,
+  agentNames,
+}: {
+  runs: Run[];
+  slug: string;
+  agentsRoot?: string | undefined;
+  hasMore: boolean;
+  loadMore: () => void;
+  loading: boolean;
+  agentNames?: ReadonlyMap<string, string> | undefined;
+}) {
   const t = useTranslations("runs");
   // P28: a subscription pays for every run at once, so each run costs nothing on its own. The column shows only
   // beside a finished run the subscription did not pay for. A live run has no usage yet and does not count.
@@ -52,7 +71,7 @@ export function RunList({ runs, slug, hasMore, loadMore, loading, agentNames }: 
               ) : null}
               <TableCell className="text-[13px]">{t(`trigger.${run.invocationSource}`)}</TableCell>
               <TableCell className="text-[13px] tabular-nums text-muted-foreground">
-                <Link href={`/c/${slug}/agents/${run.agentId}/runs/${run.id}`} className="hover:underline after:absolute after:inset-0 after:content-['']">
+                <Link href={`${agentsRoot}/${run.agentId}/runs/${run.id}`} className="hover:underline after:absolute after:inset-0 after:content-['']">
                   {run.startedAt ? formatDateTime(run.startedAt) : "–"}
                 </Link>
               </TableCell>
