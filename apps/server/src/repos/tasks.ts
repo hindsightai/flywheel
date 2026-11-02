@@ -98,6 +98,21 @@ export async function findStandingTask(db: Executor, companyId: string, business
   return row?.task ?? null;
 }
 
+/** The standing task of each function, by function id. A function with none has no entry. */
+export async function standingTasksOf(db: Executor, companyId: string, businessFunctionIds: readonly string[]): Promise<Map<string, string>> {
+  if (businessFunctionIds.length === 0) return new Map();
+  const rows = await db
+    .select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId })
+    .from(tasks)
+    .innerJoin(documents, and(eq(documents.ownerKind, "task"), eq(documents.ownerId, tasks.id), eq(documents.key, STANDING_INSTRUCTIONS_KEY)))
+    .where(and(eq(tasks.companyId, companyId), inArray(tasks.businessFunctionId, [...businessFunctionIds]), isNull(tasks.parentTaskId)))
+    .orderBy(asc(tasks.createdAt));
+  const out = new Map<string, string>();
+  // The oldest one, as `findStandingTask` reads it.
+  for (const row of rows) if (row.businessFunctionId && !out.has(row.businessFunctionId)) out.set(row.businessFunctionId, row.id);
+  return out;
+}
+
 export async function findTaskOfIdentity(db: Executor, companyId: string, deliverableTypeId: string, field: string, value: string): Promise<TaskRow | null> {
   const [row] = await db
     .select()

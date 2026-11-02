@@ -240,6 +240,8 @@ export const BusinessFunction = z
     deliverableTypes: z.array(DeliverableType),
     /** What it promises. Null for a function that promises nothing yet. */
     commitment: Commitment.nullable(),
+    /** The task that holds the function's standing instructions. The board does not show it. Null when it has none. */
+    standingTaskId: Id.nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

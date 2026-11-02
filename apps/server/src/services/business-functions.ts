@@ -15,6 +15,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/business-functions";
+import { standingTasksOf } from "../repos/tasks";
 import type { RequestActor } from "../auth/current-actor";
 import { requireLeadWhenAgent } from "./team-lead";
 
@@ -83,6 +84,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     const ids = rows.map((row) => row.id);
     const types = await repo.typesOfFunctions(db, ids);
     const promises = await repo.commitmentsOfFunctions(db, ids);
+    const standing = await standingTasksOf(db, companyId, ids);
     return rows.map((row) => ({
       id: row.id,
       companyId: row.companyId,
@@ -95,6 +97,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       traits: repo.toTraits(row),
       deliverableTypes: types.filter((type) => type.businessFunctionId === row.id).map(repo.toDeliverableType),
       commitment: promises.filter((promise) => promise.businessFunctionId === row.id).map(repo.toCommitment)[0] ?? null,
+      standingTaskId: standing.get(row.id) ?? null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));

@@ -99,6 +99,7 @@ export const runningFunction = (overrides: Partial<BusinessFunction> = {}): Busi
     traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true, manyInstances: false, waitsOutside: false, hasWindow: false, hasArms: false },
     deliverableTypes: [],
     commitment: null,
+    standingTaskId: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,
