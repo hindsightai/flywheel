@@ -195,18 +195,18 @@ A connector way closes when the server reads the connection as connected.
 
 ### 5.1 The setting
 
-Each connection has one of these scopes:
+Each tool of each connection has one of these scopes. A tool through an aggregator has its own:
 
 - **The organization**: every agent can use it. This is the default.
 - **Teams**: the agents of the teams the person picks.
 
-The connection's page shows a checkbox, "Available to every agent in the organization", on by default. With it
-off, the page lists the teams with a checkbox each.
+The connection's page shows, for each tool it holds, a checkbox, "Available to every agent in the organization", on
+by default. With it off, the page lists the teams with a checkbox each.
 
 ### 5.2 One agent
 
-Each agent's page lists the connectors it can reach. Each has a switch, on by default. The switch turns that agent
-off without changing the connection's scope.
+Each agent's page lists the tools it can reach, by connection. Each has a switch, on by default. The switch turns
+that agent off for that tool without changing the tool's scope.
 
 ### 5.3 How it is stored
 
@@ -214,34 +214,49 @@ Connection grants (`connection_grants`) are stored but no access decision reads 
 (`apps/server/src/services/tool-gateways.ts:44-47`). `decideToolAccess` reads the tool entry, the agent, policies
 and profiles. So this design does not use grants, and it does not change `decideToolAccess`.
 
-Three new pieces:
+The scope is per tool, also for a tool through an aggregator. Every Composio tool runs under the one Composio
+connection, so a scope on the connection alone cannot set one tool apart. So every row names a connection and a
+catalogue identity:
 
-- `tool_connections.scope`: `organization` (the default) or `teams`.
-- `tool_connection_teams`: connection and team. Read only when the scope is `teams`.
-- `tool_connection_agent_off`: connection and agent. One row turns that agent off.
+- `connector_scopes`: connection, identity, and the scope, `organization` or `teams`. No row means `organization`.
+- `connector_scope_teams`: connection, identity and team. Read only when the scope is `teams`.
+- `connector_agent_off`: connection, identity and agent. One row turns that agent off for that tool.
 
-An agent belongs to one team (`agents.team_id`). One function, `connectionsAgentReaches(db, companyId, agentId)`,
-answers which connections an agent can reach. Two places read it:
+The identity of a tool:
 
-- **The call.** `snapshotFor` in `apps/server/src/services/tool-policies.ts:137` reads it. When the tool's
-  connection is not reachable, `decide` denies with a new reason, `connection_out_of_scope`. A call by name
-  (`tool-invocations.ts:333` then `:358`) and the "what would happen" page both go through `decide`, so both see the
-  denial. The reason joins `TOOL_DECISION_REASONS` (`packages/shared/src/domain/tool-policy.ts:13`). `decide`
-  returns the denial before it calls `decideToolAccess`, as it does for `rule_hold`.
-- **The list.** The agent's tool list in `tool-invocations.ts:285` already has the agent. It drops the entries of a
-  connection the agent cannot reach. `callableCatalog(companyId)` stays without an agent.
-- **The person's view of an agent's tools.** `effectiveTools` (`tool-profiles.ts:334`, served at
-  `routes/tool-profiles.ts:180`) drops the same entries, so the view shows only what the agent can call.
+- A direct connection: the identity of the connection's own application (`connectorIdentity(application key)`).
+- An Arcade tool: Arcade names a tool `<Toolkit>_<Action>` or `<Toolkit>.<Action>`. The prefix maps to the
+  catalogue identity whose `toolkits.arcade` names that toolkit.
+- A Composio tool: Composio exposes fixed meta-tools, not a tool per service. The identity comes from the call.
+  The tool slugs that the call's arguments name map to the catalogue identity whose `toolkits.composio` is the
+  longest prefix of the slug.
 
-The agent can reach a connection when:
+An agent belongs to one team (`agents.team_id`). One function, `connectorReach(db, companyId, agentId)`, answers
+whether an agent can reach one connection and identity. Three places read it:
 
-- the scope is `organization`, or its team is in `tool_connection_teams`, and
-- no row in `tool_connection_agent_off` names it.
+- **The call.** `snapshotFor` in `apps/server/src/services/tool-policies.ts:137` reads it for a direct or Arcade
+  tool. When the tool is not reachable, `decide` denies with a new reason, `connection_out_of_scope`. The reason
+  joins `TOOL_DECISION_REASONS` (`packages/shared/src/domain/tool-policy.ts:13`). `decide` returns the denial before
+  it calls `decideToolAccess`. A call by name (`tool-invocations.ts:333` then `:358`) and the "what would happen"
+  page both go through `decide`, so both see the denial.
+- **The Composio call.** In `tool-invocations.ts`, after the decision and before the call runs, a call of a
+  Composio meta-tool reads the tool slugs in its arguments. It denies with `connection_out_of_scope` when the agent
+  cannot reach the identity of one of them. The argument shape of Composio's execute meta-tool is not in the
+  repository. The parser reads any field named `tool_slug`, `toolSlug` or `slug`, at any depth. It is untested
+  against live Composio.
+- **The list.** The agent's tool list (`tool-invocations.ts:285`) and the person's view of an agent's tools
+  (`effectiveTools`, `tool-profiles.ts:334`) drop each direct or Arcade tool the agent cannot reach. The Composio
+  meta-tools stay on both lists, because one meta-tool serves every Composio tool.
 
-An agent with no team reaches only connections with scope `organization`.
+The agent can reach a tool when:
+
+- its scope is `organization`, or its team is in `connector_scope_teams` for that tool, and
+- no row in `connector_agent_off` names it for that tool.
+
+An agent with no team reaches only tools with scope `organization`.
 
 A test covers each case: organization on, team on, team off, agent off, and an agent with no team. Each case is
-tested on the call through `decide`, and on the list.
+tested on the call through `decide`, on the list, and on a Composio call whose slug names the tool.
 
 ## 6. The lead picks where the work is delivered
 
@@ -309,7 +324,8 @@ this in one task per entry. The rule:
 - `waysToConnect`: connected; aggregator held; aggregator not held; direct only; browser only; ranked order.
 - The pending connect: OAuth way resumes and redirects; API key way resumes; an expired one is deleted; the
   callback with no pending connect stays a page with no link.
-- Access: organization on, team on, team off, agent off, an agent with no team. Each through `callableCatalog`.
+- Access: organization on, team on, team off, agent off, an agent with no team. Each through `decide`, the list,
+  and a Composio call.
 - The slot key: a new connect task stores it; the migration fills it from today's titles; `connectionStates`
   matches on it.
 - `request_access` with an identity lists the ways. Without one it works as today.

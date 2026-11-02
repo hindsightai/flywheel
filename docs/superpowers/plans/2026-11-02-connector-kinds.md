@@ -8,9 +8,9 @@ or not one agent.
 
 **Architecture:** `packages/shared/src/connectors/kinds.ts` holds 23 curated kinds. A slot names a kind and a
 suggested tool. `waysToConnect` in the server ranks the ways for one tool. A new table `pending_connects` carries a
-connect through the aggregator setup and back. Three new pieces of storage hold who can reach a connection. One
-function, `connectionsAgentReaches`, feeds the call decision, the agent's tool list and the new agent tool
-`list_connections`. The plan gets a seventh heading, and a migration adds it to every saved plan.
+connect through the aggregator setup and back. Three new tables hold who can reach each tool, keyed by connection and
+catalogue identity, also for a tool through an aggregator. One function, `connectorReach`, feeds the call decision,
+the check of a Composio call's slugs, the agent's tool list and the new agent tool `list_connections`. The plan gets a seventh heading, and a migration adds it to every saved plan.
 
 **Tech Stack:** pnpm monorepo. Zod in `packages/shared`, Drizzle and Postgres in `packages/db`, Hono and Vitest in
 `apps/server`, the agent tools in `packages/agent-mcp`, skills in `packages/skills-catalog`, Next.js, next-intl and
@@ -57,8 +57,12 @@ an entry does not have yet.
 3. `rule_hold` is not returned in `decide`. It is set in `tool-invocations.ts:378`, after `decide`. The new reason
    is returned in `decide` (`tool-policies.ts:373`), before `decideToolAccess`, as the spec asks.
 4. A tool through an aggregator has no `tool_connections` row of its own. Every Composio tool runs under the one
-   Composio connection, and the toolkit is in `connector_app_snapshots`. So the scope of §5 is set on the aggregator
-   connection, and it covers every tool of that aggregator.
+   Composio connection, and the toolkit is in `connector_app_snapshots`. The person decided on 2026-11-02 that the
+   scope is per tool, also for an aggregator tool. So every scope row names a connection and a catalogue identity
+   (Tasks 22, 28, 29). Composio exposes fixed meta-tools, so its calls are checked by the tool slugs in their
+   arguments. The argument shape of Composio's execute meta-tool is not in the repository: the repository names
+   only `COMPOSIO_MANAGE_CONNECTIONS` and `COMPOSIO_SEARCH_TOOLS`. The slug parser in Task 28 is untested against
+   live Composio.
 5. `draftPlan` is `draftPlanOf` in `packages/shared/src/api/solutions.ts:971`. It is in the shared package.
 6. A seventh "six" site exists that the spec does not list: `apps/server/src/services/setup.ts:50`, in the plan
    task. The agent tool `write_plan` (`packages/agent-mcp/src/catalog.ts:188`, `:195`) and
@@ -86,28 +90,28 @@ an entry does not have yet.
 | `packages/shared/src/solutions/the-twelve.test.ts` | the slot and delivery checks |
 | `packages/shared/src/api/tasks.ts` | `Task.setupSlotKey`, `Task.setupToolIdentity` |
 | `packages/shared/src/api/access-requests.ts` | `identity`, `kind`, `ways`, `sameLogin`; `AccessRequestUseSavedLogin` |
-| `packages/shared/src/api/tool-access.ts` | `ToolConnection.scope`, `.teamIds`; `ConnectionScopePut`; `AgentConnection*` |
+| `packages/shared/src/api/tool-access.ts` | `ToolScope`, `ToolScopeList`, `ToolScopePut`; `AgentToolSwitch*` |
 | `packages/shared/src/api/agent-connections.ts` | new: what `list_connections` answers |
 | `packages/shared/src/domain/tool-policy.ts` | `connection_out_of_scope` in `TOOL_DECISION_REASONS` |
 | `packages/shared/src/api/plans.ts` | the comment says seven |
-| `packages/db/src/schema.ts` | two task columns, `tool_connections.scope`, three new tables, two access request columns |
-| `packages/db/src/tables.ts` | the three new tables |
+| `packages/db/src/schema.ts` | two task columns, `connector_scopes`, `connector_scope_teams`, `connector_agent_off`, `pending_connects`, two access request columns |
+| `packages/db/src/tables.ts` | the four new tables |
 | `packages/db/migrations/0036_connect_task_slot.sql` | generated, plus the fill of `setup_slot_key` |
 | `packages/db/migrations/0037_connection_scope.sql` | generated |
 | `packages/db/migrations/0038_plan_delivery_heading.sql` | custom: the heading on every saved plan |
 | `packages/db/src/migrate.test.ts` | the three migrations |
-| `apps/server/src/services/portability-map.ts` | classifies the three new tables |
+| `apps/server/src/services/portability-map.ts` | classifies the four new tables |
 | `apps/server/src/repos/tasks.ts` | `toTask` carries the two columns |
 | `apps/server/src/services/tasks.ts` | `createWithin` writes the two columns |
 | `apps/server/src/services/solutions.ts` | `chosenTool` removed; `instructionFor`, `originOfSlot`, the task description |
 | `apps/server/src/services/ways-to-connect.ts` | new: `waysToConnect`, `toolsOfKind` |
 | `apps/server/src/services/pending-connects.ts` | new: save, attach the state, finish, expire |
 | `apps/server/src/services/connect-tasks.ts` | new: the slot of a task, the pick, the close on connect |
-| `apps/server/src/services/connection-reach.ts` | new: `connectionsAgentReaches`, the scope writes, the agent switch |
+| `apps/server/src/services/connection-reach.ts` | new: `connectorReach`, the identity of a tool, the Composio slug parser, the scope writes, the agent switch |
 | `apps/server/src/services/aggregators.ts` | `startOAuth` takes a pending id |
-| `apps/server/src/services/tool-policies.ts` | `decide` denies a connection out of scope |
+| `apps/server/src/services/tool-policies.ts` | `decide` denies a direct or Arcade tool out of scope |
 | `apps/server/src/services/tool-profiles.ts` | `effectiveTools` drops entries out of scope |
-| `apps/server/src/services/tool-invocations.ts` | `listForAgent` drops entries out of scope |
+| `apps/server/src/services/tool-invocations.ts` | a Composio call is denied by the slugs it names; `listForAgent` drops entries out of scope |
 | `apps/server/src/services/access-requests.ts` | `identity`, `kind`, the ways, the saved login question |
 | `apps/server/src/services/plans.ts`, `setup.ts`, `runtime/prompt.ts` | "seven" |
 | `apps/server/src/routes/connector-ways.ts` | new: the ways, the tools of a kind, the pending connects, the connect task |
@@ -127,9 +131,9 @@ an entry does not have yet.
 | `apps/web/src/components/catalog/solution-detail.tsx` | read slots by kind, the deliveries, the counts |
 | `apps/web/src/components/tasks/connect-panel.tsx` | new: the connect task's tools and ways |
 | `apps/web/src/components/tasks/task-page.tsx` | draws `ConnectPanel` on a connect task |
-| `apps/web/src/components/connectors/connection-scope.tsx` | new: the checkbox and the team picker |
+| `apps/web/src/components/connectors/connection-scope.tsx` | new: per tool, the checkbox and the team picker |
 | `apps/web/src/components/connectors/connection-detail.tsx` | draws `ConnectionScope` |
-| `apps/web/src/components/agents/agent-connections.tsx` | new: the agent's connectors and their switches |
+| `apps/web/src/components/agents/agent-connections.tsx` | new: the agent's tools by connection, and their switches |
 | `apps/web/src/components/agents/tools-tab.tsx` | draws `AgentConnections` |
 | `apps/web/src/components/connectors/aggregator-accounts.tsx` | resumes a pending connect |
 | `apps/web/src/components/connectors/access-requests-list.tsx` | new: the agents' access requests, with the ways |
@@ -822,11 +826,11 @@ UPDATE "hindsight_os"."tasks" AS t SET "setup_slot_key" = m.slot_key
 
 ---
 
-## Task 22: Who can reach a connection, the pending connect, and the access request's tool
+## Task 22: Who can reach each tool, the pending connect, and the access request's tool
 
 **Files:**
-- Modify: `packages/db/src/schema.ts` (`toolConnections` at line 1265; `accessRequests` at line 4258; three new
-  tables after `toolConnections`)
+- Modify: `packages/db/src/schema.ts` (`accessRequests` at line 4258; four new tables after `toolConnections` at
+  line 1265)
 - Modify: `packages/db/src/tables.ts` (`EXPECTED_TABLES`)
 - Modify: `apps/server/src/services/portability-map.ts` (`TABLE_PORTABILITY`)
 - Create: `packages/db/migrations/0037_connection_scope.sql` (generated)
@@ -835,20 +839,19 @@ UPDATE "hindsight_os"."tasks" AS t SET "setup_slot_key" = m.slot_key
 - [ ] **Step 1: Write the failing tests.**
 
 ```ts
-describe("0037 who can reach a connection", () => {
-  it("0037 adds the scope, the team list, the agent switch and the pending connect", async () => {
-    expect(await tableNames()).toEqual(expect.arrayContaining(["tool_connection_teams", "tool_connection_agent_off", "pending_connects"]));
-    expect(await columnNames("tool_connections")).toContain("scope");
+describe("0037 who can reach a tool", () => {
+  it("0037 adds the scope, the team list and the agent switch per connection and tool, and the pending connect", async () => {
+    expect(await tableNames()).toEqual(expect.arrayContaining(["connector_scopes", "connector_scope_teams", "connector_agent_off", "pending_connects"]));
+    expect(await columnNames("connector_scopes")).toEqual(["company_id", "connection_id", "created_at", "identity", "scope", "updated_at"]);
+    expect(await columnNames("connector_scope_teams")).toEqual(["company_id", "connection_id", "created_at", "identity", "team_id"]);
+    expect(await columnNames("connector_agent_off")).toEqual(["agent_id", "company_id", "connection_id", "created_at", "identity"]);
+    expect(await columnNames("tool_connections")).not.toContain("scope");
     expect(await columnNames("access_requests")).toEqual(expect.arrayContaining(["identity", "kind"]));
     expect(await columnNames("pending_connects")).toEqual(["company_id", "created_at", "id", "identity", "oauth_state", "provider", "return_path", "user_id"]);
   });
 
-  it("0037 gives every connection the scope organization, and refuses any other value", async () => {
-    const [row] = await t.sql<{ column_default: string }[]>`
-      select column_default from information_schema.columns
-      where table_schema = 'hindsight_os' and table_name = 'tool_connections' and column_name = 'scope'`;
-    expect(row?.column_default).toContain("organization");
-    const checks = await t.sql<{ conname: string }[]>`select conname from pg_constraint where conname = 'tool_connections_scope'`;
+  it("0037 refuses a scope other than organization or teams", async () => {
+    const checks = await t.sql<{ conname: string }[]>`select conname from pg_constraint where conname = 'connector_scopes_scope'`;
     expect(checks).toHaveLength(1);
   });
 
@@ -864,43 +867,57 @@ describe("0037 who can reach a connection", () => {
 - [ ] **Step 2: Run them.** Expected: FAIL.
 
 - [ ] **Step 3: Write the schema.**
-  - In `toolConnections`, after `catalogRefreshedAt`:
+  - After `toolConnections`, three tables keyed by connection and identity. The same schema serves a direct
+    connection (one identity: its own application's) and an aggregator connection (one identity per tool):
 
 ```ts
-    /**
-     * Who can use this connection. `organization`: every agent. `teams`: the agents of the teams in
-     * `tool_connection_teams`. A connection through an aggregator holds every tool of that aggregator, so its scope
-     * covers all of them.
-     */
-    scope: text("scope").notNull().default("organization"),
-```
-
-  and in its checks: `check("tool_connections_scope", sql`${t.scope} in ('organization', 'teams')`),`.
-  - After `toolConnections`:
-
-```ts
-/** The teams a connection with scope `teams` reaches. Read only when the scope is `teams`. */
-export const toolConnectionTeams = hos.table(
-  "tool_connection_teams",
+/**
+ * Who can use one tool of one connection. No row means `organization`: every agent.
+ *
+ * The identity is a catalogue identity. A direct connection has one: its own application's. An aggregator
+ * connection has one per tool it holds, so the person can set one Composio tool apart from the others.
+ */
+export const connectorScopes = hos.table(
+  "connector_scopes",
   {
     companyId: companyId(),
     connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
+    scope: text("scope").notNull().default("organization"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.connectionId, t.identity] }),
+    check("connector_scopes_scope", sql`${t.scope} in ('organization', 'teams')`),
+    index("connector_scopes_company_idx").on(t.companyId),
+  ],
+);
+
+/** The teams one tool with scope `teams` reaches. Read only when the scope is `teams`. */
+export const connectorScopeTeams = hos.table(
+  "connector_scope_teams",
+  {
+    companyId: companyId(),
+    connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
     teamId: uuid("team_id").notNull().references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.connectionId, t.teamId] }), index("tool_connection_teams_company_idx").on(t.companyId)],
+  (t) => [primaryKey({ columns: [t.connectionId, t.identity, t.teamId] }), index("connector_scope_teams_company_idx").on(t.companyId)],
 );
 
-/** One row turns one agent off for one connection. The connection's scope does not change. */
-export const toolConnectionAgentOff = hos.table(
-  "tool_connection_agent_off",
+/** One row turns one agent off for one tool of one connection. The tool's scope does not change. */
+export const connectorAgentOff = hos.table(
+  "connector_agent_off",
   {
     companyId: companyId(),
     connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
     agentId: uuid("agent_id").notNull().references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.connectionId, t.agentId] }), index("tool_connection_agent_off_company_idx").on(t.companyId)],
+  (t) => [primaryKey({ columns: [t.connectionId, t.identity, t.agentId] }), index("connector_agent_off_company_idx").on(t.companyId)],
 );
 
 /**
@@ -941,17 +958,17 @@ export const pendingConnects = hos.table(
     kind: text("kind"),
 ```
 
-  - Add `"pending_connects"`, `"tool_connection_agent_off"` and `"tool_connection_teams"` to `EXPECTED_TABLES` in
-    alphabetical place.
-  - In `apps/server/src/services/portability-map.ts`, classify the two scope tables like `tool_connections` (read
-    how it classifies `tool_connections` and use the same class). Classify `pending_connects` as `runtime`: it is
+  - Add `"connector_agent_off"`, `"connector_scope_teams"`, `"connector_scopes"` and `"pending_connects"` to
+    `EXPECTED_TABLES` in alphabetical place.
+  - In `apps/server/src/services/portability-map.ts`, classify the three scope tables as `secret`, the class of
+    `tool_connections` (line 156): they mean nothing without that connection. Classify `pending_connects` as `runtime`: it is
     an hour of state and does not travel.
   - Run `pnpm --filter @hindsight-os/db generate --name connection_scope`.
 
 - [ ] **Step 4: Run** the DB tests and `pnpm --filter @hindsight-os/server test src/services/portability-map.test.ts`.
   Expected: PASS. Apply the migration with `pnpm --filter @hindsight-os/db migrate`. Run `pnpm typecheck`.
 
-- [ ] **Step 5: Commit.** `feat(db): a connection has a scope, and a connect can wait for its aggregator`
+- [ ] **Step 5: Commit.** `feat(db): each tool of a connection has a scope, and a connect can wait for its aggregator`
 
 ---
 
@@ -1865,64 +1882,94 @@ it("offers no saved login of another account", async () => {
 
 ---
 
-## Task 28: An agent reaches only the connections in its scope
+## Task 28: An agent reaches only the tools in its scope
 
 **Files:**
 - Create: `apps/server/src/services/connection-reach.ts`
 - Create: `apps/server/src/services/connection-reach.test.ts`
 - Modify: `packages/shared/src/domain/tool-policy.ts:13-18` (`TOOL_DECISION_REASONS`)
+- Modify: `apps/server/src/services/connector-connect.ts:149` (export `toolkitKey`)
 - Modify: `apps/server/src/services/tool-policies.ts:66-74` (`ToolDecisionContext`), `:137-171` (`snapshotFor`),
   `:373-379` (`decide`)
 - Modify: `apps/server/src/services/tool-profiles.ts:334-351` (`effectiveTools`)
-- Modify: `apps/server/src/services/tool-invocations.ts:284-297` (`listForAgent`), `:398-401` (the deny sentence)
+- Modify: `apps/server/src/services/tool-invocations.ts:284-297` (`listForAgent`), `:358-359` (the Composio
+  check), `:398-401` (the deny sentence)
 - Modify: `apps/server/src/services/sentences.ts:30`
 - Modify: `apps/web/src/messages/en.json:1501-1513` (`reason`)
 
 §5.3: `connection_grants` are stored, but no decision reads them (`tool-gateways.ts:44-47`). This task does not use
 grants and does not change `decideToolAccess`.
 
-An agent reaches a connection when:
-- the scope is `organization`, or the agent's team (`agents.team_id`) is in `tool_connection_teams`; and
-- no row of `tool_connection_agent_off` names the agent and the connection.
+The scope is per tool: a connection and a catalogue identity. The identity of a tool:
 
-An agent with no team reaches only connections with scope `organization`.
+| Connection | Identity |
+| --- | --- |
+| direct (any application key but `composio` and `arcade`) | `connectorIdentity(applicationKey)`: the connection's own application |
+| Arcade | the prefix of the upstream tool name before the first `_` or `.` (`connector-connect.ts:89` says Arcade names a tool `<Toolkit>_<Action>` or `<Toolkit>.<Action>`), matched with `toolkitKey` against each catalogue entry's `toolkits.arcade` |
+| Composio | none on the entry. Composio exposes fixed meta-tools. The identities come from the tool slugs in the call's arguments |
+
+An agent reaches a tool when:
+- no `connector_scopes` row names the connection and identity, or the row's scope is `organization`, or the agent's
+  team (`agents.team_id`) is in `connector_scope_teams` for them; and
+- no row of `connector_agent_off` names the agent, the connection and the identity.
+
+An agent with no team reaches only tools with scope `organization`.
+
+Where it is read:
+- `decide` denies a direct or Arcade tool out of scope with `connection_out_of_scope`, before `decideToolAccess`.
+- `invoke` denies a Composio meta-tool call when one slug in its arguments names a tool out of scope. The check runs
+  after `decide` and before the call.
+- `effectiveTools`, and so `listForAgent`, drop each direct or Arcade tool out of scope. The Composio meta-tools stay
+  listed: one meta-tool serves every Composio tool.
+
+**The Composio slug parser is untested against live Composio.** The repository names only two Composio meta-tools,
+`COMPOSIO_MANAGE_CONNECTIONS` (`connector-connect.ts:86`) and `COMPOSIO_SEARCH_TOOLS` (`connector-connect.test.ts:13`).
+The argument shape of the execute meta-tool is not in the repository. So the parser reads every string under a key
+named `tool_slug`, `toolSlug` or `slug`, at any depth, in any meta-tool's arguments. A slug maps to the catalogue
+entry whose `toolkits.composio`, upper-cased, is the longest prefix of the slug followed by `_`
+(`GOOGLE_ANALYTICS_RUN_REPORT` → `google_analytics` → `googleanalytics`). The longest prefix is needed because a
+toolkit slug can hold an underscore. The prefix `COMPOSIO` names the meta-tools themselves and is skipped. A slug no
+toolkit matches maps to `connectorIdentity` of its part before the first `_`.
 
 - [ ] **Step 1: Write the failing tests.** Create `connection-reach.test.ts` with the fixtures of
   `apps/server/src/test/fixtures.ts`:
 
 ```ts
 import { eq } from "drizzle-orm";
-import { agents, toolConnectionAgentOff, toolConnectionTeams, toolConnections } from "@hindsight-os/db";
-import { aGrantedCatalog, createTeam } from "../test/fixtures";
+import { agents, connectorAgentOff, connectorScopeTeams, connectorScopes } from "@hindsight-os/db";
+import { aGrantedCatalog, createTeam, type AGrantedCatalogOptions } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { connectionsAgentReaches } from "./connection-reach";
+import { composioIdentitiesOf, connectorReach, identityOfTool } from "./connection-reach";
 
 let ctx: TestContext;
 beforeAll(async () => { ctx = await createTestContext({}, { databaseSuffix: "reach" }); }, 120_000);
 beforeEach(() => ctx.reset());
 afterAll(() => ctx.close());
 
-/** One connection with one tool, an agent that may call it, and a second team. */
-async function world() {
-  const base = await aGrantedCatalog(ctx, ["search_pages"], { defaultAction: "allow" });
+/** One connection with its tools, an agent on a team that may call them, and a second team. */
+async function world(tools: string[] = ["search_pages"], over: AGrantedCatalogOptions = {}) {
+  const base = await aGrantedCatalog(ctx, tools, { defaultAction: "allow", connectionName: "Notion", ...over });
   const mine = (await createTeam(ctx, base.company.id, { name: "Marketing team", slug: "marketing-team" })) as { id: string };
   const theirs = (await createTeam(ctx, base.company.id, { name: "Sales team", slug: "sales-team" })) as { id: string };
   await ctx.db.update(agents).set({ teamId: mine.id }).where(eq(agents.id, base.agent.id));
-  const decide = async () =>
-    (await (await ctx.request("POST", `/api/v1/companies/${base.company.id}/tool-policies/test`, { agentId: base.agent.id, catalogEntryId: base.entries.search_pages!.id })).json()) as { decision: string; reason: string };
+  const decide = async (tool = tools[0]!) =>
+    (await (await ctx.request("POST", `/api/v1/companies/${base.company.id}/tool-policies/test`, { agentId: base.agent.id, catalogEntryId: base.entries[tool]!.id })).json()) as { decision: string; reason: string };
   const listed = async () => ((await (await ctx.request("GET", "/api/v1/agents/me/tools", undefined, base.key)).json()) as { items: { name: string }[] }).items.map((item) => item.name);
   const effective = async () => ((await (await ctx.request("GET", `/api/v1/companies/${base.company.id}/tool-profiles/effective/agents/${base.agent.id}`)).json()) as { items: unknown[] }).items.length;
-  const scope = async (value: "organization" | "teams", teamIds: string[] = []) => {
-    await ctx.db.update(toolConnections).set({ scope: value }).where(eq(toolConnections.id, base.connection.id));
-    for (const teamId of teamIds) await ctx.db.insert(toolConnectionTeams).values({ companyId: base.company.id, connectionId: base.connection.id, teamId });
+  const call = async (tool: string, args: Record<string, unknown>) =>
+    (await (await ctx.request("POST", `/api/v1/agents/me/tools/${base.entries[tool]!.name}/call`, { arguments: args }, base.key)).json()) as { status: string; message: string };
+  const scope = async (value: "organization" | "teams", teamIds: string[] = [], identity = "notion") => {
+    await ctx.db.insert(connectorScopes).values({ companyId: base.company.id, connectionId: base.connection.id, identity, scope: value });
+    for (const teamId of teamIds) await ctx.db.insert(connectorScopeTeams).values({ companyId: base.company.id, connectionId: base.connection.id, identity, teamId });
   };
-  return { ...base, mine, theirs, decide, listed, effective, scope };
+  const off = (identity = "notion") => ctx.db.insert(connectorAgentOff).values({ companyId: base.company.id, connectionId: base.connection.id, identity, agentId: base.agent.id });
+  return { ...base, mine, theirs, decide, listed, effective, call, scope, off };
 }
 
-describe("who can use a connection", () => {
-  it("lets every agent use a connection with scope organization", async () => {
+describe("who can use a direct tool", () => {
+  it("lets every agent use a tool with no scope row", async () => {
     const w = await world();
-    expect((await connectionsAgentReaches(ctx.db, w.company.id, w.agent.id)).has(w.connection.id)).toBe(true);
+    expect((await connectorReach(ctx.db, w.company.id, w.agent.id)).reaches(w.connection.id, "notion")).toBe(true);
     expect((await w.decide()).decision).toBe("allow");
     expect(await w.listed()).toHaveLength(1);
     expect(await w.effective()).toBe(1);
@@ -1941,18 +1988,18 @@ describe("who can use a connection", () => {
     expect(await w.decide()).toMatchObject({ decision: "deny", reason: "connection_out_of_scope" });
     expect(await w.listed()).toEqual([]);
     expect(await w.effective()).toBe(0);
+    expect((await w.call("search_pages", {})).message).toContain("cannot use");
   });
 
   it("refuses one agent that the person turned off, and leaves the scope as it was", async () => {
     const w = await world();
-    await ctx.db.insert(toolConnectionAgentOff).values({ companyId: w.company.id, connectionId: w.connection.id, agentId: w.agent.id });
+    await w.off();
     expect(await w.decide()).toMatchObject({ decision: "deny", reason: "connection_out_of_scope" });
     expect(await w.listed()).toEqual([]);
-    const [row] = await ctx.db.select().from(toolConnections).where(eq(toolConnections.id, w.connection.id));
-    expect(row?.scope).toBe("organization");
+    expect(await ctx.db.select().from(connectorScopes)).toEqual([]);
   });
 
-  it("lets an agent with no team reach only connections with scope organization", async () => {
+  it("lets an agent with no team reach only tools with scope organization", async () => {
     const w = await world();
     await ctx.db.update(agents).set({ teamId: null }).where(eq(agents.id, w.agent.id));
     expect((await w.decide()).decision).toBe("allow");
@@ -1960,98 +2007,218 @@ describe("who can use a connection", () => {
     expect(await w.decide()).toMatchObject({ decision: "deny", reason: "connection_out_of_scope" });
     expect(await w.listed()).toEqual([]);
   });
+});
 
-  it("denies a call by name with the reason, and tells the agent in one sentence", async () => {
-    const w = await world();
-    await w.scope("teams", [w.theirs.id]);
-    const res = await ctx.request("POST", `/api/v1/agents/me/tools/${w.entries.search_pages!.name}/call`, { arguments: {} }, w.key);
-    const body = (await res.json()) as { status: string; message: string };
-    expect(body.status).toBe("denied");
-    expect(body.message).toContain("cannot use");
+describe("who can use an Arcade tool", () => {
+  it("scopes each Arcade tool by its toolkit, on the call and on the list", async () => {
+    const w = await world(["Slack_SendMessage", "Gmail_SendEmail"], { applicationKey: "arcade", connectionName: "Arcade" });
+    await w.scope("teams", [w.theirs.id], "slack");
+    expect(await w.decide("Slack_SendMessage")).toMatchObject({ reason: "connection_out_of_scope" });
+    expect((await w.decide("Gmail_SendEmail")).decision).toBe("allow");
+    expect(await w.listed()).toEqual([w.entries.Gmail_SendEmail!.name]);
+  });
+});
+
+describe("who can use a Composio tool", () => {
+  const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
+
+  it("keeps the meta-tools listed, and denies a call whose slug names a tool out of scope", async () => {
+    const w = await world([EXECUTE, "COMPOSIO_SEARCH_TOOLS"], { applicationKey: "composio", connectionName: "Composio" });
+    await w.scope("teams", [w.theirs.id], "googleanalytics");
+    expect(await w.listed()).toHaveLength(2);
+    expect((await w.decide(EXECUTE)).decision).toBe("allow");
+    expect(await w.call(EXECUTE, { tools: [{ tool_slug: "GOOGLE_ANALYTICS_RUN_REPORT", arguments: {} }] })).toMatchObject({ status: "denied" });
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: {} }] })).status).not.toBe("denied");
+  });
+
+  it("denies a call when the person turned the agent off for the tool the slug names", async () => {
+    const w = await world([EXECUTE], { applicationKey: "composio", connectionName: "Composio" });
+    await w.off("gmail");
+    expect((await w.call(EXECUTE, { toolSlug: "GMAIL_SEND_EMAIL" })).status).toBe("denied");
+  });
+});
+
+describe("the identity of a tool", () => {
+  it("reads every slug field at any depth, by the longest toolkit prefix", () => {
+    expect(composioIdentitiesOf({ tools: [{ tool_slug: "GOOGLE_ANALYTICS_RUN_REPORT" }] })).toEqual(["googleanalytics"]);
+    expect(composioIdentitiesOf({ a: { b: [{ toolSlug: "GMAIL_SEND_EMAIL" }] }, slug: "SLACK_SEND_MESSAGE" }).sort()).toEqual(["gmail", "slack"]);
+    expect(composioIdentitiesOf({ slug: "COMPOSIO_SEARCH_TOOLS" })).toEqual([]);
+    expect(composioIdentitiesOf({ query: "send an email" })).toEqual([]);
+    expect(composioIdentitiesOf({ tool_slug: "NOSUCHKIT_DO_IT" })).toEqual(["nosuchkit"]);
+  });
+
+  it("names a direct tool by its application, an Arcade tool by its toolkit, and a Composio meta-tool by none", () => {
+    expect(identityOfTool("notion", "search_pages")).toBe("notion");
+    expect(identityOfTool("arcade", "Slack_SendMessage")).toBe("slack");
+    expect(identityOfTool("arcade", "Gmail.SendEmail")).toBe("gmail");
+    expect(identityOfTool("composio", "COMPOSIO_MULTI_EXECUTE_TOOL")).toBeNull();
   });
 });
 ```
 
-  Check the shape `createTeam` answers in `test/fixtures.ts:24` and the shape `aGrantedCatalog` returns. Adjust the
-  casts to match.
+  `COMPOSIO_MULTI_EXECUTE_TOOL` is a name for this test only. The check reads the arguments of any Composio
+  meta-tool, so the test does not depend on the live name. Check the shape `createTeam` answers
+  (`test/fixtures.ts:24`) and what `aGrantedCatalog` returns. Adjust the casts to match. The fake MCP serves the
+  tools by name, so a Composio call that is not denied reaches the fake.
 
 - [ ] **Step 2: Run it.** `pnpm --filter @hindsight-os/server test src/services/connection-reach.test.ts`. Expected:
   FAIL, cannot find `./connection-reach`.
 
 - [ ] **Step 3: Write the code.**
-  - `TOOL_DECISION_REASONS`: after `"rule_hold"`, add a comment line and the value:
+  - `TOOL_DECISION_REASONS`: after `"rule_hold"`:
 
 ```ts
-  // The agent is not in the connection's scope, or the person turned the agent off for it. `decide` gives it
-  // before `decideToolAccess`.
+  // The agent is not in the tool's scope, or the person turned the agent off for it. `decide` gives it for a direct
+  // or Arcade tool, before `decideToolAccess`. The invocation path gives it for a Composio call.
   "connection_out_of_scope",
 ```
 
+  - `connector-connect.ts:149`: `export const toolkitKey = ...`.
   - `connection-reach.ts`:
 
 ```ts
+import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq } from "drizzle-orm";
-import { agents, toolConnectionAgentOff, toolConnectionTeams, toolConnections, type Executor } from "@hindsight-os/db";
+import { agents, connectorAgentOff, connectorScopeTeams, connectorScopes, type Executor } from "@hindsight-os/db";
+import { connectorIdentity, type ConnectorDefinition } from "@hindsight-os/shared";
+import { toolkitKey } from "./connector-connect";
+
+const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
+/** Arcade's toolkit, by its loose key, to the catalogue identity. */
+const ARCADE = new Map(ALL.flatMap((entry) => (entry.toolkits.arcade ? [[toolkitKey(entry.toolkits.arcade), entry.identity] as const] : [])));
+/** Composio's toolkit slugs, upper-cased, longest first, with their identities. */
+const COMPOSIO = ALL.flatMap((entry) => (entry.toolkits.composio ? [{ prefix: `${entry.toolkits.composio.toUpperCase()}_`, identity: entry.identity }] : [])).sort((a, b) => b.prefix.length - a.prefix.length);
+const SLUG_KEYS = new Set(["tool_slug", "toolSlug", "slug"]);
 
 /**
- * The connections one agent can reach.
- *
- * A connection with scope `organization` reaches every agent. One with scope `teams` reaches the agents of the
- * teams in `tool_connection_teams`. A row of `tool_connection_agent_off` turns one agent off for one connection.
- * An agent with no team reaches only the connections with scope `organization`.
+ * The catalogue identity of one tool entry. A direct connection has its application's. An Arcade tool has its
+ * toolkit's. A Composio meta-tool has none: the call names the tools it reaches.
  */
-export async function connectionsAgentReaches(db: Executor, companyId: string, agentId: string): Promise<Set<string>> {
+export function identityOfTool(applicationKey: string, toolName: string): string | null {
+  if (applicationKey === "composio") return null;
+  if (applicationKey === "arcade") {
+    const prefix = toolName.split(/[._]/u)[0] ?? toolName;
+    return ARCADE.get(toolkitKey(prefix)) ?? connectorIdentity(prefix);
+  }
+  return connectorIdentity(applicationKey);
+}
+
+/**
+ * The identities a Composio call reaches, read from the tool slugs in its arguments.
+ *
+ * Untested against live Composio: the shape of its execute meta-tool is not in this repository. So every string
+ * under a key named tool_slug, toolSlug or slug counts, at any depth.
+ */
+export function composioIdentitiesOf(args: unknown): string[] {
+  const found = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) return value.forEach(visit);
+    if (value === null || typeof value !== "object") return;
+    for (const [key, inner] of Object.entries(value)) {
+      if (SLUG_KEYS.has(key) && typeof inner === "string") {
+        const slug = inner.toUpperCase();
+        if (slug.startsWith("COMPOSIO_")) continue;
+        found.add(COMPOSIO.find((toolkit) => slug.startsWith(toolkit.prefix))?.identity ?? connectorIdentity(slug.split("_")[0] ?? slug));
+      } else visit(inner);
+    }
+  };
+  visit(args);
+  return [...found];
+}
+
+export interface Reach {
+  /** True when the agent can use this tool of this connection. */
+  reaches(connectionId: string, identity: string): boolean;
+}
+
+/**
+ * Which tools one agent can reach.
+ *
+ * No `connector_scopes` row, or the scope `organization`: every agent. The scope `teams`: the agents of the teams in
+ * `connector_scope_teams`. A row of `connector_agent_off` turns one agent off for one tool. An agent with no team
+ * reaches only tools with scope `organization`.
+ */
+export async function connectorReach(db: Executor, companyId: string, agentId: string): Promise<Reach> {
   const [agent] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
-  const [connections, teams, off] = await Promise.all([
-    db.select({ id: toolConnections.id, scope: toolConnections.scope }).from(toolConnections).where(eq(toolConnections.companyId, companyId)),
-    agent?.teamId
-      ? db.select({ connectionId: toolConnectionTeams.connectionId }).from(toolConnectionTeams).where(and(eq(toolConnectionTeams.companyId, companyId), eq(toolConnectionTeams.teamId, agent.teamId)))
-      : Promise.resolve([]),
-    db.select({ connectionId: toolConnectionAgentOff.connectionId }).from(toolConnectionAgentOff).where(and(eq(toolConnectionAgentOff.companyId, companyId), eq(toolConnectionAgentOff.agentId, agentId))),
+  const [scopes, teams, off] = await Promise.all([
+    db.select().from(connectorScopes).where(eq(connectorScopes.companyId, companyId)),
+    agent?.teamId ? db.select().from(connectorScopeTeams).where(and(eq(connectorScopeTeams.companyId, companyId), eq(connectorScopeTeams.teamId, agent.teamId))) : Promise.resolve([]),
+    db.select().from(connectorAgentOff).where(and(eq(connectorAgentOff.companyId, companyId), eq(connectorAgentOff.agentId, agentId))),
   ]);
-  const ofTeam = new Set(teams.map((row) => row.connectionId));
-  const turnedOff = new Set(off.map((row) => row.connectionId));
-  return new Set(connections.filter((row) => (row.scope === "organization" || ofTeam.has(row.id)) && !turnedOff.has(row.id)).map((row) => row.id));
+  const key = (connectionId: string, identity: string) => `${connectionId}:${identity}`;
+  const scopeOf = new Map(scopes.map((row) => [key(row.connectionId, row.identity), row.scope]));
+  const ofTeam = new Set(teams.map((row) => key(row.connectionId, row.identity)));
+  const turnedOff = new Set(off.map((row) => key(row.connectionId, row.identity)));
+  return {
+    reaches(connectionId, identity) {
+      const at = key(connectionId, identity);
+      if (turnedOff.has(at)) return false;
+      return (scopeOf.get(at) ?? "organization") === "organization" || ofTeam.has(at);
+    },
+  };
 }
 ```
 
-  - `tool-policies.ts`: add `reachable: boolean` to `ToolDecisionContext`. In `snapshotFor`, compute it with
-    `(await connectionsAgentReaches(db, companyId, input.agentId)).has(found.row.connectionId)` and return it. In
-    `decide`:
+  - `tool-policies.ts`: add `reachable: boolean` to `ToolDecisionContext`. In `snapshotFor`:
+    `const identity = identityOfTool(found.applicationKey, found.row.toolName);` and
+    `reachable: identity === null || (await connectorReach(db, companyId, input.agentId)).reaches(found.row.connectionId, identity)`.
+    In `decide`:
 
 ```ts
       const context = await snapshotFor(companyId, input);
-      // §5.3: a connection out of the agent's scope is refused before any profile or policy is read.
+      // §5.3: a tool out of the agent's scope is refused before any profile or policy is read.
       if (!context.reachable) return { ...context, decision: { decision: "deny", reason: "connection_out_of_scope", policyIds: [], profileIds: [] } };
       return { ...context, decision: decideToolAccess(context.snapshot) };
 ```
 
-  - `tool-profiles.ts` `effectiveTools`: read the reach beside the catalog, and filter the items with
-    `reach.has(item.entry.connectionId)` before the decision.
-  - `tool-invocations.ts` `listForAgent`: it builds on `effectiveTools`, so it drops the same entries. Add a one-line
-    comment there that says so. Do not read the reach a second time.
+  - `tool-invocations.ts`, at line 359, replace `const policyDecision = context.decision;` with:
+
+```ts
+      // §5.3: a Composio meta-tool serves every Composio tool, so its call is checked by the tools its slugs name.
+      const outOfScope =
+        found.applicationKey === "composio" && context.decision.decision !== "deny"
+          ? await (async () => {
+              const reach = await connectorReach(db, input.companyId, input.agentId);
+              return composioIdentitiesOf(input.arguments).some((identity) => !reach.reaches(found.row.connectionId, identity));
+            })()
+          : false;
+      const policyDecision = outOfScope ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
+```
+
+    The rest of the path records the denial as it records any other.
   - `tool-invocations.ts:401`: pick the sentence by reason. Add to `sentences.ts`:
-    `connectionOutOfScope: (tool: string) => \`${tool} is on a connection you cannot use. Ask the person to let your team use it.\``.
-  - `en.json` `reason`: `"connection_out_of_scope": "This agent cannot use this connection."`.
+    `connectionOutOfScope: (tool: string) => \`${tool} reaches a tool you cannot use. Ask the person to let your team use it.\``.
+  - `tool-profiles.ts` `effectiveTools`: read `connectorReach` beside the catalog. Keep an item when
+    `identityOfTool(item.applicationKey, item.entry.toolName)` is null or reachable on `item.entry.connectionId`.
+  - `tool-invocations.ts` `listForAgent`: it builds on `effectiveTools`, so it drops the same entries. Add a one-line
+    comment there that says so.
+  - `en.json` `reason`: `"connection_out_of_scope": "This agent cannot use this tool."`.
 
 - [ ] **Step 4: Run** `connection-reach.test.ts`, `routes/tool-policies.test.ts`, `routes/tool-profiles.test.ts`,
-  `routes/agent-tools.test.ts`, `routes/mcp-gateway.test.ts`. Expected: PASS. Run `pnpm typecheck` and
-  `pnpm lint:words`.
+  `routes/agent-tools.test.ts`, `routes/mcp-gateway.test.ts`, `services/connector-connect.test.ts`. Expected: PASS.
+  Run `pnpm typecheck` and `pnpm lint:words`.
 
-- [ ] **Step 5: Commit.** `feat(server): an agent reaches only the connections in its scope`
+- [ ] **Step 5: Commit.** `feat(server): an agent reaches only the tools in its scope, Composio calls by their slugs`
 
 ---
 
-## Task 29: The person sets a connection's scope and turns one agent off
+## Task 29: The person sets each tool's scope and turns one agent off
 
 **Files:**
-- Modify: `packages/shared/src/api/tool-access.ts:35-58` (`ToolConnection`, new `ConnectionScopePut`,
-  `AgentConnection`, `AgentConnectionList`, `AgentConnectionPut`)
-- Modify: `apps/server/src/services/connection-reach.ts` (the writes)
-- Modify: the place that builds a `ToolConnection` (`git grep -n "toolCount" apps/server/src/services/tool-connections.ts`)
+- Modify: `packages/shared/src/api/tool-access.ts` (new `ToolScope`, `ToolScopeList`, `ToolScopePut`,
+  `AgentToolSwitch`, `AgentToolSwitchList`, `AgentToolSwitchPut`)
+- Modify: `apps/server/src/services/connection-reach.ts` (`toolsOfConnection`, the writes)
 - Create: `apps/server/src/routes/connection-reach.ts`
-- Modify: `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`
+- Modify: `apps/server/src/app.ts`, `apps/server/src/routes/openapi.test.ts`, `apps/server/src/auth/capability-table.ts`
 - Test: `apps/server/src/services/connection-reach.test.ts`
+
+The tools a connection holds (`toolsOfConnection(db, companyId, connectionId)`):
+- direct: one, `connectorIdentity(applicationKey)`;
+- Arcade: the distinct `identityOfTool` of its active catalog entries;
+- Composio: one per `connector_app_snapshots` row of the connection with status `connected`, the toolkit mapped to
+  the catalogue identity whose `toolkits.composio` equals it.
+
+Each tool carries its name from the catalogue (`connectorIdentity` of the name when the catalogue has none).
 
 - [ ] **Step 1: Write the shared shapes.**
 
@@ -2059,77 +2226,93 @@ export async function connectionsAgentReaches(db: Executor, companyId: string, a
 export const ConnectionScope = z.enum(["organization", "teams"]);
 export type ConnectionScope = z.infer<typeof ConnectionScope>;
 
-/** Who can use a connection. `teamIds` is read only when the scope is `teams`. */
-export const ConnectionScopePut = z
+/** Who can use one tool of a connection. `teamIds` is empty unless the scope is `teams`. */
+export const ToolScope = z.object({ identity: z.string(), name: z.string(), scope: ConnectionScope, teamIds: z.array(Id) }).meta({ id: "ToolScope" });
+export const ToolScopeList = z.object({ items: z.array(ToolScope) }).meta({ id: "ToolScopeList" });
+export const ToolScopePut = z
   .object({ scope: ConnectionScope, teamIds: z.array(Id).max(50).default([]) })
   .refine((put) => put.scope === "organization" || put.teamIds.length > 0, { path: ["teamIds"], message: "Pick at least one team" })
-  .meta({ id: "ConnectionScopePut" });
-export type ConnectionScopePut = z.infer<typeof ConnectionScopePut>;
+  .meta({ id: "ToolScopePut" });
+export type ToolScopePut = z.infer<typeof ToolScopePut>;
 
-/** One connection an agent's scope reaches, and whether the person left the agent on for it. */
-export const AgentConnection = z.object({ connectionId: Id, name: z.string(), on: z.boolean() }).meta({ id: "AgentConnection" });
-export const AgentConnectionList = z.object({ items: z.array(AgentConnection) }).meta({ id: "AgentConnectionList" });
-export const AgentConnectionPut = z.object({ on: z.boolean() }).meta({ id: "AgentConnectionPut" });
+/** One tool an agent's scope reaches, and whether the person left the agent on for it. */
+export const AgentToolSwitch = z.object({ connectionId: Id, connectionName: z.string(), identity: z.string(), name: z.string(), on: z.boolean() }).meta({ id: "AgentToolSwitch" });
+export const AgentToolSwitchList = z.object({ items: z.array(AgentToolSwitch) }).meta({ id: "AgentToolSwitchList" });
+export const AgentToolSwitchPut = z.object({ on: z.boolean() }).meta({ id: "AgentToolSwitchPut" });
 ```
-
-  Add `scope: ConnectionScope` and `teamIds: z.array(Id)` to `ToolConnection`.
 
 - [ ] **Step 2: Write the failing tests.** Add to `connection-reach.test.ts`:
 
 ```ts
 describe("the person's settings", () => {
-  it("sets the scope to two teams, and back to the organization", async () => {
+  it("sets one tool's scope to two teams, and back to the organization", async () => {
     const w = await world();
-    const put = (body: unknown) => ctx.request("PUT", `/api/v1/companies/${w.company.id}/tool-connections/${w.connection.id}/scope`, body);
-    expect(await (await put({ scope: "teams", teamIds: [w.mine.id, w.theirs.id] })).json()).toMatchObject({ scope: "teams", teamIds: expect.arrayContaining([w.mine.id, w.theirs.id]) });
-    expect(await (await put({ scope: "organization" })).json()).toMatchObject({ scope: "organization", teamIds: [] });
-    expect((await put({ scope: "teams", teamIds: [] })).status).toBe(400);
+    const base = `/api/v1/companies/${w.company.id}/tool-connections/${w.connection.id}/scopes`;
+    expect(await (await ctx.request("GET", base)).json()).toEqual({ items: [{ identity: "notion", name: "Notion", scope: "organization", teamIds: [] }] });
+    expect(await (await ctx.request("PUT", `${base}/notion`, { scope: "teams", teamIds: [w.mine.id, w.theirs.id] })).json()).toMatchObject({ scope: "teams", teamIds: expect.arrayContaining([w.mine.id, w.theirs.id]) });
+    expect(await (await ctx.request("PUT", `${base}/notion`, { scope: "organization" })).json()).toMatchObject({ scope: "organization", teamIds: [] });
+    expect((await ctx.request("PUT", `${base}/notion`, { scope: "teams", teamIds: [] })).status).toBe(400);
   });
 
-  it("refuses a team of another organization", async () => {
-    // Make a second company with a team. PUT scope teams with that team's id. Expect 400, field teamIds.
+  it("refuses a tool the connection does not hold, and a team of another organization", async () => {
+    // PUT .../scopes/gmail on the Notion connection: 404. Make a second company with a team, PUT scope teams with
+    // that team's id: 400, field teamIds.
   });
 
-  it("lists the agent's connections with a switch, and the switch turns only that agent off", async () => {
+  it("scopes one Composio tool apart from the others", async () => {
+    // world([EXECUTE], { applicationKey: "composio", connectionName: "Composio" }). Insert two connector_app_snapshots
+    // rows of the connection, toolkits "gmail" and "google_analytics", status connected (copy the insert of
+    // connector-apps.test.ts). GET .../scopes lists gmail and googleanalytics. PUT googleanalytics to teams [theirs].
+    // A call with slug GOOGLE_ANALYTICS_RUN_REPORT is denied. A call with GMAIL_SEND_EMAIL is not.
+  });
+
+  it("lists the agent's tools with a switch, and the switch turns only that agent off", async () => {
     const w = await world();
-    const path = `/api/v1/companies/${w.company.id}/agents/${w.agent.id}/connections`;
-    expect(await (await ctx.request("GET", path)).json()).toEqual({ items: [{ connectionId: w.connection.id, name: w.connection.name, on: true }] });
-    await ctx.request("PUT", `${path}/${w.connection.id}`, { on: false });
-    expect(await (await ctx.request("GET", path)).json()).toEqual({ items: [{ connectionId: w.connection.id, name: w.connection.name, on: false }] });
+    const path = `/api/v1/companies/${w.company.id}/agents/${w.agent.id}/tool-switches`;
+    const one = (on: boolean) => ({ items: [{ connectionId: w.connection.id, connectionName: "Notion", identity: "notion", name: "Notion", on }] });
+    expect(await (await ctx.request("GET", path)).json()).toEqual(one(true));
+    await ctx.request("PUT", `${path}/${w.connection.id}/notion`, { on: false });
+    expect(await (await ctx.request("GET", path)).json()).toEqual(one(false));
     expect(await w.decide()).toMatchObject({ reason: "connection_out_of_scope" });
-    await ctx.request("PUT", `${path}/${w.connection.id}`, { on: true });
+    await ctx.request("PUT", `${path}/${w.connection.id}/notion`, { on: true });
     expect((await w.decide()).decision).toBe("allow");
   });
 
-  it("does not list a connection out of the agent's scope on its page", async () => {
+  it("does not list a tool out of the agent's scope on its page", async () => {
     const w = await world();
     await w.scope("teams", [w.theirs.id]);
-    expect(await (await ctx.request("GET", `/api/v1/companies/${w.company.id}/agents/${w.agent.id}/connections`)).json()).toEqual({ items: [] });
+    expect(await (await ctx.request("GET", `/api/v1/companies/${w.company.id}/agents/${w.agent.id}/tool-switches`)).json()).toEqual({ items: [] });
   });
 });
 ```
 
+  Write the bodies that are comments in full.
+
 - [ ] **Step 3: Run it.** Expected: FAIL, 404 on the new paths.
 
-- [ ] **Step 4: Write the code.** In `connection-reach.ts`, add `createConnectionReachService({ db })`:
-  - `setScope(companyId, connectionId, put)`: one transaction. Check the connection and each team belong to the
-    organization (`ValidationError("Pick teams of this organization", { field: "teamIds" })`). Update the scope.
-    Delete the connection's `tool_connection_teams` rows and insert the new ones when the scope is `teams`.
-  - `agentConnections(companyId, agentId)`: the connections the scope reaches, ignoring the agent switch, with
-    `on` false where a `tool_connection_agent_off` row exists. Order by name.
-  - `setAgent(companyId, agentId, connectionId, on)`: insert or delete the `tool_connection_agent_off` row.
-  - The `ToolConnection` builder reads the scope and the team ids.
-  - Routes in `routes/connection-reach.ts`: `PUT .../tool-connections/{id}/scope` (200, `ToolConnection`),
-    `GET .../agents/{agentId}/connections` (200, `AgentConnectionList`), `PUT
-    .../agents/{agentId}/connections/{connectionId}` (200, `AgentConnection`). Mount them in `app.ts`. Add the paths
-    and the component names to `openapi.test.ts`.
-  - Add the three operator routes to `apps/server/src/auth/capability-table.ts` with the claim the table gives
+- [ ] **Step 4: Write the code.** In `connection-reach.ts`, add `toolsOfConnection` and
+  `createConnectionReachService({ db })`:
+  - `scopes(companyId, connectionId)`: one `ToolScope` per tool of the connection.
+  - `setScope(companyId, connectionId, identity, put)`: one transaction. The identity must be a tool of the
+    connection (`NotFoundError`). Each team must belong to the organization (`ValidationError("Pick teams of this
+    organization", { field: "teamIds" })`). Upsert the `connector_scopes` row. Replace the tool's
+    `connector_scope_teams` rows when the scope is `teams`, and delete them when it is `organization`.
+  - `agentSwitches(companyId, agentId)`: every tool of every enabled connection that the scope reaches, ignoring
+    the agent switch, with `on` false where a `connector_agent_off` row exists. Order by connection name, then
+    tool name.
+  - `setAgentSwitch(companyId, agentId, connectionId, identity, on)`: insert or delete the `connector_agent_off`
+    row.
+  - Routes in `routes/connection-reach.ts`: `GET .../tool-connections/{id}/scopes` (`ToolScopeList`), `PUT
+    .../tool-connections/{id}/scopes/{identity}` (`ToolScope`), `GET .../agents/{agentId}/tool-switches`
+    (`AgentToolSwitchList`), `PUT .../agents/{agentId}/tool-switches/{connectionId}/{identity}` (`AgentToolSwitch`).
+    Mount them in `app.ts`. Add the paths and the component names to `openapi.test.ts`.
+  - Add the two PUT routes to `apps/server/src/auth/capability-table.ts` with the claim the table gives
     `PATCH tool-connections/{id}` today (read the table and use the same claim).
 
 - [ ] **Step 5: Run** `connection-reach.test.ts`, `routes/tool-connections.test.ts`, `routes/openapi.test.ts`.
   Expected: PASS. Run `pnpm typecheck`.
 
-- [ ] **Step 6: Commit.** `feat(server): the person sets who can use a connection, and turns one agent off`
+- [ ] **Step 6: Commit.** `feat(server): the person sets who can use each tool of a connection, and turns one agent off`
 
 ---
 
@@ -2147,11 +2330,11 @@ describe("the person's settings", () => {
 With `kind`, it also returns every tool of that kind with whether it is connected and the ways the organization
 could connect it. It ranks nothing.
 
-How a connection names its tools:
-- A connection whose application key is `composio` or `arcade`: one tool per `connector_app_snapshots` row of that
-  connection with status `connected`. The toolkit maps to the catalogue identity whose `toolkits[provider]` equals it.
-- The browser connection: one tool per catalogue entry whose `signInUrl` origin is in a saved login's origins.
-- Any other connection: the identity `connectorIdentity(connection.name)`.
+How a connection names its tools: `toolsOfConnection` from Task 29. The browser connection adds one tool per
+catalogue entry whose `signInUrl` origin is in a saved login's origins.
+
+The list is per tool. A tool the agent cannot reach (`connectorReach`, Task 28) is left out. A connection with no
+reachable tool is left out.
 
 - [ ] **Step 1: Write the shared shapes.**
 
@@ -2188,6 +2371,12 @@ describe("list_connections", () => {
     expect((await read()).connections).toEqual([]);
   });
 
+  it("lists only the Composio tools the agent can reach", async () => {
+    // world(["COMPOSIO_SEARCH_TOOLS"], { applicationKey: "composio", connectionName: "Composio" }), with two
+    // connector_app_snapshots rows, gmail and google_analytics, connected. Scope googleanalytics to teams [theirs].
+    // The Composio connection lists one tool: gmail, through "composio".
+  });
+
   it("with a kind, lists the tools of the kind that are not connected, with their ways", async () => {
     const w = await world();
     const body = (await (await ctx.request("GET", "/api/v1/agents/me/connections?kind=team-chat", undefined, w.key)).json()) as AgentConnections;
@@ -2197,8 +2386,8 @@ describe("list_connections", () => {
 });
 ```
 
-    The `aConnection` fixture names its connection "Notion (team)". `connectorIdentity` strips no suffix from
-    that. Pass `connectionName: "Notion"` through `aGrantedCatalog` options in `world()`.
+    `world()` from Task 28 names the connection "Notion", and the application key `notion` gives the identity.
+    Write the Composio body in full.
   - Agent tools, in `catalog.test.ts`: add `"list_connections"` after `"request_access"` in the name list at line 21.
     Add:
 
@@ -2662,96 +2851,111 @@ it("saves a pending connect and opens the aggregator setup when Composio is not 
 
 ---
 
-## Task 35: The connection page sets who can use it
+## Task 35: The connection page sets who can use each tool
 
 **Files:**
 - Create: `apps/web/src/components/connectors/connection-scope.tsx`
 - Create: `apps/web/src/components/connectors/connection-scope.test.tsx`
 - Modify: `apps/web/src/components/connectors/connection-detail.tsx` (draw it beside `ConnectionGrants`)
-- Modify: `apps/web/src/lib/api/tool-access.ts` (`usePutConnectionScope`)
+- Modify: `apps/web/src/lib/api/tool-access.ts` (`useToolScopes`, `usePutToolScope`)
 - Modify: `apps/web/src/messages/en.json` (`connectors` namespace)
-- Modify: the `ToolConnection` web fixture (`git grep -n "toolCount" apps/web/src/test`)
 
-- [ ] **Step 1: Write the failing tests.**
+The scope is per tool (§5.3). A direct connection lists one tool. A Composio or Arcade connection lists each tool
+it holds, each with its own checkbox.
+
+- [ ] **Step 1: Write the failing tests.** Mock `GET .../tool-connections/<id>/scopes`.
 
 ```tsx
-it("checks Available to every agent in the organization by default, and lists no teams", () => {
-  renderScope({ scope: "organization", teamIds: [] });
-  expect(screen.getByRole("checkbox", { name: "Available to every agent in the organization" })).toBeChecked();
+it("checks Available to every agent in the organization by default for each tool, and lists no teams", async () => {
+  renderScope([{ identity: "gmail", name: "Gmail", scope: "organization", teamIds: [] }, { identity: "googleanalytics", name: "Google Analytics", scope: "organization", teamIds: [] }]);
+  for (const name of ["Gmail", "Google Analytics"]) {
+    const row = await screen.findByTestId(`tool-scope-${name}`);
+    expect(within(row).getByRole("checkbox", { name: "Available to every agent in the organization" })).toBeChecked();
+  }
   expect(screen.queryByRole("checkbox", { name: "Marketing team" })).toBeNull();
 });
 
-it("lists each team with a checkbox when the person unchecks it, and sends the teams picked", async () => {
-  const { calls } = renderScope({ scope: "organization", teamIds: [] });
-  await userEvent.click(screen.getByRole("checkbox", { name: "Available to every agent in the organization" }));
-  await userEvent.click(screen.getByRole("checkbox", { name: "Marketing team" }));
-  await userEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ scope: "teams", teamIds: [MARKETING_ID] });
+it("lists the teams for one tool when the person unchecks it, and sends that tool's teams", async () => {
+  const { calls } = renderScope([{ identity: "googleanalytics", name: "Google Analytics", scope: "organization", teamIds: [] }]);
+  const row = await screen.findByTestId("tool-scope-Google Analytics");
+  await userEvent.click(within(row).getByRole("checkbox", { name: "Available to every agent in the organization" }));
+  await userEvent.click(within(row).getByRole("checkbox", { name: "Marketing team" }));
+  await userEvent.click(within(row).getByRole("button", { name: "Save" }));
+  expect(calls.find((call) => call.method === "PUT")).toMatchObject({ path: expect.stringContaining("/scopes/googleanalytics"), body: { scope: "teams", teamIds: [MARKETING_ID] } });
 });
 
 it("waits for one team before it saves a scope of teams", async () => {
-  renderScope({ scope: "organization", teamIds: [] });
-  await userEvent.click(screen.getByRole("checkbox", { name: "Available to every agent in the organization" }));
-  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  renderScope([{ identity: "notion", name: "Notion", scope: "organization", teamIds: [] }]);
+  const row = await screen.findByTestId("tool-scope-Notion");
+  await userEvent.click(within(row).getByRole("checkbox", { name: "Available to every agent in the organization" }));
+  expect(within(row).getByRole("button", { name: "Save" })).toBeDisabled();
 });
 ```
 
-  `renderScope` renders `ConnectionScope` with a connection fixture and mocks the teams route that `useTeams` reads.
+  `renderScope` renders `ConnectionScope` for one connection and mocks the scopes route and the teams route that
+  `useTeams` reads.
 
 - [ ] **Step 2: Run them.** Expected: FAIL.
 
-- [ ] **Step 3: Write the code.** `ConnectionScope({ companyId, connection })`: the checkbox, the team checkboxes
-  while it is off, and a Save button that sends `PUT .../tool-connections/{id}/scope`. Copy into `en.json`:
-  `connectors.scope.everyAgent` ("Available to every agent in the organization"), `connectors.scope.teamsHint`
-  ("Only the agents of these teams can use it."), `connectors.scope.save` ("Save"), `connectors.scope.saved`
-  ("Saved. {name} is available to {count, plural, one {1 team} other {# teams}}.").
+- [ ] **Step 3: Write the code.** `ConnectionScope({ companyId, connectionId })` reads `useToolScopes` and draws one
+  row per tool (`data-testid="tool-scope-<name>"`): the tool's name, the checkbox, the team checkboxes while it is
+  off, and a Save button that sends `PUT .../tool-connections/{id}/scopes/{identity}`. A connection with one tool
+  shows no tool name above its row. Copy into `en.json`: `connectors.scope.everyAgent` ("Available to every agent
+  in the organization"), `connectors.scope.teamsHint` ("Only the agents of these teams can use it."),
+  `connectors.scope.save` ("Save"), `connectors.scope.saved` ("Saved. {name} is available to {count, plural, one {1
+  team} other {# teams}}.").
 
 - [ ] **Step 4: Run** the connectors tests, `pnpm typecheck` and `pnpm lint:words`. Expected: PASS, exit 0.
 
-- [ ] **Step 5: Commit.** `feat(web): the connection page says who can use it`
+- [ ] **Step 5: Commit.** `feat(web): the connection page says who can use each tool`
 
 ---
 
-## Task 36: The agent page turns one connector off for that agent
+## Task 36: The agent page turns one tool off for that agent
 
 **Files:**
 - Create: `apps/web/src/components/agents/agent-connections.tsx`
 - Modify: `apps/web/src/components/agents/tools-tab.tsx:23-38` (draw it above the tool list)
-- Modify: `apps/web/src/lib/api/tool-access.ts` (`useAgentConnections`, `usePutAgentConnection`)
+- Modify: `apps/web/src/lib/api/tool-access.ts` (`useAgentToolSwitches`, `usePutAgentToolSwitch`)
 - Modify: `apps/web/src/messages/en.json` (`tools` namespace)
 - Test: `apps/web/src/components/agents/tools-tab.test.tsx`
 
-§5.2: the agent's page lists the connectors it can reach, each with a switch, on by default. The switch turns that
-agent off and does not change the connection's scope.
+§5.2: the agent's page lists the tools it can reach, by connection, each with a switch, on by default. The switch
+turns that agent off for that tool and does not change the tool's scope.
 
-- [ ] **Step 1: Write the failing tests** in `tools-tab.test.tsx`. Mock `GET .../agents/<id>/connections`.
+- [ ] **Step 1: Write the failing tests** in `tools-tab.test.tsx`. Mock `GET .../agents/<id>/tool-switches`.
 
 ```tsx
-it("lists each connector the agent can reach with a switch, on by default", async () => {
-  render({ connections: [{ connectionId: C1, name: "Notion", on: true }] });
-  expect(await screen.findByRole("switch", { name: "Notion" })).toBeChecked();
+const GMAIL = { connectionId: C1, connectionName: "Composio", identity: "gmail", name: "Gmail", on: true };
+const ANALYTICS = { connectionId: C1, connectionName: "Composio", identity: "googleanalytics", name: "Google Analytics", on: true };
+
+it("lists each tool the agent can reach under its connection, with a switch on by default", async () => {
+  render({ switches: [GMAIL, ANALYTICS] });
+  expect(await screen.findByText("Composio")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Gmail" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Google Analytics" })).toBeChecked();
 });
 
-it("turns the connector off for this agent only", async () => {
-  const { calls } = render({ connections: [{ connectionId: C1, name: "Notion", on: true }] });
-  await userEvent.click(await screen.findByRole("switch", { name: "Notion" }));
-  expect(calls.find((call) => call.method === "PUT")).toMatchObject({ path: expect.stringContaining(`/connections/${C1}`), body: { on: false } });
+it("turns one tool off for this agent only", async () => {
+  const { calls } = render({ switches: [GMAIL, ANALYTICS] });
+  await userEvent.click(await screen.findByRole("switch", { name: "Google Analytics" }));
+  expect(calls.find((call) => call.method === "PUT")).toMatchObject({ path: expect.stringContaining(`/tool-switches/${C1}/googleanalytics`), body: { on: false } });
 });
 ```
 
-  Keep the existing tests of the file. The list of connections draws even when the agent has no tool, because a
-  switched-off connector has no tool on the list.
+  Keep the existing tests of the file. The switches draw even when the agent has no tool on its list, because a
+  tool switched off is not on the list.
 
 - [ ] **Step 2: Run them.** Expected: FAIL.
 
-- [ ] **Step 3: Write the code.** `AgentConnections({ companyId, agentId })`: a `SectionLabel` "Connectors", one row
-  per connection with its name and a `Switch` (`aria-label` the name). The switch invalidates the agent's tool list
-  query, so the list below it updates. Copy: `tools.connectorsHeading` ("Connectors"), `tools.connectorsHint`
-  ("Turn one off and this agent stops using it. Other agents keep it.").
+- [ ] **Step 3: Write the code.** `AgentConnections({ companyId, agentId })`: a `SectionLabel` "Connectors", one group
+  per connection with its name, and one row per tool with its name and a `Switch` (`aria-label` the tool's name).
+  The switch invalidates the agent's tool list query, so the list below it updates. Copy: `tools.connectorsHeading`
+  ("Connectors"), `tools.connectorsHint` ("Turn one off and this agent stops using it. Other agents keep it.").
 
 - [ ] **Step 4: Run** the agents tests, `pnpm typecheck` and `pnpm lint:words`. Expected: PASS, exit 0.
 
-- [ ] **Step 5: Commit.** `feat(web): the agent page turns a connector off for that agent`
+- [ ] **Step 5: Commit.** `feat(web): the agent page turns a tool off for that agent`
 
 ---
 
@@ -2879,7 +3083,7 @@ it("draws a request with no tool and no kind as today: the account and the purpo
 - [ ] **Step 2: Apply the migrations** to the dev database, if Tasks 21, 22 and 31 did not. Read back:
   - one existing connect task: `setup_slot_key` is set;
   - one existing plan: its current revision ends with "## Where the work is delivered" and its author is the system;
-  - one connection: `scope` is `organization`.
+  - `connector_scopes` is empty: every tool reads the scope `organization`.
 - [ ] **Step 3: Check in Chrome** at `http://localhost:3200`, on a new local organization. Do not change an existing
   organization.
   1. Open "Publish long-form content". The setup page lists "Web analytics" with Google Analytics and the Composio
@@ -2887,8 +3091,10 @@ it("draws a request with no tool and no kind as today: the account and the purpo
   2. Open the task "Connect web analytics". Pick Google Analytics. The ways read Composio first, then the browser.
   3. Click Connect on Composio. The Connectors page opens the Composio dialog and names Google Analytics. Save a key.
      The page returns to the task.
-  4. On the connection page of the Composio connection, uncheck "Available to every agent in the organization" and
-     pick the team. On an agent's page, turn the connector off, and check the tool list below empties.
+  4. On the connection page of the Composio connection, uncheck "Available to every agent in the organization" for
+     Google Analytics only, and pick another team. Check that an agent of this team cannot call a Google Analytics
+     slug, and can still call a Gmail slug. On an agent's page, turn one tool off, and check that its call is
+     denied.
   5. Act as the person. Answer every setup request, accept the plan, and answer every access request the lead files
      for its homes. Leave nothing waiting on the person.
   6. Take a screenshot of the connect task and of the plan's seventh section.
