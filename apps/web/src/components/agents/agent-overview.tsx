@@ -106,7 +106,8 @@ export function AgentOverview({ agent, agents, agentsRoot }: { agent: Agent; age
   const environment = agent.environmentId ? (environments.data?.find((e) => e.id === agent.environmentId)?.name ?? null) : (environments.data?.find((e) => e.isDefault)?.name ?? null);
   const locked = agent.status === "retired" || patch.isPending;
   const lastRunAt = useLastRunAt(agent).at;
-  const minutes = checkInMinutes(agent.heartbeat.intervalSec);
+  // UX fixes, Task 10: a new agent starts with its timer off. A timer that is off shows Off, whatever the interval.
+  const minutes = agent.heartbeat.enabled ? checkInMinutes(agent.heartbeat.intervalSec) : 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -150,7 +151,7 @@ export function AgentOverview({ agent, agents, agentsRoot }: { agent: Agent; age
             <PropertyRow label={to("environment")}>{environment ?? <span className="text-muted-foreground">—</span>}</PropertyRow>
             <PropertyRow label={to("lastRun")}>{lastRunAt ? <RelativeTime at={lastRunAt} ago /> : <span className="text-muted-foreground">{to("never")}</span>}</PropertyRow>
             <PropertyRow label={t("checkIns")}>
-              <Select value={String(minutes)} disabled={locked} onValueChange={(minutes) => patch.mutate({ heartbeat: { intervalSec: Number(minutes) * 60 } }, { onSuccess: () => toast.success(t("checkInsUpdated")) })}>
+              <Select value={String(minutes)} disabled={locked} onValueChange={(minutes) => patch.mutate({ heartbeat: { intervalSec: Number(minutes) * 60, enabled: Number(minutes) > 0 } }, { onSuccess: () => toast.success(t("checkInsUpdated")) })}>
                 <SelectTrigger aria-label={t("checkIns")} className={CHIP}>
                   <SelectValue />
                 </SelectTrigger>
