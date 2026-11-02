@@ -2,6 +2,7 @@ import { suggestedTeamSize, type Solution, type SolutionSummary } from "../api/s
 import { ANSWER_SUPPORT_TICKETS } from "./answer-support-tickets";
 import { AUTOMATE_SEO_STRATEGY } from "./automate-seo-strategy";
 import { BOOK_QUALIFIED_MEETINGS } from "./book-qualified-meetings";
+import { DISTRIBUTE_CONTENT_ON_SOCIAL } from "./distribute-content-on-social";
 import { GET_RECOMMENDED_IN_AI_TOOLS } from "./get-recommended-in-ai-tools";
 import { KEEP_DOCUMENTATION_UP_TO_DATE } from "./keep-documentation-up-to-date";
 import { LOOK_FOR_INVESTMENT_OPPORTUNITIES } from "./look-for-investment-opportunities";
@@ -23,6 +24,7 @@ export {
   ANSWER_SUPPORT_TICKETS,
   AUTOMATE_SEO_STRATEGY,
   BOOK_QUALIFIED_MEETINGS,
+  DISTRIBUTE_CONTENT_ON_SOCIAL,
   GET_RECOMMENDED_IN_AI_TOOLS,
   KEEP_DOCUMENTATION_UP_TO_DATE,
   LOOK_FOR_INVESTMENT_OPPORTUNITIES,
@@ -44,11 +46,12 @@ export {
  *
  * Typed constants and not a table. Authoring and storage are later work, and instantiation reads this.
  *
- * Seventeen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
- * twelve P6.1 added, "Get recommended in AI tools" and "Publish long-form content", grouped by category, then
- * "Build your own" last, as the catalog mock draws it. One organization can run several of them side by side in one rail.
+ * Eighteen entries, in the order the catalog screen shows them: the two the earlier phases wrote, then the
+ * twelve P6.1 added, "Get recommended in AI tools", "Publish long-form content" and "Distribute content on
+ * social", grouped by category, then "Build your own" last, as the catalog mock draws it. One organization can
+ * run several of them side by side in one rail.
  *
- * They do not behave alike. Ten publish something a person watches before it goes out. Six run one work item
+ * They do not behave alike. Eleven publish something a person watches before it goes out. Six run one work item
  * at a time until somebody outside the organization is answered. One runs tests with two arms and a window, which
  * is the first function of that shape the product has.
  */
@@ -57,6 +60,7 @@ export const SOLUTIONS: Record<string, Solution> = {
   [AUTOMATE_SEO_STRATEGY.key]: AUTOMATE_SEO_STRATEGY,
   [GET_RECOMMENDED_IN_AI_TOOLS.key]: GET_RECOMMENDED_IN_AI_TOOLS,
   [PUBLISH_LONG_FORM_CONTENT.key]: PUBLISH_LONG_FORM_CONTENT,
+  [DISTRIBUTE_CONTENT_ON_SOCIAL.key]: DISTRIBUTE_CONTENT_ON_SOCIAL,
   [TURN_VISITORS_INTO_CUSTOMERS.key]: TURN_VISITORS_INTO_CUSTOMERS,
   [BOOK_QUALIFIED_MEETINGS.key]: BOOK_QUALIFIED_MEETINGS,
   [RUN_SOCIAL_MEDIA.key]: RUN_SOCIAL_MEDIA,

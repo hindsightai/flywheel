@@ -19,6 +19,7 @@ const TWELVE: [key: string, category: SolutionCategory, preset: PresetName][] = 
   ["automate-seo-strategy", "marketing", "artifact"],
   ["get-recommended-in-ai-tools", "marketing", "artifact"],
   ["publish-long-form-content", "marketing", "artifact"],
+  ["distribute-content-on-social", "marketing", "artifact"],
   ["turn-visitors-into-customers", "sales", "experiment"],
   ["book-qualified-meetings", "sales", "case"],
   ["run-social-media", "marketing", "artifact"],
@@ -45,7 +46,7 @@ const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount
 
 describe("the twelve solutions", () => {
   it("are all in the catalog, each parsing against the schema", () => {
-    expect(Object.keys(SOLUTIONS)).toHaveLength(17);
+    expect(Object.keys(SOLUTIONS)).toHaveLength(18);
     for (const [key] of TWELVE) {
       const solution = findSolution(key);
       expect(solution, key).not.toBeNull();
@@ -81,10 +82,10 @@ describe("the twelve solutions", () => {
   });
 
   /** The six chips of the catalog mock, and how many cards sit behind each one. */
-  it("fill all six categories, with the seventeen cards spread across them and one for any work", () => {
+  it("fill all six categories, with the eighteen cards spread across them and one for any work", () => {
     const counts = new Map<string, number>(SOLUTION_CATEGORIES.map((category) => [category, 0]));
     for (const entry of solutionSummaries()) counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ marketing: 6, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ marketing: 7, sales: 3, support: 2, finance: 2, people: 2, research: 1, general: 1 });
   });
 
   /**
@@ -695,5 +696,23 @@ describe("the Content marketing entry", () => {
     expect(entry.roles.map((role) => role.key)).toContain("writer");
     expect(findSolution("automate-seo-strategy")!.roles.map((role) => role.key)).toContain("writer");
     expect(entry.tracks!.fields.find((field) => field.name === "format")).toMatchObject({ kind: "text", required: true });
+  });
+});
+
+describe("the Social distribution entry", () => {
+  it("distribute-content-on-social names its card and its function", () => {
+    const entry = findSolution("distribute-content-on-social")!;
+    expect(entry.identity.name).toBe("Distribute content on social");
+    expect(entry.identity.functionName).toBe("Social distribution");
+    expect(entry.identity.category).toBe("marketing");
+  });
+
+  /** "Run social media" plans its own posts and answers replies. This entry posts versions of published work only. */
+  it("distribute-content-on-social posts only versions of work the organization already published", () => {
+    const entry = findSolution("distribute-content-on-social")!;
+    expect(entry.rules.map((rule) => rule.text)).toContain("Post only versions of work the organization already published.");
+    expect(entry.roles.find((role) => role.lead)!.charter).toMatch(/already published/);
+    expect(entry.startingWork.asks.map((ask) => ask.key)).toEqual(["where-the-published-work-is", "which-channels"]);
+    expect(entry.identity.icon).not.toBe(findSolution("run-social-media")!.identity.icon);
   });
 });

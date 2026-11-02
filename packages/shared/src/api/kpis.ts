@@ -130,4 +130,5 @@ export const PUBLISHED_COUNT_KEYS: readonly string[] = [
   "opportunities-screened",
   "source-pages-published",
   "long-form-pieces-published",
+  "social-posts-published",
 ];
