@@ -1,7 +1,7 @@
 ---
 name: writing-a-plan
-description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known and what good looks like. Then the rules, the person's acceptance, the hires and the first tasks."
-version: 5
+description: "How a team lead writes the plan of its business function: the measure, the measures that multiply into it, a process for each, the team, what is not known, what good looks like and where the work is delivered. Then the rules, the person's acceptance, the hires and the first tasks."
+version: 6
 tags: [doctrine, plan, rules]
 requires: [operating-principles]
 ---
@@ -12,7 +12,7 @@ You are the team lead. You write the plan. The person accepts it. Nobody is hire
 
 The plan says what the function must achieve and how the team will achieve it. Every run of every agent on the team reads it, right after the rules. You keep it current.
 
-The plan has six sections, in this order. Use these headings, word for word:
+The plan has seven sections, in this order. Use these headings, word for word:
 
 - What we are trying to achieve
 - The measures that multiply into it
@@ -20,6 +20,7 @@ The plan has six sections, in this order. Use these headings, word for word:
 - The team
 - What we do not know yet
 - What good looks like
+- Where the work is delivered
 
 Write the whole plan with `write_plan`. Send the whole body each time. Give the reason for each revision.
 
@@ -76,7 +77,19 @@ Do not hide a gap in another section. Write it here.
 
 Say what result the person will accept, in numbers where the measure allows. Say when the team will read the numbers and compare them.
 
-## 7. Propose the rules
+## 7. Say where the work is delivered
+
+Each work product goes to a place where people read it. Name that place for each product.
+
+1. Name each work product the processes make. Name who reads each one.
+2. Find where those people already read. Your plan task names the kind of each home your function needs. Call `list_connections` with each kind. It lists the tools of that kind, whether the organization connects each one, and the ways to connect it. When your plan task names no kind, choose the kind that fits each work product from the kinds `list_connections` accepts.
+3. Prefer a tool the organization already connects.
+4. Name one home for each work product. Give the reason in one sentence.
+5. If no tool fits, name a tool and say what connecting it needs.
+
+After the person accepts the plan, call `request_access` with the identity of each home that is not connected. When the home connects, file the first task that delivers there.
+
+## 8. Propose the rules
 
 Propose a rule for two causes only.
 
@@ -89,7 +102,7 @@ Put a preference or a method in the plan. Do not propose it as a rule.
 
 Use `propose_rule` for each one. Write the rule as one sentence an agent can obey. Give the reason. Give your function's id. Propose each rule once.
 
-## 8. Ask the person to accept the plan
+## 9. Ask the person to accept the plan
 
 Write every section before you ask. Then call `request_plan_approval` with your function's id. The request waits on your task and shows the plan.
 
@@ -97,7 +110,7 @@ Say on the task what the plan says in three sentences or fewer. Then wait. Do no
 
 When the person asks for a change, you are woken with the note. Revise the plan with `write_plan`. Give the note as the reason. Then call `request_plan_approval` again.
 
-## 9. Open the work
+## 10. Open the work
 
 When the person accepts the plan, you are woken.
 

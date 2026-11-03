@@ -147,10 +147,10 @@ describe("the shipped skills", () => {
   /** The skill teaches the method. It holds no plan, no domain and no sample an agent could copy. */
   it("teach writing a plan as a method, step by step, with no sample to copy and no domain", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     const body = skill.files[0]!.body;
-    for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Propose the rules", "## 8. Ask the person to accept the plan", "## 9. Open the work"]) expect(body).toContain(step);
-    for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task"]) expect(body).toContain(tool);
+    for (const step of ["## 1. Find the measure", "## 2. Break the measure into the measures that multiply into it", "## 3. Choose a process for each measure", "## 4. Name the team", "## 5. Name what you do not know", "## 6. Say what good looks like", "## 7. Say where the work is delivered", "## 8. Propose the rules", "## 9. Ask the person to accept the plan", "## 10. Open the work"]) expect(body).toContain(step);
+    for (const tool of ["write_plan", "request_plan_approval", "propose_rule", "hire_agent", "create_task", "list_connections", "request_access"]) expect(body).toContain(tool);
     // UX fixes, Task 5: the lead names the function from its work, in one sentence. The skill gives no name.
     expect(body.match(/^.*`name`.*$/gm)).toHaveLength(1);
     expect(body).toContain("independent check");
@@ -158,6 +158,15 @@ describe("the shipped skills", () => {
     expect(body).toMatch(/what to find out, from which sources, and which inputs/);
     expect(body).not.toMatch(/```|^\s*\|.*\|\s*$|example|for instance|such as|e\.g\./im);
     expect(body).not.toMatch(/video|channel|subscriber|follower|profile|battlecard|competitor|customer|views/i);
+  });
+
+  /** Connector kinds, Task 32: the plan names a home for each work product, from the organization's connections. */
+  it("teach the lead to pick a home for each work product from the organization's connections", () => {
+    const body = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!.files[0]!.body;
+    expect(body).toContain("The plan has seven sections");
+    expect(body).toContain("- Where the work is delivered");
+    expect(body).toContain("Prefer a tool the organization already connects");
+    expect(body).toMatch(/If no tool fits, name a tool and say what connecting it needs/);
   });
 
   /**
@@ -200,7 +209,7 @@ describe("the shipped skills", () => {
    */
   it("teach the lead to learn each subject before it files the subject's task, and to name what to probe", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "writing-a-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("5");
+    expect(String(skill.frontmatter.version)).toBe("6");
     const body = skill.files[0]!.body;
     expect(body).toContain("### One task for each subject");
     expect(body).toContain("learn what is particular about it");
