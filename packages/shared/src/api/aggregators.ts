@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Id } from "../domain/slug";
 import { SecretKey } from "./secrets";
 
 /**
@@ -84,7 +85,8 @@ export const AggregatorAccountList = z.object({ items: z.array(AggregatorAccount
  * response is an `AggregatorAccount`, which has no field it could come back in.
  */
 /** Begin a browser sign-in. The answer is a URL for the operator's browser and nothing else. */
-export const AggregatorOAuthStart = z.object({ url: z.url().max(2048).optional() }).meta({ id: "AggregatorOAuthStart" });
+/** `pendingId` names a pending connect. The callback resumes it when the sign-in finishes. */
+export const AggregatorOAuthStart = z.object({ url: z.url().max(2048).optional(), pendingId: Id.optional() }).meta({ id: "AggregatorOAuthStart" });
 export type AggregatorOAuthStart = z.infer<typeof AggregatorOAuthStart>;
 export const AggregatorOAuthStarted = z.object({ authorizationUrl: z.url() }).meta({ id: "AggregatorOAuthStarted" });
 export type AggregatorOAuthStarted = z.infer<typeof AggregatorOAuthStarted>;

@@ -172,6 +172,7 @@ import { createConnectorAppsService } from "./services/connector-apps";
 import { createConnectorsService } from "./services/connectors";
 import { createWaysToConnectService } from "./services/ways-to-connect";
 import { createConnectTasksService } from "./services/connect-tasks";
+import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam } from "./services/tasks";
@@ -479,7 +480,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     toolProfiles,
     mcp: deps.mcp ?? defaultConnector,
     publicUrl: config.publicUrl,
+    authFn: deps.oauthAuth,
+    // Late-bound: the pending service is built below, after the connect service it needs.
+    pendingConnects: { attachState: (companyId, id, state) => pendingConnects.attachState(companyId, id, state) },
   });
+  // A connect through an aggregator, saved while the organization sets the aggregator up.
+  const pendingConnects = createPendingConnectsService({ db: deps.db, log: deps.log, connectorConnect, connectTasks });
   // A channel is a tool connection with a purpose, so it is built here with the aggregators for the same reason:
   // the bot token is bound to that connection, and binding needs the tool layer. The seam above is closed straight
   // after, which is what makes an agent's comment come out in Slack.
@@ -756,7 +762,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectTasks, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectTasks, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -782,7 +788,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectTasks, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, progress, facts, memory, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, trust, interactions, bus, runs, costs, budgets, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectTasks, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -870,7 +876,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
-  app.route("/", aggregatorRoutes({ aggregators, connectorDirect }));
+  app.route("/", aggregatorRoutes({ aggregators, connectorDirect, pendingConnects }));
   app.route("/", browserRoutes({ browsers, companies, principal, accessRequests, currentActor }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
@@ -878,7 +884,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   // path pattern so none can shadow another, and this catches what none of them claimed.
   app.route("/", chatUnknownProviderRoute());
   app.route("/", connectorRoutes({ db: deps.db, connectors, connectorConnect, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
-  app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, currentUser: deps.currentUser }));
+  app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, pendingConnects, currentUser: deps.currentUser }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   // P10b Task 9: the account ask — the agent's door and the operator's answer, beside the credential's.
   app.route("/", accessRequestRoutes({ principal, currentActor, trust, accessRequests }));

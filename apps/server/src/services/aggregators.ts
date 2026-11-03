@@ -44,7 +44,12 @@ export interface AggregatorsServiceDeps {
    * registration, PKCE or the exchange — this seam exists so the few decisions that *are* ours can be asserted
    * without a live authorization server.
    */
-  authFn?: typeof auth;
+  authFn?: typeof auth | undefined;
+  /**
+   * The pending connect a sign-in carries. Late-bound: the pending service needs the connect service, and
+   * `app.ts` builds that after this one.
+   */
+  pendingConnects?: { attachState(companyId: string, id: string, state: string): Promise<void> } | undefined;
 }
 
 type Row = typeof aggregatorAccounts.$inferSelect;
@@ -314,7 +319,7 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
      * The row is written first, with the state on it, so the callback — which arrives as a bare GET carrying
      * nothing but `code` and `state` — can find its way back to this company and this provider.
      */
-    async startOAuth(companyId: string, provider: AggregatorProvider, suppliedUrl: string | undefined): Promise<{ authorizationUrl: string }> {
+    async startOAuth(companyId: string, provider: AggregatorProvider, suppliedUrl: string | undefined, pendingId?: string | undefined): Promise<{ authorizationUrl: string }> {
       await requireCompany(companyId);
       const descriptor = AGGREGATOR_DESCRIPTORS[provider];
       if (!descriptor.supportsOAuth) throw new ValidationError("This provider is connected with a key, not a sign-in", { fields: [{ path: "provider", message: `${descriptor.label} has no sign-in to start` }] });
@@ -332,6 +337,8 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
         .insert(aggregatorAccounts)
         .values({ id: newId(), companyId, provider, secretKey: descriptor.secretKey, authKind: "oauth", url, oauthState: state, status: "not_connected", messageCode: "not_connected", messageParams: {} })
         .onConflictDoUpdate({ target: [aggregatorAccounts.companyId, aggregatorAccounts.provider], set: { authKind: "oauth", url, oauthState: state, updatedAt: new Date() } });
+      // The callback finds the pending connect by the same state, and resumes it.
+      if (pendingId) await deps.pendingConnects?.attachState(companyId, pendingId, state);
       return { authorizationUrl: (authorizationUrl as URL).toString() };
     },
 

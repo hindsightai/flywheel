@@ -307,6 +307,24 @@ export type ConnectTaskView = z.infer<typeof ConnectTaskView>;
 export const ConnectTaskPick = z.object({ identity: z.string().min(1).max(120) }).meta({ id: "ConnectTaskPick" });
 export type ConnectTaskPick = z.infer<typeof ConnectTaskPick>;
 
+/** A connect through an aggregator, saved while the organization sets the aggregator up. */
+export const PendingConnectCreate = z
+  .object({
+    provider: ConnectAggregator,
+    identity: z.string().min(1).max(120),
+    /** A path in this app, such as `/c/acme/tasks/ACME-3`. A full URL is refused. */
+    returnPath: z.string().max(500).regex(/^\/[^/]/, "A path in this app"),
+  })
+  .meta({ id: "PendingConnectCreate" });
+export type PendingConnectCreate = z.infer<typeof PendingConnectCreate>;
+
+export const PendingConnect = PendingConnectCreate.extend({
+  id: Id,
+  /** The tool's status in the aggregator, read now. `connected` means the row is gone and the page may return. */
+  status: ConnectorSetupStatus,
+}).meta({ id: "PendingConnect" });
+export type PendingConnect = z.infer<typeof PendingConnect>;
+
 /**
  * Why a sweep of the aggregator's accounts can or cannot run.
  *

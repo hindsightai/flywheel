@@ -4,6 +4,7 @@ import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
 import type { ConnectorDirectService } from "../services/connector-direct";
 import type { AggregatorsService } from "../services/aggregators";
+import type { PendingConnectsService } from "../services/pending-connects";
 import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -83,7 +84,7 @@ const callbackPage = (heading: string, detail: string): string =>
   `div{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.125rem;margin:0 0 .5rem}p{margin:0;color:#a1a1aa}</style>` +
   `<div><h1>${heading}</h1><p>${detail}</p></div>`;
 
-export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connectorDirect?: ConnectorDirectService | undefined }) {
+export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connectorDirect?: ConnectorDirectService | undefined; pendingConnects?: Pick<PendingConnectsService, "findByState" | "finish"> | undefined }) {
   const app = new OpenAPIHono<AppEnv>();
 
   /**
@@ -102,6 +103,19 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connec
       // An aggregator's sign-in first; a direct connection's (P5b close) when no aggregator claims the state.
       try {
         const { provider } = await deps.aggregators.completeOAuth(state, code);
+        // A pending connect carries this state: the person clicked Connect on a tool before the aggregator was
+        // set up. The tool's connect starts now, as that person.
+        const pending = await deps.pendingConnects?.findByState(state);
+        if (pending && deps.pendingConnects) {
+          try {
+            const result = await deps.pendingConnects.finish(pending.companyId, pending.id);
+            // `connector-connect.ts` checked the link with `safeLink` before it became `authorizationUrl`.
+            if (result.status === "authorization_required" && result.authorizationUrl) return c.redirect(result.authorizationUrl, 302);
+            if (result.status === "connected") return c.redirect(pending.returnPath, 302);
+          } catch {
+            // The aggregator is signed in. The tool did not connect. The page says the first and stops.
+          }
+        }
         return c.html(callbackPage("Signed in", `Your ${provider === "arcade" ? "Arcade" : "Composio"} account is connected. You can close this tab.`));
       } catch (err) {
         if (!deps.connectorDirect || !(err instanceof NotFoundError)) throw err;
@@ -125,7 +139,8 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connec
   });
   app.openapi(oauthStartRoute, async (c) => {
     const { companyId, provider } = c.req.valid("param");
-    return c.json(await deps.aggregators.startOAuth(companyId, provider, c.req.valid("json")?.url), 200);
+    const body = c.req.valid("json");
+    return c.json(await deps.aggregators.startOAuth(companyId, provider, body?.url, body?.pendingId), 200);
   });
   app.openapi(disconnectRoute, async (c) => {
     const { companyId, provider } = c.req.valid("param");

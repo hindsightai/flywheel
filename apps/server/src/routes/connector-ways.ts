@@ -1,9 +1,11 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ConnectTaskPick, ConnectTaskView, KindTools, ToolWays } from "@hindsight-os/shared";
+import { ConnectTaskPick, ConnectTaskView, ConnectorConnectResult, KindTools, PendingConnect, PendingConnectCreate, ToolWays } from "@hindsight-os/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import type { ConnectTasksService } from "../services/connect-tasks";
+import type { PendingConnectsService } from "../services/pending-connects";
 import type { WaysToConnectService } from "../services/ways-to-connect";
+import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 const tags = ["Connectors"];
@@ -55,7 +57,42 @@ const connectTaskPickRoute = createRoute({
   },
 });
 
-export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService; connectTasks: ConnectTasksService; currentUser: CurrentUserResolver }) {
+const pendingCreateRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/pending-connects",
+  tags,
+  summary: "Save a connect through an aggregator while the organization sets the aggregator up",
+  request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: PendingConnectCreate } } } },
+  responses: {
+    201: { description: "The pending connect", content: { "application/json": { schema: PendingConnect } } },
+    400: errorResponse("That tool is not offered through this aggregator, or the return path leaves the app"),
+    404: errorResponse("Company not found"),
+  },
+});
+
+const pendingReadRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/pending-connects/{id}",
+  tags,
+  summary: "A pending connect and the tool's status now. When the tool is connected, the pending connect is gone",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "The pending connect", content: { "application/json": { schema: PendingConnect } } }, 404: errorResponse("No connect is waiting, or it is 1 hour old") },
+});
+
+const pendingFinishRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/pending-connects/{id}/finish",
+  tags,
+  summary: "Connect the tool of a pending connect, now that the aggregator is set up",
+  request: { params: CompanyScopedIdParam },
+  responses: {
+    200: { description: "What the aggregator answered", content: { "application/json": { schema: ConnectorConnectResult } } },
+    404: errorResponse("No connect is waiting, or it is 1 hour old"),
+    409: errorResponse("No aggregator account is connected, or it is waiting on a credential"),
+  },
+});
+
+export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService; connectTasks: ConnectTasksService; pendingConnects: PendingConnectsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(waysRoute, async (c) => {
     const { companyId, identity } = c.req.valid("param");
@@ -73,6 +110,18 @@ export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService;
     const { companyId, id: taskId } = c.req.valid("param");
     const user = await deps.currentUser(c);
     return c.json(await deps.connectTasks.pick(companyId, taskId, c.req.valid("json"), { kind: "user", id: user.id }), 200);
+  });
+  app.openapi(pendingCreateRoute, async (c) => {
+    const user = await deps.currentUser(c);
+    return c.json(await deps.pendingConnects.create(c.req.valid("param").companyId, user.id, c.req.valid("json")), 201);
+  });
+  app.openapi(pendingReadRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.pendingConnects.read(companyId, id), 200);
+  });
+  app.openapi(pendingFinishRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.pendingConnects.finish(companyId, id), 200);
   });
   return app;
 }

@@ -117,6 +117,9 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "connectors/{identity}/connect", "connections:configure"],
   /** The person picks the tool a connect task will connect. Same hand as the connect. */
   ["PUT", "tasks/{id}/connect", "connections:configure"],
+  /** A connect that waits for its aggregator, and its finish. Same hand as the connect. */
+  ["POST", "pending-connects", "connections:configure"],
+  ["POST", "pending-connects/{id}/finish", "connections:configure"],
   ["POST", "cost-events", "budgets:configure"],
   ["POST", "documents", "tasks:write"],
   ["DELETE", "documents/{id}", "tasks:write"],
