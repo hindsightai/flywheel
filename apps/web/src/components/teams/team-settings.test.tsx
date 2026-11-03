@@ -1,5 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRouter } from "@/i18n/navigation";
+import { queryKeys } from "@/lib/api/keys";
 import { api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -56,5 +58,38 @@ describe("TeamSettings", () => {
     renderWith([routine()]);
     expect(await screen.findByText("Daily start")).toBeInTheDocument();
     expect(screen.queryByText(/missed (its|their) time/)).toBeNull();
+  });
+
+  /** The delete plan of 2026-11-02, Task 7: the delete sits at the foot, and after it the page goes to Home. */
+  it("deletes the team from the foot of the page, goes to Home, and the team list no longer holds it", async () => {
+    let deleted = false;
+    const teamPath = api(`/companies/${ids.company}/teams/${team().id}`);
+    const preview = { name: "Video Production", agents: 2, openTasks: 1, closedTasks: 0, routines: 1, measures: 3, rules: 0, documents: 0, memoryDocuments: 4, toolsToOrganization: [] };
+    mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [routine()] } },
+      { path: `${teamPath}/removal`, body: preview },
+      {
+        method: "DELETE",
+        path: teamPath,
+        body: () => {
+          deleted = true;
+          return undefined;
+        },
+      },
+      { path: api(`/companies/${ids.company}/teams`), body: () => ({ items: deleted ? [] : [team()] }) },
+      ...teamRoutes({ routines: [routine()] }),
+    ]);
+    const { client } = renderWithProviders(<TeamSettings teamSlug="video-production" />, { company: company() });
+    const section = await screen.findByTestId("delete-section");
+    // The section is the last thing on the page.
+    expect(section.parentElement?.lastElementChild).toBe(section);
+    await userEvent.click(within(section).getByRole("button", { name: "Delete this team" }));
+    expect(await screen.findByText("4 memory documents are deleted, with what the team learned from them.")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Type Video Production to confirm"), "Video Production");
+    await userEvent.click(screen.getByRole("button", { name: "Delete Video Production" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/overview"));
+    // The sidebar reads this list, so it drops the team.
+    await waitFor(() => expect(client.getQueryData<{ items: unknown[] }>(queryKeys.teams(ids.company))?.items).toEqual([]));
   });
 });

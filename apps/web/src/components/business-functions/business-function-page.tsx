@@ -15,6 +15,7 @@ import { formatDay } from "@/lib/format";
 import { listsAsRows, showsGallery } from "@/lib/traits";
 import { useAgentLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { DeleteSection } from "@/components/removal/delete-section";
 import { PlanHero } from "@/components/business-functions/plan";
 import { PublishSlots } from "@/components/business-functions/publish-slots";
 import { useCompany } from "@/components/company-context";
@@ -372,6 +373,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           )}
         </section>
       ) : null}
+
+      {/* The delete plan of 2026-11-02, Task 7: the delete sits at the foot. After it, the page goes to the team. */}
+      <DeleteSection kind="function" id={fn.id} name={fn.name} next={teamPath} />
     </PageContainer>
   );
 }

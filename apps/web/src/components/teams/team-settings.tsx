@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
+import { DeleteSection } from "@/components/removal/delete-section";
 import { TeamName } from "@/components/teams/team-name";
 import { TeamPlans } from "@/components/teams/team-plans";
 import { TeamRules } from "@/components/teams/team-rules";
@@ -99,6 +100,9 @@ export function TeamSettings({ teamSlug }: { teamSlug: string }) {
           </ul>
         )}
       </section>
+
+      {/* The delete plan of 2026-11-02, Task 7: the delete sits at the foot. After it, the page goes to Home. */}
+      <DeleteSection kind="team" id={team.team.id} name={team.team.name} next={`/c/${company.slug}/overview`} />
     </PageContainer>
   );
 }

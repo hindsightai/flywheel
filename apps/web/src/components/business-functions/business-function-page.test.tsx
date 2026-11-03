@@ -1,4 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRouter } from "@/i18n/navigation";
 import { agent, api, company, ids, me } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
@@ -282,5 +284,27 @@ describe("BusinessFunctionPage", () => {
   it("says when no rule applies here", async () => {
     render("generated-genius-ai");
     expect(await within(await screen.findByTestId("rules-here")).findByText("No rule applies here yet.")).toBeInTheDocument();
+  });
+
+  /** The delete plan of 2026-11-02, Task 7: the delete sits at the foot, and after it the page goes to the team. */
+  it("deletes the function from the foot of the page and goes to its team", async () => {
+    const fnPath = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}`);
+    const preview = { name: "Generated Genius AI", agents: 1, openTasks: 0, closedTasks: 2, routines: 0, measures: 0, rules: 0, documents: 0, memoryDocuments: 0, toolsToOrganization: [] };
+    const calls = mockFetch([
+      ...routes(),
+      { path: api(`/companies/${ids.company}/pipelines/${pipelineId}`), body: pipeline() },
+      { path: `${fnPath}/removal`, body: preview },
+      { method: "DELETE", path: fnPath },
+    ]);
+    renderWithProviders(<BusinessFunctionPage functionSlug="generated-genius-ai" />, { company: company() });
+    const section = await screen.findByTestId("delete-section");
+    expect(section.parentElement?.lastElementChild).toBe(section);
+    await userEvent.click(within(section).getByRole("button", { name: "Delete this function" }));
+    expect(await screen.findByText("The function has no memory documents.")).toBeInTheDocument();
+    expect(screen.getByText("2 closed tasks and the run history stay.")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Type Generated Genius AI to confirm"), "Generated Genius AI");
+    await userEvent.click(screen.getByRole("button", { name: "Delete Generated Genius AI" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.url)).toEqual([fnPath]);
   });
 });
