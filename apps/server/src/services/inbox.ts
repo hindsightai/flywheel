@@ -24,6 +24,7 @@ import type { AccessRequestService } from "./access-requests";
 import type { BudgetService } from "./budgets";
 import type { SecretProposalService } from "./secret-proposals";
 import type { TrustService } from "./trust";
+import { isOptionalRequest } from "./setup";
 
 /** The driver hands a raw `sql` timestamp back as a string on one path and a Date on another. Both become one ISO string. */
 function isoOrNull(at: Date | string | null): string | null {
@@ -88,7 +89,12 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
   const { db } = deps;
   const decisions: InboxDecision[] = [];
 
-  for (const row of await listPendingInteractions(db, companyId)) {
+  // Part 1: an optional request is owed to nobody: a recommended tool, or an ask that does not block. Its task's
+  // sign-in is not owed either.
+  const pendingRequests = await listPendingInteractions(db, companyId);
+  const optionalTaskIds = new Set(pendingRequests.filter((row) => isOptionalRequest(row.payload)).map((row) => row.taskId));
+  for (const row of pendingRequests) {
+    if (isOptionalRequest(row.payload)) continue;
     const task = await findTask(db, companyId, row.taskId);
     if (!task) continue;
     const interaction = toTaskInteraction(row);
@@ -165,6 +171,7 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
    * stays for an ask that names no page, where the catalogue is still the only door there is.
    */
   for (const request of await deps.accessRequests.pending(companyId)) {
+    if (request.taskId && optionalTaskIds.has(request.taskId)) continue;
     const requester = await actorLabel(db, companyId, request.requestedBy);
     const first = asksToReadTheWeb(request) ? "allow_web" : request.origins.length > 0 ? "sign_in" : "connect";
     decisions.push({

@@ -1,6 +1,7 @@
 import type { Task, WaitingQueue } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
+import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 
 /**
  * Waiting on you.
@@ -172,5 +173,28 @@ describe("waiting on you", () => {
     await makeFunction("Generated Genius AI", "generated-genius-ai");
     expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
     expect((await ctx.request("GET", `/api/v1/companies/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50/waiting`)).status).toBe(404);
+  });
+});
+
+/**
+ * Part 1, Task 5: a recommended connection is not something the person owes.
+ *
+ * The SEO entry asks for the site, which blocks, and for Search Console, which is optional. Only the site waits on
+ * the person. The connect task's sign-in is not owed either.
+ */
+describe("an optional setup request", () => {
+  const install = () => ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {} }, person());
+
+  it("leaves an optional connect request out, and keeps the blocking setup request", async () => {
+    const made = await install();
+    const group = (await queue()).groups.find((g) => g.businessFunctionId === made.businessFunctionId);
+    expect(group?.questions.map((question) => question.title)).toEqual(["Which site do we optimize?"]);
+  });
+
+  it("lists nothing for the function once only optional requests are left", async () => {
+    const made = await install();
+    const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === "Which site do we optimize?")!;
+    await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
+    expect((await queue()).groups.find((g) => g.businessFunctionId === made.businessFunctionId)).toBeUndefined();
   });
 });

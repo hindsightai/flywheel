@@ -28,6 +28,7 @@ import type { MemoryService } from "./memory";
 import { sentences } from "./sentences";
 import type { TaskService } from "./tasks";
 import type { WakeService } from "./wakes";
+import { isOptionalRequest } from "./setup";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -158,7 +159,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
   const provider = async (tx: Executor, companyId: string, taskId: string) => {
     const row = await repo.findPendingForTask(tx, companyId, taskId);
-    if (!row) return null;
+    // Part 1: an optional request holds nothing, so it does not block its task. The task is not in "Needs you".
+    if (!row || isOptionalRequest(row.payload)) return null;
     const agent = row.requestedByAgentId ? await findAgent(tx, companyId, row.requestedByAgentId) : null;
     return { code: CODE_FOR_KIND[row.kind as keyof typeof CODE_FOR_KIND], params: { title: row.title, agent: agent?.name ?? "The agent" }, since: row.createdAt };
   };

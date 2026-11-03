@@ -6,6 +6,7 @@ import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { listChangeRequestedTaskIds, listPendingInteractions } from "../repos/interactions";
+import { isOptionalRequest } from "./setup";
 
 export interface WaitingServiceDeps {
   db: Database;
@@ -18,6 +19,8 @@ export interface WaitingServiceDeps {
  * asks the person to approve, and every other kind asks them to answer. Setup requests are requests too. Each one
  * is grouped under the function its task works for. Beside them sit the rules an agent proposed.
  *
+ * Part 1: an optional request is not here. A recommended tool or an ask that does not block is not owed.
+ *
  * A task an agent blocked without `needsPerson` is not here. The organization clears it, not the person.
  *
  * This does not replace `services/inbox.ts`, which also counts a spent budget, a held comment, a credential and a
@@ -29,7 +32,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
   /** Every pending request, by the function of its task, oldest first. */
   async function requests(companyId: string, now: Date): Promise<Map<string | null, WaitingQuestion[]>> {
     const byFunction = new Map<string | null, WaitingQuestion[]>();
-    const pending = await listPendingInteractions(db, companyId);
+    const pending = (await listPendingInteractions(db, companyId)).filter((row) => !isOptionalRequest(row.payload));
     if (pending.length === 0) return byFunction;
     const agentName = new Map((await listAgents(db, companyId)).map((agent) => [agent.id, agent.name]));
     // One read for every task the queue names. A queue of thirteen must not be thirteen round trips.
