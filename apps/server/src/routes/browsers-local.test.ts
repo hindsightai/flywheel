@@ -625,6 +625,23 @@ describe("the Boss signs in to an account the team asked for", () => {
     expect(await ctx.services.browsers.listIdentities(companyId, connection.id)).toHaveLength(1);
   });
 
+  /** A connect task asks for the suggested tool. The person picks another tool, and the web sends its sign-in page. */
+  it("opens and saves the login on the picked tool's site only, when the ask names another tool's site", async () => {
+    const ask = await askFor(companyId, "Slack", ["https://suggested.example"]);
+    const where = await (await signIn(companyId, ask.id, { url: "https://picked.example/login" })).json();
+    expect(sent("Page.navigate").at(-1)!.params.url).toBe("https://picked.example/");
+    const identity = (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId);
+    expect(identity).toMatchObject({ origins: ["https://picked.example"], checkUrl: "https://picked.example/" });
+  });
+
+  it("keeps all asked sites, with the given site first, when the given site is one the ask names", async () => {
+    const ask = await askFor(companyId, "YouTube Studio", ["https://studio.youtube.com", "https://accounts.google.com"]);
+    const where = await (await signIn(companyId, ask.id, { url: "https://accounts.google.com/signin" })).json();
+    expect(sent("Page.navigate").at(-1)!.params.url).toBe("https://accounts.google.com/");
+    const identity = (await ctx.services.browsers.listIdentities(companyId, connection.id)).find((row) => row.id === where.identityId);
+    expect(identity).toMatchObject({ origins: ["https://accounts.google.com", "https://studio.youtube.com"] });
+  });
+
   /**
    * The connect screen reads this, every few seconds, to see the sign-in land.
    *

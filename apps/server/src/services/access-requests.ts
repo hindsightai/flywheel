@@ -319,14 +319,17 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        * signs in on a second host: a YouTube Studio login is made at accounts.google.com, and a login saved for
        * studio.youtube.com alone would lose the cookies that carry it. An ask that named none needs the Boss to
        * say the site once.
+       * A site the person gives comes first, because the browser opens there. A connect task asks for the
+       * suggested tool, so the person may give the site of another tool. Then the asked sites belong to the
+       * other tool, and only the given site counts.
        */
-      const sites = [
-        ...new Set(
-          row.origins
-            .concat(input.url ? [input.url] : [])
-            .flatMap((origin) => originOf(origin) ?? []),
-        ),
-      ];
+      const asked = row.origins.flatMap((origin) => originOf(origin) ?? []);
+      const given = input.url ? originOf(input.url) : null;
+      const sites = !given
+        ? [...new Set(asked)]
+        : asked.includes(given)
+          ? [...new Set([given, ...asked])]
+          : [given];
       const site = sites[0];
       if (!site)
         throw new ValidationError(
