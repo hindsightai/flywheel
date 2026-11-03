@@ -260,6 +260,13 @@
       "when": 1793666173130,
       "tag": "0036_connect_task_slot",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1793666310391,
+      "tag": "0037_connection_scope",
+      "breakpoints": true
     }
   ]
 }

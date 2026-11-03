@@ -1315,6 +1315,82 @@ export const toolConnections = hos.table(
 );
 
 /**
+ * Who can use one tool of one connection. No row means `organization`: every agent.
+ *
+ * The identity is a catalogue identity. A direct connection has one: its own application's. An aggregator
+ * connection has one per tool it holds, so the person can set one Composio tool apart from the others.
+ */
+export const connectorScopes = hos.table(
+  "connector_scopes",
+  {
+    companyId: companyId(),
+    connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
+    scope: text("scope").notNull().default("organization"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.connectionId, t.identity] }),
+    check("connector_scopes_scope", sql`${t.scope} in ('organization', 'teams')`),
+    index("connector_scopes_company_idx").on(t.companyId),
+  ],
+);
+
+/** The teams one tool with scope `teams` reaches. Read only when the scope is `teams`. */
+export const connectorScopeTeams = hos.table(
+  "connector_scope_teams",
+  {
+    companyId: companyId(),
+    connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
+    teamId: uuid("team_id").notNull().references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.identity, t.teamId] }), index("connector_scope_teams_company_idx").on(t.companyId)],
+);
+
+/** One row turns one agent off for one tool of one connection. The tool's scope does not change. */
+export const connectorAgentOff = hos.table(
+  "connector_agent_off",
+  {
+    companyId: companyId(),
+    connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+    identity: text("identity").notNull(),
+    agentId: uuid("agent_id").notNull().references((): AnyPgColumn => agents.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.identity, t.agentId] }), index("connector_agent_off_company_idx").on(t.companyId)],
+);
+
+/**
+ * A connect through an aggregator the organization does not hold yet.
+ *
+ * The person clicked Connect on a tool. The organization sets up the aggregator first. This row carries the tool
+ * and the page to return to across that setup. It is deleted when the connect finishes, fails, or is 1 hour old.
+ */
+export const pendingConnects = hos.table(
+  "pending_connects",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    provider: text("provider").notNull(),
+    identity: text("identity").notNull(),
+    /** A path in the web app, such as `/c/acme/tasks/ACME-3`. Never a full URL. */
+    returnPath: text("return_path").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** Set when the aggregator's own sign-in starts. The callback finds the row by it. */
+    oauthState: text("oauth_state"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("pending_connects_provider", sql`${t.provider} in ('composio', 'arcade')`),
+    check("pending_connects_return_path", sql`${t.returnPath} ~ '^/[^/]'`),
+    uniqueIndex("pending_connects_oauth_state_uq").on(t.oauthState),
+  ],
+);
+
+/**
  * An aggregator account: the company's own Composio or Arcade login, held once.
  *
  * An aggregator is a connection whose catalogue happens to be large. This row used to say the opposite — that a
@@ -4284,6 +4360,10 @@ export const accessRequests = hos.table(
     identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
     /** Part 3: the task this ask answers. Saving the login marks it done. Null for an ask with no task. */
     taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    /** The tool the agent asked for, by catalogue identity. With it, the request lists the ways to connect. */
+    identity: text("identity"),
+    /** The kind of tool the agent asked for. With it, the request lists the tools of the kind. */
+    kind: text("kind"),
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),

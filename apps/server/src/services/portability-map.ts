@@ -54,8 +54,12 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   company_secrets: "secret",
   connection_grant_delegations: "secret",
   connection_grants: "secret",
+  /** Who can use one tool of a connection. It means nothing without that connection, so it is classed as the connection is. */
+  connector_agent_off: "secret",
   connector_app_snapshots: "runtime",
   connector_app_syncs: "runtime",
+  connector_scope_teams: "secret",
+  connector_scopes: "secret",
   cost_events: "runtime",
   /** What the function tracks and produces, with its field list. A declaration, like a pipeline's intake form. */
   deliverable_types: "exported",
@@ -77,6 +81,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   labels: "exported",
   /** What the function reports and what reads it. A declaration, like a deliverable type. */
   measures: "exported",
+  /** A connect that waits for its aggregator. An hour of state; it does not travel. */
+  pending_connects: "runtime",
   pipeline_stages: "exported",
   pipeline_transitions: "exported",
   pipelines: "exported",

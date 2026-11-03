@@ -738,3 +738,24 @@ describe("0036 a connect task carries its slot", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+describe("0037 who can reach a tool", () => {
+  it("0037 adds the scope, the team list and the agent switch per connection and tool, and the pending connect", async () => {
+    expect(await tableNames()).toEqual(expect.arrayContaining(["connector_scopes", "connector_scope_teams", "connector_agent_off", "pending_connects"]));
+    expect(await columnNames("connector_scopes")).toEqual(["company_id", "connection_id", "created_at", "identity", "scope", "updated_at"]);
+    expect(await columnNames("connector_scope_teams")).toEqual(["company_id", "connection_id", "created_at", "identity", "team_id"]);
+    expect(await columnNames("connector_agent_off")).toEqual(["agent_id", "company_id", "connection_id", "created_at", "identity"]);
+    expect(await columnNames("tool_connections")).not.toContain("scope");
+    expect(await columnNames("access_requests")).toEqual(expect.arrayContaining(["identity", "kind"]));
+    expect(await columnNames("pending_connects")).toEqual(["company_id", "created_at", "id", "identity", "oauth_state", "provider", "return_path", "user_id"]);
+  });
+
+  it("0037 refuses a scope other than organization or teams", async () => {
+    const checks = await t.sql<{ conname: string }[]>`select conname from pg_constraint where conname = 'connector_scopes_scope'`;
+    expect(checks).toHaveLength(1);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
