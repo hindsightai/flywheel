@@ -181,6 +181,7 @@ import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam } from "./services/tasks";
+import { createWorkProductService } from "./services/work-products";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
 import { createToolGatewaysService } from "./services/tool-gateways";
@@ -383,6 +384,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
   const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef });
+  // Work products carry the stage. Entering a stage opens a task through the task create path.
+  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -772,7 +775,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

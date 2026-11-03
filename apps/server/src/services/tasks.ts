@@ -1008,8 +1008,11 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.silentAssign` skips only the `assigned` wake: a conversation the person starts gives the agent nothing to
    * answer yet, and the person speaks first. The `created` activity is written either way.
+   *
+   * `extra.workProduct` links the task to a work product and names the stage it serves. The work products service
+   * passes it when a work product enters a stage.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null } } = {}): Promise<Task & { reused?: true }> {
     await validateActor(tx, deps.tenancy, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
     if (input.parentTaskId && !input.deliverableTypeId) await reopenForRefreshWithin(tx, companyId, input.parentTaskId, actor);
@@ -1062,11 +1065,13 @@ export function createTaskService(deps: TaskServiceDeps) {
       setupSlotKey: extra.setupSlotKey ?? null,
       setupSlot: extra.setupSlot ?? null,
       setupOptional: extra.setupOptional ?? false,
+      workProductId: extra.workProduct?.id ?? null,
+      workProductStageId: extra.workProduct?.stageId ?? null,
       ...(first ? { stageId: first.id, enteredStageAt: new Date() } : {}),
     });
     await record(tx, companyId, id, actor, {
       kind: "created",
-      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId, ...(work.deliverableTypeId ? { deliverableTypeId: work.deliverableTypeId } : {}) },
+      data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId, ...(work.deliverableTypeId ? { deliverableTypeId: work.deliverableTypeId } : {}), ...(extra.workProduct ? { workProductId: extra.workProduct.id, workProductStageId: extra.workProduct.stageId } : {}) },
     });
     if (first) await record(tx, companyId, id, actor, { kind: "transitioned", data: { fromStageId: null, toStageId: first.id, fromStage: null, toStage: first.name, note: "" } });
     if (assigneeActor?.kind === "agent" && !isClosed(input.status) && !extra.silentAssign) {

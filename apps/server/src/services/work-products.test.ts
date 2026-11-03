@@ -1,0 +1,291 @@
+import { and, eq } from "drizzle-orm";
+import { agentWakeupRequests, deliverableTypes, functionMilestones, tasks as tasksTable, workProductActivity, workProducts } from "@hindsight-os/db";
+import type { PipelineStageCreate } from "@hindsight-os/shared";
+import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
+import { createTestContext, type TestContext } from "../test/harness";
+import type { WorkProductOutcome } from "./work-products";
+
+/**
+ * Spec 2026-11-03, rules 3 to 7. A work product is in one stage. Entering a stage opens the owner's task. The last
+ * done task moves it along the one forward transition. A send-back needs no transition. The terminal stage puts it
+ * out. The hold reads `wouldSendOut`.
+ */
+let ctx: TestContext;
+let companyId: string;
+let writer: { id: string };
+let editor: { id: string };
+let functionId: string;
+let articleTypeId: string;
+let ticketTypeId: string;
+
+const by = () => ({ kind: "user" as const, id: ctx.operator.id });
+
+beforeAll(async () => {
+  ctx = await createTestContext({}, { runtime: "manual" });
+});
+beforeEach(async () => {
+  await ctx.reset();
+  companyId = (await createCompany(ctx)).id;
+  writer = (await hireAgent(ctx, companyId, { name: "Writer", title: "W", harness: { kind: "fake", config: {} } })) as typeof writer;
+  editor = (await hireAgent(ctx, companyId, { name: "Editor", title: "E", harness: { kind: "fake", config: {} } })) as typeof editor;
+  const teamId = (await createTeam(ctx, companyId, { name: "Articles", slug: "articles-team", agentIds: [writer.id, editor.id] })).id;
+  const made = await createBusinessFunction(ctx, companyId, {
+    teamId,
+    name: "Articles",
+    slug: "articles",
+    deliverableTypes: [
+      { key: "article", label: "Article", isDeliverable: true, fields: [{ name: "term", kind: "text", required: true }] },
+      { key: "ticket", label: "Ticket", isDeliverable: false, fields: [] },
+    ],
+  });
+  functionId = made.id;
+  articleTypeId = made.deliverableTypes.find((type) => type.key === "article")!.id;
+  ticketTypeId = made.deliverableTypes.find((type) => type.key === "ticket")!.id;
+});
+afterAll(() => ctx.close());
+
+/** A pipeline for one type: the stages in order, and the edges by stage key. */
+async function stagesFor(typeId: string, key: string, stages: Array<Partial<PipelineStageCreate> & { key: string }>, edges: Array<[string, string]>): Promise<Map<string, string>> {
+  const pipeline = await ctx.services.pipelines.createPipeline(
+    companyId,
+    {
+      key,
+      name: key,
+      description: "",
+      intakeForm: [],
+      stages: stages.map((stage, index) => ({ name: stage.key, description: "", ownerAgentId: null, isTerminal: false, slaMinutes: null, ...stage, position: index })),
+    },
+    by(),
+  );
+  const ids = new Map(pipeline.stages.map((stage) => [stage.key, stage.id]));
+  await ctx.services.pipelines.putTransitions(companyId, pipeline.id, edges.map(([from, to]) => ({ fromStageId: ids.get(from)!, toStageId: ids.get(to)! })));
+  await ctx.db.update(deliverableTypes).set({ pipelineId: pipeline.id }).where(eq(deliverableTypes.id, typeId));
+  return ids;
+}
+
+/** Draft (Writer), Review (Editor), Published. Review can go back to Draft. */
+const articleStages = () =>
+  stagesFor(
+    articleTypeId,
+    "article-stages",
+    [
+      { key: "draft", name: "Draft", ownerAgentId: writer.id },
+      { key: "review", name: "Review", ownerAgentId: editor.id },
+      { key: "published", name: "Published", isTerminal: true },
+    ],
+    [
+      ["draft", "review"],
+      ["review", "published"],
+      ["review", "draft"],
+    ],
+  );
+
+const anArticle = (title = "Agent memory") =>
+  ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title, fields: { term: "agent memory" }, source: "person", by: by() }));
+
+const moveTo = (workProductId: string, toStageKey: string, note: string | null = null) => ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId, toStageKey, by: by(), note }));
+
+const tasksOf = (workProductId: string) => ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProductId));
+const activityOf = (workProductId: string) => ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, workProductId));
+
+/** The task is done, as the task service will mark it, then rule 4 runs. */
+async function done(taskId: string): Promise<WorkProductOutcome | null> {
+  return ctx.db.transaction(async (tx) => {
+    const [row] = await tx.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, taskId)).returning();
+    return ctx.services.workProducts.afterTaskDoneWithin(tx, row!, by());
+  });
+}
+
+const wouldSendOut = (taskId: string) =>
+  ctx.db.transaction(async (tx) => {
+    const [row] = await tx.select().from(tasksTable).where(eq(tasksTable.id, taskId));
+    return ctx.services.workProducts.wouldSendOut(tx, row!);
+  });
+
+describe("rule 3: entering a stage opens a task", () => {
+  it("puts a new work product in the first stage and opens the stage owner's task", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    expect(workProduct.stageId).toBe(stages.get("draft"));
+    expect(workProduct.enteredStageAt).not.toBeNull();
+    expect(openedTask).toMatchObject({ title: "Draft: Agent memory", assignee: { kind: "agent", id: writer.id }, status: "todo", businessFunctionId: functionId });
+    const [task] = await tasksOf(workProduct.id);
+    expect(task).toMatchObject({ id: openedTask!.id, workProductStageId: stages.get("draft") });
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, task!.id), eq(agentWakeupRequests.agentId, writer.id)));
+    expect(wakes).toHaveLength(1);
+    expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created"]);
+  });
+
+  it("opens no task in a stage with no owner", async () => {
+    await stagesFor(
+      articleTypeId,
+      "ownerless",
+      [{ key: "draft", name: "Draft" }, { key: "published", name: "Published", isTerminal: true }],
+      [["draft", "published"]],
+    );
+    const { workProduct, openedTask } = await anArticle();
+    expect(openedTask).toBeNull();
+    expect(await tasksOf(workProduct.id)).toHaveLength(0);
+  });
+
+  it("opens no second task for a stage that already has an open one", async () => {
+    await articleStages();
+    const { workProduct } = await anArticle();
+    await moveTo(workProduct.id, "review");
+    const back = await moveTo(workProduct.id, "draft", "Name the source.");
+    expect(back.openedTask).toBeNull();
+    expect((await tasksOf(workProduct.id)).filter((task) => task.title.startsWith("Draft:"))).toHaveLength(1);
+  });
+
+  it("refuses fields the type does not declare", async () => {
+    await articleStages();
+    await expect(
+      ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: "X", fields: { term: "x", colour: "red" }, source: "person", by: by() })),
+    ).rejects.toThrow("colour is not a field of this type");
+  });
+});
+
+describe("rule 4: a done task can move the work product", () => {
+  it("moves on along the single forward transition when the last open task is done", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const moved = await done(openedTask!.id);
+    expect(moved!.workProduct.stageId).toBe(stages.get("review"));
+    expect(moved!.openedTask).toMatchObject({ title: "Review: Agent memory", assignee: { kind: "agent", id: editor.id } });
+    const moves = (await activityOf(workProduct.id)).filter((row) => row.kind === "moved");
+    expect(moves).toEqual([expect.objectContaining({ fromStageId: stages.get("draft"), toStageId: stages.get("review"), taskId: openedTask!.id })]);
+  });
+
+  it("does not move while another task of the work product is open", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Find a source", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
+    );
+    expect(await done(openedTask!.id)).toBeNull();
+    const [row] = await ctx.db.select({ stageId: workProducts.stageId }).from(workProducts).where(eq(workProducts.id, workProduct.id));
+    expect(row!.stageId).toBe(stages.get("draft"));
+  });
+
+  it("does not move when the stage has two forward transitions", async () => {
+    const stages = await stagesFor(
+      articleTypeId,
+      "two-ways",
+      [
+        { key: "triage", name: "Triage", ownerAgentId: writer.id },
+        { key: "fix", name: "Fix", ownerAgentId: editor.id },
+        { key: "answer", name: "Answer", ownerAgentId: editor.id },
+        { key: "done", name: "Done", isTerminal: true },
+      ],
+      [
+        ["triage", "fix"],
+        ["triage", "answer"],
+        ["fix", "done"],
+        ["answer", "done"],
+      ],
+    );
+    const { workProduct, openedTask } = await anArticle();
+    expect(await done(openedTask!.id)).toBeNull();
+    expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created"]);
+    const moved = await moveTo(workProduct.id, "answer");
+    expect(moved.workProduct.stageId).toBe(stages.get("answer"));
+  });
+});
+
+describe("rule 5: a send-back moves it back", () => {
+  it("moves to an earlier stage with no transition and opens the owner's task with the note", async () => {
+    // No edge from Review back to Draft here.
+    const stages = await stagesFor(
+      articleTypeId,
+      "no-way-back",
+      [
+        { key: "draft", name: "Draft", ownerAgentId: writer.id },
+        { key: "review", name: "Review", ownerAgentId: editor.id },
+        { key: "published", name: "Published", isTerminal: true },
+      ],
+      [
+        ["draft", "review"],
+        ["review", "published"],
+      ],
+    );
+    const second = await anArticle("Vector stores");
+    const reviewTask = (await done(second.openedTask!.id))!.openedTask!;
+    expect(reviewTask.title).toBe("Review: Vector stores");
+
+    const back = await moveTo(second.workProduct.id, "draft", "Name the source of the numbers.");
+    expect(back.workProduct.stageId).toBe(stages.get("draft"));
+    expect(back.openedTask).toMatchObject({ title: "Draft: Vector stores", description: "Name the source of the numbers.", assignee: { kind: "agent", id: writer.id } });
+    const sentBack = (await activityOf(second.workProduct.id)).filter((row) => row.kind === "sent_back");
+    expect(sentBack).toEqual([expect.objectContaining({ fromStageId: stages.get("review"), toStageId: stages.get("draft"), note: "Name the source of the numbers." })]);
+  });
+
+  it("refuses a forward move with no transition", async () => {
+    await articleStages();
+    const { workProduct } = await anArticle();
+    await expect(moveTo(workProduct.id, "published")).rejects.toThrow("Draft cannot go straight to Published");
+  });
+});
+
+describe("rule 6: the last stage means it is out", () => {
+  it("sets sent_out_at for a PRODUCES type and reaches first_published", async () => {
+    const stages = await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    const review = (await done(openedTask!.id))!.openedTask!;
+    const out = await done(review.id);
+    expect(out!.workProduct).toMatchObject({ stageId: stages.get("published"), closedAt: null });
+    expect(out!.workProduct.sentOutAt).not.toBeNull();
+    expect(out!.openedTask).toBeNull();
+    expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created", "moved", "moved", "sent_out"]);
+    const milestones = await ctx.db.select().from(functionMilestones).where(and(eq(functionMilestones.businessFunctionId, functionId), eq(functionMilestones.key, "first_published")));
+    expect(milestones).toHaveLength(1);
+    await expect(moveTo(workProduct.id, "draft")).rejects.toThrow("finished");
+  });
+
+  it("sets closed_at for a TRACKS type, with no milestone", async () => {
+    const stages = await stagesFor(
+      ticketTypeId,
+      "ticket-stages",
+      [
+        { key: "open", name: "Open", ownerAgentId: editor.id },
+        { key: "closed", name: "Closed", isTerminal: true },
+      ],
+      [["open", "closed"]],
+    );
+    const created = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "external", externalRef: "T-1", by: null }));
+    expect(created.workProduct).toMatchObject({ source: "external", externalRef: "T-1" });
+    const out = await done(created.openedTask!.id);
+    expect(out!.workProduct).toMatchObject({ stageId: stages.get("closed"), sentOutAt: null });
+    expect(out!.workProduct.closedAt).not.toBeNull();
+    expect((await activityOf(created.workProduct.id)).map((row) => row.kind)).toEqual(["created", "moved", "closed"]);
+    expect(await ctx.db.select().from(functionMilestones).where(eq(functionMilestones.businessFunctionId, functionId))).toHaveLength(0);
+  });
+});
+
+describe("rule 7: wouldSendOut", () => {
+  it("is true only for the last task before a PRODUCES terminal stage", async () => {
+    await articleStages();
+    const { workProduct, openedTask } = await anArticle();
+    expect(await wouldSendOut(openedTask!.id)).toBe(false);
+    const review = (await done(openedTask!.id))!.openedTask!;
+    expect(await wouldSendOut(review.id)).toBe(true);
+    // A second open task means this done does not move the work product.
+    const extra = await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "Check the links", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, by(), { workProduct: { id: workProduct.id, stageId: null } }),
+    );
+    expect(await wouldSendOut(review.id)).toBe(false);
+    expect(await wouldSendOut(extra.id)).toBe(false);
+  });
+
+  it("is false for a TRACKS type", async () => {
+    await stagesFor(ticketTypeId, "ticket-stages", [{ key: "open", name: "Open", ownerAgentId: editor.id }, { key: "closed", name: "Closed", isTerminal: true }], [["open", "closed"]]);
+    const created = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: ticketTypeId, title: "Login fails", source: "person", by: by() }));
+    expect(await wouldSendOut(created.openedTask!.id)).toBe(false);
+  });
+
+  it("is false for a one-off task", async () => {
+    const task = await ctx.db.transaction((tx) =>
+      ctx.services.tasks.createWithin(tx, companyId, { title: "One-off", description: "", status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null }, by()),
+    );
+    expect(await wouldSendOut(task.id)).toBe(false);
+  });
+});

@@ -529,6 +529,8 @@ export const tasks = hos.table(
     setupOptional: boolean("setup_optional").notNull().default(false),
     /** The work product this task works on. Null for a task that works on none. */
     workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
+    /** The stage of the work product this task served. Null for a task added outside a stage, and for a one-off. */
+    workProductStageId: uuid("work_product_stage_id").references((): AnyPgColumn => pipelineStages.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

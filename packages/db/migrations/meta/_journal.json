@@ -309,6 +309,13 @@
       "when": 1793746654472,
       "tag": "0043_work_products",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1793746955439,
+      "tag": "0044_work_product_stage_of_task",
+      "breakpoints": true
     }
   ]
 }
