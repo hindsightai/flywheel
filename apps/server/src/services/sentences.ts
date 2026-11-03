@@ -5,6 +5,8 @@
  * exception: a `ForbiddenError` / `ValidationError` body has no `{code, params}` renderer on the other side, and
  * the reader of a 403 here is an agent, which needs the sentence itself.
  */
+import type { ReachRefusal } from "./connection-reach";
+
 export const sentences = {
   /** A missing claim. `verb` comes from CLAIM_VERBS below, so one claim always reads the same way. */
   notAllowed: (agent: string, verb: string) => `${agent} is not allowed to ${verb}.`,
@@ -27,8 +29,13 @@ export const sentences = {
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
   /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
   toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the operator if you need it.`,
-  /** §5.3: the agent's team is not in the tool's scope, or the person turned the agent off for it. */
-  connectionOutOfScope: (tool: string) => `${tool} reaches a tool you cannot use. Ask the person to let your team use it.`,
+  /** §5.3: the person turned the agent off for the tool, the tool is for other teams, or the server cannot tell what the call reaches. */
+  connectionOutOfScope: (tool: string, cause: ReachRefusal) =>
+    cause === "off"
+      ? `${tool} reaches a tool that the person turned you off for. Ask the person to turn it on for you.`
+      : cause === "scope"
+        ? `${tool} reaches a tool that only other teams can use. Ask the person to let your team use it.`
+        : `The server cannot tell which tools ${tool} reaches, so it refused the call. Name each tool, and use only tools you can reach.`,
   toolClassNotAllowed: (tool: string) => `${tool} is not one of the tools you may use while your work is being reviewed.`,
   argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
   /** 422 from PATCH /agents/{id}: the operator picked an environment this agent's coding tool cannot run in. */

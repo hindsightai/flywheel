@@ -22,7 +22,7 @@ import { findCompanyById } from "../repos/companies";
 import { findProject, projectIdsForAgent } from "../repos/projects";
 import { listEnabledPolicyInputs } from "../repos/tool-policies";
 import * as profiles from "../repos/tool-profiles";
-import { connectorReach, identityOfTool } from "./connection-reach";
+import { composioToolkits, connectorReach, refusalOf, snapshotToolkitsOf, type ComposioToolkit } from "./connection-reach";
 import type { CallableCatalogItem, ToolConnectionsService } from "./tool-connections";
 import type { TrustService } from "./trust";
 
@@ -344,12 +344,20 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
       ]);
       const agent = { id: agentId, preset: trust.preset, boundary: trust.boundary };
       const now = new Date();
+      // The toolkits the account sweep found, read once per Composio connection the agent is constrained on.
+      const toolkitsOf = new Map<string, readonly ComposioToolkit[]>();
+      for (const item of catalog) {
+        const connectionId = item.entry.connectionId;
+        if (item.applicationKey !== "composio" || toolkitsOf.has(connectionId) || !reach.constrained(connectionId)) continue;
+        toolkitsOf.set(connectionId, composioToolkits(await snapshotToolkitsOf(db, companyId, connectionId)));
+      }
       return catalog
         .filter((item) => {
-          // §5.3: a direct or Arcade tool out of the agent's scope is not listed. A Composio meta-tool has no
-          // identity and stays listed, because one meta-tool serves every Composio tool.
-          const identity = identityOfTool(item.applicationKey, item.entry.toolName);
-          if (identity !== null && !reach.reaches(item.entry.connectionId, identity)) return false;
+          // §5.3: a tool out of the agent's reach is not listed. A Composio meta-tool that reads its arguments
+          // stays listed, because one meta-tool serves every Composio tool. Its call is checked by its arguments.
+          const toolkits = toolkitsOf.get(item.entry.connectionId);
+          const call = { applicationKey: item.applicationKey, connectionId: item.entry.connectionId, toolName: item.entry.toolName, ...(toolkits ? { toolkits } : {}) };
+          if (refusalOf(reach, call) !== null) return false;
           const { decision } = decideToolAccess(snapshotFor(item, agent, policies, inputs, now));
           return decision === "allow" || decision === "require_approval";
         })

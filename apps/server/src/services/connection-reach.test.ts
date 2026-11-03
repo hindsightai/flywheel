@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import type { AgentConnections } from "@hindsight-os/shared";
 import { agents, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
-import { aGrantedCatalog, createCompany, createTeam, type AGrantedCatalogOptions } from "../test/fixtures";
+import { aGrantedCatalog, aPolicy, createCompany, createTeam, onlyActionRequest, onlyInvocation, type AGrantedCatalogOptions } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
-import { composioIdentitiesOf, connectorReach, identityOfTool } from "./connection-reach";
+import { composioSlugsOf, composioToolkitNamesOf, connectorReach, identityOfTool } from "./connection-reach";
 
 let ctx: TestContext;
 beforeAll(async () => { ctx = await createTestContext({}, { databaseSuffix: "reach" }); }, 120_000);
@@ -52,7 +52,7 @@ describe("who can use a direct tool", () => {
     expect(await w.decide()).toMatchObject({ decision: "deny", reason: "connection_out_of_scope" });
     expect(await w.listed()).toEqual([]);
     expect(await w.effective()).toBe(0);
-    expect((await w.call("search_pages", {})).message).toContain("cannot use");
+    expect((await w.call("search_pages", {})).message).toContain("let your team use it");
   });
 
   it("refuses one agent that the person turned off, and leaves the scope as it was", async () => {
@@ -103,19 +103,131 @@ describe("who can use a Composio tool", () => {
 });
 
 describe("the identity of a tool", () => {
-  it("reads every slug field at any depth, by the longest toolkit prefix", () => {
-    expect(composioIdentitiesOf({ tools: [{ tool_slug: "GOOGLE_ANALYTICS_RUN_REPORT" }] })).toEqual(["googleanalytics"]);
-    expect(composioIdentitiesOf({ a: { b: [{ toolSlug: "GMAIL_SEND_EMAIL" }] }, slug: "SLACK_SEND_MESSAGE" }).sort()).toEqual(["gmail", "slack"]);
-    expect(composioIdentitiesOf({ slug: "COMPOSIO_SEARCH_TOOLS" })).toEqual([]);
-    expect(composioIdentitiesOf({ query: "send an email" })).toEqual([]);
-    expect(composioIdentitiesOf({ tool_slug: "NOSUCHKIT_DO_IT" })).toEqual(["nosuchkit"]);
+  it("reads every slug field at any depth, in any case, in arrays and in JSON strings", () => {
+    expect(composioSlugsOf({ tools: [{ tool_slug: "GOOGLE_ANALYTICS_RUN_REPORT" }] })).toEqual({ slugs: ["GOOGLE_ANALYTICS_RUN_REPORT"], unparseable: false });
+    expect(composioSlugsOf({ a: { b: [{ toolSlug: "GMAIL_SEND_EMAIL" }] }, slug: "SLACK_SEND_MESSAGE" }).slugs.sort()).toEqual(["GMAIL_SEND_EMAIL", "SLACK_SEND_MESSAGE"]);
+    expect(composioSlugsOf({ TOOLS: [{ TOOL_SLUG: "GMAIL_SEND_EMAIL" }] }).slugs).toEqual(["GMAIL_SEND_EMAIL"]);
+    expect(composioSlugsOf({ tools: [{ name: "GMAIL_SEND_EMAIL" }], tool: "SLACK_SEND_MESSAGE" }).slugs.sort()).toEqual(["GMAIL_SEND_EMAIL", "SLACK_SEND_MESSAGE"]);
+    expect(composioSlugsOf({ tool_slugs: ["GMAIL_SEND_EMAIL", "SLACK_SEND_MESSAGE"] }).slugs).toEqual(["GMAIL_SEND_EMAIL", "SLACK_SEND_MESSAGE"]);
+    expect(composioSlugsOf({ tools: ["GMAIL_SEND_EMAIL"] }).slugs).toEqual(["GMAIL_SEND_EMAIL"]);
+    expect(composioSlugsOf({ tools: JSON.stringify([{ tool_slug: "GMAIL_SEND_EMAIL" }]) }).slugs).toEqual(["GMAIL_SEND_EMAIL"]);
+    expect(composioSlugsOf({ query: "send an email" })).toEqual({ slugs: [], unparseable: false });
+    expect(composioSlugsOf({ tool_slug: 7 }).unparseable).toBe(true);
+    expect(composioSlugsOf({ tools: "[not json" }).unparseable).toBe(true);
+    let deep: unknown = { tool_slug: "GMAIL_SEND_EMAIL" };
+    for (let i = 0; i < 40; i += 1) deep = { inner: deep };
+    expect(composioSlugsOf(deep).unparseable).toBe(true);
   });
 
-  it("names a direct tool by its application, an Arcade tool by its toolkit, and a Composio meta-tool by none", () => {
+  it("reads the toolkits a manage call names, as objects, strings and JSON", () => {
+    expect(composioToolkitNamesOf({ toolkits: [{ name: "gmail", action: "add" }] })).toEqual({ names: ["gmail"], unparseable: false });
+    expect(composioToolkitNamesOf({ Toolkits: ["GOOGLE_ANALYTICS"] }).names).toEqual(["GOOGLE_ANALYTICS"]);
+    expect(composioToolkitNamesOf({ toolkits: JSON.stringify([{ name: "slack" }]) }).names).toEqual(["slack"]);
+    expect(composioToolkitNamesOf({ toolkits: [{ action: "add" }] }).unparseable).toBe(true);
+    expect(composioToolkitNamesOf({})).toEqual({ names: [], unparseable: false });
+  });
+
+  it("names a direct tool by its application, an Arcade or Composio tool by its toolkit, and a Composio meta-tool by none", () => {
     expect(identityOfTool("notion", "search_pages")).toBe("notion");
     expect(identityOfTool("arcade", "Slack_SendMessage")).toBe("slack");
     expect(identityOfTool("arcade", "Gmail.SendEmail")).toBe("gmail");
     expect(identityOfTool("composio", "COMPOSIO_MULTI_EXECUTE_TOOL")).toBeNull();
+    expect(identityOfTool("composio", "GMAIL_SEND_EMAIL")).toBe("gmail");
+    expect(identityOfTool("composio", "google_analytics_run_report")).toBe("googleanalytics");
+  });
+});
+
+describe("a Composio connection with a tool out of the agent's reach", () => {
+  const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
+  const SEARCH = "COMPOSIO_SEARCH_TOOLS";
+  const MANAGE = "COMPOSIO_MANAGE_CONNECTIONS";
+  const WORKBENCH = "COMPOSIO_REMOTE_WORKBENCH";
+  const BASH = "COMPOSIO_REMOTE_BASH_TOOL";
+  const composio = (tools: string[]) => world(tools, { applicationKey: "composio", connectionName: "Composio" });
+  /** Google Analytics is for the other team, so the agent is constrained on this connection. */
+  const constrained = async (tools: string[]) => {
+    const w = await composio(tools);
+    await w.scope("teams", [w.theirs.id], "googleanalytics");
+    return w;
+  };
+
+  it("scopes and lists each tool of a per-tool Composio URL by its toolkit", async () => {
+    const w = await constrained(["GMAIL_SEND_EMAIL", "GOOGLE_ANALYTICS_RUN_REPORT"]);
+    expect(await w.decide("GOOGLE_ANALYTICS_RUN_REPORT")).toMatchObject({ decision: "deny", reason: "connection_out_of_scope" });
+    expect((await w.decide("GMAIL_SEND_EMAIL")).decision).toBe("allow");
+    expect(await w.listed()).toEqual([w.entries.GMAIL_SEND_EMAIL!.name]);
+    expect((await w.call("GOOGLE_ANALYTICS_RUN_REPORT", {})).status).toBe("denied");
+  });
+
+  it("denies the workbench, the bash tool and every meta-tool it does not know, and allows search", async () => {
+    const w = await constrained([SEARCH, WORKBENCH, BASH, "COMPOSIO_SOMETHING_NEW"]);
+    expect((await w.call(WORKBENCH, { code: "print(1)" })).status).toBe("denied");
+    expect((await w.call(BASH, { command: "ls" })).status).toBe("denied");
+    expect((await w.call("COMPOSIO_SOMETHING_NEW", {})).status).toBe("denied");
+    expect((await w.call(SEARCH, { query: "send an email" })).status).not.toBe("denied");
+    expect(await w.listed()).toEqual([w.entries[SEARCH]!.name]);
+  });
+
+  it("denies an execute call that names no tool, a tool of no known toolkit, or another meta-tool", async () => {
+    const w = await constrained([EXECUTE]);
+    expect((await w.call(EXECUTE, {})).status).toBe("denied");
+    expect((await w.call(EXECUTE, { query: "run the report" })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "NOSUCHKIT_DO_IT" }] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }, { tool_slug: "NOSUCHKIT_DO_IT" }] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: WORKBENCH }] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }] })).status).not.toBe("denied");
+  });
+
+  it("reads JSON strings, upper-case keys and name fields in a tools array", async () => {
+    const w = await constrained([EXECUTE]);
+    expect((await w.call(EXECUTE, { tools: JSON.stringify([{ tool_slug: "GOOGLE_ANALYTICS_RUN_REPORT" }]) })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { TOOLS: [{ TOOL_SLUG: "GOOGLE_ANALYTICS_RUN_REPORT" }] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ name: "GOOGLE_ANALYTICS_RUN_REPORT" }] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tool_slugs: ["GOOGLE_ANALYTICS_RUN_REPORT"] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tools: JSON.stringify([{ tool_slug: "GMAIL_SEND_EMAIL" }]) })).status).not.toBe("denied");
+  });
+
+  it("resolves a toolkit the account sweep found and the catalogue does not name", async () => {
+    const w = await constrained([EXECUTE]);
+    await snapshot(w.company.id, w.connection.id, "acme_crm");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "ACME_CRM_ADD_LEAD" }] })).status).not.toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "ACME_ADD_LEAD" }] })).status).toBe("denied");
+  });
+
+  it("denies a manage call of a toolkit out of reach, and one that names no toolkit", async () => {
+    const w = await constrained([MANAGE]);
+    expect((await w.call(MANAGE, { toolkits: [{ name: "google_analytics", action: "add" }] })).status).toBe("denied");
+    expect((await w.call(MANAGE, { toolkits: ["GOOGLE_ANALYTICS"] })).status).toBe("denied");
+    expect((await w.call(MANAGE, { toolkits: [{ name: "nosuchkit", action: "add" }] })).status).toBe("denied");
+    expect((await w.call(MANAGE, {})).status).toBe("denied");
+    expect((await w.call(MANAGE, { toolkits: [{ name: "gmail", action: "add" }] })).status).not.toBe("denied");
+  });
+
+  it("names the cause: the person turned the agent off, or the tool is for other teams", async () => {
+    const w = await constrained(["GMAIL_SEND_EMAIL", "GOOGLE_ANALYTICS_RUN_REPORT"]);
+    await w.off("gmail");
+    expect((await w.call("GMAIL_SEND_EMAIL", {})).message).toContain("turned you off");
+    expect((await w.call("GOOGLE_ANALYTICS_RUN_REPORT", {})).message).toContain("let your team use it");
+  });
+
+  it("leaves an agent with every toolkit in reach as it was", async () => {
+    const w = await composio([EXECUTE, WORKBENCH, MANAGE, "GOOGLE_ANALYTICS_RUN_REPORT"]);
+    expect(await w.listed()).toHaveLength(4);
+    expect((await w.call(EXECUTE, {})).status).not.toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "NOSUCHKIT_DO_IT" }] })).status).not.toBe("denied");
+    expect((await w.call(WORKBENCH, { code: "print(1)" })).status).not.toBe("denied");
+    expect((await w.call(MANAGE, {})).status).not.toBe("denied");
+  });
+
+  it("checks reach again when the person approves a call that waited", async () => {
+    const w = await composio([EXECUTE]);
+    await aPolicy(ctx, w.company.id, { name: "Ask", policyType: "require_approval", selector: { toolName: EXECUTE } });
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }] })).status).toBe("awaiting_approval");
+    await w.off("gmail");
+    const request = await onlyActionRequest(ctx, w.company.id);
+    await ctx.request("POST", `/api/v1/companies/${w.company.id}/tool-action-requests/${request.id}/approve`, {});
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+    expect(await onlyInvocation(ctx, w.company.id)).toMatchObject({ status: "denied" });
   });
 });
 

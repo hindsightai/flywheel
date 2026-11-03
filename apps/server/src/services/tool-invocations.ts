@@ -10,7 +10,7 @@ import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repo
 import { scopeOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
-import { composioIdentitiesOf, connectorReach } from "./connection-reach";
+import { applicationKeyOf, refusalOfCall } from "./connection-reach";
 import { holdsToolCall, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -358,15 +358,18 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       //    the agent nothing: between the read and the spend there is a place to stop.
       const { counters, targets } = await deps.toolPolicies.counters(input.companyId, target, now);
       const context = await deps.toolPolicies.decide(input.companyId, { agentId: input.agentId, catalogEntryId: found.row.id, counters, now });
-      // §5.3: a Composio meta-tool serves every Composio tool, so its call is checked by the tools its slugs name.
-      const outOfScope =
-        found.applicationKey === "composio" && context.decision.decision !== "deny"
-          ? await (async () => {
-              const reach = await connectorReach(db, input.companyId, input.agentId);
-              return composioIdentitiesOf(input.arguments).some((identity) => !reach.reaches(found.row.connectionId, identity));
-            })()
-          : false;
-      const policyDecision = outOfScope ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
+      // §5.3: a Composio meta-tool serves every Composio tool, so its call is checked again by what its arguments
+      // name. For an agent with a Composio tool out of reach, a call passes only when every toolkit it reaches is
+      // shown to be in reach.
+      const refusal =
+        context.decision.decision === "deny"
+          ? context.decision.reason === "connection_out_of_scope"
+            ? (context.refusal ?? "scope")
+            : null
+          : found.applicationKey === "composio"
+            ? await refusalOfCall(db, input.companyId, input.agentId, { applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, args: input.arguments })
+            : null;
+      const policyDecision = refusal ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
       // 2b. The team's rules. The order, first to last:
       //   1. A policy that blocks or limits the call wins. A rule never opens a call a policy closed.
       //   2. Guardrail 3 holds every call of a destructive tool, over every allow. A yes never earns trust.
@@ -412,7 +415,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           reason === "tool_class_not_allowed"
             ? sentences.toolClassNotAllowed(input.name)
             : reason === "connection_out_of_scope"
-              ? sentences.connectionOutOfScope(input.name)
+              ? sentences.connectionOutOfScope(input.name, refusal ?? "scope")
               : sentences.toolDenied(input.name);
         await finish({ status: "denied" });
         await step(invocation.id, "denied", { reason });
@@ -510,6 +513,20 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       // harness-facing name minus its application prefix rather than refusing an approval the operator already gave.
       const upstreamToolName = entry?.row.toolName ?? view.row.toolName.split("__").slice(1).join("__");
       const steps = await listCallEvents(db, companyId, invocationId);
+      // §5.3: the person can change who reaches a tool while the call waits. The call is checked again before it
+      // runs, with the arguments that were approved.
+      const applicationKey = entry?.applicationKey ?? (await applicationKeyOf(db, companyId, view.row.connectionId));
+      const refusal =
+        view.row.agentId && applicationKey
+          ? await refusalOfCall(db, companyId, view.row.agentId, { applicationKey, connectionId: view.row.connectionId, toolName: upstreamToolName, args })
+          : null;
+      if (refusal) {
+        const reason = "connection_out_of_scope" as const;
+        await updateInvocation(db, companyId, invocationId, { status: "denied", decision: "deny", reason, completedAt: new Date() });
+        await insertCallEvent(db, { companyId, invocationId, seq: steps.length + 1, kind: "denied", data: { reason } });
+        await audit({ companyId, type: "call_denied", outcome: "denied", actorKind: "agent", actorId: view.row.agentId, connectionId: view.row.connectionId, toolName: view.row.toolName, invocationId, reasonCode: reason, details: {} });
+        return { status: "denied", message: sentences.connectionOutOfScope(view.row.toolName, refusal), result: null, invocationId, retryAt: null };
+      }
       return execute(
         {
           companyId,

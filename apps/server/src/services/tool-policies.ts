@@ -24,7 +24,7 @@ import { findConnection } from "../repos/tool-connections";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import * as policies from "../repos/tool-policies";
 import { consumeCounter, rateWindow, readCounts } from "../repos/tool-rate-limits";
-import { connectorReach, identityOfTool } from "./connection-reach";
+import { refusalOfCall, type ReachRefusal } from "./connection-reach";
 import type { ToolProfilesService } from "./tool-profiles";
 import type { TrustService } from "./trust";
 
@@ -73,8 +73,13 @@ export interface ToolDecisionContext {
   applicationKey: string;
   /** The harness-facing name (`notion__search_pages`); the snapshot carries the upstream one. */
   name: string;
-  /** §5.3: false when the tool is out of the agent's scope. A Composio meta-tool is always true here. */
+  /**
+   * §5.3: false when the tool is out of the agent's reach. A Composio meta-tool that reads its arguments is true
+   * here. The call checks it again with its arguments.
+   */
   reachable: boolean;
+  /** Why the tool is out of reach, or null. */
+  refusal: ReachRefusal | null;
 }
 
 /** `ToolPolicy.name` is 120 characters, and a duplicate appends at most `" (copy 9)"`. */
@@ -146,8 +151,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
     // `trust.get` 404s an agent that is not in this company, which is the answer the test endpoint should give too.
     const trust = await deps.trust.get(companyId, input.agentId);
     const [profiles, enabled] = await Promise.all([deps.toolProfiles.effectiveProfiles(companyId, input.agentId), policies.listEnabledPolicyInputs(db, companyId)]);
-    const identity = identityOfTool(found.applicationKey, found.row.toolName);
-    const reachable = identity === null || (await connectorReach(db, companyId, input.agentId)).reaches(found.row.connectionId, identity);
+    const refusal = await refusalOfCall(db, companyId, input.agentId, { applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName });
     return {
       snapshot: {
         entry: {
@@ -172,7 +176,8 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       connectionName: found.connectionName,
       applicationKey: found.applicationKey,
       name: found.row.name,
-      reachable,
+      reachable: refusal === null,
+      refusal,
     };
   }
 

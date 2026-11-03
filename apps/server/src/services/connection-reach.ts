@@ -43,16 +43,51 @@ for (const entry of ALL) {
   const key = toolkitKey(entry.toolkits.arcade);
   if (!ARCADE.has(key) || entry.identity === key) ARCADE.set(key, entry.identity);
 }
-/** Composio's toolkit slugs, upper-cased, longest first, with their identities. */
-const COMPOSIO = ALL.flatMap((entry) => (entry.toolkits.composio ? [{ prefix: `${entry.toolkits.composio.toUpperCase()}_`, identity: entry.identity }] : [])).sort((a, b) => b.prefix.length - a.prefix.length);
-const SLUG_KEYS = new Set(["tool_slug", "toolSlug", "slug"]);
+/** Composio's read-only meta-tools. They find tools and read their schemas. They run nothing. */
+const COMPOSIO_DISCOVERY = new Set(["COMPOSIO_SEARCH_TOOLS", "COMPOSIO_GET_TOOL_SCHEMAS"]);
+/** Composio's meta-tools that run the tools their arguments name. */
+const COMPOSIO_EXECUTE = new Set(["COMPOSIO_MULTI_EXECUTE_TOOL", "COMPOSIO_EXECUTE_TOOL"]);
+/** Composio's meta-tool that adds and removes the accounts of the toolkits its arguments name. */
+const COMPOSIO_MANAGE = "COMPOSIO_MANAGE_CONNECTIONS";
+
+/** One Composio toolkit: the prefix of its tool slugs, its key for a name match, and its catalogue identity. */
+export interface ComposioToolkit {
+  prefix: string;
+  key: string;
+  identity: string;
+}
+
+const keyOf = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/gu, "");
+const toolkitOf = (slug: string, identity: string): ComposioToolkit => ({ prefix: `${slug.toUpperCase()}_`, key: keyOf(slug), identity });
+const longestFirst = (toolkits: ComposioToolkit[]) => toolkits.sort((a, b) => b.prefix.length - a.prefix.length);
+const CATALOGUE_TOOLKITS = longestFirst(ALL.flatMap((entry) => (entry.toolkits.composio ? [toolkitOf(entry.toolkits.composio, entry.identity)] : [])));
+
+/** The catalogue's Composio toolkits and the toolkits the account sweep found on one connection, longest first. */
+export function composioToolkits(snapshotToolkits: readonly string[] = []): ComposioToolkit[] {
+  const extra = snapshotToolkits.map((toolkit) => toolkitOf(toolkit, COMPOSIO_TOOLKIT.get(toolkit.toLowerCase()) ?? connectorIdentity(toolkit)));
+  return extra.length === 0 ? CATALOGUE_TOOLKITS : longestFirst([...CATALOGUE_TOOLKITS, ...extra]);
+}
+
+/** The identity of a Composio tool slug, by the longest toolkit prefix. Null for a meta-tool or a slug of no known toolkit. */
+function slugIdentity(slug: string, toolkits: readonly ComposioToolkit[]): string | null {
+  const upper = slug.toUpperCase();
+  if (upper.startsWith("COMPOSIO_")) return null;
+  return toolkits.find((toolkit) => upper.startsWith(toolkit.prefix))?.identity ?? null;
+}
+
+/** The identity of a Composio toolkit name, `google_analytics` or `GOOGLE_ANALYTICS`. Null for a toolkit no table names. */
+function toolkitIdentity(name: string, toolkits: readonly ComposioToolkit[]): string | null {
+  const key = keyOf(name);
+  return toolkits.find((toolkit) => toolkit.key === key)?.identity ?? null;
+}
 
 /**
  * The catalogue identity of one tool entry. A direct connection has its application's. An Arcade tool has its
- * toolkit's. A Composio meta-tool has none: the call names the tools it reaches.
+ * toolkit's. A Composio tool has its toolkit's, by the longest prefix of its slug. A Composio meta-tool, or a
+ * Composio slug of no toolkit the catalogue names, has none.
  */
 export function identityOfTool(applicationKey: string, toolName: string): string | null {
-  if (applicationKey === "composio") return null;
+  if (applicationKey === "composio") return slugIdentity(toolName, CATALOGUE_TOOLKITS);
   if (applicationKey === "arcade") {
     const prefix = toolName.split(/[._]/u)[0] ?? toolName;
     return ARCADE.get(toolkitKey(prefix)) ?? connectorIdentity(prefix);
@@ -60,28 +95,127 @@ export function identityOfTool(applicationKey: string, toolName: string): string
   return connectorIdentity(applicationKey);
 }
 
+/** Deep enough for any argument a person writes, shallow enough that a hostile one cannot hang a call. */
+const MAX_DEPTH = 16;
+const SLUG_KEYS = new Set(["tool_slug", "toolslug", "slug", "tool", "tool_slugs", "toolslugs", "slugs", "tool_name", "toolname"]);
+const TOOLKIT_KEYS = new Set(["toolkits", "toolkit", "toolkit_slug", "toolkitslug"]);
+const TOOLKIT_NAME_KEYS = ["name", "slug", "toolkit", "toolkit_slug", "toolkitslug"];
+
+/** A string that holds JSON, parsed. Undefined when the string does not start like JSON or does not parse. */
+function jsonIn(value: string): { parsed: unknown } | undefined {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return undefined;
+  try {
+    return { parsed: JSON.parse(trimmed) as unknown };
+  } catch {
+    return undefined;
+  }
+}
+
+const looksLikeJson = (value: string): boolean => /^\s*[[{]/u.test(value);
+
 /**
- * The identities a Composio call reaches, read from the tool slugs in its arguments.
+ * The tool slugs a Composio call names, read from its arguments.
  *
- * Untested against live Composio: the shape of its execute meta-tool is not in this repository. So every string
- * under a key named tool_slug, toolSlug or slug counts, at any depth.
+ * Untested against live Composio: the shape of its execute meta-tool is not in this repository. So every value
+ * under a key named tool_slug, toolSlug, slug, tool or tool_name counts, in any case, at any depth. A string in an
+ * array under such a key counts. A string in a `tools` array, and the `name` of an object in it, counts. A string
+ * that holds JSON is parsed and read the same way. A value under such a key that is not a string, an array or an
+ * object, a key named like one whose JSON does not parse, and arguments deeper than the limit are `unparseable`.
+ * The reader also reads the arguments of the tools a call runs, so an unrelated key named `slug` there can deny a
+ * call. That is the price of deny by default.
  */
-export function composioIdentitiesOf(args: unknown): string[] {
-  const found = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) return value.forEach(visit);
-    if (value === null || typeof value !== "object") return;
+export function composioSlugsOf(args: unknown): { slugs: string[]; unparseable: boolean } {
+  const slugs = new Set<string>();
+  let unparseable = false;
+  const visit = (value: unknown, depth: number, slugHere: boolean, inTools: boolean): void => {
+    if (depth > MAX_DEPTH) {
+      unparseable = true;
+      return;
+    }
+    if (typeof value === "string") {
+      const json = jsonIn(value);
+      if (json) return visit(json.parsed, depth + 1, slugHere, inTools);
+      if (slugHere || inTools) {
+        if (looksLikeJson(value)) unparseable = true;
+        else slugs.add(value);
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1, slugHere, inTools);
+      return;
+    }
+    if (value === null || typeof value !== "object") {
+      if (slugHere) unparseable = true;
+      return;
+    }
     for (const [key, inner] of Object.entries(value)) {
-      if (SLUG_KEYS.has(key) && typeof inner === "string") {
-        const slug = inner.toUpperCase();
-        if (slug.startsWith("COMPOSIO_")) continue;
-        found.add(COMPOSIO.find((toolkit) => slug.startsWith(toolkit.prefix))?.identity ?? connectorIdentity(slug.split("_")[0] ?? slug));
-      } else visit(inner);
+      const lower = key.toLowerCase();
+      visit(inner, depth + 1, SLUG_KEYS.has(lower) || (inTools && lower === "name"), lower === "tools");
     }
   };
-  visit(args);
-  return [...found];
+  visit(args, 0, false, false);
+  return { slugs: [...slugs], unparseable };
 }
+
+/**
+ * The toolkit names a Composio manage call names. Its arguments are `toolkits: [{ name, action }]`. A plain string
+ * in the list counts too, and so does a string that holds JSON. An entry with no name is `unparseable`.
+ */
+export function composioToolkitNamesOf(args: unknown): { names: string[]; unparseable: boolean } {
+  const names = new Set<string>();
+  let unparseable = false;
+  const entry = (value: unknown, depth: number): void => {
+    if (depth > MAX_DEPTH) {
+      unparseable = true;
+      return;
+    }
+    if (typeof value === "string") {
+      const json = jsonIn(value);
+      if (json) return entry(json.parsed, depth + 1);
+      if (looksLikeJson(value)) unparseable = true;
+      else names.add(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) entry(item, depth + 1);
+      return;
+    }
+    if (value === null || typeof value !== "object") {
+      unparseable = true;
+      return;
+    }
+    const fields = Object.entries(value).filter(([key]) => TOOLKIT_NAME_KEYS.includes(key.toLowerCase()));
+    if (fields.length === 0) unparseable = true;
+    for (const [, inner] of fields) entry(inner, depth + 1);
+  };
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > MAX_DEPTH) {
+      unparseable = true;
+      return;
+    }
+    if (typeof value === "string") {
+      const json = jsonIn(value);
+      if (json) visit(json.parsed, depth + 1);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    for (const [key, inner] of Object.entries(value)) {
+      if (TOOLKIT_KEYS.has(key.toLowerCase())) entry(inner, depth + 1);
+      else visit(inner, depth + 1);
+    }
+  };
+  visit(args, 0);
+  return { names: [...names], unparseable };
+}
+
+/** Why an agent cannot make a call: the person turned it off, the tool is for other teams, or the server cannot tell what the call reaches. */
+export type ReachRefusal = "off" | "scope" | "unknown";
 
 export interface Reach {
   /** True when the agent can use this tool of this connection. */
@@ -90,6 +224,10 @@ export interface Reach {
   inScope(connectionId: string, identity: string): boolean;
   /** True when the person turned the agent off for this tool. */
   isOff(connectionId: string, identity: string): boolean;
+  /** Why the agent cannot use this tool, or null when it can. */
+  whyNot(connectionId: string, identity: string): Exclude<ReachRefusal, "unknown"> | null;
+  /** True when at least one tool of this connection is out of the agent's reach. */
+  constrained(connectionId: string): boolean;
 }
 
 /**
@@ -115,11 +253,84 @@ export async function connectorReach(db: Executor, companyId: string, agentId: s
     return (scopeOf.get(at) ?? "organization") === "organization" || ofTeam.has(at);
   };
   const isOff = (connectionId: string, identity: string) => turnedOff.has(key(connectionId, identity));
+  const whyNot = (connectionId: string, identity: string) => (isOff(connectionId, identity) ? "off" : inScope(connectionId, identity) ? null : "scope");
+  // A tool with no row is in reach. So the rows alone say whether a tool of the connection is out of reach.
+  const named = [...scopes, ...off].map((row) => ({ connectionId: row.connectionId, identity: row.identity }));
+  const constrainedOn = new Set(named.filter((row) => whyNot(row.connectionId, row.identity) !== null).map((row) => row.connectionId));
   return {
-    reaches: (connectionId, identity) => !isOff(connectionId, identity) && inScope(connectionId, identity),
+    reaches: (connectionId, identity) => whyNot(connectionId, identity) === null,
     inScope,
     isOff,
+    whyNot,
+    constrained: (connectionId) => constrainedOn.has(connectionId),
   };
+}
+
+/** One call, or one tool before any call. `args` is undefined when no call is made yet. */
+export interface ReachCall {
+  applicationKey: string;
+  connectionId: string;
+  toolName: string;
+  args?: unknown;
+  /** The Composio toolkits to resolve slugs by. The catalogue's when absent. */
+  toolkits?: readonly ComposioToolkit[];
+}
+
+/**
+ * Why the agent cannot make this call, or null when it can.
+ *
+ * A direct or Arcade tool is checked by its identity. A Composio connection denies by default for a constrained
+ * agent: a call passes only when the server can show that every toolkit it reaches is in reach. A discovery
+ * meta-tool runs nothing and passes. An execute meta-tool passes when it names at least one slug and every slug
+ * resolves to a toolkit in reach. The manage meta-tool passes when every toolkit it names is in reach. Every other
+ * meta-tool is denied. With no arguments, as on the tool list and the "what would happen" page, an execute or a
+ * manage meta-tool passes, and the call is checked again with its arguments. An agent with every tool of the
+ * connection in reach is not checked at all.
+ */
+export function refusalOf(reach: Reach, call: ReachCall): ReachRefusal | null {
+  if (call.applicationKey !== "composio") return reach.whyNot(call.connectionId, identityOfTool(call.applicationKey, call.toolName)!);
+  if (!reach.constrained(call.connectionId)) return null;
+  const toolkits = call.toolkits ?? CATALOGUE_TOOLKITS;
+  const each = (identities: (string | null)[]): ReachRefusal | null => {
+    if (identities.length === 0) return "unknown";
+    for (const identity of identities) {
+      if (identity === null) return "unknown";
+      const why = reach.whyNot(call.connectionId, identity);
+      if (why) return why;
+    }
+    return null;
+  };
+  const name = call.toolName.toUpperCase();
+  if (!name.startsWith("COMPOSIO_")) return each([slugIdentity(name, toolkits)]);
+  if (COMPOSIO_DISCOVERY.has(name)) return null;
+  if (COMPOSIO_EXECUTE.has(name)) {
+    if (call.args === undefined) return null;
+    const { slugs, unparseable } = composioSlugsOf(call.args);
+    return unparseable ? "unknown" : each(slugs.map((slug) => slugIdentity(slug, toolkits)));
+  }
+  if (name === COMPOSIO_MANAGE) {
+    if (call.args === undefined) return null;
+    const { names, unparseable } = composioToolkitNamesOf(call.args);
+    return unparseable ? "unknown" : each(names.map((toolkit) => toolkitIdentity(toolkit, toolkits)));
+  }
+  return "unknown";
+}
+
+/** The toolkits the account sweep found connected on one Composio connection. */
+export async function snapshotToolkitsOf(db: Executor, companyId: string, connectionId: string): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ toolkit: connectorAppSnapshots.toolkit })
+    .from(connectorAppSnapshots)
+    .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.connectionId, connectionId), eq(connectorAppSnapshots.status, "connected")));
+  return rows.map((row) => row.toolkit);
+}
+
+/** `refusalOf` with the agent's reach and the connection's toolkits read here. */
+export async function refusalOfCall(db: Executor, companyId: string, agentId: string, call: Omit<ReachCall, "toolkits">): Promise<ReachRefusal | null> {
+  const reach = await connectorReach(db, companyId, agentId);
+  if (call.applicationKey === "composio" && !reach.constrained(call.connectionId)) return null;
+  const toolkits = call.applicationKey === "composio" ? composioToolkits(await snapshotToolkitsOf(db, companyId, call.connectionId)) : undefined;
+  return refusalOf(reach, { ...call, ...(toolkits ? { toolkits } : {}) });
 }
 
 /** One tool a connection holds: its catalogue identity and its name. */
@@ -150,6 +361,11 @@ async function findConnectionOf(db: Executor, companyId: string, connectionId: s
   return row ?? null;
 }
 
+/** The application key of one connection, or null when the organization has no such connection. */
+export async function applicationKeyOf(db: Executor, companyId: string, connectionId: string): Promise<string | null> {
+  return (await findConnectionOf(db, companyId, connectionId))?.applicationKey ?? null;
+}
+
 /**
  * The tools one connection holds, by name.
  *
@@ -165,11 +381,7 @@ export async function toolsOfConnection(db: Executor, companyId: string, connect
 async function toolsOf(db: Executor, companyId: string, connection: { id: string; applicationKey: string }): Promise<ConnectionTool[]> {
   const identities = new Set<string>();
   if (connection.applicationKey === "composio") {
-    const rows = await db
-      .selectDistinct({ toolkit: connectorAppSnapshots.toolkit })
-      .from(connectorAppSnapshots)
-      .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.connectionId, connection.id), eq(connectorAppSnapshots.status, "connected")));
-    for (const row of rows) identities.add(COMPOSIO_TOOLKIT.get(row.toolkit.toLowerCase()) ?? connectorIdentity(row.toolkit));
+    for (const toolkit of await snapshotToolkitsOf(db, companyId, connection.id)) identities.add(COMPOSIO_TOOLKIT.get(toolkit.toLowerCase()) ?? connectorIdentity(toolkit));
   } else if (connection.applicationKey === "arcade") {
     const rows = await db
       .select({ toolName: toolCatalogEntries.toolName })
