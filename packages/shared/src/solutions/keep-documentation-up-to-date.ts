@@ -304,10 +304,12 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", options: [{ provider: "github", label: "GitHub", signInUrl: "https://github.com" }] },
-      { key: "docs-site", label: "Where your documentation is published", purpose: "Publish the rewritten page. Pick the tool the site runs on.", required: false, options: [{ provider: "docs-site", label: "Documentation site", signInUrl: "" }] },
+      { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", options: [{ provider: "github", label: "GitHub", signInUrl: "https://github.com" }], kind: "code", suggested: "github" },
     ],
   },
+  deliveries: [
+    { key: "docs-site", kind: "docs-and-wiki", label: "Where your documentation is published", purpose: "Publish the rewritten page." },
+  ],
 };
 
 export const KEEP_DOCUMENTATION_UP_TO_DATE = Solution.parse(definition);
