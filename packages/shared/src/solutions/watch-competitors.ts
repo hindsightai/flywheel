@@ -290,11 +290,12 @@ const definition: SolutionInput = {
         ask: { verb: "do", instruction: "Say what a seller may claim about a competitor, and what we never say.", confirmLabel: "Save the answer", inWords: true },
       },
     ],
-    connections: [
-      { key: "where-sellers-read", label: "Where sellers read", purpose: "Publish the card where the people who sell will see it.", required: false, options: [{ provider: "slack", label: "Slack", signInUrl: "https://slack.com/signin" }] },
-      { key: "card-store", label: "Notion", purpose: "Hold the cards, one per competitor.", required: false, options: [{ provider: "notion", label: "Notion", signInUrl: "https://notion.so" }] },
-    ],
+    connections: [],
   },
+  deliveries: [
+    { key: "where-sellers-read", kind: "team-chat", label: "Where sellers read", purpose: "Publish the card where the people who sell will see it." },
+    { key: "card-store", kind: "docs-and-wiki", label: "Where the cards are kept", purpose: "Hold the cards, one per competitor." },
+  ],
 };
 
 export const WATCH_COMPETITORS = Solution.parse(definition);

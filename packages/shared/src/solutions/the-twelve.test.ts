@@ -516,14 +516,12 @@ describe("the watch-competitors entry agrees with itself", () => {
     expect(review.instruction).not.toMatch(/sellers asked/);
   });
 
-  it("makes Slack and Notion optional, and labels Slack by its job", () => {
-    const slots = entry().startingWork.connections;
-    expect(slots.map((slot) => [slot.key, slot.required])).toEqual([
-      ["where-sellers-read", false],
-      ["card-store", false],
+  it("names where sellers read and where the cards are kept as delivery homes, and asks for no connection", () => {
+    expect(entry().deliveries.map((delivery) => [delivery.key, delivery.kind])).toEqual([
+      ["where-sellers-read", "team-chat"],
+      ["card-store", "docs-and-wiki"],
     ]);
-    expect(slots[0]!.label).toBe("Where sellers read");
-    expect((slots[0]!.options ?? []).map((option) => option.label)).toEqual(["Slack"]);
+    expect(entry().startingWork.connections).toEqual([]);
   });
 });
 
@@ -736,6 +734,7 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "order-to-cash": { reads: { crm: ["crm", "hubspot"], bank: ["bank", "mercury"] }, deliveries: { email: "email", accounting: "accounting" } },
   "screen-and-schedule-job-applicants": { reads: { calendar: ["calendar", "googlecalendar"], email: ["email", "gmail"], "applicant-tracking": ["applicant-tracking", null] }, deliveries: {} },
   "onboard-new-employees": { reads: {}, deliveries: { email: "email", calendar: "calendar", documents: "file-storage" } },
+  "watch-competitors": { reads: {}, deliveries: { "where-sellers-read": "team-chat", "card-store": "docs-and-wiki" } },
 };
 
 describe("the audit of the slots", () => {

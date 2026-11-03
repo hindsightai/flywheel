@@ -664,7 +664,7 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
   ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 5, skills: 10, measures: 4, rules: 9, holds: 0, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 5, documents: 5, skills: 10, measures: 3, rules: 9, holds: 0, stages: 5, types: 1 }],
   ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 2, documents: 4, skills: 10, measures: 3, rules: 8, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 4, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
+  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 5, skills: 10, measures: 3, rules: 7, holds: 1, stages: 4, types: 1 }],
   ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 4, documents: 5, skills: 10, measures: 3, rules: 8, holds: 1, stages: 6, types: 2 }],
 ];
 

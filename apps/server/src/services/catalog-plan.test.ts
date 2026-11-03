@@ -62,7 +62,7 @@ describe("the install of a catalog entry", () => {
   it("files only the setup tasks, and no work for any role", async () => {
     const made = await install();
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
-    expect(rows.map((row) => row.title).sort()).toEqual(["Connect Notion", "Connect Slack", "What may a seller say about a competitor?", "Who do we compete with, and who do sellers hear about?"].sort());
+    expect(rows.map((row) => row.title).sort()).toEqual(["What may a seller say about a competitor?", "Who do we compete with, and who do sellers hear about?"].sort());
     for (const row of rows) expect(row.assigneeKind, row.title).toBeNull();
   });
 
