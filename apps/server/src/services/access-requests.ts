@@ -69,6 +69,9 @@ function accountDomainOf(origin: string): string | null {
   }
 }
 
+/** The most sites one saved login holds. `BrowserIdentityPatch` in the shared schema has the same limit. */
+const MAX_LOGIN_SITES = 12;
+
 type SavedLogin = { id: string; name: string; connectionId: string; origins: string[] };
 
 /**
@@ -424,7 +427,16 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`, { status: row.status });
         const login = sameLoginOf(row.origins, await savedLogins(tx, companyId));
         if (!login || login.id !== input.identityId) throw new ValidationError("Use the saved login the question names", { field: "identityId" });
-        const origins = [...new Set([...login.origins, ...row.origins.flatMap((origin) => originOf(origin) ?? [])])];
+        // The saved login takes only the http and https sites of its own account. A browser holds no more than
+        // 12 sites on one login, the same limit as `patchIdentity`.
+        const domains = new Set(login.origins.map(accountDomainOf));
+        const asked = row.origins.flatMap((origin) => {
+          const site = originOf(origin);
+          return site && /^https?:/.test(site) && domains.has(accountDomainOf(site)) ? [site] : [];
+        });
+        const origins = [...new Set([...login.origins, ...asked])];
+        if (origins.length > MAX_LOGIN_SITES)
+          throw new ValidationError(`${login.name} already holds ${login.origins.length} sites. A saved login holds at most ${MAX_LOGIN_SITES} sites. Remove a site from ${login.name} first.`, { field: "identityId", origins: origins.length });
         await tx.update(browserIdentities).set({ origins, updatedAt: new Date() }).where(and(eq(browserIdentities.id, login.id), eq(browserIdentities.companyId, companyId)));
         const updated = await repo.decideAccessRequest(tx, id, "connected", by, login.connectionId);
         if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${row.account}.`, true, by);
