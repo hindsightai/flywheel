@@ -76,6 +76,18 @@ describe("moving a task", () => {
     expect(rows.at(-1)?.data).toMatchObject({ fromStage: "Draft", toStage: "Review", note: "The draft is sourced.", fromStageId: stage("draft").id, toStageId: stage("review").id });
   });
 
+  /** Walk of 2026-11-03: a Reviewer sent a draft back, and no entry drew Review to Draft, so the task sat blocked. */
+  it("sends a task back to any earlier stage, with no edge drawn for it", async () => {
+    const task = await card();
+    await move(task.id, { stageKey: "draft" });
+    await move(task.id, { stageKey: "review" });
+    const res = await move(task.id, { stageKey: "draft", note: "Two changes, in my comment." });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Task).stageId).toBe(stage("draft").id);
+    const rows = await activityOf(task.id, "transitioned");
+    expect(rows.at(-1)?.data).toMatchObject({ fromStage: "Review", toStage: "Draft", note: "Two changes, in my comment." });
+  });
+
   it("refuses a move nobody drew, and says which stages it was asked about", async () => {
     const task = await card();
     await move(task.id, { stageKey: "draft" });

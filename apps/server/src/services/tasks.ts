@@ -1323,7 +1323,9 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (!from) {
           const first = stages[0]!;
           if (first.id !== to.id) throw new ValidationError(`A task enters ${first.name} first`, { field, toStage: to.name, firstStage: first.name });
-        } else {
+        } else if (to.position > from.position) {
+          // A move forward follows an edge. A send-back goes to any earlier stage, so no entry draws an edge for each
+          // one: a reviewer who found two changes moves the draft back to the writer, and the note says why.
           const [edge] = await tx
             .select({ toStageId: pipelineTransitions.toStageId })
             .from(pipelineTransitions)
