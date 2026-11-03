@@ -258,6 +258,8 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     }
     for (const id of agentIds) await deps.agents.retireWithin(tx, companyId, id);
     if (agentIds.length > 0) {
+      // A retired agent leaves its team, so the team page does not list it as stopped.
+      await tx.update(agents).set({ teamId: null }).where(and(eq(agents.companyId, companyId), inArray(agents.id, agentIds)));
       await tx.update(teams).set({ leadAgentId: null, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), inArray(teams.leadAgentId, agentIds)));
     }
   }

@@ -86,7 +86,7 @@ describe("delete one business function", () => {
     // The run ends. The delete goes on.
     await ctx.db.update(runs).set({ status: "cancelled", finishedAt: new Date() }).where(eq(runs.id, run.id));
     await removing;
-    for (const row of await agentsOf()) expect(row.status).toBe("retired");
+    for (const row of await agentsOf()) expect(row).toMatchObject({ status: "retired", teamId: null });
     expect(await ctx.hindsight.countDocuments(bankId, [fnTag()])).toBe(0);
     expect(doc).toBeDefined();
   });
