@@ -278,11 +278,12 @@ const definition: SolutionInput = {
         ask: { verb: "do", instruction: "Say who grants each account a new person needs, by name.", confirmLabel: "I named them", inWords: true },
       },
     ],
-    connections: [],
+    connections: [
+      { key: "email", label: "Gmail", purpose: "Read the accepted offers, and write to the new person, the manager and the vendor.", kind: "email", suggested: "gmail" },
+      { key: "calendar", label: "Google Calendar", purpose: "Read the start dates, and put the first week's meetings on the calendar.", kind: "calendar", suggested: "googlecalendar" },
+    ],
   },
   deliveries: [
-    { key: "email", kind: "email", label: "Where the messages are sent from", purpose: "Write to the new person, the manager and the vendor." },
-    { key: "calendar", kind: "calendar", label: "Where the meetings go", purpose: "Put the first week's meetings on the calendar." },
     { key: "documents", kind: "file-storage", label: "Where the reading is kept", purpose: "Hold the reading a new person gets." },
   ],
 };

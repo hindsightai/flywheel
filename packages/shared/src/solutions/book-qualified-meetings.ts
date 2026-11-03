@@ -284,11 +284,11 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
+      { key: "email", label: "Gmail", purpose: "Send the first message and the chases, and read the replies.", kind: "email", suggested: "gmail" },
       { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", kind: "scheduling", suggested: "calendly" },
     ],
   },
   deliveries: [
-    { key: "email", kind: "email", label: "Where the messages are sent from", purpose: "Send the first message and the chases." },
     { key: "crm", kind: "crm", label: "Where your leads live", purpose: "Record the lead where the rest of the organization reads it." },
   ],
 };
