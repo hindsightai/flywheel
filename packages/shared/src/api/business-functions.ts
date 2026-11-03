@@ -221,6 +221,18 @@ export type CommitmentSlotRecordInput = z.input<typeof CommitmentSlotRecord>;
 
 const FunctionName = z.string().trim().min(1).max(120);
 
+/**
+ * Part 1: the moments a person gains confidence in the team, in the order they come. The product records the first
+ * time each function reaches each one. Spec section 7.
+ */
+export const MILESTONE_KEYS = ["installed", "first_finding", "plan_written", "plan_accepted", "first_published"] as const;
+export const MilestoneKey = z.enum(MILESTONE_KEYS);
+export type MilestoneKey = z.infer<typeof MilestoneKey>;
+
+/** The first time a function reached a milestone. */
+export const FunctionMilestone = z.object({ key: MilestoneKey, reachedAt: z.iso.datetime() }).meta({ id: "FunctionMilestone" });
+export type FunctionMilestone = z.infer<typeof FunctionMilestone>;
+
 export const BusinessFunction = z
   .object({
     id: Id,
@@ -244,6 +256,8 @@ export const BusinessFunction = z
     standingTaskId: Id.nullable(),
     /** The agent that leads the function. Null when the function has no lead yet. */
     leadAgentId: z.uuid().nullable(),
+    /** Part 1: the milestones the function reached, the first time each, oldest first. */
+    milestones: z.array(FunctionMilestone),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })

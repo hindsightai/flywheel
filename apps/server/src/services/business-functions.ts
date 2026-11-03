@@ -17,6 +17,7 @@ import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/business-functions";
 import { standingTasksOf } from "../repos/tasks";
 import type { RequestActor } from "../auth/current-actor";
+import { milestonesOf } from "./milestones";
 import { requireLeadWhenAgent } from "./team-lead";
 
 export interface BusinessFunctionServiceDeps {
@@ -85,6 +86,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     const types = await repo.typesOfFunctions(db, ids);
     const promises = await repo.commitmentsOfFunctions(db, ids);
     const standing = await standingTasksOf(db, companyId, ids);
+    const milestones = await milestonesOf(db, ids);
     return rows.map((row) => ({
       id: row.id,
       companyId: row.companyId,
@@ -99,6 +101,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       commitment: promises.filter((promise) => promise.businessFunctionId === row.id).map(repo.toCommitment)[0] ?? null,
       standingTaskId: standing.get(row.id) ?? null,
       leadAgentId: row.leadAgentId,
+      milestones: milestones.get(row.id) ?? [],
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));

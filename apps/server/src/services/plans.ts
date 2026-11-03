@@ -3,6 +3,7 @@ import { businessFunctions, taskInteractions, teams, type Database, type Executo
 import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, defaultTeamName, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, missingPlanHeadings, type BusinessFunctionPlan, type DocumentDetail, type PlanApprovalCreate, type PlanWrite, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { reach } from "./milestones";
 import { findFunction } from "../repos/business-functions";
 import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
@@ -143,6 +144,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       const written = await deps.agentApi.upsertDocument(p, { ownerKind: "pipeline", ownerId: fn.pipelineId, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: input.body, summary: input.reason.trim() });
       // UX fixes, Task 5: the lead's name for the function waits for the person to accept the plan.
       if (input.name) await db.update(businessFunctions).set({ planName: input.name, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn.id)));
+      await reach(db, log, p.companyId, fn.id, "plan_written", { revisionNumber: written.currentRevision?.revisionNumber ?? null });
       return written;
     },
 
@@ -190,6 +192,7 @@ export function createPlanService(deps: PlanServiceDeps) {
        */
       const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
       await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+      await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
       if (name !== fn.name) {
         /*
          * The speed check of 2026-11-02, F3: the team kept the address `new-team-team` after it became "Sales

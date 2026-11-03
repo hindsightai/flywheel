@@ -29,6 +29,7 @@ import type {
 import type { CommentReaction, DeliverableField, SolutionConnection } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { actorPair, sameActor, toActor } from "../db/actors";
+import { reach } from "./milestones";
 import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -528,6 +529,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
     // Part 5: the mark counts the times this task went out. The caller retains the send-out after its commit.
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", sentOut: true } });
+    if (updated.businessFunctionId) await reach(tx, log, companyId, updated.businessFunctionId, "first_published", { taskId });
     await onClosed(tx, companyId, updated, by);
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
   }
@@ -638,6 +640,8 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
     const task = await load(tx, companyId, taskId);
     const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
+    // Part 1: an agent's first comment on a function's work is the first finding the person sees.
+    if (actor?.kind === "agent" && task.businessFunctionId) await reach(tx, log, companyId, task.businessFunctionId, "first_finding", { taskId, commentId: inserted.id, agentId: actor.id });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
     const silent = options.silent || Boolean(options.sourceTrust);
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
@@ -1175,6 +1179,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           const goesOut = patch.status === "done" && (await isDeliverableTask(tx, companyId, current));
           if (goesOut) sentOut = true;
           if (goesOut) data.sentOut = true;
+          // Part 1: the first deliverable that goes out. Its write never fails the patch.
+          if (goesOut && current.businessFunctionId) await reach(tx, log, companyId, current.businessFunctionId, "first_published", { taskId: id });
           if ((goesOut || held || childApproved) && isReviewer(current, actor)) data.review = "pass";
           events.push({ kind: "status_changed", data });
         }

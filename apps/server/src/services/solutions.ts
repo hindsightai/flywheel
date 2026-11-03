@@ -63,6 +63,7 @@ import type { KpiService } from "./kpis";
 import type { InteractionService } from "./interactions";
 import type { PipelineService } from "./pipelines";
 import { catchUpRoutines, setupRequestOf, type SetupService } from "./setup";
+import { reach } from "./milestones";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
@@ -781,6 +782,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (task) taskIds.push(task.id);
     }
 
+    // Part 1: the first milestone. Its write never fails the install.
+    await reach(tx, log, companyId, businessFunctionId, "installed", { solutionKey: solution.key });
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
     return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
