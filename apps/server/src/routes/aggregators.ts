@@ -118,7 +118,8 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connec
         const pending = await deps.pendingConnects?.findByState(state);
         if (pending && deps.pendingConnects) {
           try {
-            const result = await deps.pendingConnects.finish(pending.companyId, pending.id);
+            // The OAuth state came back to the browser of the person who made the connect, so it finishes as them.
+            const result = await deps.pendingConnects.finish(pending.companyId, pending.id, pending.userId);
             // `connector-connect.ts` checked the link with `safeLink` before it became `authorizationUrl`.
             if (result.status === "authorization_required" && result.authorizationUrl) return c.redirect(result.authorizationUrl, 302);
             // The return path is a page of the web app. The web app has its own origin, so the path resolves

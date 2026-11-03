@@ -87,7 +87,7 @@ const pendingFinishRoute = createRoute({
   request: { params: CompanyScopedIdParam },
   responses: {
     200: { description: "What the aggregator answered", content: { "application/json": { schema: ConnectorConnectResult } } },
-    404: errorResponse("No connect is waiting, or it is 1 hour old"),
+    404: errorResponse("No connect is waiting, it is 1 hour old, or another person made it"),
     409: errorResponse("No aggregator account is connected, or it is waiting on a credential"),
   },
 });
@@ -121,7 +121,8 @@ export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService;
   });
   app.openapi(pendingFinishRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.pendingConnects.finish(companyId, id), 200);
+    const user = await deps.currentUser(c);
+    return c.json(await deps.pendingConnects.finish(companyId, id, user.id), 200);
   });
   return app;
 }

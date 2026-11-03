@@ -68,9 +68,12 @@ export function createPendingConnectsService(deps: PendingConnectsServiceDeps) {
     /**
      * Connects the tool now that the aggregator is set up. A connected tool closes its connect tasks and the row
      * goes. A sign-in still owed keeps the row. Any other answer, or an error, deletes it.
+     *
+     * Only the person who made the connect finishes it. For any other person the connect is not found.
      */
-    async finish(companyId: string, id: string): Promise<ConnectorConnectResult> {
+    async finish(companyId: string, id: string, userId: string): Promise<ConnectorConnectResult> {
       const row = await rowOf(companyId, id);
+      if (row.userId !== userId) throw new NotFoundError("No connect is waiting", { id });
       let result: ConnectorConnectResult;
       try {
         result = await deps.connectorConnect.connect(companyId, row.userId, row.identity, row.provider as ConnectAggregator);

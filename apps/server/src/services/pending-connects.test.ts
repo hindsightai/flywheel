@@ -1,6 +1,6 @@
 import type { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { eq, sql } from "drizzle-orm";
-import { pendingConnects } from "@hindsight-os/db";
+import { newId, pendingConnects, users } from "@hindsight-os/db";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -106,6 +106,17 @@ describe("a pending connect", () => {
     expect(finished.status).toBe(200);
     expect(await finished.json()).toMatchObject({ identity: "googleanalytics", provider: "composio", status: "connected" });
     expect(await rows()).toHaveLength(0);
+  });
+
+  it("answers 404 when another person finishes the connect, and keeps the row", async () => {
+    const id = ((await (await create({ provider: "composio", identity: "googleanalytics", returnPath: RETURN })).json()) as { id: string }).id;
+    const [maker] = await ctx.db.insert(users).values({ id: newId(), slug: "colleague", displayName: "Colleague", email: "colleague@example.com", avatarSeed: "colleague" }).returning();
+    await ctx.db.update(pendingConnects).set({ userId: maker!.id }).where(eq(pendingConnects.id, id));
+    ctx.fakeMcp.serveAll([{ name: "COMPOSIO_MANAGE_CONNECTIONS" }, { name: "COMPOSIO_SEARCH_TOOLS" }]);
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/aggregators/composio`, { apiKey: "ck_example" })).status).toBe(200);
+    ctx.fakeMcp.answer("COMPOSIO_MANAGE_CONNECTIONS", { result: { structuredContent: { data: { results: { google_analytics: { toolkit: "google_analytics", status: "ACTIVE" } } } } } });
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/pending-connects/${id}/finish`)).status).toBe(404);
+    expect(await rows()).toHaveLength(1);
   });
 
   it("deletes a row that is 1 hour old, and answers 404 for it", async () => {
