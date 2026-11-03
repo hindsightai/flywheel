@@ -141,13 +141,13 @@ interface StartingItem {
 /** The sign-in page of a tool, by identity. Read once from the catalogue. */
 const SIGN_IN_URLS = new Map((catalogue as { connectors: { identity: string; signInUrl?: string | null }[] }).connectors.flatMap((entry) => (entry.signInUrl ? [[entry.identity, entry.signInUrl] as const] : [])));
 
+/** What a connect task says when one way is a sign-in in the browser. */
+export const BROWSER_SIGN_IN = "One way is a sign-in in the browser this product opens. You sign in yourself, and we never see the password.";
+
 /**
  * What a connect task tells the person to do: connect a tool of the slot's kind. The task lists the tools and the
  * ways to connect each one, so the sentence names the kind and the suggested tool only.
  */
-/** What a connect task says when one way is a sign-in in the browser. */
-export const BROWSER_SIGN_IN = "One way is a sign-in in the browser this product opens. You sign in yourself, and we never see the password.";
-
 export function instructionFor(connection: SolutionConnection): string {
   const phrase = findKind(connection.kind)?.phrase ?? connection.kind;
   const suggested = connection.suggested ? kindToolName(connection.suggested) : null;
