@@ -104,7 +104,8 @@ export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService;
   });
   app.openapi(connectTaskRoute, async (c) => {
     const { companyId, id: taskId } = c.req.valid("param");
-    return c.json(await deps.connectTasks.view(companyId, taskId), 200);
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectTasks.view(companyId, taskId, user.id), 200);
   });
   app.openapi(connectTaskPickRoute, async (c) => {
     const { companyId, id: taskId } = c.req.valid("param");

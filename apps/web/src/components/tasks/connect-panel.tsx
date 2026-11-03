@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ArrowRight, CheckCircle2, Globe, Plug } from "lucide-react";
 import type { ConnectWay, TaskDetail } from "@hindsight-os/shared";
@@ -9,6 +10,8 @@ import { useConnectTask, usePickConnectTool } from "@/lib/api/connector-ways";
 import { useAccessRequests, useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { useAcceptInteraction, useTaskInteractions } from "@/lib/api/interactions";
 import { useRouter } from "@/i18n/navigation";
+import { queryKeys } from "@/lib/api/keys";
+import { ConnectionScope } from "@/components/connectors/connection-scope";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { useConnectWay } from "@/components/connectors/use-connect-way";
 import { WayBody, wayTestId } from "@/components/connectors/ways-list";
@@ -33,9 +36,11 @@ const wayKey = (way: ConnectWay, at: number) => `${wayTestId(way)}-${at}`;
 export function ConnectPanel({ companyId, slug, task }: { companyId: string; slug: string; task: TaskDetail }) {
   const t = useTranslations("task.connect");
   const ways = useTranslations("connectors.ways");
-  const view = useConnectTask(companyId, task.id);
-  const pick = usePickConnectTool(companyId, task.id);
   const connectWay = useConnectWay(companyId, slug, `/c/${slug}/tasks/${task.identifier}`);
+  // While the person signs in on the aggregator's page, the panel reads the task every 3 seconds.
+  const view = useConnectTask(companyId, task.id, connectWay.awaiting !== null);
+  const pick = usePickConnectTool(companyId, task.id);
+  const client = useQueryClient();
   const interactions = useTaskInteractions(companyId, task.id);
   const accept = useAcceptInteraction(companyId);
   const accessRequests = useAccessRequests(companyId);
@@ -47,6 +52,20 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   // The server lists the picked tool first. The tiles keep the order of the first load, so a tile does not move
   // under the cursor after a pick.
   const order = useRef<string[]>([]);
+
+  // The tool it waited on is connected: stop reading.
+  const awaitedConnected = connectWay.awaiting !== null && (view.data?.tools.tools.some((tool) => tool.identity === connectWay.awaiting && tool.connected) ?? false);
+  const { stopAwaiting } = connectWay;
+  useEffect(() => {
+    if (awaitedConnected) stopAwaiting();
+  }, [awaitedConnected, stopAwaiting]);
+  // A connected tool closes an open task on the server. The page reads the task again to show it.
+  const closedOnServer = task.status !== "done" && task.status !== "cancelled" && (view.data?.tools.tools.some((tool) => tool.connected) ?? false);
+  useEffect(() => {
+    if (!closedOnServer) return;
+    void client.invalidateQueries({ queryKey: queryKeys.task(companyId, task.id), exact: true });
+    void client.invalidateQueries({ queryKey: queryKeys.taskByIdentifier(companyId, task.identifier), exact: true });
+  }, [closedOnServer, client, companyId, task.id, task.identifier]);
 
   if (view.isPending) return <CardSkeleton className="h-40" />;
   if (view.error) return <ErrorState error={view.error} onRetry={() => void view.refetch()} />;
@@ -63,6 +82,8 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   // The sign-in request that setup raised for this task.
   const signInRequest = (accessRequests.data?.items ?? []).find((request) => request.status === "pending" && request.taskId === task.id) ?? null;
   const busy = connectWay.busy || signIn.isPending;
+  // The connection the picked tool is connected on. A browser sign-in holds no scope of its own here.
+  const connectedOn = toolWays.flatMap((option) => (option.kind === "connected" && option.through !== "browser" && option.connectionId ? [option.connectionId] : []))[0] ?? null;
 
   const choose = (identity: string) => {
     setChosen(identity);
@@ -109,14 +130,18 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
           ))}
         </RadioGroup>
         {picked?.connected ? (
-          // The server reads the tool as connected. The panel says so, and offers no way to connect it again.
-          <div data-testid="connect-connected" className="flex items-center gap-3 rounded-[10px] border border-success/30 bg-success/5 px-3 py-2.5">
-            <CheckCircle2 className="size-5 shrink-0 text-success" aria-hidden />
-            <div className="min-w-0">
-              <p className="text-[13px] font-medium text-foreground">{t("isConnected", { tool: picked.name })}</p>
-              {toolWays.map((option, at) => (option.kind === "connected" ? <p key={at} className="text-[12px] text-muted-foreground">{ways("connected", { through: option.through })}</p> : null))}
+          <>
+            {/* The server reads the tool as connected. The panel says so, and offers no way to connect it again. */}
+            <div data-testid="connect-connected" className="flex items-center gap-3 rounded-[10px] border border-success/30 bg-success/5 px-3 py-2.5">
+              <CheckCircle2 className="size-5 shrink-0 text-success" aria-hidden />
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-foreground">{t("isConnected", { tool: picked.name })}</p>
+                {toolWays.map((option, at) => (option.kind === "connected" ? <p key={at} className="text-[12px] text-muted-foreground">{ways("connected", { through: option.through })}</p> : null))}
+              </div>
             </div>
-          </div>
+            {/* Who can use the tool: every agent, until the person picks teams. */}
+            {connectedOn ? <ConnectionScope companyId={companyId} connectionId={connectedOn} identity={picked.identity} /> : null}
+          </>
         ) : picked ? (
           <div className="flex flex-col gap-2">
             <SectionLabel as="h3">{t("waysHeading", { tool: picked.name })}</SectionLabel>

@@ -125,7 +125,10 @@ export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<Connect
     const user = await deps.currentUser(c);
     const { provider } = c.req.valid("query");
     if (provider === "direct") return c.json(await deps.connectorDirect.status(companyId, identity), 200);
-    return c.json(await deps.connectorConnect.status(companyId, user.id, identity, provider), 200);
+    const result = await deps.connectorConnect.status(companyId, user.id, identity, provider);
+    // A tool authorized while the person was away closes its connect task, as a connect does.
+    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id });
+    return c.json(result, 200);
   });
   app.openapi(appsStateRoute, async (c) => {
     const user = await deps.currentUser(c);

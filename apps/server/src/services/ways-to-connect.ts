@@ -76,6 +76,14 @@ export function createWaysToConnectService(deps: { db: Executor }) {
       return waysOf(entryOf(identity), await heldBy(deps.db, companyId));
     },
 
+    /** The aggregator toolkit of each tool of a kind that the aggregator offers. */
+    toolkitsOfKind(kindKey: string, provider: ConnectAggregator): { identity: string; toolkit: string }[] {
+      return (findKind(kindKey)?.tools ?? []).flatMap((tool) => {
+        const toolkit = BY_IDENTITY.get(tool.identity)?.toolkits[provider];
+        return toolkit ? [{ identity: tool.identity, toolkit }] : [];
+      });
+    },
+
     /** The tools of a kind: connected, then the suggested one, then the rest by name. */
     async toolsOfKind(companyId: string, kindKey: string, suggested: string | null): Promise<KindTools> {
       const kind = findKind(kindKey);

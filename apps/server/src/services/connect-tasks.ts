@@ -3,14 +3,17 @@ import { businessFunctions, tasks, type Executor } from "@hindsight-os/db";
 import { findKind, findSolution, kindToolName, type Actor, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import type { SetupService } from "./setup";
+import type { ConnectorAppsService } from "./connector-apps";
 import type { WaysToConnectService } from "./ways-to-connect";
 
 type TaskRow = typeof tasks.$inferSelect;
 
 export interface ConnectTasksServiceDeps {
   db: Executor;
-  waysToConnect: Pick<WaysToConnectService, "toolsOfKind">;
+  waysToConnect: Pick<WaysToConnectService, "toolsOfKind" | "toolkitsOfKind">;
   setup: Pick<SetupService, "signInDecidedWithin">;
+  /** Asks Composio about the kind's tools before the task shows them. Optional: a test may leave it out. */
+  connectorApps?: Pick<ConnectorAppsService, "checkToolkits">;
 }
 
 /** True when the kind of the slot lists the tool. */
@@ -39,9 +42,46 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
     return { task, slot };
   }
 
-  async function view(companyId: string, taskId: string): Promise<ConnectTaskView> {
-    const { task, slot } = await slotOf(deps.db, companyId, taskId);
-    const tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested);
+  /**
+   * A tool connected. Every open connect task whose slot kind lists the tool closes, unless its person picked
+   * another tool of the kind.
+   */
+  async function connectedWithin(executor: Executor, companyId: string, identity: string, by: Actor): Promise<void> {
+    const open = await executor
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.setupSlotKey), notInArray(tasks.status, ["done", "cancelled"])));
+    const name = kindToolName(identity) ?? identity;
+    for (const task of open) {
+      const slot = await slotOfRow(executor, task);
+      if (!slot || !kindLists(slot, identity)) continue;
+      if (task.setupToolIdentity !== null && task.setupToolIdentity !== identity) continue;
+      await deps.setup.signInDecidedWithin(executor, companyId, task.id, `Connected ${name}.`, true, by);
+    }
+  }
+
+  /**
+   * The connect task as the person sees it.
+   *
+   * With a person, the server first asks Composio about each tool of the kind. A tool already authorized there
+   * shows as connected, and the open connect tasks it answers close, with no Connect click.
+   */
+  async function view(companyId: string, taskId: string, userId?: string): Promise<ConnectTaskView> {
+    let { task, slot } = await slotOf(deps.db, companyId, taskId);
+    let tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested);
+    if (userId && deps.connectorApps) {
+      const toolkits = deps.waysToConnect.toolkitsOfKind(slot.kind, "composio").map((entry) => entry.toolkit);
+      await deps.connectorApps.checkToolkits(companyId, "composio", userId, toolkits);
+      tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested);
+      // An open task whose tool is connected closes now. The person picked no tool, or picked this one.
+      // The picked tool answers first, then the suggested one, then any other connected tool of the kind.
+      const connected = tools.tools.filter((tool) => tool.connected);
+      const answer = task.setupToolIdentity !== null ? connected.find((tool) => tool.identity === task.setupToolIdentity) : (connected.find((tool) => tool.identity === slot.suggested) ?? connected[0]);
+      if (answer && task.status !== "done" && task.status !== "cancelled") {
+        await connectedWithin(deps.db, companyId, answer.identity, { kind: "user", id: userId });
+        ({ task, slot } = await slotOf(deps.db, companyId, taskId));
+      }
+    }
     return { taskId: task.id, slotKey: slot.key, label: slot.label, purpose: slot.purpose, picked: task.setupToolIdentity, suggested: slot.suggested, tools };
   }
 
@@ -57,23 +97,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
       return view(companyId, taskId);
     },
 
-    /**
-     * A tool connected. Every open connect task whose slot kind lists the tool closes, unless its person picked
-     * another tool of the kind.
-     */
-    async connectedWithin(executor: Executor, companyId: string, identity: string, by: Actor): Promise<void> {
-      const open = await executor
-        .select()
-        .from(tasks)
-        .where(and(eq(tasks.companyId, companyId), isNotNull(tasks.setupSlotKey), notInArray(tasks.status, ["done", "cancelled"])));
-      const name = kindToolName(identity) ?? identity;
-      for (const task of open) {
-        const slot = await slotOfRow(executor, task);
-        if (!slot || !kindLists(slot, identity)) continue;
-        if (task.setupToolIdentity !== null && task.setupToolIdentity !== identity) continue;
-        await deps.setup.signInDecidedWithin(executor, companyId, task.id, `Connected ${name}.`, true, by);
-      }
-    },
+    connectedWithin,
   };
 }
 

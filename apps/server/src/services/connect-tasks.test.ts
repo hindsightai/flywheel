@@ -84,4 +84,17 @@ describe("the connect task routes", () => {
     expect(await connected.json()).toMatchObject({ status: "connected" });
     expect(await statusOf(task.id)).toBe("done");
   });
+
+  it("reads a tool authorized in Composio before the task loads as connected, and closes the task, with no Connect click", async () => {
+    ctx.fakeMcp.serveAll([{ name: "COMPOSIO_MANAGE_CONNECTIONS" }, { name: "COMPOSIO_SEARCH_TOOLS" }]);
+    await ctx.services.aggregators.connect(companyId, "composio", { apiKey: "ck_example" });
+    ctx.fakeMcp.answer("COMPOSIO_MANAGE_CONNECTIONS", { result: { structuredContent: { data: { results: { google_analytics: { toolkit: "google_analytics", accounts: [{ id: "ca_1", status: "ACTIVE" }] } } } } } });
+    const read = await ctx.request("GET", path());
+    expect(read.status).toBe(200);
+    const view = (await read.json()) as { tools: { tools: { identity: string; connected: boolean }[] } };
+    expect(view.tools.tools.find((tool) => tool.identity === "googleanalytics")?.connected).toBe(true);
+    // One call asks about every tool of the kind that Composio offers.
+    expect(ctx.fakeMcp.calls.at(-1)).toMatchObject({ name: "COMPOSIO_MANAGE_CONNECTIONS" });
+    expect(await statusOf(task.id)).toBe("done");
+  });
 });

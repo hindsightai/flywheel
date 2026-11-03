@@ -29,10 +29,18 @@ export function useToolWays(companyId: string, identity: string, options: { enab
   });
 }
 
-export function useConnectTask(companyId: string, taskId: string) {
+/**
+ * The connect task. The server asks Composio about the kind's tools on each read.
+ *
+ * `poll` reads it every 3 seconds, while the person signs in on the aggregator's page. The read also runs when
+ * the person comes back to the window.
+ */
+export function useConnectTask(companyId: string, taskId: string, poll = false) {
   return useQuery({
     queryKey: queryKeys.connectTask(companyId, taskId),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tasks/${taskId}/connect`, { schema: ConnectTaskView, signal }),
+    refetchInterval: poll ? 3_000 : false,
+    refetchOnWindowFocus: true,
   });
 }
 

@@ -467,7 +467,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const waysToConnect = createWaysToConnectService({ db: deps.db });
   const connectionReach = createConnectionReachService({ db: deps.db, waysToConnect });
   // The connect task: its slot, the tool the person picked, and the close when that tool connects.
-  const connectTasks = createConnectTasksService({ db: deps.db, waysToConnect, setup });
+  const connectTasks = createConnectTasksService({ db: deps.db, waysToConnect, setup, connectorApps });
   const connectorConnect = createConnectorConnectService({ db: deps.db, log: deps.log, toolConnections, secrets, apps: connectorApps });
   // What a set of agents may use, said once. Reads the catalog through the connections service, so "which tools
   // exist" has one answer and the profile layer never asks a connector anything.

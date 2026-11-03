@@ -26,7 +26,7 @@
  * Nothing a provider says leaves this file. A failure becomes a code the web renders from its own `en.json`.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import {
   companySecretBindings,
   companySecrets,
@@ -308,6 +308,33 @@ export function createConnectorAppsService(deps: ConnectorAppsDeps) {
       }
 
       return state(companyId, provider, userId);
+    },
+
+    /**
+     * Ask the aggregator now about a few toolkits, in one call, and write what it says.
+     *
+     * The connect task calls it on each load, so a tool the organization authorized elsewhere shows as connected
+     * without a Connect click. A toolkit checked in the last `maxAgeMs` is not asked again. A failed check writes
+     * nothing and is logged: the task then shows what the last check saw.
+     */
+    async checkToolkits(companyId: string, provider: AggregatorProvider, userId: string, toolkits: string[], maxAgeMs = 15_000): Promise<void> {
+      if (toolkits.length === 0) return;
+      const where = await availability(companyId, provider);
+      if (where.availability !== "available" || !where.connectionId) return;
+      const connection = (await deps.toolConnections.listConnections(companyId)).find((candidate) => candidate.id === where.connectionId)!;
+      const credentialKey = await credentialKeyFor(connection.id, companyId, connection.config);
+      const recent = await deps.db
+        .select({ toolkit: connectorAppSnapshots.toolkit })
+        .from(connectorAppSnapshots)
+        .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.connectionId, connection.id), eq(connectorAppSnapshots.userId, userId), eq(connectorAppSnapshots.credentialKey, credentialKey), gt(connectorAppSnapshots.checkedAt, new Date(Date.now() - maxAgeMs))));
+      const fresh = new Set(recent.map((row) => row.toolkit.toLowerCase()));
+      const ask = toolkits.filter((toolkit) => !fresh.has(toolkit.toLowerCase()));
+      if (ask.length === 0) return;
+      try {
+        await sweepBatch({ companyId, connectionId: connection.id, userId, credentialKey, toolkits: ask });
+      } catch (error) {
+        deps.log.warn("connector check did not finish", { companyId, provider, code: error instanceof Error && error.message === "credential_unavailable" ? error.message : classifyProbeFailure(error) });
+      }
     },
 
     /**

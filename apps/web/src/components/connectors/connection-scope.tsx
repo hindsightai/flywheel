@@ -16,21 +16,23 @@ import { TableSkeleton } from "@/components/page-skeleton";
  *
  * The scope is per tool. A direct connection holds one tool. A Composio or Arcade connection holds many, and each
  * one has its own checkbox. Every agent in the organization can use a tool until the person picks teams for it.
+ * With `identity`, only that tool shows. The connect task shows the tool it just connected.
  */
-export function ConnectionScope({ companyId, connectionId }: { companyId: string; connectionId: string }) {
+export function ConnectionScope({ companyId, connectionId, identity }: { companyId: string; connectionId: string; identity?: string | undefined }) {
   const t = useTranslations("connectors.scope");
   const scopes = useToolScopes(companyId, connectionId);
   const teams = useTeams(companyId);
 
   if (scopes.isPending) return <TableSkeleton rows={2} />;
   if (scopes.error) return <ErrorState error={scopes.error} onRetry={() => void scopes.refetch()} />;
-  if (scopes.data.length === 0) return null;
-  const many = scopes.data.length > 1;
+  const shown = identity ? scopes.data.filter((scope) => scope.identity === identity) : scopes.data;
+  if (shown.length === 0) return null;
+  const many = shown.length > 1;
   return (
     <section aria-labelledby="connection-scope" className="flex flex-col gap-3">
       <SectionLabel id="connection-scope">{t("title")}</SectionLabel>
       <ul className="flex flex-col gap-2">
-        {scopes.data.map((scope) => (
+        {shown.map((scope) => (
           <ScopeRow key={scope.identity} companyId={companyId} connectionId={connectionId} scope={scope} showName={many} teams={teams.data?.items ?? []} />
         ))}
       </ul>

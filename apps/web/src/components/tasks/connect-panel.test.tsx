@@ -86,7 +86,8 @@ describe("ConnectPanel", () => {
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/connectors?pending=${PENDING_ID}`));
   });
 
-  it("connects through Composio when the organization holds it, and opens the sign-in in a new tab", async () => {
+  it("connects through Composio when the organization holds it, opens the sign-in in a new tab, and shows the tool connected when the person is back", async () => {
+    const reads = { connected: false };
     const opened: string[] = [];
     const original = window.open;
     window.open = ((url: string) => {
@@ -95,13 +96,27 @@ describe("ConnectPanel", () => {
     }) as typeof window.open;
     try {
       const calls = mockFetch([
-        { path: `${base}/tasks/${ids.task1}/connect`, body: view({ tools: { kind: "web-analytics", label: "Web analytics", tools: [{ ...analytics, ways: [{ kind: "aggregator", provider: "composio", held: true }] }] } }) },
+        {
+          path: `${base}/tasks/${ids.task1}/connect`,
+          body: () =>
+            view({
+              tools: {
+                kind: "web-analytics",
+                label: "Web analytics",
+                tools: [reads.connected ? { ...analytics, connected: true, ways: [{ kind: "connected", through: "composio", connectionId: ids.connection }] } : { ...analytics, ways: [{ kind: "aggregator", provider: "composio", held: true }] }],
+              },
+            }),
+        },
+        { path: `${base}/tool-connections/${ids.connection}/scopes`, body: { items: [] } },
         { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [] } },
         { method: "POST", path: `${base}/connectors/googleanalytics/connect`, status: 200, body: { identity: "googleanalytics", provider: "composio", toolkit: "googleanalytics", status: "authorization_required", authorizationUrl: "https://connect.composio.dev/auth?x=1", accounts: [], messageCode: "authorization_required", messageParams: {} } },
       ]);
       renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics" })} />, { company: company() });
       await userEvent.click(await screen.findByRole("button", { name: "Connect Google Analytics" }));
       await waitFor(() => expect(opened).toEqual(["https://connect.composio.dev/auth?x=1"]));
+      // The person signs in on Composio's page. The panel reads the task again until the tool is connected.
+      reads.connected = true;
+      expect(await screen.findByText("Google Analytics is connected", {}, { timeout: 5_000 })).toBeInTheDocument();
       expect(calls.find((call) => call.url.endsWith("/connectors/googleanalytics/connect"))?.body).toEqual({ provider: "composio" });
     } finally {
       window.open = original;
@@ -135,8 +150,14 @@ describe("ConnectPanel", () => {
 
   it("says the picked tool is connected, and offers no way to connect it again", async () => {
     const connected = { ...analytics, connected: true, ways: [{ kind: "connected" as const, through: "composio" as const, connectionId: ids.connection }, { kind: "browser" as const, signInUrl: "https://analytics.google.com" }] };
-    renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connected, plausible] } });
+    renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connected, plausible] } }, [
+      { path: `${base}/tool-connections/${ids.connection}/scopes`, body: { items: [{ identity: "googleanalytics", name: "Google Analytics", scope: "organization", teamIds: [] }, { identity: "gmail", name: "Gmail", scope: "organization", teamIds: [] }] } },
+      { path: `${base}/teams`, body: { items: [] } },
+    ]);
     expect(await screen.findByText("Google Analytics is connected")).toBeInTheDocument();
+    // Who can use it: every agent in the organization, on by default. Only the tool of this task shows.
+    expect(await screen.findByRole("checkbox", { name: "Available to every agent in the organization" })).toBeChecked();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
     expect(screen.getByText("Connected through Composio")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.queryByTestId("way-browser")).toBeNull();
