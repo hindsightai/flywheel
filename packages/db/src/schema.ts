@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, SolutionConnection, SourceTrust } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -517,6 +517,11 @@ export const tasks = hos.table(
     setupSlotKey: text("setup_slot_key"),
     /** The tool the person picked for that slot, by catalogue identity. Null until the person picks one. */
     setupToolIdentity: text("setup_tool_identity"),
+    /**
+     * Part 1: the slot of a connect task that the lead raised with suggest_connection. Null for every other task.
+     * A task from an entry keeps reading its slot from the entry, by `setupSlotKey`.
+     */
+    setupSlot: jsonb("setup_slot").$type<SolutionConnection | null>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -4464,6 +4469,25 @@ export const businessFunctions = hos.table(
     uniqueIndex("business_functions_company_slug_uq").on(t.companyId, t.slug),
     index("business_functions_team_idx").on(t.companyId, t.teamId),
   ],
+);
+
+/**
+ * Part 1: the first time a function reached each milestone, such as `installed` or `plan_accepted`.
+ *
+ * One row per function and key. A later reach of the same key writes nothing, so `reached_at` is the first time.
+ */
+export const functionMilestones = hos.table(
+  "function_milestones",
+  {
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    reachedAt: tz("reached_at").notNull(),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [primaryKey({ columns: [t.businessFunctionId, t.key] })],
 );
 
 /**

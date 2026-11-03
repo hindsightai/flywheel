@@ -73,6 +73,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   facts: "runtime",
   folder_items: "runtime",
   folders: "runtime",
+  /** When a function first reached each milestone. A record of what happened here. */
+  function_milestones: "runtime",
   hindsight_links: "runtime",
   instance_database_backups: "instance",
   instance_settings: "instance",

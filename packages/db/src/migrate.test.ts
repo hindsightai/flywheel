@@ -898,3 +898,32 @@ describe("0038 the plan's seventh heading", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+describe("0041 the slot of a raised connect task, and milestones", () => {
+  it("0041 adds the slot to a task and the milestone table", async () => {
+    expect(await columnNames("tasks")).toContain("setup_slot");
+    expect(await tableNames()).toContain("function_milestones");
+    expect(await columnNames("function_milestones")).toEqual(["business_function_id", "company_id", "detail", "key", "reached_at"]);
+  });
+
+  it("0041 keeps one row per function and key, and drops the rows of a deleted function", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    const functionId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${c.id}, ${teamId}, 'SEO', 'seo')`;
+    await t.sql`insert into hindsight_os.function_milestones (company_id, business_function_id, key, reached_at) values (${c.id}, ${functionId}, 'installed', now())`;
+    await t.sql`insert into hindsight_os.function_milestones (company_id, business_function_id, key, reached_at) values (${c.id}, ${functionId}, 'installed', now()) on conflict do nothing`;
+    const [row] = await t.sql<{ n: number; detail: unknown }[]>`select count(*)::int as n, min(detail::text)::jsonb as detail from hindsight_os.function_milestones where business_function_id = ${functionId}`;
+    expect(row).toEqual({ n: 1, detail: {} });
+    await t.sql`delete from hindsight_os.business_functions where id = ${functionId}`;
+    const [after] = await t.sql<{ n: number }[]>`select count(*)::int as n from hindsight_os.function_milestones`;
+    expect(after?.n).toBe(0);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

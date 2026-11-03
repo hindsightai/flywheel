@@ -288,6 +288,13 @@
       "when": 1793669396132,
       "tag": "0040_close_delivery_slot_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1793730781567,
+      "tag": "0041_optional_connections_and_milestones",
+      "breakpoints": true
     }
   ]
 }
