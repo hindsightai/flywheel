@@ -2,10 +2,12 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import type { AggregatorAccount, AggregatorProvider } from "@hindsight-os/shared";
+import { kindToolName, type AggregatorAccount, type AggregatorProvider, type PendingConnect } from "@hindsight-os/shared";
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
 import { useCheckAggregator, useConnectAggregator, useDisconnectAggregator, useStartAggregatorOAuth } from "@/lib/api/aggregators";
 import { useErrorToast } from "@/lib/api/errors";
+import { useFinishPendingConnect, usePendingConnect } from "@/lib/api/connector-ways";
+import { useRouter } from "@/i18n/navigation";
 import { formatDateTime } from "@/lib/format";
 import { Field } from "@/components/field";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
@@ -44,8 +46,27 @@ const TONE: Record<AggregatorAccount["status"], "neutral" | "success" | "warning
  * one is connected. Both providers are always shown, connected or not: the page's job is to say what this company
  * *could* reach, and a provider you have not connected is the most important thing on it.
  */
-export function AggregatorAccounts({ companyId, accounts, onSigningInChange }: { companyId: string; accounts: AggregatorAccount[]; onSigningInChange?: ((signingIn: boolean) => void) | undefined }) {
+export function AggregatorAccounts({
+  companyId,
+  accounts,
+  onSigningInChange,
+  pending = null,
+}: {
+  companyId: string;
+  accounts: AggregatorAccount[];
+  onSigningInChange?: ((signingIn: boolean) => void) | undefined;
+  /** A pending connect that sent the person here, from `?pending=`. */
+  pending?: string | null | undefined;
+}) {
   const t = useTranslations("connectors.accounts");
+  const router = useRouter();
+  // The tab that started the connect reads the pending connect every 3 seconds. A 404 stops it and shows nothing.
+  const pendingConnect = usePendingConnect(companyId, pending, { poll: true });
+  const row = pendingConnect.data ?? null;
+  useEffect(() => {
+    // The tool connected. The pending connect is gone, so go back to the page that started it.
+    if (row?.status === "connected") router.push(row.returnPath);
+  }, [row?.status, row?.returnPath, router]);
   return (
     <section className="flex flex-col gap-3">
       <div>
@@ -54,21 +75,38 @@ export function AggregatorAccounts({ companyId, accounts, onSigningInChange }: {
       </div>
       <ul className="grid gap-3 sm:grid-cols-2">
         {accounts.map((account) => (
-          <AccountCard key={account.provider} companyId={companyId} account={account} onSigningInChange={onSigningInChange} />
+          <AccountCard key={account.provider} companyId={companyId} account={account} onSigningInChange={onSigningInChange} pending={row && row.provider === account.provider && row.status !== "connected" ? row : null} />
         ))}
       </ul>
     </section>
   );
 }
 
-function AccountCard({ companyId, account, onSigningInChange }: { companyId: string; account: AggregatorAccount; onSigningInChange?: ((signingIn: boolean) => void) | undefined }) {
+function AccountCard({ companyId, account, onSigningInChange, pending }: { companyId: string; account: AggregatorAccount; onSigningInChange?: ((signingIn: boolean) => void) | undefined; pending: PendingConnect | null }) {
   const t = useTranslations("connectors.accounts");
   const toastError = useErrorToast();
   const check = useCheckAggregator(companyId);
   const disconnect = useDisconnectAggregator(companyId);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // A pending connect for this provider opens its dialog once. The person may close it.
+  const pendingId = pending?.id ?? null;
+  useEffect(() => {
+    if (pendingId) setDialogOpen(true);
+  }, [pendingId]);
   const connected = account.status !== "not_connected";
   const name = t(`provider.${account.provider}`);
+  const router = useRouter();
+  const finish = useFinishPendingConnect(companyId);
+  // A connect waits on this provider. Finish it in this tab: follow the tool's own sign-in, or go back.
+  const finishPending = pending
+    ? () =>
+        finish.mutate(pending.id, {
+          onSuccess: (result) => {
+            if (result.authorizationUrl) window.location.assign(result.authorizationUrl);
+            else if (result.status === "connected") router.push(pending.returnPath);
+          },
+        })
+    : undefined;
 
   return (
     <li className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card p-4">
@@ -116,6 +154,8 @@ function AccountCard({ companyId, account, onSigningInChange }: { companyId: str
           currentUserId={account.userId}
           supportsOAuth={account.supportsOAuth}
           status={account.status}
+          pending={pending}
+          onKeySaved={finishPending}
           onSigningInChange={onSigningInChange}
           onOpenChange={setDialogOpen}
         />
@@ -137,6 +177,8 @@ function ConnectDialog({
   currentUserId,
   supportsOAuth,
   status,
+  pending = null,
+  onKeySaved,
   onSigningInChange,
   onOpenChange,
 }: {
@@ -147,6 +189,10 @@ function ConnectDialog({
   currentUserId: string | null;
   supportsOAuth: boolean;
   status: AggregatorAccount["status"];
+  /** The connect that waits on this provider. After the setup, the dialog finishes it. */
+  pending?: PendingConnect | null | undefined;
+  /** The key is saved and the provider took it. The card finishes the pending connect, because the dialog closes. */
+  onKeySaved?: (() => void) | undefined;
   onSigningInChange?: ((signingIn: boolean) => void) | undefined;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -166,6 +212,7 @@ function ConnectDialog({
   // behind a link rather than in front of it. Arcade never asked Chris for a key; we should not either.
   const [showKeyForm, setShowKeyForm] = useState(!supportsOAuth);
   const startOAuth = useStartAggregatorOAuth(companyId);
+  const pendingTool = pending ? (kindToolName(pending.identity) ?? pending.identity) : null;
   // True from the moment the browser is sent to the provider until this account comes back connected. It drives
   // the page's polling, because the authorization completes in another tab and nothing here would otherwise hear.
   const [awaitingSignIn, setAwaitingSignIn] = useState(false);
@@ -198,7 +245,10 @@ function ConnectDialog({
       {
         // The result is the whole point: a stored key that the provider refused still closes this dialog, because
         // what the operator needs next is on the card, not in here.
-        onSuccess: () => close(false),
+        onSuccess: (saved) => {
+          close(false);
+          if (saved.status === "connected") onKeySaved?.();
+        },
         onError: (err) => toastError(err),
       },
     );
@@ -209,7 +259,10 @@ function ConnectDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("heading", { name })}</DialogTitle>
-          <DialogDescription>{t("description", { name })}</DialogDescription>
+          <DialogDescription>
+            {t("description", { name })}
+            {pendingTool ? ` ${help("thenTool", { tool: pendingTool })}` : null}
+          </DialogDescription>
         </DialogHeader>
         {supportsOAuth ? (
           <div className="flex flex-col gap-3">
@@ -223,7 +276,7 @@ function ConnectDialog({
               disabled={url.trim().length === 0 || startOAuth.isPending}
               onClick={() =>
                 startOAuth.mutate(
-                  { provider, url: url.trim() },
+                  { provider, url: url.trim(), ...(pending ? { pendingId: pending.id } : {}) },
                   {
                     // Opened here, in the click's own handler, so the browser treats it as the operator's doing.
                     onSuccess: ({ authorizationUrl }) => {

@@ -41,6 +41,8 @@ export function ConnectorsPage() {
   const section: Section = SECTIONS.includes(requested as Section) ? (requested as Section) : "connections";
   // R47: a link from the access card carries the account text, and browse opens filtered to it.
   const query = search?.get("q") ?? "";
+  // A connect task sent the person here to set an aggregator up. The accounts open its dialog and finish the connect.
+  const pending = search?.get("pending") ?? null;
   const connections = useToolConnections(company.id);
   // While an operator is away signing in, this page is the only thing that will notice they came back.
   const [signingIn, setSigningIn] = useState(false);
@@ -70,7 +72,7 @@ export function ConnectorsPage() {
                 The aggregator accounts come next and never wait on the connection list: nothing below them can be
                 connected until one of them is, so a slow or failed connections query must not hide them.
               */}
-              {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} /> : null}
+              {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} pending={pending} /> : null}
               {connections.isPending ? (
                 <TableSkeleton rows={3} />
               ) : connections.error ? (

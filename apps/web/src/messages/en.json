@@ -1216,7 +1216,8 @@
       "urlHelpZapier": "The complete URL Zapier generated. It contains your token, so only its address is ever shown back to you.",
       "urlHelpExecutor": "The address of your Executor MCP server.",
       "generatedUrlZapier": "Generated MCP URL",
-      "generatedUrlHelpZapier": "Create a server in Zapier, choose which of your connected apps it exposes, and paste the complete URL it gives you. The token is inside that URL, so it is stored the way a key is and never shown again — this page will only ever display mcp.zapier.com."
+      "generatedUrlHelpZapier": "Create a server in Zapier, choose which of your connected apps it exposes, and paste the complete URL it gives you. The token is inside that URL, so it is stored the way a key is and never shown again — this page will only ever display mcp.zapier.com.",
+      "thenTool": "Then {tool} connects."
     },
     "channels": {
       "title": "Where your agents can be reached",

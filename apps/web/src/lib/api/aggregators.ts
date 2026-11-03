@@ -62,8 +62,9 @@ export function useCheckAggregator(companyId: string) {
  */
 export function useStartAggregatorOAuth(companyId: string) {
   return useMutation({
-    mutationFn: ({ provider, url }: { provider: AggregatorProvider; url?: string }) =>
-      apiFetch(`${providerPath(companyId, provider)}/oauth/start`, { method: "POST", body: url ? { url } : {}, schema: AggregatorOAuthStarted }),
+    // `pendingId` names a pending connect. The server's callback resumes it when the sign-in finishes.
+    mutationFn: ({ provider, url, pendingId }: { provider: AggregatorProvider; url?: string; pendingId?: string }) =>
+      apiFetch(`${providerPath(companyId, provider)}/oauth/start`, { method: "POST", body: { ...(url ? { url } : {}), ...(pendingId ? { pendingId } : {}) }, schema: AggregatorOAuthStarted }),
   });
 }
 

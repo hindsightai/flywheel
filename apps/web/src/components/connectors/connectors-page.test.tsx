@@ -97,6 +97,19 @@ describe("the Connectors page", () => {
     expect(screen.getByRole("link", { name: "Browse connectors" })).toHaveAttribute("href", "/c/acme/connectors?section=browse");
   });
 
+  /** A connect task sent the person here with `?pending=`. The page opens that provider's setup on the tool. */
+  it("opens the aggregator setup for a pending connect", async () => {
+    const pendingId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61";
+    globalThis.__hosTestSearch = `pending=${pendingId}`;
+    mockFetch([
+      ...connections([]),
+      { path: api(`/companies/${ids.company}/aggregators`), body: { items: [composio] } },
+      { path: api(`/companies/${ids.company}/pending-connects/${pendingId}`), body: { id: pendingId, provider: "composio", identity: "googleanalytics", returnPath: "/c/acme/tasks/ACME-3", status: "not_connected" } },
+    ]);
+    open();
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Then Google Analytics connects.");
+  });
+
   it("opens browse filtered to the account the access card asked about", async () => {
     // R47: the access card links here with the account in `q`, so browse must not open on fifteen hundred entries.
     globalThis.__hosTestSearch = "section=browse&q=YouTube Studio";

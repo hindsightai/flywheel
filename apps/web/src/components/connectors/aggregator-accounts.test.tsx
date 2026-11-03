@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AGGREGATOR_MESSAGE_CODES, AGGREGATOR_PROVIDERS, type AggregatorAccount } from "@hindsight-os/shared";
+import { AGGREGATOR_MESSAGE_CODES, AGGREGATOR_PROVIDERS, type AggregatorAccount, type PendingConnect } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
 import { api, company, ids } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { useRouter } from "@/i18n/navigation";
 import { AggregatorAccounts } from "./aggregator-accounts";
 
 const co = company();
@@ -252,5 +253,86 @@ describe("the aggregator accounts", () => {
     expect(put[0]!.body).toEqual({ apiKey: "ck_test_value", url: "https://connect.composio.dev/mcp" });
     // The key belongs in the body of that one request. It must never be in a URL, where it reaches an access log.
     expect(calls.every((call) => !call.url.includes("ck_test_value"))).toBe(true);
+  });
+});
+
+describe("a pending connect", () => {
+  const P1 = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac61";
+  const base = api(`/companies/${ids.company}`);
+  const PENDING: PendingConnect = { id: P1, provider: "composio", identity: "googleanalytics", returnPath: "/c/acme/tasks/ACME-3", status: "not_connected" };
+  const finished = (status: "connected" | "authorization_required", authorizationUrl: string | null = null) => ({ identity: "googleanalytics", provider: "composio", toolkit: "googleanalytics", status, authorizationUrl, accounts: [], messageCode: status, messageParams: {} });
+
+  const renderAccounts = (input: { pending: typeof PENDING; accounts?: AggregatorAccount[]; reads?: unknown[]; finish?: unknown }) => {
+    let read = 0;
+    const reads = input.reads ?? [input.pending];
+    const calls = mockFetch([
+      { path: `${base}/pending-connects/${P1}`, body: () => reads[Math.min(read++, reads.length - 1)] },
+      { method: "POST", path: `${base}/pending-connects/${P1}/finish`, status: 200, body: input.finish ?? finished("connected") },
+      { method: "PUT", path: `${base}/aggregators/composio`, status: 200, body: account({ status: "connected", messageCode: "connected" }) },
+      { method: "POST", path: `${base}/aggregators/arcade/oauth/start`, status: 200, body: { authorizationUrl: "https://cloud.arcade.dev/oauth/authorize?x=1" } },
+    ]);
+    renderWithProviders(<AggregatorAccounts companyId={ids.company} accounts={input.accounts ?? [account()]} pending={P1} />, { company: co });
+    return { calls };
+  };
+
+  beforeEach(() => jest.mocked(useRouter().push).mockClear());
+
+  it("opens the provider's dialog for a pending connect, and names the tool it returns to", async () => {
+    renderAccounts({ pending: PENDING });
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Then Google Analytics connects.");
+  });
+
+  it("on the key way, saves the key, then finishes the pending connect in the same tab and returns to the task", async () => {
+    const { calls } = renderAccounts({ pending: PENDING, finish: finished("connected") });
+    await userEvent.type(await screen.findByLabelText(/API key/), "key");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/pending-connects/${P1}/finish`))).toBe(true));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-3"));
+  });
+
+  it("on the key way, follows the tool's own sign-in when the aggregator asks for one", async () => {
+    const assign = jest.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+    try {
+      renderAccounts({ pending: PENDING, finish: finished("authorization_required", "https://connect.composio.dev/link/abc") });
+      await userEvent.type(await screen.findByLabelText(/API key/), "key");
+      await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://connect.composio.dev/link/abc"));
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+    }
+  });
+
+  it("on the sign-in way, sends the pending id with the start, and returns when the pending connect reads connected", async () => {
+    const opened: string[] = [];
+    const originalOpen = window.open;
+    window.open = ((url: string) => {
+      opened.push(url);
+      return null;
+    }) as typeof window.open;
+    try {
+      const arcade: PendingConnect = { ...PENDING, provider: "arcade" };
+      const { calls } = renderAccounts({
+        pending: arcade,
+        accounts: [account({ provider: "arcade", secretKey: "ARCADE_API_KEY", url: "https://api.arcade.dev/mcp/gw", supportsOAuth: true, authKind: "oauth" })],
+        reads: [arcade, { ...arcade, status: "connected" }],
+      });
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Sign in with Arcade" }));
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith("/aggregators/arcade/oauth/start"))?.body).toEqual({ url: "https://api.arcade.dev/mcp/gw", pendingId: P1 }));
+      expect(opened).toEqual(["https://cloud.arcade.dev/oauth/authorize?x=1"]);
+      await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-3"), { timeout: 5000 });
+    } finally {
+      window.open = originalOpen;
+    }
+  }, 10000);
+
+  it("shows no dialog when the pending connect is gone", async () => {
+    mockFetch([{ path: `${base}/pending-connects/${P1}`, status: 404, body: { error: { code: "not_found", message: "gone", requestId: "r" } } }]);
+    renderWithProviders(<AggregatorAccounts companyId={ids.company} accounts={[account()]} pending={P1} />, { company: co });
+    await screen.findByText("Composio");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
