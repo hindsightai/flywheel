@@ -1,5 +1,5 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, agents, businessFunctions, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, tasks, teams } from "@hindsight-os/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { accessRequests, agentWakeupRequests, agents, businessFunctions, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
@@ -884,7 +884,7 @@ describe("the team starts working", () => {
   it("leaves the schedules alone while the function is still setting up", async () => {
     const [first] = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(first).toBeDefined();
-    // One of four, so the function still owes the person the others.
+    // The first is the subject. The Google sign-in is required, so the function still owes the person that.
     await answerSetupRequest(ctx, companyId, first!.request);
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("setting_up");
     for (const trigger of await ctx.db.select().from(routineTriggers)) expect(trigger.nextDueAt?.getTime()).toBeGreaterThan(Date.now());
@@ -1004,12 +1004,31 @@ describe("work that reads the answers", () => {
   /** Two last answers at the same time start the function once. The lock on the function row orders them. */
   it("starts the function once when the last two answers arrive together", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    // Part 1: watch-competitors blocks on the site alone. So the second ask blocks here too, and the two answers
+    // are both last.
+    await ctx.db.update(taskInteractions).set({ payload: sql`${taskInteractions.payload} - 'optional'` }).where(eq(taskInteractions.companyId, companyId));
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(owed.length).toBeGreaterThanOrEqual(2);
+    for (const { request } of owed) expect(request.payload.optional).toBeUndefined();
     for (const { request } of owed.slice(0, -2)) await answerSetupRequest(ctx, companyId, request);
     // The answers document takes the company lock, which hides the race. Without it only the function lock holds.
     await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId), eq(documents.key, "answers")));
     await Promise.all(owed.slice(-2).map(({ request }) => answerSetupRequest(ctx, companyId, request)));
+    expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
+    expect((await missionTasks(made)).rows).toHaveLength(1);
+  });
+
+  /**
+   * Part 1: a blocking answer and an optional answer at the same time. The optional one takes no lock on the
+   * function, so the two cannot deadlock on the function row and the company row.
+   */
+  it("starts the function once when a blocking and an optional answer arrive together", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, actor());
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    expect(owed.map(({ request }) => request.payload.optional === true).sort()).toEqual([false, true]);
+    // The answers document takes the company lock, which hides the race.
+    await ctx.db.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId), eq(documents.key, "answers")));
+    await Promise.all(owed.map(({ request }) => answerSetupRequest(ctx, companyId, request)));
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
     expect((await missionTasks(made)).rows).toHaveLength(1);
   });
@@ -1045,6 +1064,93 @@ describe("work that reads the answers", () => {
     } finally {
       SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
     }
+  });
+});
+
+/**
+ * Part 1, Task 4: only what is required holds a function in setup.
+ *
+ * A recommended slot still makes a connect task, and an ask that does not block still makes a question. Their
+ * requests are optional. The start check reads only the requests that are not optional.
+ */
+describe("only what is required holds a function in setup", () => {
+  const actor = () => ({ kind: "user" as const, id: operatorId });
+  const PLAN = "Write the plan";
+  const install = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, actor());
+  const statusOf = async (made: SolutionInstantiated) => (await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status;
+  const planTasks = async (made: SolutionInstantiated) => (await ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, PLAN))));
+
+  it("asks the SEO entry's site as a blocking task, and Search Console as an optional connect task", async () => {
+    const made = await install("automate-seo-strategy");
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect search performance", "Which site do we optimize?"]);
+    const site = owed.find(({ task }) => task.title === "Which site do we optimize?")!;
+    expect(site.request.payload).toMatchObject({ setup: true });
+    expect(site.request.payload.optional).toBeUndefined();
+    const connect = owed.find(({ task }) => task.setupSlotKey === "search-console")!;
+    expect(connect.request.payload).toMatchObject({ setup: true, optional: true });
+  });
+
+  it("makes no task for a suggested slot", async () => {
+    const made = await install("automate-seo-strategy");
+    const rows = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
+    expect(rows.map((row) => row.setupSlotKey).filter((key) => key !== null)).toEqual(["search-console"]);
+  });
+
+  it("starts the SEO function on the site alone, and gives the lead the plan", async () => {
+    const made = await install("automate-seo-strategy");
+    expect(await statusOf(made)).toBe("setting_up");
+    const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === "Which site do we optimize?")!;
+    await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
+    expect(await statusOf(made)).toBe("running");
+    expect(await planTasks(made)).toHaveLength(1);
+    // Search Console is still asked for. It holds nothing.
+    expect((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.setupSlotKey)).toEqual(["search-console"]);
+  });
+
+  it("does not hold the start on an ask that does not block", async () => {
+    const made = await install("watch-competitors");
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    const mayWeSay = owed.find(({ task }) => task.title === "What may a seller say about a competitor?")!;
+    expect(mayWeSay.request.payload).toMatchObject({ setup: true, optional: true });
+    const site = owed.find(({ task }) => task.title === "Which site is ours?")!;
+    await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
+    expect(await statusOf(made)).toBe("running");
+  });
+
+  it("starts a function at install when nothing blocks, and catches up its routines", async () => {
+    // The same entry with only the ask that does not block. It keeps its key, because its skills are found by the key.
+    SOLUTIONS[WATCH_COMPETITORS.key] = Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: WATCH_COMPETITORS.startingWork.asks.filter((ask) => !ask.blocks) } });
+    // Monday 2026-11-02 at 12:00 in Chicago. The Monday 06:00 and 09:00 routines fired since this time yesterday.
+    const clock = instantOf({ year: 2026, month: 11, day: 2, hour: 12, minute: 0 }, "America/Chicago");
+    vi.useFakeTimers({ toFake: ["Date"], now: clock });
+    try {
+      const made = await install(WATCH_COMPETITORS.key);
+      expect(await statusOf(made)).toBe("running");
+      expect(await planTasks(made)).toHaveLength(1);
+      // The question is still there to answer. It holds nothing.
+      expect(await setupRequestsOf(ctx, companyId, made.businessFunctionId)).toHaveLength(1);
+      const after = await ctx.db.select({ nextDueAt: routineTriggers.nextDueAt, name: routines.name }).from(routineTriggers).innerJoin(routines, eq(routines.id, routineTriggers.routineId)).where(eq(routines.businessFunctionId, made.businessFunctionId));
+      const due = after.filter((row) => row.nextDueAt !== null && row.nextDueAt.getTime() <= clock.getTime());
+      expect(due.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+      SOLUTIONS[WATCH_COMPETITORS.key] = WATCH_COMPETITORS;
+    }
+  });
+
+  it("closes an optional task answered later and writes the answer, and starts nothing", async () => {
+    const made = await install("automate-seo-strategy");
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    await answerSetupRequest(ctx, companyId, owed.find(({ task }) => task.title === "Which site do we optimize?")!.request, "https://example.com");
+    const connect = owed.find(({ task }) => task.setupSlotKey === "search-console")!;
+    await answerSetupRequest(ctx, companyId, connect.request, "Connected Google Search Console.");
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, connect.task.id));
+    expect(task).toMatchObject({ status: "done", resolution: "Connected Google Search Console." });
+    const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
+    const answers = await ctx.services.documents.get(companyId, docs.find((doc) => doc.key === "answers")!.id);
+    expect(answers.currentRevision.body).toContain("Connected Google Search Console.");
+    expect(await planTasks(made)).toHaveLength(1);
   });
 });
 

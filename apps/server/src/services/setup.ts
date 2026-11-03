@@ -99,6 +99,16 @@ export function isSetupRequest(row: Pick<interactionRepo.InteractionRow, "payloa
   return row.payload.setup === true;
 }
 
+/**
+ * Part 1: true for a request that holds nothing: a recommended tool, or an ask that does not block.
+ *
+ * It does not start the function, it is not in "Waiting on you", and it is not in the inbox. It takes the payload
+ * so that an access request can ask it of the request on its task.
+ */
+export function isOptionalRequest(payload: Record<string, unknown> | null | undefined): boolean {
+  return payload?.optional === true;
+}
+
 interface QuestionPayload {
   questions: { id: string; options: { id: string; label: string }[] }[];
 }
@@ -158,6 +168,35 @@ export interface SetupServiceDeps {
   now?: () => Date;
 }
 
+/**
+ * A function that starts does today's work now, instead of waiting for tomorrow's first cron.
+ *
+ * A person answers the last setup question in the evening. Every routine's next time is then tomorrow
+ * morning, so the team sat still until 05:00. So each routine that would already have fired since this time
+ * yesterday is made due now, and the sweep picks it up on its next tick. A weekly routine is left alone.
+ * "Yesterday" is read on the routine's own clock. On the day the clocks go back, 24 hours is not a day.
+ *
+ * It only ever moves a time backwards. A routine already due stays due, and the sweep's own advance is
+ * untouched, so nothing here can push a schedule later or fire it twice.
+ *
+ * Exported for the install: a function with nothing that blocks starts there.
+ */
+export async function catchUpRoutines(tx: Executor, companyId: string, businessFunctionId: string, at: Date = new Date()): Promise<void> {
+  const due = await tx
+    .select({ id: routineTriggers.id, schedule: routineTriggers.schedule, nextDueAt: routineTriggers.nextDueAt })
+    .from(routineTriggers)
+    .innerJoin(routines, eq(routines.id, routineTriggers.routineId))
+    .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), eq(routines.enabled, true), eq(routineTriggers.enabled, true)));
+  for (const trigger of due) {
+    const schedule = trigger.schedule as RoutineSchedule | null;
+    if (!schedule) continue;
+    if (trigger.nextDueAt !== null && trigger.nextDueAt.getTime() <= at.getTime()) continue;
+    const missed = nextDueAt(schedule, oneDayBefore(schedule, at));
+    if (!missed || missed.getTime() > at.getTime()) continue;
+    await tx.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, trigger.id));
+  }
+}
+
 export function createSetupService(deps: SetupServiceDeps) {
   const { log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -190,7 +229,7 @@ export function createSetupService(deps: SetupServiceDeps) {
    * The function starts when nothing is owed to a person.
    *
    * A function installed from a solution is `setting_up`. It stays that way while any of its tasks still holds a
-   * pending setup request. The last answer moves it to `running`.
+   * pending setup request that is not optional. The last such answer moves it to `running`.
    *
    * It runs on the answering transaction, after the task closes. So the task just answered is already out of the
    * count.
@@ -223,12 +262,14 @@ export function createSetupService(deps: SetupServiceDeps) {
           notInArray(tasks.status, ["done", "cancelled"]),
           eq(taskInteractions.status, "pending"),
           sql`${taskInteractions.payload}->>'setup' = 'true'`,
+          // Part 1: an optional request (a recommended tool, an ask that does not block) holds nothing.
+          sql`coalesce(${taskInteractions.payload}->>'optional', 'false') <> 'true'`,
         ),
       )
       .limit(1);
     if (owed) return false;
     await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: now() });
-    await catchUpRoutines(tx, companyId, businessFunctionId);
+    await catchUpRoutines(tx, companyId, businessFunctionId, now());
     for (const task of await openTasksOfFunction(tx, companyId, businessFunctionId)) {
       // Work held until setup was done: the move to todo is its wake, so it gets no comment as well.
       if (task.status === "backlog") await deps.tasks.releaseFromBacklogWithin(tx, companyId, task.id, null);
@@ -290,34 +331,6 @@ export function createSetupService(deps: SetupServiceDeps) {
   }
 
   /**
-   * A function that starts does today's work now, instead of waiting for tomorrow's first cron.
-   *
-   * A person answers the last setup question in the evening. Every routine's next time is then tomorrow
-   * morning, so the team sat still until 05:00. So each routine that would already have fired since this time
-   * yesterday is made due now, and the sweep picks it up on its next tick. A weekly routine is left alone.
-   * "Yesterday" is read on the routine's own clock. On the day the clocks go back, 24 hours is not a day.
-   *
-   * It only ever moves a time backwards. A routine already due stays due, and the sweep's own advance is
-   * untouched, so nothing here can push a schedule later or fire it twice.
-   */
-  async function catchUpRoutines(tx: Executor, companyId: string, businessFunctionId: string): Promise<void> {
-    const at = now();
-    const due = await tx
-      .select({ id: routineTriggers.id, schedule: routineTriggers.schedule, nextDueAt: routineTriggers.nextDueAt })
-      .from(routineTriggers)
-      .innerJoin(routines, eq(routines.id, routineTriggers.routineId))
-      .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), eq(routines.enabled, true), eq(routineTriggers.enabled, true)));
-    for (const trigger of due) {
-      const schedule = trigger.schedule as RoutineSchedule | null;
-      if (!schedule) continue;
-      if (trigger.nextDueAt !== null && trigger.nextDueAt.getTime() <= at.getTime()) continue;
-      const missed = nextDueAt(schedule, oneDayBefore(schedule, at));
-      if (!missed || missed.getTime() > at.getTime()) continue;
-      await tx.update(routineTriggers).set({ nextDueAt: at }).where(eq(routineTriggers.id, trigger.id));
-    }
-  }
-
-  /**
    * Before the request is locked: the sign-in a declined connect task carries, locked first.
    *
    * The sign-in path locks the access request and then the request on the task. A decline takes the two in the
@@ -346,7 +359,9 @@ export function createSetupService(deps: SetupServiceDeps) {
     // Before the task update: the answers document takes the company lock, and the company row comes first.
     await recordAnswerWithin(tx, row.companyId, task, resolution, by);
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
-    const started = await startFunctionIfNothingOwed(tx, row.companyId, task.businessFunctionId);
+    // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the
+    // function: a blocking answer at the same moment may hold that lock and wait on this transaction.
+    const started = isOptionalRequest(row.payload) ? false : await startFunctionIfNothingOwed(tx, row.companyId, task.businessFunctionId);
     log.info("setup request answered", { companyId: row.companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, kind: row.kind, started });
   }
 
@@ -365,6 +380,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     // The request settles before the task closes. A close withdraws every request still pending on the task.
     if (setup) await deps.interactions.settleWithin(tx, companyId, setup.id, connected ? "accepted" : "rejected", { resolution }, by);
     await deps.tasks.doneWithin(tx, companyId, taskId, resolution, by);
+    if (setup && isOptionalRequest(setup.payload)) return;
     await startFunctionIfNothingOwed(tx, companyId, task.businessFunctionId);
   }
 

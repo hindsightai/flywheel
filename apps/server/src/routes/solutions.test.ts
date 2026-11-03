@@ -281,7 +281,11 @@ describe("an answered setup", () => {
     const base = `/api/v1/companies/${companyId}`;
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     const questions = owed.filter(({ request }) => !isConnectRequest(request));
-    const connects = owed.filter(({ request }) => isConnectRequest(request));
+    // Part 1: email is recommended, so its close holds nothing and starts nothing. The help desk is required, and
+    // its close is the one that starts the function. So the optional one closes first.
+    const optional = ({ request }: (typeof owed)[number]) => (request.payload.optional === true ? 0 : 1);
+    const connects = owed.filter(({ request }) => isConnectRequest(request)).sort((a, b) => optional(a) - optional(b));
+    expect(connects.map(({ request }) => request.payload.optional === true)).toEqual([true, false]);
     expect(connects.length).toBeGreaterThan(0);
     // Task 9.4: no role has work before the plan. The last close gives the lead one task: write the plan.
     const planTasks = async () => {

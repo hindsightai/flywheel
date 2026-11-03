@@ -49,7 +49,7 @@ import { findAgent, setAgentPermissions } from "../repos/agents";
 import { functionOfAgent } from "../repos/function-of-task";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { functionSlugsTaken } from "../repos/business-functions";
+import { functionSlugsTaken, updateFunction } from "../repos/business-functions";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { findTeam, listTeams, membersOfTeams } from "../repos/teams";
 import type { AccessRequestService } from "./access-requests";
@@ -62,7 +62,7 @@ import type { FactService } from "./facts";
 import type { KpiService } from "./kpis";
 import type { InteractionService } from "./interactions";
 import type { PipelineService } from "./pipelines";
-import { setupRequestOf, type SetupService } from "./setup";
+import { catchUpRoutines, setupRequestOf, type SetupService } from "./setup";
 import type { RoutineService } from "./routines";
 import type { SkillService } from "./skills";
 import type { TaskService } from "./tasks";
@@ -136,6 +136,8 @@ interface StartingItem {
   ask: SolutionAsk["ask"];
   /** The connector slot a connect task came from. Its sign-in request rides beside the task. */
   connection: SolutionConnection | null;
+  /** True when the item holds nothing: a recommended slot, or an ask that does not block. */
+  optional: boolean;
 }
 
 /** The sign-in page of a tool, by identity. Read once from the catalogue. */
@@ -413,7 +415,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         ask.ask.verb === "decide"
           ? { verb: "decide", options: ask.ask.options.map((option) => ({ ...option, label: fillVariables(option.label, values), detail: fillVariables(option.detail, values) })) }
           : { verb: "do", instruction: fillVariables(ask.ask.instruction, values), confirmLabel: fillVariables(ask.ask.confirmLabel, values), inWords: ask.ask.inWords };
-      items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null });
+      items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null, optional: !ask.blocks });
     }
     for (const connection of connections) {
       // A suggested slot is not asked for at setup. The lead raises it later with suggest_connection.
@@ -424,6 +426,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         description: connectionDescription(connection),
         ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
+        optional: connection.level !== "required",
       });
     }
     return items;
@@ -615,7 +618,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       name,
       slug,
       solutionKey: solution.key,
-      // It is setting up until the questions are answered and the tools are connected.
+      // It is setting up until the blocking questions are answered and the required tools are connected.
+      // A function with nothing that blocks starts below, once its tasks exist.
       status: "setting_up",
       pipelineId: pipeline.id,
       traits: traitsOfPreset(solution.behavesLike),
@@ -746,8 +750,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     const taskIds: string[] = [];
     const work = startingWork(solution, values);
-    const owesThePerson = work.length > 0;
-    for (const { title, description, ask, connection } of work) {
+    // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
+    const owesThePerson = work.some((item) => !item.optional);
+    for (const { title, description, ask, connection, optional } of work) {
       // A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
       // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
       const task = await deps.tasks.createWithin(
@@ -759,7 +764,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { silentAssign: false, createdBy: SYSTEM_ACTOR, ...(connection ? { setupSlotKey: connection.key } : {}) },
       );
       taskIds.push(task.id);
-      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask));
+      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask), { optional });
       // P2.5: the sign-in beside the connect task. It names the task, so saving the login closes it.
       const origin = connection ? originOfSlot(connection) : null;
       if (connection && origin) {
@@ -767,8 +772,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
     }
 
-    // Task 2.5: with nothing to ask, no answer comes to start the plan. So the lead writes it now.
+    // Task 2.5: with nothing that blocks, no answer comes to start the function. So it starts now, and the lead
+    // writes the plan now.
     if (!owesThePerson) {
+      await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: new Date() });
+      await catchUpRoutines(tx, companyId, businessFunctionId);
       const task = await deps.setup.assignPlanWithin(tx, companyId, businessFunctionId);
       if (task) taskIds.push(task.id);
     }

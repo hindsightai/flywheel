@@ -38,10 +38,10 @@ afterAll(() => ctx.close());
 const base = () => `/api/v1/companies/${companyId}`;
 const json = async <T>(method: string, path: string, body?: unknown) => (await (await ctx.request(method, `${base()}${path}`, body)).json()) as T;
 
-/** A setup task and its request, written the way the install writes them. */
-async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId): Promise<{ task: Task; request: TaskInteraction }> {
+/** A setup task and its request, written the way the install writes them. An optional one holds nothing. */
+async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2], under: string | null = functionId, optional = false): Promise<{ task: Task; request: TaskInteraction }> {
   const task = (await createTask(ctx, companyId, { title, ...(under ? { businessFunctionId: under } : {}) })) as Task;
-  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, setupRequestOf(title, "", ask));
+  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, setupRequestOf(title, "", ask), { optional });
   return { task, request };
 }
 
@@ -185,6 +185,19 @@ describe("answering a setup task", () => {
     expect((await theFunction()).status).toBe("setting_up");
 
     expect((await accept(second.request.id)).status).toBe(200);
+    expect((await theFunction()).status).toBe("running");
+  });
+
+  /** Part 1: an optional request is a recommended tool or an ask that does not block. It holds nothing. */
+  it("starts the function on the last blocking answer while an optional request is still open", async () => {
+    const blocking = await chore();
+    const optional = await setupTask("Connect search performance", { verb: "do", instruction: "Connect a tool for search performance.", confirmLabel: "I connected it", inWords: false }, functionId, true);
+    expect(optional.request.payload).toMatchObject({ setup: true, optional: true });
+    expect((await accept(blocking.request.id)).status).toBe(200);
+    expect((await theFunction()).status).toBe("running");
+    // Answered later, it still closes with the answer.
+    expect((await accept(optional.request.id)).status).toBe(200);
+    expect((await taskRow(optional.task.id)).status).toBe("done");
     expect((await theFunction()).status).toBe("running");
   });
 

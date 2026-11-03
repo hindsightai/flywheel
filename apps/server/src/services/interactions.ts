@@ -574,8 +574,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * Part 3: the request an install makes of the person, on the caller's transaction.
      *
      * No agent asked it, so no agent is woken by the answer. The payload carries `setup: true`.
+     *
+     * Part 1: a request that holds nothing carries `optional: true` as well: a recommended tool, or an ask that does
+     * not block. The parse drops keys the payload schema does not name, so both marks are added after it.
      */
-    async raiseSetupWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate): Promise<TaskInteraction> {
+    async raiseSetupWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate, options: { optional?: boolean } = {}): Promise<TaskInteraction> {
       const row = await repo.insertInteraction(tx, {
         id: newId(),
         companyId,
@@ -583,7 +586,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         kind: input.kind,
         status: "pending",
         title: input.title,
-        payload: { ...(input.payload as unknown as Record<string, unknown>), setup: true },
+        payload: { ...(input.payload as unknown as Record<string, unknown>), setup: true, ...(options.optional ? { optional: true } : {}) },
         requestedByAgentId: null,
         sourceRunId: null,
         idempotencyKey: null,
