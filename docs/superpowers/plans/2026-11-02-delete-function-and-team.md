@@ -34,7 +34,9 @@ Not held by a foreign key:
 
 - Documents with `owner_kind = 'pipeline'` or `'agent'`. The pipeline documents go with the pipeline. The documents of
   the retired agents stay.
-- Memory in the bank, tagged `fn:<slug>`. Hindsight has no delete by tag. See section 2, decision 3.
+- Memory in the bank. Each document the function retained carries the tag `fn:<slug>`. Hindsight lists documents
+  by tag (`listDocuments` with `tags` and `tags_match: "all_strict"`, paged with `limit` and `offset`). It deletes
+  one document by id (`deleteDocument`), with every memory unit taken from it and their links. See decision 3.
 - Mental models tagged `fn:<slug>`. `deleteMentalModel` exists, so they go.
 - Pending setup requests and sign-in requests on the cancelled tasks. They close with the task.
 - Pending connects and access requests for the function's tasks. They close with the task.
@@ -45,22 +47,30 @@ Not held by a foreign key:
    an archive state would add a filter to every query. History lives on in closed tasks, retired agents and runs.
 2. **Agents are retired, not deleted.** Runs, costs and comments name them. The retire path exists
    (`agents.retireWithin`) and moves reports to the manager.
-3. **Memory stays in the bank, and a new function never reads it by accident.** The bank holds the organization's
-   lessons, so the delete keeps them. A new function with the same slug would read them through `fn:<slug>`. So a
-   deleted slug is kept in a new table, `retired_function_slugs`. `functionSlugsTaken` in `solutions.ts` reads it, so
-   `freeSlug` skips it as it skips a taken slug. **Open question for the Boss:** should a person be able to say "start the new function from the old
-   one's lessons"? This plan does not build it.
+3. **The person chooses whether the function's memory goes.** The dialog has a checkbox, "Also delete what this
+   function learned", off by default. This follows the organization delete, where the bank goes only on an explicit
+   yes (`deleteBank=true`).
+   - **On:** after the commit, the server lists every document tagged `fn:<slug>` and deletes each one by id.
+   - **Off:** the documents stay. A new function with the same slug would read them through `fn:<slug>`. So a
+     deleted slug is kept in a new table, `retired_function_slugs`. `functionSlugsTaken` in `solutions.ts` reads
+     it, so `freeSlug` skips it as it skips a taken slug.
+   - **Not checked yet:** whether Hindsight also drops the observations it consolidated from the deleted memory
+     units. Task 3b checks it against a real bank before the dialog promises it.
+   - **Open question for the Boss:** should a person be able to say "start the new function from the old one's
+     lessons"? This plan does not build it.
 4. **The person confirms by typing the name.** The dialog shows the preview counts first.
 5. **Only a person can delete.** An agent key gets 403. No agent tool is added.
-6. **A team delete is all or nothing.** One transaction for the rows. Hindsight calls (mental models) run after the
-   commit, and a failure there is logged and does not undo the delete.
+6. **A team delete is all or nothing.** One transaction for the rows. Hindsight calls (mental models and, when
+   chosen, documents) run after the commit. A failure there is logged, the preview of a second delete names the
+   documents left, and it does not undo the delete.
 
 ## 3. File map
 
 | File | Change |
 | --- | --- |
 | `packages/db/migrations/0041_retired_function_slugs.sql` (+ journal, snapshot, `schema.ts`, `tables.ts`) | New table `retired_function_slugs (company_id, slug, retired_at)`, primary key on both ids. |
-| `packages/shared/src/api/removal.ts` (new), export from `index.ts` | `RemovalPreview` schema: counts of agents, open tasks, closed tasks, routines, measures, rules, documents, and the tools whose scope falls back to the organization. |
+| `packages/shared/src/api/removal.ts` (new), export from `index.ts` | `RemovalPreview` schema: counts of agents, open tasks, closed tasks, routines, measures, rules, documents, memory documents in the bank, and the tools whose scope falls back to the organization. `RemovalRequest`: `{ deleteMemory: boolean }`, default false. |
+| `packages/hindsight-client/src/banks.ts`, `real.ts`, `fake.ts` | `listDocumentIds(bankId, tags)`, paged to the end, and `deleteDocument(bankId, documentId)`. |
 | `apps/server/src/services/function-removal.ts` (new) | `preview(companyId, functionId)`, `removeFunctionWithin(tx, ...)`, `previewTeam`, `removeTeam`. |
 | `apps/server/src/services/solutions.ts` | `functionSlugsTaken` adds the retired slugs. |
 | `apps/server/src/routes/business-functions.ts` | `GET .../business-functions/{id}/removal` and `DELETE .../business-functions/{id}`. |
@@ -90,7 +100,8 @@ Not held by a foreign key:
 **Files:** `packages/shared/src/api/removal.ts`, `packages/shared/src/index.ts`.
 
 - [ ] Write `RemovalPreview`: `{ name, agents: number, openTasks: number, closedTasks: number, routines: number,
-  measures: number, rules: number, documents: number, toolsToOrganization: string[] }`.
+  measures: number, rules: number, documents: number, memoryDocuments: number, toolsToOrganization: string[] }`.
+  Write `RemovalRequest`: `{ deleteMemory: boolean }`, default false.
 - [ ] Add a parse test in `packages/shared/src/api/removal.test.ts`.
 - [ ] Run `cd packages/shared && pnpm test`. Commit.
 
@@ -126,6 +137,24 @@ setup tasks.
 - [ ] After the commit, delete the mental models tagged `fn:<slug>` (`listMentalModels`, then
   `deleteMentalModel`). Log a failure. Do not throw.
 - [ ] Run `cd apps/server && pnpm test src/services/function-removal.test.ts`. Expect PASS. Commit.
+
+### Task 3b: Delete the function's memory documents
+
+**Files:** `packages/hindsight-client/src/banks.ts`, `real.ts`, `fake.ts`, their tests, `function-removal.ts`,
+`function-removal.test.ts`.
+
+- [ ] Failing client tests: `listDocumentIds(bankId, ["fn:x"])` pages with `limit` and `offset` until a page is
+  short, and returns every id. `deleteDocument(bankId, id)` calls the SDK's `deleteDocument`. A 404 on delete counts
+  as done, so a second delete is safe. Give the fake the same behaviour.
+- [ ] Add both methods to `HindsightBanks`, the real client and the fake.
+- [ ] Failing service tests, on the fake: with `deleteMemory: true`, every document tagged `fn:<slug>` is gone and a
+  document tagged with another function stays. With `deleteMemory: false`, all stay, and the slug is in
+  `retired_function_slugs`. The preview's `memoryDocuments` is the count from `countDocuments`.
+- [ ] Run the delete after the commit, with the mental models. Delete one document at a time, and log each failure
+  by id.
+- [ ] Against a real bank on a local organization: retain two documents with `fn:test`, let consolidation run, delete
+  them, and read the observations. Write in the plan what you saw. If observations stay, say so in the dialog copy.
+- [ ] Run the tests. Commit.
 
 ### Task 4: A new function does not take a deleted slug
 
@@ -168,7 +197,8 @@ setup tasks.
 
 - [ ] Failing tests: the dialog lists each non-zero count in a sentence; the button is off until the typed name
   matches; it calls DELETE once; on success it goes to the next page and refreshes the team and task lists; a
-  failed DELETE shows the error and keeps the dialog open.
+  failed DELETE shows the error and keeps the dialog open; "Also delete what this function learned" is off by
+  default, shows the count of memory documents, and sends `deleteMemory: true` when ticked.
 - [ ] Build the dialog with `Dialog`, `DialogContent`, `DialogFooter` and `Input` from `@hindsight-os/ui`, as
   `direct-connect-dialog.tsx` does, in our colours. Name the button
   "Delete <name>". Say plainly what stays: closed tasks, run history and what the team learned.
@@ -195,5 +225,5 @@ setup tasks.
 
 - No undo. A delete is final. The preview and the typed name are the guard.
 - No "start the new function from the old lessons". It is the open question in decision 3.
-- No delete of memories in the bank. Hindsight has no delete by tag.
+- No delete of memory that a retired agent retained without the `fn:` tag. Only `fn:<slug>` documents go.
 - No delete of a single agent. The retire path already exists for that.
