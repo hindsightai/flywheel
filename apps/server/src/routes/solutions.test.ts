@@ -45,11 +45,11 @@ describe("GET /api/v1/solutions", () => {
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0 });
   });
 
-  it("reads one entry with all seventeen parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all twenty parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "documents", "firstOutputWithin", "identity", "key", "memory", "outputs", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "identity", "key", "memory", "outputs", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -276,7 +276,8 @@ describe("an answered setup", () => {
    */
   type Close = "declined" | "signed-in" | "confirmed";
   const setUpAndClose = async (close: Close) => {
-    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
+    // Watch competitors has no read slot, so its setup has no connect task. Answer support tickets has two.
+    const { body: made } = await instantiate({ name: "Support" }, companyId, "answer-support-tickets");
     const base = `/api/v1/companies/${companyId}`;
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     const questions = owed.filter(({ request }) => !isConnectRequest(request));
