@@ -178,4 +178,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   user_secret_definitions: "secret",
   user_sidebar_preferences: "runtime",
   users: "instance",
+  /** What a work product went through. It travels with the work product. */
+  work_product_activity: "exported",
+  /** The things a function makes or tracks, with their stage. They travel with the tasks that work on them. */
+  work_products: "exported",
 };

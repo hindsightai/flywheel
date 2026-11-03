@@ -302,6 +302,13 @@
       "when": 1793732499595,
       "tag": "0042_optional_setup_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1793746654472,
+      "tag": "0043_work_products",
+      "breakpoints": true
     }
   ]
 }

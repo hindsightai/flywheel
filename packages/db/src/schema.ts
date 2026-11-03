@@ -527,11 +527,14 @@ export const tasks = hos.table(
      * block. Its request carries `optional: true` too. The task says it so a screen can leave it off the board.
      */
     setupOptional: boolean("setup_optional").notNull().default(false),
+    /** The work product this task works on. Null for a task that works on none. */
+    workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique("tasks_company_identifier_unique").on(t.companyId, t.identifier),
+    index("tasks_company_work_product_idx").on(t.companyId, t.workProductId),
     index("tasks_company_function_idx").on(t.companyId, t.businessFunctionId),
     index("tasks_company_type_idx").on(t.companyId, t.deliverableTypeId),
     /** A party and a time, or neither. A party with no time cannot be sorted by how long it waited. */
@@ -3005,6 +3008,8 @@ export const artifacts = hos.table(
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
     producedByRunId: uuid("produced_by_run_id").references(() => runs.id, { onDelete: "set null" }),
     producedByAgentId: uuid("produced_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    /** The work product this artifact belongs to. Null for an artifact of no work product. */
+    workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4529,11 +4534,92 @@ export const deliverableTypes = hos.table(
      * The progress route lists a type with a reason as a change to the team.
      */
     reason: text("reason"),
+    /** The stages one of this type moves through. Null for a type with no stages, such as one declared later. */
+    pipelineId: uuid("pipeline_id").references((): AnyPgColumn => pipelines.id, { onDelete: "set null" }),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("deliverable_types_function_key_uq").on(t.businessFunctionId, t.key)],
+);
+
+/**
+ * One thing the function makes or tracks: an article, a ticket, an invoice. It is an instance of a type.
+ *
+ * The work product carries the stage. A task works on a work product and carries only its status. So one
+ * article can go through drafting, review and publishing with a task for each step, and the stage stays on the
+ * article.
+ *
+ * `source` is where it came from: `agent`, `person`, `routine` or `external`. `external_ref` is the id in the
+ * outside system for an `external` one, such as a ticket number.
+ */
+export const workProducts = hos.table(
+  "work_products",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    typeId: uuid("type_id")
+      .notNull()
+      .references(() => deliverableTypes.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    /** The values of the type's fields. Checked against the type's field list on every write. */
+    fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default({}),
+    /** The stage of the type's pipeline it is in. Null for a type with no stages. */
+    stageId: uuid("stage_id").references((): AnyPgColumn => pipelineStages.id, { onDelete: "set null" }),
+    enteredStageAt: tz("entered_stage_at"),
+    /** When it left the organization. Null until it is sent out. */
+    sentOutAt: tz("sent_out_at"),
+    /** When it closed without going out. Null while it is open. */
+    closedAt: tz("closed_at"),
+    source: text("source").notNull(),
+    externalRef: text("external_ref"),
+    createdByKind: actorKind("created_by_kind"),
+    createdById: uuid("created_by_id"),
+    /** The task whose agent created it. Null for one a person, a routine or an outside system created. */
+    createdByTaskId: uuid("created_by_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("work_products_company_function_stage_idx").on(t.companyId, t.businessFunctionId, t.stageId),
+    index("work_products_company_type_sent_out_idx").on(t.companyId, t.typeId, t.sentOutAt.desc()),
+    check("work_products_source", sql`${t.source} in ('agent', 'person', 'routine', 'external')`),
+    actorPair("work_products_created_by_pair", t.createdByKind, t.createdById),
+  ],
+);
+
+/**
+ * What happened to a work product: created, moved, sent back, sent out, closed, fields changed.
+ *
+ * One row per event. A move and a send back both record the stage they left and the stage they entered.
+ */
+export const workProductActivity = hos.table(
+  "work_product_activity",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    workProductId: uuid("work_product_id")
+      .notNull()
+      .references(() => workProducts.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    /** No foreign key: the history keeps the stage id after the stage is deleted. */
+    fromStageId: uuid("from_stage_id"),
+    toStageId: uuid("to_stage_id"),
+    actorKind: actorKind("actor_kind"),
+    actorId: uuid("actor_id"),
+    /** The task that caused the event. Null for an event no task caused. */
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("work_product_activity_product_created_idx").on(t.workProductId, t.createdAt),
+    check("work_product_activity_kind", sql`${t.kind} in ('created', 'moved', 'sent_back', 'sent_out', 'closed', 'fields_changed')`),
+    actorPair("work_product_activity_actor_pair", t.actorKind, t.actorId),
+  ],
 );
 
 /**
@@ -4677,6 +4763,8 @@ export const facts = hos.table(
       .references(() => businessFunctions.id, { onDelete: "cascade" }),
     /** The task this number is about. Null for a number about the whole function. */
     taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    /** The work product this number is about. Null for a number about no one work product. */
+    workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
     value: numeric("value", { precision: 30, scale: 6 }).notNull(),
     /** Labels such as `{"variant":"B"}`. An A/B test needs them and nothing else does yet. */
     dimensions: jsonb("dimensions").$type<Record<string, string>>().notNull().default({}),
