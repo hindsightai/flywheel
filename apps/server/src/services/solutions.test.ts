@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, agents, businessFunctions, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { ORDER_TO_CASH, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, draftPlanOf, findSolution, suggestedTeamSize, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../repos/task-comments";
 import { createCompany } from "../test/fixtures";
@@ -825,6 +825,35 @@ describe("picking each of the twelve", () => {
  * wrote seven routines, and then nothing ran: the BEGINS lines were work items nobody was assigned, and the first
  * cron was the next morning. The product showed a new person an empty board for twelve hours.
  */
+describe("the stages of each type", () => {
+  const install = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, { kind: "user", id: operatorId });
+  const typesOfFunction = (made: SolutionInstantiated) => ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));
+
+  it("gives the produced type the pipeline the steps build", async () => {
+    const made = await install("automate-seo-strategy");
+    const [article] = (await typesOfFunction(made)).filter((type) => type.key === "article");
+    expect(article?.pipelineId).toBe(made.pipelineId);
+    const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, article!.pipelineId!));
+    expect(stages).toHaveLength(5);
+    // The function keeps pointing at the same pipeline.
+    const [row] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(row?.pipelineId).toBe(made.pipelineId);
+  });
+
+  it("gives the tracked type the pipeline when the entry produces nothing", async () => {
+    const made = await install("answer-support-tickets");
+    const types = await typesOfFunction(made);
+    expect(types.map((type) => [type.key, type.pipelineId])).toEqual([["ticket", made.pipelineId]]);
+  });
+
+  it("gives a type declared after the install no pipeline", async () => {
+    const made = await install("automate-seo-strategy");
+    await ctx.services.businessFunctions.addDeliverableType(companyId, made.businessFunctionId, { key: "brief", label: "Brief", fields: [], completedBy: null, maxBytes: null, isDeliverable: false }, { kind: "user", id: operatorId });
+    const [brief] = (await typesOfFunction(made)).filter((type) => type.key === "brief");
+    expect(brief?.pipelineId).toBeNull();
+  });
+});
+
 describe("the team starts working", () => {
   let made: SolutionInstantiated;
   beforeEach(async () => {

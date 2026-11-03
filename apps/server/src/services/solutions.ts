@@ -1,6 +1,6 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
-import { agents as agentRows, businessFunctions as functionRows, pipelineStages, routines as routineRows, teams as teamRows, type Database, type Executor } from "@hindsight-os/db";
+import { agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, type Database, type Executor } from "@hindsight-os/db";
 import type { MemoryService } from "./memory";
 import {
   Slug,
@@ -206,6 +206,14 @@ export function typesOf(solution: Solution): DeliverableTypeCreate[] {
     if (produced.fields.length > 0) tracked.fields = produced.fields;
   }
   return types;
+}
+
+/**
+ * The key of the type that moves through the steps: the first PRODUCES entry, else the TRACKS type. Null for an
+ * entry that declares no type. The install gives this type the pipeline it builds from the steps.
+ */
+export function lifecycleTypeKeyOf(solution: Solution): string | null {
+  return solution.produces[0]?.key ?? solution.tracks?.key ?? null;
 }
 
 /** The key a REPORTS line gets: the slug of its name. A name no slug survives falls back to its position. */
@@ -630,6 +638,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Every agent the install hires works for this function. A team may hold several functions.
     if (agentIds.length > 0) await tx.update(agentRows).set({ businessFunctionId }).where(and(eq(agentRows.companyId, companyId), inArray(agentRows.id, agentIds)));
     await deps.pipelines.setPipelineFunctionWithin(tx, companyId, pipeline.id, businessFunctionId);
+    // The lifecycle type moves through the steps. A type declared later has no stages until somebody gives it some.
+    const lifecycleKey = lifecycleTypeKeyOf(solution);
+    if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
 
     // The rules the team starts with. The six standard guardrails come first, then the entry's own rules.
     const ruleIds: string[] = [];
