@@ -1448,6 +1448,14 @@
       "save": "Save",
       "saved": "Saved. {name} is available to {count, plural, one {1 team} other {# teams}}.",
       "savedEveryAgent": "Saved. {name} is available to every agent in the organization."
+    },
+    "asked": {
+      "title": "What your agents asked for",
+      "subtitle": "An agent asked for a tool its work needs. Connect it, or say no.",
+      "sameLogin": "Use your {login} sign-in for {account} too?",
+      "yes": "Yes",
+      "no": "No",
+      "connect": "Connect {account}"
     }
   },
   "tools": {

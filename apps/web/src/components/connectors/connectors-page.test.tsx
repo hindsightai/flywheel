@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { businessFunction, functionTasksPath, solution, workProduct } from "@/components/teams/test-fixtures";
-import { api, company, ids, toolConnection } from "@/test/fixtures";
+import { accessRequest, api, company, ids, toolConnection } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ConnectorsPage } from "./connectors-page";
@@ -95,6 +95,21 @@ describe("the Connectors page", () => {
     open();
     expect(await screen.findByText("No tools are connected yet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Browse connectors" })).toHaveAttribute("href", "/c/acme/connectors?section=browse");
+  });
+
+  /** No screen drew an agent's access request before. The page lists the pending ones after the team's slots. */
+  it("lists what the agents asked for after what the teams asked for", async () => {
+    mockFetch([
+      ...connections([]),
+      ...requested(),
+      { path: api(`/companies/${ids.company}/aggregators`), body: { items: [composio] } },
+      { path: api(`/companies/${ids.company}/access-requests`), body: { items: [accessRequest({ account: "Stripe" })], browserConnectionId: null } },
+    ]);
+    open();
+    const asked = await screen.findByTestId("access-requests");
+    expect(within(asked).getByText("Stripe")).toBeInTheDocument();
+    const teams = await screen.findByTestId("requested-connections");
+    expect(teams.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   /** A connect task sent the person here with `?pending=`. The page opens that provider's setup on the tool. */

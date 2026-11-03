@@ -9,6 +9,7 @@ import { Link } from "@/i18n/navigation";
 import { useAggregators } from "@/lib/api/aggregators";
 import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
+import { AccessRequestsList } from "@/components/connectors/access-requests-list";
 import { AggregatorAccounts } from "@/components/connectors/aggregator-accounts";
 import { AssistantConnections } from "@/components/connectors/assistant-connections";
 import { ChatChannels } from "@/components/connectors/chat-channels";
@@ -68,6 +69,8 @@ export function ConnectorsPage() {
             <>
               {/* P20: what the teams asked for comes first. */}
               <RequestedConnections companyId={company.id} slug={company.slug} />
+              {/* What the agents asked for while they worked, with the ways to connect each tool. */}
+              <AccessRequestsList companyId={company.id} slug={company.slug} />
               {/*
                 The aggregator accounts come next and never wait on the connection list: nothing below them can be
                 connected until one of them is, so a slow or failed connections query must not hide them.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AccessRequestSignInResult, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, AccessRequestSignInResult, AccessRequestView } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -79,6 +79,20 @@ export function useMarkAccessRequestConnected(companyId: string) {
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: ({ id, connectionId }: { id: string; connectionId: string }) => decideAccessRequest(companyId, id, { status: "connected", connectionId }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onError: (err) => toastError(err),
+  });
+}
+
+/**
+ * "Use your saved login for this site too": the yes to `sameLogin`. The saved login takes the asked site, and the
+ * ask closes as connected. A no is a decline, through `useDeclineAccessRequest`.
+ */
+export function useUseSavedLogin(companyId: string) {
+  const queryClient = useQueryClient();
+  const toastError = useErrorToast();
+  return useMutation({
+    mutationFn: ({ id, identityId }: { id: string; identityId: string }) => apiFetch(`/companies/${companyId}/access-requests/${id}/use-saved-login`, { method: "POST", body: { identityId }, schema: AccessRequest }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });

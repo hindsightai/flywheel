@@ -4,12 +4,10 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ConnectWay, TaskDetail } from "@hindsight-os/shared";
 import { Button, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
-import { useRouter } from "@/i18n/navigation";
-import { useConnectTask, useCreatePendingConnect, usePickConnectTool } from "@/lib/api/connector-ways";
-import { useConnectConnector } from "@/lib/api/connectors";
-import { useErrorToast } from "@/lib/api/errors";
+import { useConnectTask, usePickConnectTool } from "@/lib/api/connector-ways";
 import { useAcceptInteraction, useTaskInteractions } from "@/lib/api/interactions";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
+import { useConnectWay } from "@/components/connectors/use-connect-way";
 import { WaysList } from "@/components/connectors/ways-list";
 import { CardSkeleton } from "@/components/page-skeleton";
 
@@ -22,12 +20,9 @@ import { CardSkeleton } from "@/components/page-skeleton";
  */
 export function ConnectPanel({ companyId, slug, task }: { companyId: string; slug: string; task: TaskDetail }) {
   const t = useTranslations("task.connect");
-  const router = useRouter();
-  const toastError = useErrorToast();
   const view = useConnectTask(companyId, task.id);
   const pick = usePickConnectTool(companyId, task.id);
-  const connect = useConnectConnector(companyId);
-  const createPending = useCreatePendingConnect(companyId);
+  const connectWay = useConnectWay(companyId, slug, `/c/${slug}/tasks/${task.identifier}`);
   const interactions = useTaskInteractions(companyId, task.id);
   const accept = useAcceptInteraction(companyId);
   // The pick shows at once. The server stores it in the background.
@@ -48,32 +43,9 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
 
   const onConnect = (way: ConnectWay) => {
     if (!picked) return;
-    switch (way.kind) {
-      case "aggregator":
-        if (way.held) {
-          connect.mutate(
-            { identity: picked.identity, provider: way.provider },
-            {
-              onSuccess: (result) => {
-                if (result.status === "authorization_required" && result.authorizationUrl) window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
-              },
-              onError: (err) => toastError(err),
-            },
-          );
-          return;
-        }
-        // The organization does not hold the aggregator. Save the connect, set the aggregator up, then come back.
-        createPending.mutate({ provider: way.provider, identity: picked.identity, returnPath: `/c/${slug}/tasks/${task.identifier}` }, { onSuccess: (pending) => router.push(`/c/${slug}/connectors?pending=${pending.id}`) });
-        return;
-      case "direct":
-        router.push(`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(picked.name)}`);
-        return;
-      case "browser":
-        window.open(way.signInUrl, "_blank", "noopener,noreferrer");
-        return;
-      case "connected":
-        return;
-    }
+    // The browser way: the person signs in at the tool's own page, then says so with "I connected it".
+    if (way.kind === "browser") window.open(way.signInUrl, "_blank", "noopener,noreferrer");
+    else connectWay.run(picked, way);
   };
 
   return (
