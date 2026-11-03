@@ -31,7 +31,7 @@ afterAll(() => ctx.close());
 
 const BRIEF = "Write three battlecards against Mem0, Zep and Letta. Public sources only.";
 
-/** A complete plan under the six headings. */
+/** A complete plan under the seven headings. */
 function aPlan(extra = ""): string {
   return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading, index) => [`## ${heading}`, "", `Section ${index + 1}. ${extra}`.trim(), ""])].join("\n");
 }
@@ -89,7 +89,7 @@ describe("the plan is a document of the business function", () => {
     expect((await noReason.json()).error.message).toBe("Say why the plan changed.");
     const missing = await writePlan({ body: aPlan().replace(`## ${PLAN_HEADINGS[4]}`, "## Other"), reason: "First version." });
     expect(missing.status).toBe(400);
-    expect((await missing.json()).error.message).toBe(`The plan needs all six headings. Add: "${PLAN_HEADINGS[4]}".`);
+    expect((await missing.json()).error.message).toBe(`The plan needs all seven headings. Add: "${PLAN_HEADINGS[4]}".`);
     const long = await writePlan({ body: aPlan("x".repeat(20_001)), reason: "First version." });
     expect(long.status).toBe(400);
     expect((await long.json()).error.message).toBe("The plan is too long. Keep it under 20,000 characters.");
@@ -129,6 +129,16 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).toContain("request_plan_approval");
     expect(planTask.description).toContain("propose_rule");
     expect(planTask.description).toContain("writing-a-plan");
+    expect(planTask.description).toContain("Use the seven headings");
+    expect(planTask.description).toContain('"Where the work is delivered"');
+  });
+
+  it("names each home the entry's work is delivered to, with its kind, so the lead can look up the tools", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
+    await settleSetup(ctx, companyId, made.businessFunctionId);
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    expect(planTask!.description).toContain("Call list_connections with each kind");
+    expect(planTask!.description).toContain("Where sellers read (kind team-chat): Publish the card where the people who sell will see it.");
   });
 });
 

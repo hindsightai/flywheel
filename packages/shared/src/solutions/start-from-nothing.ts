@@ -41,7 +41,7 @@ const definition: SolutionInput = {
   behavesLike: "artifact",
   // No rules. The install writes the six standard guardrails, and a hold on each deliverable (Task 9.6).
   rules: [],
-  // Task 9.4: an empty draft. The install writes the six headings with nothing under them. The lead writes the plan.
+  // Task 9.4: an empty draft. The install writes the seven headings with nothing under them. The lead writes the plan.
   plan: {},
   roles: [
     {

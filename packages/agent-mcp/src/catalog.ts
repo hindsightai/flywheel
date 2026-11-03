@@ -190,14 +190,14 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     call: (a, api) => api("POST", "/api/v1/agents/me/rules", a),
   }),
   /*
-   * Part 9: the plan of a business function. Only the team lead writes it, with a reason, under six headings. The
+   * Part 9: the plan of a business function. Only the team lead writes it, with a reason, under seven headings. The
    * person accepts the first version, and nobody of the function is hired before that.
    */
   define({
     name: "write_plan",
     title: "Write the plan",
     description:
-      "Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its six headings, in order: \"What we are trying to achieve\", \"The measures that multiply into it\", \"The process for each measure\", \"The team\", \"What we do not know yet\", \"What good looks like\". Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the person accepts the plan. Each write is a revision with its reason. A revision after the person accepted the plan needs no approval.",
+      "Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: \"What we are trying to achieve\", \"The measures that multiply into it\", \"The process for each measure\", \"The team\", \"What we do not know yet\", \"What good looks like\", \"Where the work is delivered\". Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the person accepts the plan. Each write is a revision with its reason. A revision after the person accepted the plan needs no approval.",
     input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional() },
     claims: [],
     sideEffect: "write",

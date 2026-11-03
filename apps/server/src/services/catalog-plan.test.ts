@@ -98,7 +98,7 @@ describe("the work the lead files in its plan run", () => {
   async function accepted() {
     const made = await install();
     const lead = await leadOfInstall(ctx, companyId, made, ANSWER);
-    await lead.writePlan(await lead.draft());
+    await lead.writePlan(await lead.fitted());
     await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
     return { made, lead };
   }
@@ -150,7 +150,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
     expect((await teamOf(made)).map((agent) => agent.name)).toEqual(["Analyst"]);
 
     // The lead fits the draft to the answers, and the person accepts it.
-    const draft = await lead.draft();
+    const draft = await lead.fitted();
     const plan = draft.replace("Which competitors sellers meet most often. The person's answer names them.", "Which of Mem0, Zep and Letta sellers meet most often.");
     expect((await lead.writePlan(plan, "The person named three competitors.")).status).toBe(200);
     const request = await (await lead.requestApproval()).json();
@@ -206,7 +206,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
   it("gives an unowned routine no task after the yes, until the lead hires its owner", async () => {
     const made = await install();
     const lead = await leadOfInstall(ctx, companyId, made, ANSWER);
-    await lead.writePlan(await lead.draft());
+    await lead.writePlan(await lead.fitted());
     await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
     const watch = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Watch the competitors")!;
     expect(await ctx.services.routines.runNow(companyId, watch.id, by())).toMatchObject({ outcome: "skipped", detail: ROUTINE_HAS_NO_OWNER });
@@ -215,7 +215,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
   it("a role hire keeps the web access its role suggests when the lead has none, and takes the lead's when it has it", async () => {
     const made = await install();
     const lead = await leadOfInstall(ctx, companyId, made, ANSWER);
-    await lead.writePlan(await lead.draft());
+    await lead.writePlan(await lead.fitted());
     await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
     const runOn = (webAccess: boolean) => ctx.db.update(agents).set({ harness: { kind: "claude_local", config: { model: "opus", webAccess } } }).where(eq(agents.id, lead.lead));
     const configOf = async (res: Response) => {
@@ -232,7 +232,7 @@ describe("accepting the plan of a catalog team opens the work", () => {
   it("refuses a role key the plan does not suggest, and the lead's own", async () => {
     const made = await install();
     const lead = await leadOfInstall(ctx, companyId, made, ANSWER);
-    await lead.writePlan(await lead.draft());
+    await lead.writePlan(await lead.fitted());
     await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
     const unknown = await lead.hire({ roleKey: "verifier" });
     expect(unknown.status).toBe(400);

@@ -382,11 +382,12 @@ describe("the draft plan each entry declares", () => {
   const BANNED = /\b(objectives?|key results?|assumptions?|org proposals?|workstreams?|chief of staff|compan(y|ies))\b/i;
   const CATALOG = Object.keys(SOLUTIONS).filter((key) => key !== START_FROM_NOTHING.key);
 
-  it.each(CATALOG)("%s fills every one of the six sections", (key) => {
+  // The lead writes the seventh section, where the work is delivered, from the organization's connections.
+  it.each(CATALOG)("%s fills the first six sections and leaves where the work is delivered to the lead", (key) => {
     const text = draftPlanOf(SOLUTIONS[key]!);
     expect(text.split("\n")[0]).toBe("# Plan");
     expect(text.split("\n").filter((line) => /^#{1,2} /.test(line))).toEqual(["# Plan", ...PLAN_HEADINGS.map((heading) => `## ${heading}`)]);
-    expect(emptyPlanSections(text)).toEqual([]);
+    expect(emptyPlanSections(text)).toEqual(["Where the work is delivered"]);
   });
 
   it.each(CATALOG)("%s breaks its measure into measures that multiply, and gives each process its parts", (key) => {
@@ -544,7 +545,7 @@ describe("the entry that starts from nothing", () => {
     expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0 });
   });
 
-  it("starts with the six headings of the plan and nothing under any of them", () => {
+  it("starts with the seven headings of the plan and nothing under any of them", () => {
     const draft = draftPlanOf(entry());
     expect(draft).toBe(startingPlan());
     const lines = draft.split("\n").filter((line) => line.trim() !== "");

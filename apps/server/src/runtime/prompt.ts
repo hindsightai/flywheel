@@ -534,7 +534,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     // An agent that reads outside text could be steered into rewriting the whole team's instructions. So only the lead writes it.
     if (p.byLead) {
       const write = input.tools === "mcp" ? `call write_plan with businessFunctionId ${p.businessFunctionId}` : `POST /api/v1/agents/me/plan with businessFunctionId ${p.businessFunctionId}`;
-      lines.push(`To change it, ${write}. Send the whole body under the six headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give the reason.`);
+      lines.push(`To change it, ${write}. Send the whole body under the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give the reason.`);
       if (p.accepted) lines.push(PLAN_ACCEPTED);
       else {
         const ask = input.tools === "mcp" ? "request_plan_approval" : "POST /api/v1/agents/me/plan/approval";

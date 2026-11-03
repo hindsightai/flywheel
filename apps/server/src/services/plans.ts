@@ -25,9 +25,9 @@ export const PLAN_TOO_LONG = "The plan is too long. Keep it under 20,000 charact
 /** The refusal of a hire before the person accepted the plan of the hiring agent's function. */
 export const HIRE_BEFORE_PLAN = "Nobody is hired before the person accepts the plan. Write the plan with write_plan, then ask for approval with request_plan_approval.";
 
-/** The sentence for a plan that lacks some of the six headings. */
+/** The sentence for a plan that lacks some of the seven headings. */
 export function missingHeadingsSentence(missing: string[]): string {
-  return `The plan needs all six headings. Add: ${missing.map((heading) => JSON.stringify(heading)).join(", ")}.`;
+  return `The plan needs all seven headings. Add: ${missing.map((heading) => JSON.stringify(heading)).join(", ")}.`;
 }
 
 /** The function whose pipeline this is, or null. */
@@ -37,7 +37,7 @@ async function functionOfPipeline(db: Executor, companyId: string, pipelineId: s
 }
 
 /**
- * Part 9, Task 9.1: what every agent write of a plan must pass. The lead writes it, with a reason, under the six
+ * Part 9, Task 9.1: what every agent write of a plan must pass. The lead writes it, with a reason, under the seven
  * headings and within the limit. Both doors use it: `write_plan` and `upsert_document` with key `plan`.
  */
 export async function assertPlanWrite(db: Executor, companyId: string, agentId: string, pipelineId: string, body: string, reason: string | undefined): Promise<void> {

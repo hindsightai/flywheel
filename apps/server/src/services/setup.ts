@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import type { Actor, InteractionStatus, SolutionAsk, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
-import { InteractionCreate, PLAN_HEADINGS, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
+import type { Actor, InteractionStatus, SolutionAsk, SolutionDelivery, Task, TaskComment, TaskCommentCreate, TaskCreateArgs } from "@hindsight-os/shared";
+import { InteractionCreate, PLAN_HEADINGS, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -41,13 +41,20 @@ export const SETUP_QUESTION_ID = "answer";
 /** The most of the person's answers the plan task quotes. The whole document stays on the team. */
 const ANSWERS_QUOTED_MAX_CHARS = 8000;
 
-function planTaskDescription(businessFunctionId: string, answers: string | null): string {
+/**
+ * The lead's plan task. An entry that names its deliveries gets one line for each, with its kind, so the lead
+ * looks up the tools of that kind with list_connections and names one home for each.
+ */
+function planTaskDescription(businessFunctionId: string, answers: string | null, deliveries: readonly SolutionDelivery[]): string {
   const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
   return [
     'Read the document "What the person told the team". It holds every answer the person gave.',
     // Part 6: the answer is the lead's first task, so the task carries it. A team from nothing has nothing else.
     ...(quoted ? [`What the person told the team:\n\n${quoted}`] : []),
-    `Write the plan of this business function from those answers and the plan's current text. Use the six headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
+    `Write the plan of this business function from those answers and the plan's current text. Use the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
+    ...(deliveries.length > 0
+      ? [`Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kind}): ${delivery.purpose}`).join("\n")}`]
+      : []),
     `Save it with write_plan and businessFunctionId ${businessFunctionId}. Give the reason for the change.`,
     `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
     "Then ask the person to accept the plan with request_plan_approval. Nobody is hired before the person accepts it.",
@@ -261,12 +268,13 @@ export function createSetupService(deps: SetupServiceDeps) {
       return null;
     }
     const answers = await answersBodyWithin(tx, companyId, row.pipelineId);
+    const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
     return deps.tasks.createWithin(
       tx,
       companyId,
       {
         title: PLAN_TASK_TITLE,
-        description: planTaskDescription(businessFunctionId, answers),
+        description: planTaskDescription(businessFunctionId, answers, solution?.deliveries ?? []),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: row.leadAgentId },

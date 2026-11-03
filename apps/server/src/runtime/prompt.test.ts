@@ -627,7 +627,7 @@ describe("the plan in the prompt", () => {
     expect(section).not.toMatch(/\S\n {0,3}(=+|-+)\s*(\n|$)/);
   });
 
-  it("tells the lead how to change it with write_plan, with the function's id and the six headings", () => {
+  it("tells the lead how to change it with write_plan, with the function's id and the seven headings", () => {
     const section = sectionOf(buildRunPrompt({ ...base, plan }).prompt);
     expect(section).toContain("call write_plan with businessFunctionId 01a1-fn");
     for (const heading of PLAN_HEADINGS) expect(section).toContain(JSON.stringify(heading));

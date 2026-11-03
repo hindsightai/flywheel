@@ -35,7 +35,7 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/plan",
     tags: ["Agent (plan)"],
-    summary: "write_plan: the team lead writes the whole plan under its six headings, with the reason",
+    summary: "write_plan: the team lead writes the whole plan under its seven headings, with the reason",
     request: body(PlanWrite),
     responses: {
       200: json("Current revision", DocumentDetail),

@@ -11,7 +11,7 @@ import { PLAN_MAX_CHARS } from "./solutions";
  * every revision. The person accepts the first version. Nobody of the function is hired by an agent before that.
  */
 
-/** What the lead sends to `write_plan`: the whole body under the six headings, and why it changed. */
+/** What the lead sends to `write_plan`: the whole body under the seven headings, and why it changed. */
 export const PlanWrite = z
   .object({
     businessFunctionId: Id,

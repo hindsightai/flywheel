@@ -30,7 +30,9 @@ export async function leadOfInstall(ctx: TestContext, companyId: string, made: S
     const plan = (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/plan`)).json();
     return (await plan).document.currentRevision.body as string;
   };
-  return { lead, planTask: planTask!, runId: run.id, auth, writePlan, requestApproval, hire, draft };
+  // The draft leaves where the work is delivered empty. The lead fills it before it asks the person.
+  const fitted = async () => `${(await draft()).trimEnd()}\n\nEach work product goes to the home the person named.\n`;
+  return { lead, planTask: planTask!, runId: run.id, auth, writePlan, requestApproval, hire, draft, fitted };
 }
 
 /**
@@ -39,7 +41,7 @@ export async function leadOfInstall(ctx: TestContext, companyId: string, made: S
  */
 export async function openThePlan(ctx: TestContext, companyId: string, made: SolutionInstantiated, solutionKey: string, words = "Settled.") {
   const lead = await leadOfInstall(ctx, companyId, made, words);
-  const written = await lead.writePlan(await lead.draft());
+  const written = await lead.writePlan(await lead.fitted());
   if (written.status !== 200) throw new Error(`write_plan answered ${written.status}: ${await written.text()}`);
   const asked = await lead.requestApproval();
   if (asked.status !== 201) throw new Error(`request_plan_approval answered ${asked.status}: ${await asked.text()}`);

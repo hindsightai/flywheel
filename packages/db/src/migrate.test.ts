@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, ACT_KINDS } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, missingPlanHeadings } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "./schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "./migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "./seed";
@@ -614,6 +614,21 @@ async function fillStatementsOf(fileName: string): Promise<string[]> {
     .filter((s) => /^UPDATE\b/i.test(s));
 }
 
+/** Every statement of one custom migration file, in file order, with its comment lines dropped. */
+async function customStatements(fileName: string): Promise<string[]> {
+  const file = await readFile(join(MIGRATIONS_DIR, fileName), "utf8");
+  return file
+    .split("--> statement-breakpoint")
+    .map((s) =>
+      s
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter((s) => s.length > 0);
+}
+
 describe("0035 functional teams", () => {
   /** The UPDATE statements of 0035, in file order. They fill the two columns and move the old SEO key. */
   const fillStatements = (): Promise<string[]> => fillStatementsOf("0035_functional_teams.sql");
@@ -753,6 +768,45 @@ describe("0037 who can reach a tool", () => {
   it("0037 refuses a scope other than organization or teams", async () => {
     const checks = await t.sql<{ conname: string }[]>`select conname from pg_constraint where conname = 'connector_scopes_scope'`;
     expect(checks).toHaveLength(1);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0038 the plan's seventh heading", () => {
+  async function aPlan(body: string) {
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const documentId = newId();
+    const revisionId = newId();
+    await t.sql`insert into hindsight_os.documents (id, company_id, owner_kind, owner_id, key, title) values (${documentId}, ${c.id}, 'pipeline', ${newId()}, 'plan', 'Plan')`;
+    await t.sql`insert into hindsight_os.document_revisions (id, company_id, document_id, revision_number, body) values (${revisionId}, ${c.id}, ${documentId}, 1, ${body})`;
+    await t.sql`update hindsight_os.documents set current_revision_id = ${revisionId} where id = ${documentId}`;
+    return documentId;
+  }
+  const SIX = ["# Plan", "", ...PLAN_HEADINGS.slice(0, 6).flatMap((heading) => [`## ${heading}`, "", "Text.", ""])].join("\n");
+
+  it("0038 adds the heading to a six-heading plan once, as a system revision with the reason", async () => {
+    await t.reset();
+    const six = await aPlan(SIX);
+    const seven = await aPlan(`${SIX}\n## Where the work is delivered\n\nThe card store.\n`);
+    const statements = await customStatements("0038_plan_delivery_heading.sql");
+    expect(statements).toHaveLength(2);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const revisions = await t.sql<{ document_id: string; revision_number: number; body: string; author_kind: string | null; author_id: string | null; summary: string | null }[]>`
+      select document_id, revision_number, body, author_kind, author_id, summary from hindsight_os.document_revisions order by document_id, revision_number`;
+    const ofSix = revisions.filter((row) => row.document_id === six);
+    expect(ofSix.map((row) => row.revision_number)).toEqual([1, 2]);
+    expect(ofSix[1]).toMatchObject({ author_kind: "system", author_id: "00000000-0000-0000-0000-000000000000", summary: "Added the heading Where the work is delivered." });
+    expect(ofSix[1]!.body.endsWith("## Where the work is delivered\n")).toBe(true);
+    expect(missingPlanHeadings(ofSix[1]!.body)).toEqual([]);
+    const [doc] = await t.sql<{ current_revision_id: string }[]>`select current_revision_id from hindsight_os.documents where id = ${six}`;
+    const [current] = await t.sql<{ revision_number: number }[]>`select revision_number from hindsight_os.document_revisions where id = ${doc!.current_revision_id}`;
+    expect(current?.revision_number).toBe(2);
+    expect(revisions.filter((row) => row.document_id === seven)).toHaveLength(1);
   });
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {

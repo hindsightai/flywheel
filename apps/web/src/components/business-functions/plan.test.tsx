@@ -40,6 +40,8 @@ const body = (process: string) =>
     "",
     "## What good looks like",
     "",
+    "## Where the work is delivered",
+    "",
   ].join("\n");
 
 const revisionOf = (n: number, overrides: Partial<DocumentRevision> = {}): DocumentRevision => ({
@@ -198,7 +200,7 @@ describe("PlanPage", () => {
 
   it("names the fixed headings a plan has not written yet", async () => {
     renderPlan({ revisions: [revisionOf(1, { body: "# Mission\n\n## What we are trying to achieve\n\nMem0 first.\n\n## Our strategy now\n\nWatch twice a week." })] });
-    expect(await screen.findByTestId("plan-missing")).toHaveTextContent("Not written yet: The measures that multiply into it, The process for each measure, The team, What we do not know yet, What good looks like.");
+    expect(await screen.findByTestId("plan-missing")).toHaveTextContent("Not written yet: The measures that multiply into it, The process for each measure, The team, What we do not know yet, What good looks like, Where the work is delivered.");
     expect(screen.getByText("Our strategy now")).toBeInTheDocument();
   });
 

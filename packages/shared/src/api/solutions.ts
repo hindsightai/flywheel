@@ -423,7 +423,7 @@ export const MISSION_HEADINGS = ["What we are trying to achieve", "Our strategy 
 // ---- PLAN ----
 
 /**
- * Part 9, Task 9.1: the six sections every plan has, in order, under the title `# Plan`.
+ * Part 9, Task 9.1: the seven sections every plan has, in order, under the title `# Plan`.
  *
  * The team lead writes the plan of its business function. The person accepts the first version. Every run of the
  * function's agents carries it, after the rules.
@@ -435,6 +435,7 @@ export const PLAN_HEADINGS = [
   "The team",
   "What we do not know yet",
   "What good looks like",
+  "Where the work is delivered",
 ] as const;
 
 /** The key and the title of the business function's document that holds its plan. */
@@ -443,7 +444,7 @@ export const PLAN_DOCUMENT = { key: "plan", title: "Plan" } as const;
 /** The longest plan the lead may write. The prompt shows at most this much of one. */
 export const PLAN_MAX_CHARS = 20_000;
 
-/** The plan's headings that the body does not have as a heading line, in order. Empty when it has all six. */
+/** The plan's headings that the body does not have as a heading line, in order. Empty when it has all seven. */
 export function missingPlanHeadings(body: string): string[] {
   const present = new Set(
     body
@@ -474,7 +475,7 @@ export function emptyPlanSections(body: string): string[] {
   return PLAN_HEADINGS.filter((heading) => text.get(heading.toLowerCase()) !== true);
 }
 
-/** The plan a team from nothing starts with: the title and the six headings, with nothing under them. */
+/** The plan a team from nothing starts with: the title and the seven headings, with nothing under them. */
 export function startingPlan(): string {
   return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, ""])].join("\n");
 }
@@ -978,10 +979,10 @@ export function installHiresOf(solution: Solution, values: Record<string, string
 }
 
 /**
- * Task 9.4: the draft plan as the text of revision 1, under the six headings.
+ * Task 9.4: the draft plan as the text of revision 1, under the seven headings.
  *
  * The team section names each suggested role by its key, so the lead can hire it with hire_agent and `roleKey`.
- * A process owned by a role that is left out is left out too. An entry with no draft plan gets the six empty
+ * A process owned by a role that is left out is left out too. An entry with no draft plan gets the seven empty
  * headings.
  */
 export function draftPlanOf(solution: Solution, values: Record<string, string> = {}, chosen: readonly string[] | null = null): string {
@@ -1006,7 +1007,7 @@ export function draftPlanOf(solution: Solution, values: Record<string, string> =
     const head = `- **${member.role.name}** (\`${member.role.key}\`${count}). ${member.reason}`.trimEnd();
     return member.charter ? [head, `  - Suggested charter: ${member.charter}`] : [head];
   });
-  const [achieve, measures, process, teamHeading, unknown, good] = PLAN_HEADINGS;
+  const [achieve, measures, process, teamHeading, unknown, good, delivered] = PLAN_HEADINGS;
   const section = (heading: string, lines: string[]) => [`## ${heading}`, "", ...lines, ...(lines.length > 0 ? [""] : [])];
   const text = [
     "# Plan",
@@ -1017,6 +1018,8 @@ export function draftPlanOf(solution: Solution, values: Record<string, string> =
     ...section(teamHeading, members),
     ...section(unknown, bullets(plan.unknowns)),
     ...section(good, bullets(plan.good)),
+    // The lead writes where the work is delivered, after it reads the organization's connections.
+    ...section(delivered, []),
   ].join("\n");
   return fillVariables(text, values);
 }

@@ -279,7 +279,7 @@ describe("a hire in a team with two functions", () => {
     // openThePlan hires every role of the first entry, its writer among them.
     await openThePlan(ctx, companyId, first, "automate-seo-strategy");
     const lead = await leadOfInstall(ctx, companyId, second);
-    expect((await lead.writePlan(await lead.draft())).status).toBe(200);
+    expect((await lead.writePlan(await lead.fitted())).status).toBe(200);
     await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
     return { companyId, first, second, lead };
   }
