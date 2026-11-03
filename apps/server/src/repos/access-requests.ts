@@ -17,6 +17,11 @@ export function toAccessRequest(row: AccessRequestRow): AccessRequest {
     status: row.status,
     connectionId: row.connectionId,
     taskId: row.taskId,
+    identity: row.identity,
+    kind: (row.kind as AccessRequest["kind"]) ?? null,
+    // The service fills these two on the person's read. The agent's read keeps them null.
+    ways: null,
+    sameLogin: null,
     decidedBy: toActor(row.decidedByKind, row.decidedById),
     decidedAt: row.decidedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { Id } from "../domain/slug";
+import { ConnectorKindKey } from "../connectors/kinds";
 import { Actor } from "./actors";
+import { KindTools, ToolWays } from "./connectors";
 
 /** An ask for an account: `pending` until the operator connects it or says no. */
 export const AccessRequestStatus = z.enum(["pending", "connected", "declined"]);
@@ -34,6 +36,20 @@ export const AccessRequest = z
     connectionId: Id.nullable(),
     /** Part 3: the task this ask answers. Saving the login marks it done. Null for an ask with no task. */
     taskId: Id.nullable(),
+    /** The tool the agent asked for, by catalogue identity. Null when the agent named none. */
+    identity: z.string().min(1).max(120).nullable(),
+    /** The kind of tool the agent asked for. Null when the agent named none. */
+    kind: ConnectorKindKey.nullable(),
+    /**
+     * Every way to connect the tool, or every tool of the kind with its ways. Null when the ask names neither,
+     * and null on the agent's own read.
+     */
+    ways: z.union([ToolWays, KindTools]).nullable(),
+    /**
+     * A saved login of the same account that does not hold the asked site yet. The person is asked once whether
+     * that sign-in covers the site. The product does not decide it. Null when no saved login matches.
+     */
+    sameLogin: z.object({ identityId: Id, name: z.string() }).nullable(),
     decidedBy: Actor.nullable(),
     decidedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
@@ -46,6 +62,10 @@ export const AccessRequestCreate = z
     account: Account,
     purpose: Purpose,
     origins: Origins.default([]),
+    /** The tool, by catalogue identity, when the agent knows it. */
+    identity: z.string().min(1).max(120).nullable().default(null),
+    /** The kind of tool, when any tool of the kind will do. */
+    kind: ConnectorKindKey.nullable().default(null),
   })
   .meta({ id: "AccessRequestCreate" });
 export type AccessRequestCreate = z.infer<typeof AccessRequestCreate>;
@@ -69,6 +89,10 @@ export const AccessRequestSignInResult = z
   .object({ taskId: Id, taskIdentifier: z.string().min(1).max(40), browserId: Id, connectionId: Id, identityId: Id })
   .meta({ id: "AccessRequestSignInResult" });
 export type AccessRequestSignInResult = z.infer<typeof AccessRequestSignInResult>;
+
+/** "Use your saved login for this site too": the yes to `sameLogin`. A no is a decline, through the decide route. */
+export const AccessRequestUseSavedLogin = z.object({ identityId: Id }).meta({ id: "AccessRequestUseSavedLogin" });
+export type AccessRequestUseSavedLogin = z.infer<typeof AccessRequestUseSavedLogin>;
 
 export const AccessRequestDecide = z
   .object({

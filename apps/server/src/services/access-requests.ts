@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import {
+  browserIdentities,
   newId,
   toolConnections,
   type Database,
@@ -15,6 +16,7 @@ import {
   type AccessRequestSignIn,
   type AccessRequestSignInResult,
   type AccessRequestView,
+  type AccessRequestUseSavedLogin,
   type Actor,
 } from "@hindsight-os/shared";
 import type { AdapterRegistry } from "../adapters/registry";
@@ -28,6 +30,7 @@ import { providerOf } from "./browsers";
 import type { ConnectorDirectService } from "./connector-direct";
 import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
+import type { WaysToConnectService } from "./ways-to-connect";
 
 /** What an ask answers: the connect task the install made, or nothing for an ask an agent raised. */
 export interface AnswersOf {
@@ -50,6 +53,42 @@ export interface AccessRequestDeps {
   >;
   /** Part 3: the connect task an ask names closes with the answer, and the function may start. */
   setup: Pick<SetupService, "signInDecidedWithin">;
+  /** The ways to connect the tool an ask names, or the tools of its kind. */
+  waysToConnect: Pick<WaysToConnectService, "waysFor" | "toolsOfKind">;
+}
+
+/** An ask as a caller writes it. A solution's ask names no tool and no kind. */
+type AskInput = Omit<AccessRequestCreate, "identity" | "kind"> & Partial<Pick<AccessRequestCreate, "identity" | "kind">>;
+
+/** The last two labels of a host: `calendar.google.com` and `accounts.google.com` share `google.com`. */
+function accountDomainOf(origin: string): string | null {
+  try {
+    return new URL(origin).hostname.split(".").slice(-2).join(".");
+  } catch {
+    return null;
+  }
+}
+
+type SavedLogin = { id: string; name: string; connectionId: string; origins: string[] };
+
+/**
+ * A saved login whose sites share an account domain with an asked site, and that does not hold the asked site.
+ * The match only offers a question. The person says whether the one sign-in covers the site.
+ */
+function sameLoginOf(origins: readonly string[], logins: readonly SavedLogin[]): SavedLogin | null {
+  for (const asked of origins) {
+    let origin: string;
+    try {
+      origin = new URL(asked).origin;
+    } catch {
+      continue;
+    }
+    const domain = accountDomainOf(origin);
+    if (!domain) continue;
+    const found = logins.find((login) => !login.origins.includes(origin) && login.origins.some((held) => accountDomainOf(held) === domain));
+    if (found) return found;
+  }
+  return null;
 }
 
 /**
@@ -116,7 +155,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   async function insertWithin(
     executor: Executor,
     companyId: string,
-    input: AccessRequestCreate,
+    input: AskInput,
     by: Actor | null,
     answers: AnswersOf,
   ): Promise<AccessRequest> {
@@ -127,6 +166,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       account: input.account,
       purpose: input.purpose,
       origins: input.origins,
+      identity: input.identity ?? null,
+      kind: input.kind ?? null,
       requestedByKind: requester.kind,
       requestedById: requester.id,
       status: "pending",
@@ -147,6 +188,29 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return made;
   }
 
+  async function savedLogins(executor: Executor, companyId: string): Promise<SavedLogin[]> {
+    return executor
+      .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins })
+      .from(browserIdentities)
+      .where(eq(browserIdentities.companyId, companyId));
+  }
+
+  /** The person's read of one ask: the ways to connect what it names, and the saved login question. */
+  async function withWays(row: repo.AccessRequestRow, logins: readonly SavedLogin[]): Promise<AccessRequest> {
+    const request = repo.toAccessRequest(row);
+    const ways = request.identity
+      ? await deps.waysToConnect.waysFor(row.companyId, request.identity).catch((error: unknown) => {
+          // An identity the catalogue no longer has lists no ways. The ask still reads as today.
+          if (error instanceof NotFoundError) return null;
+          throw error;
+        })
+      : request.kind
+        ? await deps.waysToConnect.toolsOfKind(row.companyId, request.kind, null)
+        : null;
+    const same = row.status === "pending" ? sameLoginOf(row.origins, logins) : null;
+    return { ...request, ways, sameLogin: same ? { identityId: same.id, name: same.name } : null };
+  }
+
   return {
     /**
      * The agent door. One open ask per account: a second pending ask for the same account is the same question
@@ -154,7 +218,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      */
     async raise(
       companyId: string,
-      input: AccessRequestCreate,
+      input: AskInput,
       by: Actor | null,
     ): Promise<AccessRequest> {
       await requireCompany(companyId);
@@ -182,7 +246,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     async raiseWithin(
       tx: Executor,
       companyId: string,
-      input: AccessRequestCreate,
+      input: AskInput,
       by: Actor | null,
       answers: AnswersOf,
     ): Promise<AccessRequest | null> {
@@ -208,12 +272,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     /** The operator's read: the asks, and which connection is this company's browser. Null when it has none. */
     async view(companyId: string): Promise<AccessRequestView> {
       await requireCompany(companyId);
-      const [items, browser] = await Promise.all([
+      const [items, browser, logins] = await Promise.all([
         repo.listAccessRequests(db, companyId),
         browserConnectionId(companyId),
+        savedLogins(db, companyId),
       ]);
       return {
-        items: items.map(repo.toAccessRequest),
+        items: await Promise.all(items.map((row) => withWays(row, logins))),
         browserConnectionId: browser,
       };
     },
@@ -346,6 +411,26 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      * see the answer to is the state this whole table exists to leave.
      */
     decide: decideRequest,
+
+    /**
+     * The yes to "Use your saved login for this site too?". The saved login takes the asked sites, and the ask
+     * closes as connected by the browser connection. One transaction does both.
+     */
+    async useSavedLogin(companyId: string, id: string, input: AccessRequestUseSavedLogin, by: Actor): Promise<AccessRequest> {
+      await requireCompany(companyId);
+      return db.transaction(async (tx) => {
+        const row = await repo.lockAccessRequest(tx, companyId, id);
+        if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
+        if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`, { status: row.status });
+        const login = sameLoginOf(row.origins, await savedLogins(tx, companyId));
+        if (!login || login.id !== input.identityId) throw new ValidationError("Use the saved login the question names", { field: "identityId" });
+        const origins = [...new Set([...login.origins, ...row.origins.flatMap((origin) => originOf(origin) ?? [])])];
+        await tx.update(browserIdentities).set({ origins, updatedAt: new Date() }).where(and(eq(browserIdentities.id, login.id), eq(browserIdentities.companyId, companyId)));
+        const updated = await repo.decideAccessRequest(tx, id, "connected", by, login.connectionId);
+        if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${row.account}.`, true, by);
+        return repo.toAccessRequest(updated!);
+      });
+    },
 
     /**
      * A person signed in through a live browser, and the login covers these sites.

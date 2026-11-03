@@ -9,7 +9,16 @@ describe("AccessRequestCreate", () => {
       account: "youtube",
       purpose: "The analyst reads watch hours from Studio; without it the gate is unmeasured",
       origins: [],
+      identity: null,
+      kind: null,
     });
+  });
+
+  it("takes an identity and a kind, both optional", () => {
+    expect(AccessRequestCreate.parse({ account: "Google Calendar", purpose: "Book the interview.", identity: "googlecalendar" })).toMatchObject({ identity: "googlecalendar", kind: null });
+    expect(AccessRequestCreate.parse({ account: "a calendar", purpose: "Book the interview.", kind: "calendar" }).kind).toBe("calendar");
+    expect(AccessRequestCreate.safeParse({ account: "x", purpose: "y", kind: "no-such-kind" }).success).toBe(false);
+    expect(AccessRequestCreate.parse({ account: "x", purpose: "y" })).toMatchObject({ identity: null, kind: null });
   });
 
   it("rejects an empty account, an empty purpose, an origin that is not a url, and more origins than one account has", () => {
@@ -55,6 +64,10 @@ describe("AccessRequestView", () => {
       status: "pending",
       connectionId: null,
       taskId: null,
+      identity: null,
+      kind: null,
+      ways: null,
+      sameLogin: null,
       decidedBy: null,
       decidedAt: null,
       createdAt: NOW,

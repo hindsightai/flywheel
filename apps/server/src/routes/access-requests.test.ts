@@ -1,4 +1,5 @@
-import { newId, toolApplications, toolConnections } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { browserIdentities, newId, toolApplications, toolConnections } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView } from "@hindsight-os/shared";
 import { asAgent, createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -282,5 +283,72 @@ describe("the browser door beside the list", () => {
     await ask(token);
     await aConnectionNamed(company.id, "Notion (team)", "https://mcp.example.com");
     expect(((await (await view(company.id)).json()) as AccessRequestView).browserConnectionId).toBeNull();
+  });
+});
+
+/** Task 27: an ask names a tool or a kind, and the person sees every way to connect it. */
+describe("an ask that names a tool or a kind", () => {
+  const firstRequest = async (companyId: string): Promise<AccessRequest> => ((await (await view(companyId)).json()) as AccessRequestView).items[0]!;
+
+  /** A saved login on the company's browser connection, inserted straight in. */
+  async function aSavedLogin(companyId: string, name: string, origins: string[]): Promise<{ connectionId: string; identityId: string }> {
+    const connectionId = await aConnectionNamed(companyId, "Browser Use", "https://api.browser-use.com/api/v4");
+    const identityId = newId();
+    await ctx.db.insert(browserIdentities).values({ id: identityId, companyId, connectionId, name, origins, checkUrl: `${origins[0]}/`, device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" } });
+    return { connectionId, identityId };
+  }
+
+  it("lists the ways to connect the tool the agent named", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    expect((await ask(token, { account: "Google Analytics", purpose: "Read the visits.", identity: "googleanalytics" })).status).toBe(201);
+    const request = await firstRequest(company.id);
+    expect(request.ways).toMatchObject({ identity: "googleanalytics", ways: [{ kind: "aggregator", provider: "composio" }, { kind: "browser" }] });
+  });
+
+  it("lists the tools of the kind the agent named", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    expect((await ask(token, { account: "web analytics", purpose: "Read the visits.", kind: "web-analytics" })).status).toBe(201);
+    expect(((await firstRequest(company.id)).ways as { kind: string }).kind).toBe("web-analytics");
+  });
+
+  it("works as today without an identity or a kind", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    await ask(token, STUDIO);
+    expect(await firstRequest(company.id)).toMatchObject({ identity: null, kind: null, ways: null, sameLogin: null });
+  });
+
+  it("keeps the ways off the agent's own read", async () => {
+    const { token } = await anAgentWhoMayAsk();
+    await ask(token, { account: "Google Analytics", purpose: "Read the visits.", identity: "googleanalytics" });
+    const [request] = ((await (await mine(token)).json()) as { items: AccessRequest[] }).items;
+    expect(request).toMatchObject({ identity: "googleanalytics", ways: null, sameLogin: null });
+  });
+
+  it("asks once whether a saved login of the same account covers the new site, and adds it on yes", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    const { connectionId, identityId } = await aSavedLogin(company.id, "Google", ["https://accounts.google.com"]);
+    await ask(token, { account: "Google Calendar", purpose: "Book the interview.", origins: ["https://calendar.google.com"] });
+    const request = await firstRequest(company.id);
+    expect(request.sameLogin).toEqual({ identityId, name: "Google" });
+    const used = await ctx.request("POST", `/api/v1/companies/${company.id}/access-requests/${request.id}/use-saved-login`, { identityId });
+    expect(used.status).toBe(200);
+    expect(await used.json()).toMatchObject({ status: "connected", connectionId });
+    const [saved] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.id, identityId));
+    expect(saved?.origins).toEqual(expect.arrayContaining(["https://accounts.google.com", "https://calendar.google.com"]));
+  });
+
+  it("refuses a saved login that the question did not name", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    await aSavedLogin(company.id, "Google", ["https://accounts.google.com"]);
+    await ask(token, { account: "Google Calendar", purpose: "Book the interview.", origins: ["https://calendar.google.com"] });
+    const request = await firstRequest(company.id);
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/access-requests/${request.id}/use-saved-login`, { identityId: newId() })).status).toBe(400);
+  });
+
+  it("offers no saved login of another account", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    await aSavedLogin(company.id, "HubSpot", ["https://app.hubspot.com"]);
+    await ask(token, { account: "Google Calendar", purpose: "Book the interview.", origins: ["https://calendar.google.com"] });
+    expect((await firstRequest(company.id)).sameLogin).toBeNull();
   });
 });

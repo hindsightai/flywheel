@@ -239,9 +239,12 @@ describe("tool catalog", () => {
     expect(ask.stub).toBeUndefined();
     expect(ask.claims).toEqual(["tools:request"]);
     expect(ask.sideEffect).toBe("write");
-    expect(Object.keys(ask.input).sort()).toEqual(["account", "origins", "purpose"]);
+    expect(Object.keys(ask.input).sort()).toEqual(["account", "identity", "kind", "origins", "purpose"]);
     expect(ask.description).toMatch(/account the team needs/i);
     expect(ask.description).toMatch(/request_credential/);
+    expect(ask.description).not.toMatch(/YouTube|Stripe|Studio/);
+    expect(ask.description).toMatch(/identity/);
+    expect(ask.description).toMatch(/kind/);
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });
@@ -250,6 +253,14 @@ describe("tool catalog", () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await ask.call(z.object(ask.input).parse({ account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/access-requests", body: { account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio", origins: [] } }]);
+    calls.length = 0;
+    await ask.call(z.object(ask.input).parse({ account: "Google Analytics", purpose: "Read the visits.", identity: "googleanalytics" }), api, env);
+    await ask.call(z.object(ask.input).parse({ account: "web analytics", purpose: "Read the visits.", kind: "web-analytics" }), api, env);
+    expect(calls.map((call) => call.body)).toEqual([
+      { account: "Google Analytics", purpose: "Read the visits.", origins: [], identity: "googleanalytics" },
+      { account: "web analytics", purpose: "Read the visits.", origins: [], kind: "web-analytics" },
+    ]);
+    expect(z.object(ask.input).safeParse({ account: "x", purpose: "y", kind: "no-such-kind" }).success).toBe(false);
   });
 
   it("request_credential is live, asks at the governance door for the bound task, and needs tools:request", async () => {

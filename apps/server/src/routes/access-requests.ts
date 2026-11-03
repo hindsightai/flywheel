@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestView } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -91,11 +91,26 @@ const allowWebRoute = createRoute({
   },
 });
 
+/** The yes to the saved login question. A no is a decline, through the decide route. */
+const useSavedLoginRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/access-requests/{id}/use-saved-login",
+  tags: operatorTags,
+  summary: "Use a saved login of the same account for the site the ask names, and close the ask as connected",
+  request: { params: AccessRequestIdParam, body: { required: true, content: { "application/json": { schema: AccessRequestUseSavedLogin } } } },
+  responses: {
+    200: { description: "The saved login holds the site, and the ask is connected", content: { "application/json": { schema: AccessRequest } } },
+    400: errorResponse("The question names another saved login"),
+    404: errorResponse("No such ask"),
+    409: errorResponse("Already decided"),
+  },
+});
+
 export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
   trust: Pick<TrustService, "requireClaims">;
-  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "allowWeb">;
+  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "allowWeb" | "useSavedLogin">;
 }
 
 /**
@@ -141,6 +156,10 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
   app.openapi(decideRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.accessRequests.decide(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+  });
+  app.openapi(useSavedLoginRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.accessRequests.useSavedLogin(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
 
   return app;
