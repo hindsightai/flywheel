@@ -1013,6 +1013,9 @@
     "changeNotePlaceholder": "Say what to change. The agent reads this.",
     "sendTheChange": "Send it back",
     "seeTheDeliverable": "See the deliverable",
+    "stopAsking": "Stop asking me for this",
+    "stoppedAsking": "The team will publish without asking.",
+    "undoStopAsking": "Undo",
     "yourNote": "Your note",
     "chain": {
       "asked": "Sent for approval",

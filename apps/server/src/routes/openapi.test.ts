@@ -238,6 +238,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/rules/{id}/decline-offer",
       "/api/v1/companies/{companyId}/rules/{id}/drop",
       "/api/v1/companies/{companyId}/rules/{id}/history",
+      "/api/v1/companies/{companyId}/rules/{id}/stop-holding",
       "/api/v1/companies/{companyId}/runs",
       "/api/v1/companies/{companyId}/runs/live",
       "/api/v1/companies/{companyId}/runs/{id}",

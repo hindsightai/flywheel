@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, type TaskInteraction } from "@hindsight-os/shared";
+import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, type Rule, type TaskInteraction } from "@hindsight-os/shared";
 import { Badge, Button, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
+import { useCreateRule, useStopHolding } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { Markdown } from "@/components/markdown";
 import { RequestSubject } from "@/components/tasks/request-subject";
@@ -98,6 +99,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
         </Link>
       ) : null}
       <ApprovalChain request={interaction} />
+      {sendsOut && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={payload.ruleId} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
@@ -132,6 +134,37 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
         )}
       </div>
     </Shell>
+  );
+}
+
+/**
+ * Part 1, Task 9: "Stop asking me for this" on a held deliverable. One click drops the hold and approves nothing.
+ * Undo writes the rule again with the same text, act and setting.
+ */
+function StopAsking({ companyId, ruleId }: { companyId: string; ruleId: string }) {
+  const t = useTranslations("interactions");
+  const stop = useStopHolding(companyId);
+  const restore = useCreateRule(companyId);
+  const [stopped, setStopped] = useState<Rule | null>(null);
+  const busy = stop.isPending || restore.isPending;
+  if (stopped) {
+    const undo = () =>
+      restore.mutate({ businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting }, { onSuccess: () => setStopped(null) });
+    return (
+      <p className="flex flex-wrap items-center gap-2 text-[13px] leading-[19px] text-muted-foreground">
+        <span>{t("stoppedAsking")}</span>
+        <Button variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={undo}>
+          {t("undoStopAsking")}
+        </Button>
+      </p>
+    );
+  }
+  return (
+    <div>
+      <Button variant="link" size="sm" className="h-auto p-0 text-muted-foreground" disabled={busy} onClick={() => stop.mutate(ruleId, { onSuccess: (rule) => setStopped(rule) })}>
+        {t("stopAsking")}
+      </Button>
+    </div>
   );
 }
 

@@ -21,10 +21,10 @@ export interface RuleHoldServiceDeps {
 /**
  * How many approvals with no change in a row earn the offer to hold a sample.
  *
- * 20 is near the live channel's record of 23 approvals with no change. So the first offer arrives at about the
- * point the channel had already reached by hand.
+ * Part 1, Task 9: spec 7.5 sets 5. A person who approved 5 in a row with no change trusts the team enough to be
+ * asked. Before this it was 20, and few people reached it.
  */
-export const CLEAN_APPROVALS_BEFORE_AN_OFFER_20 = 20;
+export const CLEAN_APPROVALS_BEFORE_AN_OFFER = 5;
 
 /**
  * How long the product waits after a person declines the offer, before it offers again.
@@ -54,7 +54,7 @@ const SWEEP_BATCH_200 = 200;
 export function offerFor(rule: repo.RuleRecord, now: Date = new Date()): RuleSetting | null {
   if (rule.act !== "send_out_deliverable" || rule.status !== "active" || rule.retiredAt !== null) return null;
   if (rule.setting?.sampleOneIn !== undefined) return null;
-  if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER_20) return null;
+  if (rule.cleanInARow < CLEAN_APPROVALS_BEFORE_AN_OFFER) return null;
   if (rule.lastOfferedAt !== null && now.getTime() - Date.parse(rule.lastOfferedAt) < QUIET_DAYS_AFTER_AN_OFFER_30 * A_DAY_IN_MS) return null;
   return { ...(rule.setting ?? {}), sampleOneIn: OFFERED_SAMPLE_ONE_IN_5 };
 }

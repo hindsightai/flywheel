@@ -9,7 +9,7 @@ import { errorResponse } from "./responses";
 
 export interface RuleRouteDeps {
   principal: PrincipalResolver;
-  rules: Pick<RuleService, "list" | "history" | "create" | "change" | "drop" | "accept" | "propose">;
+  rules: Pick<RuleService, "list" | "history" | "create" | "change" | "drop" | "accept" | "propose" | "stopHolding">;
   ruleHolds: Pick<RuleHoldService, "declineOffer">;
 }
 
@@ -104,6 +104,19 @@ const declineOfferRoute = createRoute({
 });
 
 /**
+ * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds a deliverable, from the card it
+ * holds. It approves nothing. It returns the dropped rule, so the card can undo with a new rule.
+ */
+const stopHoldingRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/rules/{id}/stop-holding",
+  tags,
+  summary: "A person stops a publish hold; the rule is dropped and nothing is approved",
+  request: { params: RuleParam },
+  responses: { 200: json("The dropped rule", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule holds no deliverable, or a later change replaced it") },
+});
+
+/**
  * An agent proposes a rule for its own organization, and says why.
  *
  * The proposal waits for a person. Only a person accepts it, and only then do the agents obey it.
@@ -152,6 +165,11 @@ export function ruleRoutes(deps: RuleRouteDeps) {
     await person(c);
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.ruleHolds.declineOffer(companyId, id), 200);
+  });
+  app.openapi(stopHoldingRoute, async (c) => {
+    const actor = await person(c);
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.rules.stopHolding(companyId, id, actor), 200);
   });
   app.openapi(proposeRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

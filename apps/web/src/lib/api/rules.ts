@@ -76,3 +76,11 @@ export function useTakeRuleOffer(companyId: string) {
 export function useDeclineRuleOffer(companyId: string) {
   return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/decline-offer`, { method: "POST", schema: Rule }), { toast: true });
 }
+
+/**
+ * Part 1, Task 9: "Stop asking me for this". The server drops the hold and approves nothing. It answers the dropped
+ * rule, so the card can undo with useCreateRule and the same text, act and setting.
+ */
+export function useStopHolding(companyId: string) {
+  return useRuleWrite(companyId, (ruleId: string) => apiFetch(`/companies/${companyId}/rules/${ruleId}/stop-holding`, { method: "POST", schema: Rule }), { toast: true });
+}

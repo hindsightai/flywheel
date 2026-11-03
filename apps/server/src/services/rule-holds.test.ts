@@ -5,7 +5,7 @@ import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent }
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
-import { CLEAN_APPROVALS_BEFORE_AN_OFFER_20, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, offerFor, positionOf } from "./rule-holds";
+import { CLEAN_APPROVALS_BEFORE_AN_OFFER, QUIET_DAYS_AFTER_AN_OFFER_30, createRuleHoldService, offerFor, positionOf } from "./rule-holds";
 
 /**
  * A rule holds a deliverable.
@@ -191,7 +191,7 @@ describe("the offer to hold a sample", () => {
     setting: null,
     source: "entry",
     status: "active",
-    cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER_20,
+    cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER,
     changesAsked: 0,
     lastOfferedAt: null,
     replacesRuleId: null,
@@ -203,9 +203,14 @@ describe("the offer to hold a sample", () => {
     ...over,
   });
 
+  /** Part 1, Task 9: spec 7.5. The offer comes after 5 clean approvals in a row. */
+  it("offers after 5 clean approvals in a row", () => {
+    expect(CLEAN_APPROVALS_BEFORE_AN_OFFER).toBe(5);
+  });
+
   it("offers a sample of one in five once the count reaches the threshold, and nothing below it", () => {
     expect(offerFor(record())).toEqual({ sampleOneIn: 5 });
-    expect(offerFor(record({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER_20 - 1 }))).toBeNull();
+    expect(offerFor(record({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER - 1 }))).toBeNull();
     // A rule on a sample already has nothing left to offer. Removing the hold is the person's choice.
     expect(offerFor(record({ setting: { sampleOneIn: 5 } }))).toBeNull();
     // The offer keeps the other parts of the setting.
@@ -230,8 +235,8 @@ describe("the offer to hold a sample", () => {
   it("lists the offer on the rule once the record earns it", async () => {
     const { functionId } = await theChannel();
     const rule = await writeHold(functionId);
-    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER_20; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
-    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: 20, offer: { sampleOneIn: 5 } });
+    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    expect(await currentRule(functionId)).toMatchObject({ cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offer: { sampleOneIn: 5 } });
   });
 });
 
@@ -245,7 +250,7 @@ describe("answering the offer", () => {
   async function earnedTheOffer() {
     const { functionId, typeId } = await theChannel();
     const rule = await writeHold(functionId);
-    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER_20; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
+    for (let i = 0; i < CLEAN_APPROVALS_BEFORE_AN_OFFER; i += 1) await ctx.services.ruleHolds.recordDecisionWithin(ctx.db, companyId, rule.id, "clean");
     return { functionId, typeId, rule };
   }
 
@@ -253,7 +258,7 @@ describe("answering the offer", () => {
     const { functionId, typeId, rule } = await earnedTheOffer();
     const changed = await ctx.request("PATCH", `${base()}/rules/${rule.id}`, { text: "Hold one short video in five for my approval before it goes out.", setting: { sampleOneIn: 5 } });
     expect(changed.status, await changed.clone().text()).toBe(200);
-    expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: 20, offer: null });
+    expect(await changed.json()).toMatchObject({ setting: { sampleOneIn: 5 }, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offer: null });
 
     // The first video task is one of the four in five that go. The agent sends it out.
     const video = await aVideoTask(typeId, "The first one after the change");
@@ -268,9 +273,9 @@ describe("answering the offer", () => {
     const declined = await ctx.request("POST", `${base()}/rules/${rule.id}/decline-offer`);
     expect(declined.status, await declined.clone().text()).toBe(200);
     const body = await declined.json();
-    expect(body).toMatchObject({ id: rule.id, setting: null, cleanInARow: 20, changesAsked: 0, offer: null });
+    expect(body).toMatchObject({ id: rule.id, setting: null, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, changesAsked: 0, offer: null });
     expect(body.lastOfferedAt).not.toBeNull();
-    expect(await currentRule(functionId)).toMatchObject({ id: rule.id, cleanInARow: 20, offer: null });
+    expect(await currentRule(functionId)).toMatchObject({ id: rule.id, cleanInARow: CLEAN_APPROVALS_BEFORE_AN_OFFER, offer: null });
   });
 
   /** A rule waits for a person, so a person answers the offer. */
@@ -649,5 +654,57 @@ describe("an agent marking a deliverable task done", () => {
       expect(await requestOf(requestId)).toMatchObject({ status: "pending" });
       expect(await ctx.services.ruleHolds.sendOutOverdue(new Date(Date.now() + (HOURS_24 + 1) * 60 * 60 * 1000))).toBe(1);
     });
+  });
+});
+
+/**
+ * Part 1, Task 9: "Stop asking me for this".
+ *
+ * A person retires the hold from the card it holds. The route approves nothing. It returns the rule, so the card
+ * can undo with a new rule of the same text, act and setting.
+ */
+describe("stop holding", () => {
+  it("retires the hold, approves nothing, and the next deliverable goes out", async () => {
+    const { functionId, typeId } = await theChannel();
+    const rule = await writeHold(functionId, { publishAfterHours: 48 });
+    const publisher = await aPublisher();
+    const held = await aVideoTask(typeId, "Held before the stop");
+    expect((await done(held.id, publisher)).status).toBe(409);
+    const stopped = await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`);
+    expect(stopped.status, await stopped.clone().text()).toBe(200);
+    expect(await stopped.json()).toMatchObject({ status: "dropped", text: HOLD_EVERY_ONE, act: "send_out_deliverable", setting: { publishAfterHours: 48 }, businessFunctionId: functionId });
+    // The approval that waits stays pending. The person still decides it.
+    const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, held.id));
+    expect(request!.status).toBe("pending");
+    expect(await ctx.services.ruleHolds.check(companyId, functionId, null)).toBe("allow");
+    const next = await aVideoTask(typeId, "After the stop");
+    expect((await done(next.id, publisher)).status).toBe(200);
+  });
+
+  it("undoes with a new rule of the old text, act and setting", async () => {
+    const { functionId } = await theChannel();
+    const rule = await writeHold(functionId, { publishAfterHours: 48 });
+    const stopped = await (await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`)).json();
+    const undo = await ctx.request("POST", `${base()}/rules`, { businessFunctionId: stopped.businessFunctionId, text: stopped.text, act: stopped.act, setting: stopped.setting });
+    expect(undo.status).toBe(201);
+    expect(await currentRule(functionId)).toMatchObject({ status: "active", text: HOLD_EVERY_ONE, setting: { publishAfterHours: 48 } });
+    expect(await ctx.services.ruleHolds.check(companyId, functionId, null)).toBe("wait");
+  });
+
+  it("refuses an agent", async () => {
+    const { functionId } = await theChannel();
+    const rule = await writeHold(functionId);
+    const refused = await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`, undefined, await aPublisher());
+    expect(refused.status).toBe(403);
+    expect(await currentRule(functionId)).toMatchObject({ id: rule.id, status: "active" });
+  });
+
+  it("refuses a rule that holds no deliverable, and a rule a later change replaced", async () => {
+    const { functionId } = await theChannel();
+    const other = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Spend nothing on ads.", act: "spend", setting: null }, person());
+    expect((await ctx.request("POST", `${base()}/rules/${other.id}/stop-holding`)).status).toBe(409);
+    const rule = await writeHold(functionId);
+    await ctx.services.rules.change(companyId, rule.id, { text: "Hold every short video for my approval." }, person());
+    expect((await ctx.request("POST", `${base()}/rules/${rule.id}/stop-holding`)).status).toBe(409);
   });
 });

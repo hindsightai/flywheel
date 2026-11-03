@@ -5,6 +5,7 @@ import type { TaskInteraction } from "@hindsight-os/shared";
 import { api, company, ids, interaction } from "@/test/fixtures";
 import { mockFetch, type RecordedCall } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { rule } from "@/components/teams/test-fixtures";
 import { InteractionCard } from "./interaction-card";
 
 const base = api(`/companies/${ids.company}`);
@@ -231,5 +232,42 @@ describe("saying whose move it is after an answer", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.warning).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Part 1, Task 9: "Stop asking me for this" on the card of a held deliverable.
+ *
+ * One click retires the hold. It approves nothing. The card then says the team publishes without asking, with an
+ * undo that writes the rule again.
+ */
+describe("stop asking on a held deliverable", () => {
+  const RULE_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac51";
+  const FUNCTION_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac52";
+  const dropped = rule({ id: RULE_ID, businessFunctionId: FUNCTION_ID, text: "Hold every article for my approval before it goes out.", setting: { publishAfterHours: 48 }, source: "entry", status: "dropped" });
+  const held = (ruleId: string | null = RULE_ID) =>
+    interaction({ kind: "approve", title: "Send out the article: ACME-9", payload: { title: "Send out the article: ACME-9", detail: "Send out the article waits for a person.", effect: { kind: "send_out", taskId: ids.task1 }, ...(ruleId ? { ruleId } : {}) } });
+
+  it("stops the hold, approves nothing, and undoes with the same rule", async () => {
+    const calls = mockFetch([
+      { method: "POST", path: `${base}/rules/${RULE_ID}/stop-holding`, status: 200, body: dropped },
+      { method: "POST", path: `${base}/rules`, body: { ...dropped, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac53", status: "active" } },
+    ]);
+    renderWithProviders(<InteractionCard interaction={held()} companyId={ids.company} />, { company: company() });
+    await userEvent.click(screen.getByRole("button", { name: "Stop asking me for this" }));
+    expect(await screen.findByText("The team will publish without asking.")).toBeInTheDocument();
+    expect(calls.some((c) => c.url === verb("accept"))).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.url === `${base}/rules`)?.body).toEqual({ businessFunctionId: FUNCTION_ID, text: dropped.text, act: "send_out_deliverable", setting: { publishAfterHours: 48 } }));
+    expect(await screen.findByRole("button", { name: "Stop asking me for this" })).toBeInTheDocument();
+  });
+
+  it("offers no stop on a held deliverable with no rule, or on an approval that sends nothing out", () => {
+    mockFetch([]);
+    const { unmount } = renderWithProviders(<InteractionCard interaction={held(null)} companyId={ids.company} />, { company: company() });
+    expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
+    unmount();
+    renderWithProviders(<InteractionCard interaction={interaction({ kind: "approve", title: "Approve the hire", payload: { title: "Approve the hire", ruleId: RULE_ID } })} companyId={ids.company} />, { company: company() });
+    expect(screen.queryByRole("button", { name: "Stop asking me for this" })).toBeNull();
   });
 });

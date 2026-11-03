@@ -103,6 +103,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "rules/{id}/drop", "approvals:decide"],
   ["POST", "rules/{id}/accept", "approvals:decide"],
   ["POST", "rules/{id}/decline-offer", "approvals:decide"],
+  ["POST", "rules/{id}/stop-holding", "approvals:decide"],
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],

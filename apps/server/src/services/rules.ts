@@ -218,6 +218,23 @@ export function createRuleService(deps: RuleServiceDeps) {
     accept(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
       return db.transaction((tx) => acceptWithin(tx, companyId, id, actor, reason));
     },
+
+    /**
+     * Part 1, Task 9: "Stop asking me for this". A person retires a rule that holds a deliverable.
+     *
+     * It drops the rule and approves nothing: a request that waits on the rule still waits for the person. It
+     * returns the dropped row, so the card can undo with a new rule of the same text, act and setting.
+     */
+    stopHolding(companyId: string, id: string, actor: Actor): Promise<Rule> {
+      return db.transaction(async (tx) => {
+        const row = ruleOr404(await repo.findRule(tx, companyId, id), id);
+        if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
+        if (row.act !== "send_out_deliverable" || row.status !== "active") throw new ConflictError("This rule holds no deliverable, so there is nothing to stop.", { ruleId: id, act: row.act, status: row.status });
+        const dropped = await dropWithin(tx, companyId, id, actor, "The person asked the team to stop asking.");
+        log.info("a person stopped a publish hold", { companyId, ruleId: id, businessFunctionId: row.businessFunctionId });
+        return dropped;
+      });
+    },
   };
 }
 
