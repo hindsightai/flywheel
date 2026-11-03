@@ -413,6 +413,25 @@ describe("TaskPage", () => {
     expect(within(screen.getByTestId("task-action-strip")).queryByRole("button", { name: "I connected it" })).toBeNull();
   });
 
+  /** A connect task draws the tools of its kind. "I connected it" moves beside the browser way, so the card drops its own. */
+  it("draws the connect panel on a connect task, and the request card loses its own I connected it", async () => {
+    const setup = interaction({ title: "Connect web analytics", requestedByAgentId: null, payload: { prompt: "Connect it.", details: "", acceptLabel: "I connected it", rejectLabel: "Skip for now" } });
+    const tools = { kind: "web-analytics", label: "Web analytics", tools: [{ identity: "plausibleanalytics", name: "Plausible Analytics", logo: null, connected: false, ways: [{ kind: "browser", signInUrl: "https://plausible.io/login" }] }] };
+    mockFetch([
+      ...shared(),
+      ...liveTask(taskDetail({ assignee: null, setupSlotKey: "analytics" })),
+      { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [setup] } },
+      { path: `${base}/tasks/${ids.task1}/connect`, body: { taskId: ids.task1, slotKey: "analytics", label: "Analytics", purpose: "Read the visits.", picked: null, suggested: null, tools } },
+      { path: `${base}/inbox`, body: inbox() },
+    ]);
+    open();
+    const panel = await screen.findByTestId("connect-panel");
+    expect(await within(panel).findByRole("button", { name: "I connected it" })).toBeInTheDocument();
+    const card = await screen.findByRole("article", { name: "Connect web analytics" });
+    expect(within(card).queryByRole("button", { name: "I connected it" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Skip for now" })).toBeInTheDocument();
+  });
+
   /**
    * Task 3.17: an `approve` request on a deliverable sits at the top of its task. It links to the deliverable's review,
    * and its two buttons answer the request: Approve, and Ask for a change with a note.

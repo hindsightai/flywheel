@@ -1,0 +1,96 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ConnectTaskView } from "@hindsight-os/shared";
+import { useRouter } from "@/i18n/navigation";
+import { api, company, ids, interaction, taskDetail } from "@/test/fixtures";
+import { mockFetch } from "@/test/mock-fetch";
+import { renderWithProviders } from "@/test/render";
+import { ConnectPanel } from "./connect-panel";
+
+const base = api(`/companies/${ids.company}`);
+const PENDING_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac31";
+
+const analytics = { identity: "googleanalytics", name: "Google Analytics", logo: null, connected: false, ways: [{ kind: "aggregator" as const, provider: "composio" as const, held: false }, { kind: "browser" as const, signInUrl: "https://analytics.google.com" }] };
+const plausible = { identity: "plausibleanalytics", name: "Plausible Analytics", logo: null, connected: false, ways: [{ kind: "browser" as const, signInUrl: "https://plausible.io/login" }] };
+
+const view = (over: Partial<ConnectTaskView> = {}): ConnectTaskView => ({
+  taskId: ids.task1,
+  slotKey: "analytics",
+  label: "Analytics",
+  purpose: "Read the visits.",
+  picked: null,
+  suggested: "googleanalytics",
+  tools: { kind: "web-analytics", label: "Web analytics", tools: [analytics, plausible] },
+  ...over,
+});
+
+const setupRequest = interaction({ title: "Connect web analytics", requestedByAgentId: null, payload: { prompt: "Connect it.", details: "", acceptLabel: "I connected it", rejectLabel: "Skip for now" } });
+
+const renderPanel = (over: Partial<ConnectTaskView> = {}) => {
+  const calls = mockFetch([
+    { path: `${base}/tasks/${ids.task1}/connect`, body: view(over) },
+    { method: "PUT", path: `${base}/tasks/${ids.task1}/connect`, body: (body: { identity: string }) => view({ ...over, picked: body.identity }) },
+    { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [setupRequest] } },
+    { method: "POST", path: `${base}/interactions/${ids.interaction}/accept`, body: { interaction: { ...setupRequest, status: "accepted" }, delivery: null } },
+    { method: "POST", path: `${base}/pending-connects`, body: (body: Record<string, unknown>) => ({ ...body, id: PENDING_ID, status: "not_connected" }) },
+  ]);
+  renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics" })} />, { company: company() });
+  return { calls };
+};
+
+describe("ConnectPanel", () => {
+  beforeEach(() => jest.mocked(useRouter().push).mockClear());
+
+  it("lists the tools of the kind, the suggested one first and open", async () => {
+    renderPanel();
+    expect(await screen.findByRole("radio", { name: "Google Analytics" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Plausible Analytics" })).not.toBeChecked();
+    expect(screen.getByText("Through Composio")).toBeInTheDocument();
+    expect(screen.getByText("Web analytics")).toBeInTheDocument();
+  });
+
+  it("stores the pick, and shows the ways of the tool picked", async () => {
+    const { calls } = renderPanel();
+    await userEvent.click(await screen.findByRole("radio", { name: "Plausible Analytics" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ identity: "plausibleanalytics" }));
+    expect(await screen.findByText("Sign in at plausible.io")).toBeInTheDocument();
+    expect(screen.queryByText("Through Composio")).toBeNull();
+  });
+
+  it("offers I connected it only beside the browser way, and it answers the setup request", async () => {
+    const { calls } = renderPanel();
+    const browser = await screen.findByTestId("way-browser");
+    expect(within(screen.getByTestId("way-aggregator-composio")).queryByRole("button", { name: "I connected it" })).toBeNull();
+    await userEvent.click(await within(browser).findByRole("button", { name: "I connected it" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/accept`))).toBe(true));
+  });
+
+  it("saves a pending connect and opens the aggregator setup when Composio is not held", async () => {
+    const { calls } = renderPanel();
+    await userEvent.click(within(await screen.findByTestId("way-aggregator-composio")).getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/pending-connects"))?.body).toEqual({ provider: "composio", identity: "googleanalytics", returnPath: "/c/acme/tasks/ACME-3" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/connectors?pending=${PENDING_ID}`));
+  });
+
+  it("connects through Composio when the organization holds it, and opens the sign-in in a new tab", async () => {
+    const opened: string[] = [];
+    const original = window.open;
+    window.open = ((url: string) => {
+      opened.push(url);
+      return null;
+    }) as typeof window.open;
+    try {
+      const calls = mockFetch([
+        { path: `${base}/tasks/${ids.task1}/connect`, body: view({ tools: { kind: "web-analytics", label: "Web analytics", tools: [{ ...analytics, ways: [{ kind: "aggregator", provider: "composio", held: true }] }] } }) },
+        { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [] } },
+        { method: "POST", path: `${base}/connectors/googleanalytics/connect`, status: 200, body: { identity: "googleanalytics", provider: "composio", toolkit: "googleanalytics", status: "authorization_required", authorizationUrl: "https://connect.composio.dev/auth?x=1", accounts: [], messageCode: "authorization_required", messageParams: {} } },
+      ]);
+      renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics" })} />, { company: company() });
+      await userEvent.click(within(await screen.findByTestId("way-aggregator-composio")).getByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(opened).toEqual(["https://connect.composio.dev/auth?x=1"]));
+      expect(calls.find((call) => call.url.endsWith("/connectors/googleanalytics/connect"))?.body).toEqual({ provider: "composio" });
+    } finally {
+      window.open = original;
+    }
+  });
+});

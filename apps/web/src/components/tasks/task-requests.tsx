@@ -10,8 +10,9 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
  *
  * Every request for the person is a request on a task. The task page shows each pending one at the top, so the person
  * answers it on the task they already read. An `approve` request that sends a deliverable out links to its review.
+ * On a connect task, the connect panel holds "I connected it", so the cards draw no accept.
  */
-export function TaskRequests({ companyId, taskId, identifier, slug }: { companyId: string; taskId: string; identifier: string; slug: string }) {
+export function TaskRequests({ companyId, taskId, identifier, slug, connectTask = false }: { companyId: string; taskId: string; identifier: string; slug: string; connectTask?: boolean }) {
   const t = useTranslations("interactions");
   const interactions = useTaskInteractions(companyId, taskId);
   const pending = (interactions.data ?? []).filter((interaction) => interaction.status === "pending");
@@ -23,7 +24,7 @@ export function TaskRequests({ companyId, taskId, identifier, slug }: { companyI
         {t("heading")}
       </h2>
       {pending.map((interaction) => (
-        <InteractionCard key={interaction.id} interaction={interaction} companyId={companyId} reviewHref={reviewHref(slug, identifier)} />
+        <InteractionCard key={interaction.id} interaction={interaction} companyId={companyId} reviewHref={reviewHref(slug, identifier)} hideAccept={connectTask} />
       ))}
     </section>
   );

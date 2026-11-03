@@ -44,11 +44,14 @@ export function InteractionCard({
   companyId,
   readOnly = false,
   reviewHref = null,
+  hideAccept = false,
 }: {
   interaction: TaskInteraction;
   companyId: string;
   readOnly?: boolean | undefined;
   reviewHref?: string | null | undefined;
+  /** A connect task draws "I connected it" beside the browser way, so the card draws no accept. The decline stays. */
+  hideAccept?: boolean | undefined;
 }) {
   if (readOnly || interaction.status !== "pending") return <ResolvedCard interaction={interaction} />;
   switch (interaction.kind) {
@@ -57,7 +60,7 @@ export function InteractionCard({
     case "questions":
       return <QuestionsForm interaction={interaction} companyId={companyId} />;
     case "confirmation":
-      return <ConfirmationForm interaction={interaction} companyId={companyId} />;
+      return <ConfirmationForm interaction={interaction} companyId={companyId} hideAccept={hideAccept} />;
     case "checkbox_confirmation":
       return <CheckboxForm interaction={interaction} companyId={companyId} />;
     case "item_verdicts":
@@ -253,7 +256,7 @@ function RejectReason({ id, label, value, onChange }: { id: string; label: strin
  * A yes or a no. A question the person answers in words (`inWords`) also shows a text field, and the yes sends
  * the words as its note. Run five saved the button label as the answer, because the card had no field.
  */
-function ConfirmationForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
+function ConfirmationForm({ interaction, companyId, hideAccept }: { interaction: TaskInteraction; companyId: string; hideAccept: boolean }) {
   const t = useTranslations("interactions");
   const accept = useAcceptInteraction(companyId);
   const reject = useRejectInteraction(companyId);
@@ -293,6 +296,7 @@ function ConfirmationForm({ interaction, companyId }: { interaction: TaskInterac
           {payload.rejectLabel}
         </Button>
         {reason === null ? (
+          hideAccept ? null : (
           <Button
             size="sm"
             disabled={busy || (payload.inWords && words.trim() === "")}
@@ -300,6 +304,7 @@ function ConfirmationForm({ interaction, companyId }: { interaction: TaskInterac
           >
             {payload.acceptLabel}
           </Button>
+          )
         ) : (
           <Button size="sm" disabled={busy || reason.trim() === ""} onClick={refuse}>
             {t("submit")}

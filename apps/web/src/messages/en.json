@@ -863,7 +863,12 @@
       "paged": "The supervisor has been asked to look at this task.",
       "cannotPage": "No supervisor, or the hourly limit is spent."
     },
-    "sendKey": "Command and Enter send. Enter starts a new line."
+    "sendKey": "Command and Enter send. Enter starts a new line.",
+    "connect": {
+      "heading": "Pick the tool",
+      "waysHeading": "Ways to connect {tool}",
+      "connectedIt": "I connected it"
+    }
   },
   "projects": {
     "title": "Projects",

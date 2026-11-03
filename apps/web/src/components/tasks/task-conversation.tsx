@@ -44,6 +44,7 @@ import { ArtifactEntry } from "@/components/tasks/artifact-entry";
 import { CommentComposer } from "@/components/tasks/comment-composer";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
+import { ConnectPanel } from "@/components/tasks/connect-panel";
 import { TaskRequests } from "@/components/tasks/task-requests";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
@@ -162,7 +163,9 @@ export function TaskConversation({ companyId, task, slug, onOpenDocument }: { co
   return (
     <div className="flex flex-col gap-4">
       {/* What the person owes on this task opens the page: a setup question or a sign-in is answered here, before the thread. */}
-      <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} />
+      {/* A connect task: the tools of its kind and the ways to connect them, above the request. */}
+      {task.setupSlotKey !== null ? <ConnectPanel companyId={companyId} slug={slug} task={task} /> : null}
+      <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} />
       <DescriptionEntry task={task} companyId={companyId} />
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
