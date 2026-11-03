@@ -83,14 +83,18 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // The harness by its own name, so the line reads "6 agents on Claude Code" rather than a kind.
   // Empty until detection answers, and the line says the team without it rather than "6 agents on ".
   const harnessName = harnesses.data?.items.find((item) => item.kind === runsOn?.kind)?.label ?? "";
-  // What this pick will ask of a person: the questions, and the connections the strategies left on still want.
+  // What this pick will ask of a person: the questions that block, and the tools the strategies left on need.
   const teamOptions = organization ? (teams.data?.items ?? []) : [];
   const team = teamChosen ?? defaultTeamChoice(teamOptions, entry.identity.category);
   // A new team needs a name. The button waits until the field holds one.
   const teamNamed = team.kind === "existing" || team.name.trim() !== "";
-  const asks = entry.startingWork.asks.length;
+  // Spec section 8: the line counts only what blocks the start. A question that does not block waits for nobody.
+  const asks = entry.startingWork.asks.filter((ask) => ask.blocks).length;
   // The read slots only. A delivery is a home the lead picks in the plan, so setup makes no task for it.
-  const connections = tally.connections.length;
+  // The tally holds no suggested slot. A required one blocks the start. A recommended one can come later.
+  const required = tally.connections.filter((slot) => slot.level === "required").length;
+  const later = tally.connections.filter((slot) => slot.level === "recommended").length;
+  const mayBeSuggested = entry.startingWork.connections.some((slot) => slot.level === "suggested");
   const homes = entry.deliveries.length;
 
   // The last one on cannot be switched off: a function with no line of output has nothing to make.
@@ -195,15 +199,16 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
       </section>
 
       {/* What the team connects: each read slot by kind, with the tools of the kind. Then the homes the lead picks. */}
-      {tally.connections.length + entry.deliveries.length > 0 ? (
+      {tally.connections.length + entry.deliveries.length > 0 || mayBeSuggested ? (
         <section className="mt-16 grid gap-10 lg:grid-cols-[320px_minmax(0,1fr)]">
           <div>
             <h2 className="text-[30px] font-semibold leading-[1.1] tracking-[-0.025em] text-foreground text-balance">{t("connectsHeading")}</h2>
             <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("connectsDetail")}</p>
+            {mayBeSuggested ? <p className="mt-3 text-[13.5px] leading-[1.55] text-muted-foreground">{t("connectsSuggested")}</p> : null}
           </div>
           <ul className="flex flex-col">
             {tally.connections.map((slot) => (
-              <ReadSlot key={slot.key} slot={slot} companyId={organization?.id ?? null} />
+              <ReadSlot key={slot.key} slot={slot} companyId={organization?.id ?? null} t={t} />
             ))}
             {entry.deliveries.map((delivery) => (
               <DeliveryRow key={delivery.key} delivery={delivery} t={t} />
@@ -233,8 +238,9 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             </p>
             {/* What setup asks of the person, by kind. "One thing needs you" said nothing about what. */}
             <p className="mt-2 text-[13.5px] leading-[1.55] text-muted-foreground">
-              {asks + connections === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, connections, both: asks > 0 && connections > 0 ? "yes" : "no" })}
+              {asks + required === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks, required, both: asks > 0 && required > 0 ? "yes" : "no" })}
             </p>
+            {later > 0 ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("setupLater", { count: later })}</p> : null}
             {homes > 0 ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("homesLine", { homes })}</p> : null}
             {entry.firstOutputWithin ? <p className="mt-1 text-[13.5px] leading-[1.55] text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
           </div>
@@ -275,13 +281,27 @@ function Shell({ children }: { children: React.ReactNode }) {
  *
  * The page draws no Connect button. Nothing is installed yet. With no organization, the slot shows the kind alone.
  */
-function ReadSlot({ slot, companyId }: { slot: SolutionConnection; companyId: string | null }) {
+/**
+ * One read slot. A required slot is needed to start. A recommended one is optional: the row says what it unlocks
+ * and what the team does until the person connects it. The page lists no suggested slot.
+ */
+function ReadSlot({ slot, companyId, t }: { slot: SolutionConnection; companyId: string | null; t: ReturnType<typeof useTranslations<"catalog">> }) {
   const tools = useKindTools(companyId ?? "", slot.kind, slot.suggested, { enabled: companyId !== null });
   const label = findKind(slot.kind)?.label ?? slot.label;
+  const optional = slot.level !== "required";
   return (
     <li data-testid={`read-slot-${slot.key}`} className="border-t border-border py-6 last:border-b">
-      <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{label}</h3>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{label}</h3>
+        <span className={cn("text-[11px] font-semibold uppercase tracking-[0.12em]", optional ? "text-muted-foreground" : "text-primary")}>{optional ? t("levelRecommended") : t("levelRequired")}</span>
+      </div>
       <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{slot.purpose}</p>
+      {optional ? (
+        <>
+          <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("slotUnlocks", { unlocks: slot.unlocks })}</p>
+          {slot.fallback.trim() ? <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("slotFallback", { fallback: slot.fallback })}</p> : null}
+        </>
+      ) : null}
       {companyId !== null && tools.data ? (
         <ul className="mt-4 flex flex-col gap-4">
           {tools.data.tools.map((tool) => (
@@ -306,6 +326,7 @@ function DeliveryRow({ delivery, t }: { delivery: SolutionDelivery; t: ReturnTyp
       <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-foreground">{delivery.label}</h3>
       <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("deliveryLine", { kind: findKind(delivery.kind)?.label ?? delivery.kind })}</p>
       <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{delivery.purpose}</p>
+      <p className="mt-1 max-w-[62ch] text-[13.5px] leading-[1.55] text-muted-foreground">{t("deliveryFallback")}</p>
     </li>
   );
 }

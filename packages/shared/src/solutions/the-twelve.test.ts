@@ -786,6 +786,17 @@ describe("the level of each slot", () => {
     expect(findSolution("start-from-nothing")!.plan?.firstLook).toBeUndefined();
   });
 
+  /**
+   * Spec section 7.1, make do: without a site connector, the team hands over finished pages to paste. Every entry
+   * with a publish step to a site tells its lead to hand the work over when no tool for the site is connected.
+   */
+  it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kind === "website") && entry.steps.some((step) => step.key === "published")).map((entry) => [entry.key, entry] as const))("%s hands over the finished work when no tool for the site is connected", (_key, entry) => {
+    const lead = entry.roles.find((role) => role.lead)!;
+    expect(lead.charter).toMatch(/When the organization connects no tool for the site, hand over the finished \w+ with hand_over\./);
+    expect(lead.charter).toContain("Do not ask the person which tool they use.");
+    expect(entry.steps.find((step) => step.key === "published")!.description).toBe("Live on the site, or handed over to paste. In the publish record either way.");
+  });
+
   it("blocks the SEO entry only on the site", () => {
     const seo = findSolution("automate-seo-strategy")!;
     expect(seo.startingWork.asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(["which-site"]);

@@ -97,10 +97,31 @@ describe("SolutionDetail", () => {
     expect(screen.getByRole("link", { name: "Back to Acme Video" })).toHaveAttribute("href", "/c/acme");
   });
 
-  /** "One thing needs you" said nothing about what. The line counts the questions and the accounts apart. */
-  it("lists what setup needs from the person, by kind", async () => {
+  /**
+   * "One thing needs you" said nothing about what. The line counts only what blocks the start: the questions that
+   * block and the required tools. A recommended tool waits on its own line, as one the person can connect later.
+   */
+  it("counts only what blocks the start, and the optional tools on a line of their own", async () => {
     render();
-    expect(await screen.findByText("1 question to answer and 2 accounts to connect.")).toBeInTheDocument();
+    expect(await screen.findByText("1 question to answer and 1 tool to connect.")).toBeInTheDocument();
+    expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
+  });
+
+  it("does not count a question that does not block, or a recommended tool, as setup", async () => {
+    const entry = videoSolution();
+    render("publish-a-daily-video", {
+      solutions: [
+        videoSolution({
+          startingWork: {
+            ...entry.startingWork,
+            asks: entry.startingWork.asks.map((ask) => ({ ...ask, blocks: false })),
+            connections: entry.startingWork.connections.filter((slot) => slot.level === "recommended"),
+          },
+        }),
+      ],
+    });
+    expect(await screen.findByText("Nothing to set up. The team starts when you build it.")).toBeInTheDocument();
+    expect(screen.getByText("1 tool you can connect later.")).toBeInTheDocument();
   });
 
   it("says when the first output lands", async () => {
@@ -110,7 +131,7 @@ describe("SolutionDetail", () => {
 
   it("says nothing about the first output when the solution declares no time", async () => {
     render();
-    await screen.findByText("1 question to answer and 2 accounts to connect.");
+    await screen.findByText("1 question to answer and 1 tool to connect.");
     expect(screen.queryByText(/The first one lands/)).not.toBeInTheDocument();
   });
 
@@ -349,7 +370,7 @@ describe("SolutionDetail", () => {
 
     it("counts the read slots only, and says how many homes the lead picks", async () => {
       render("publish-a-daily-video", { solutions: [withSlots()] });
-      expect(await screen.findByText(/1 account to connect/)).toBeInTheDocument();
+      expect(await screen.findByText("1 question to answer and 1 tool to connect.")).toBeInTheDocument();
       expect(screen.getByText("The lead picks 1 home for the work in the plan.")).toBeInTheDocument();
     });
 
@@ -369,12 +390,46 @@ describe("SolutionDetail", () => {
       const home = await screen.findByTestId("delivery-pages");
       expect(within(home).getByText("Where your pages are published")).toBeInTheDocument();
       expect(within(home).getByText("Website and CMS. The lead picks this in the plan.")).toBeInTheDocument();
+      // Make do: with no tool of the kind, the team hands over the work. Nobody is asked which tool they use.
+      expect(within(home).getByText("With no tool of this kind, the team hands over each finished piece for you to paste or publish.")).toBeInTheDocument();
     });
 
     it("says no home line when the entry names no delivery", async () => {
       render();
-      await screen.findByText("1 question to answer and 2 accounts to connect.");
+      await screen.findByText("1 question to answer and 1 tool to connect.");
       expect(screen.queryByText(/The lead picks/)).toBeNull();
+    });
+
+    /** Spec section 8: setup makes no task for a tool. A required tool is needed to start. The rest are optional. */
+    it("says a required tool is needed to start, and makes no task of a connection", async () => {
+      render();
+      const slot = await screen.findByTestId("read-slot-airtable");
+      expect(within(slot).getByText("Needed to start")).toBeInTheDocument();
+      expect(screen.queryByText(/a task asks you/)).toBeNull();
+      expect(screen.queryByText(/You pick the tool on that task/)).toBeNull();
+    });
+
+    it("says a recommended tool is optional, with what it unlocks and what the team does until then", async () => {
+      render();
+      const slot = await screen.findByTestId("read-slot-video-builder");
+      expect(within(slot).getByText("Optional")).toBeInTheDocument();
+      expect(within(slot).getByText("It unlocks: The video.")).toBeInTheDocument();
+      expect(within(slot).getByText("Until you connect it: The team renders nothing.")).toBeInTheDocument();
+    });
+
+    it("lists no suggested tool, and says the team may suggest one later", async () => {
+      const entry = videoSolution();
+      const suggested = { key: "keywords", label: "Keyword research", level: "suggested" as const, unlocks: "Real volumes.", fallback: "The team estimates.", purpose: "Read the volumes.", needs: null, kind: "keyword-research" as const, suggested: null };
+      render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { ...entry.startingWork, connections: [...entry.startingWork.connections, suggested] } })] });
+      await screen.findByTestId("read-slot-airtable");
+      expect(screen.queryByTestId("read-slot-keywords")).toBeNull();
+      expect(screen.getByText("The team may suggest other tools later, under Ways to do better.")).toBeInTheDocument();
+    });
+
+    it("says no suggestion line when the entry has no suggested tool", async () => {
+      render();
+      await screen.findByTestId("read-slot-airtable");
+      expect(screen.queryByText(/The team may suggest/)).toBeNull();
     });
   });
 });

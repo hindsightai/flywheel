@@ -3841,7 +3841,8 @@
     "teamName": "Team name",
     "teamLine": "{agents, plural, one {# agent} other {# agents}} on {harness}.",
     "solutions": "Solutions",
-    "setupNeeds": "{asks, plural, =0 {} one {1 question to answer} other {# questions to answer}}{both, select, yes { and } other {}}{connections, plural, =0 {} one {1 account to connect} other {# accounts to connect}}.",
+    "setupNeeds": "{asks, plural, =0 {} one {1 question to answer} other {# questions to answer}}{both, select, yes { and } other {}}{required, plural, =0 {} one {1 tool to connect} other {# tools to connect}}.",
+    "setupLater": "{count, plural, one {1 tool you can connect later.} other {# tools you can connect later.}}",
     "setupNeedsNothing": "Nothing to set up. The team starts when you build it.",
     "buildingIn": "Building in {name}",
     "backTo": "Back to {name}",
@@ -3851,8 +3852,14 @@
     "reportsHeading": "What this team will improve",
     "homesLine": "{homes, plural, one {The lead picks 1 home for the work in the plan.} other {The lead picks # homes for the work in the plan.}}",
     "connectsHeading": "What the team connects",
-    "connectsDetail": "Each line names a kind of tool. After you add this, a task asks you to connect each one. You pick the tool on that task.",
-    "deliveryLine": "{kind}. The lead picks this in the plan."
+    "connectsDetail": "Each line names a kind of tool. The team needs a required tool before it starts. An optional tool makes the work better. The team works without it until you connect one.",
+    "connectsSuggested": "The team may suggest other tools later, under Ways to do better.",
+    "levelRequired": "Needed to start",
+    "levelRecommended": "Optional",
+    "slotUnlocks": "It unlocks: {unlocks}",
+    "slotFallback": "Until you connect it: {fallback}",
+    "deliveryLine": "{kind}. The lead picks this in the plan.",
+    "deliveryFallback": "With no tool of this kind, the team hands over each finished piece for you to paste or publish."
   },
   "taskBoard": {
     "title": "Task Board",

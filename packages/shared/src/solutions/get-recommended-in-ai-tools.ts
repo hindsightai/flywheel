@@ -55,7 +55,7 @@ const definition: SolutionInput = {
     { key: "sources-read", name: "Sources read", ownerRole: "researcher", description: "Each source an AI tool cites for the question, what it says and what it leaves out.", next: ["draft"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written to answer the question, every fact with its source.", next: ["review"] },
     { key: "review", name: "Review", ownerRole: "ai-lead", description: "Read against the question and the cited sources.", next: ["published"] },
-    { key: "published", name: "Published", ownerRole: "ai-lead", description: "Live on the site, and in the publish record.", next: [] },
+    { key: "published", name: "Published", ownerRole: "ai-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
   /** Two source pages a month, and no more than two finished pages waiting. */
   promises: { kind: "rate", count: 2, periodMinutes: 43_200, timezone: "America/Chicago", wipCap: 2 },
@@ -176,6 +176,9 @@ const definition: SolutionInput = {
         "You read every source page before it goes out.",
         "Send back a page that does not answer its question in the first two sentences.",
         "After the person approves the page, publish it and add it to the publish record.",
+        "When the organization connects no tool for the site, hand over the finished page with hand_over.",
+        "The person pastes or publishes it. Do not ask the person which tool they use.",
+        "Suggest a tool for the site with suggest_connection.",
         "",
         "You hold the cadence: two source pages a month. Stop starting pages while two finished ones wait.",
         "",

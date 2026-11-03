@@ -64,7 +64,7 @@ const definition: SolutionInput = {
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The article written against the outline and the style guide.", next: ["review"] },
     { key: "video-cut", name: "Video cut", ownerRole: "video-producer", description: "The explainer video built from the outline and its article, rendered and watched end to end.", next: ["review"] },
     { key: "review", name: "Review", ownerRole: "content-lead", description: "Read or watched against the outline and the style guide.", next: ["published"] },
-    { key: "published", name: "Published", ownerRole: "content-lead", description: "Live on the site, and in the publish record.", next: [] },
+    { key: "published", name: "Published", ownerRole: "content-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
   /** Three pieces a month, and no more than two finished pieces waiting. */
   promises: { kind: "rate", count: 3, periodMinutes: 43_200, timezone: "America/Chicago", wipCap: 2 },
@@ -195,6 +195,9 @@ const definition: SolutionInput = {
         "Check the piece against the outline and the style guide.",
         "Send back a piece that does not answer its buyer question in the first paragraph or the first minute.",
         "After the person approves the piece, publish it and add it to the publish record.",
+        "When the organization connects no tool for the site, hand over the finished piece with hand_over.",
+        "The person pastes or publishes it. Do not ask the person which tool they use.",
+        "Suggest a tool for the site with suggest_connection.",
         "",
         "You hold the cadence: three pieces a month. Stop starting pieces while two finished ones wait.",
         "",

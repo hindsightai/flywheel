@@ -56,7 +56,7 @@ const definition: SolutionInput = {
     { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"] },
     { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline.", next: ["published"] },
-    { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, and in the publish record.", next: [] },
+    { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
   ],
   /** Three a week, and no more than four finished pages waiting. */
   promises: { kind: "rate", count: 3, periodMinutes: 10_080, timezone: "America/Chicago", wipCap: 4 },
@@ -185,6 +185,9 @@ const definition: SolutionInput = {
         "You read the Researcher's ranked terms and decide what gets written. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
         "off the finished page and you publish it.",
+        "When the organization connects no tool for the site, hand over the finished page with hand_over.",
+        "The person pastes or publishes it. Do not ask the person which tool they use.",
+        "Suggest a tool for the site with suggest_connection, and add the page to the publish record.",
         "",
         "You hold the cadence: three pages a week. Stop starting pages while four finished ones wait.",
         "",

@@ -43,7 +43,8 @@ const ANSWERS_QUOTED_MAX_CHARS = 8000;
 
 /**
  * The lead's plan task. An entry that names its deliveries gets one line for each, with its kind, so the lead
- * looks up the tools of that kind with list_connections and names one home for each.
+ * looks up the tools of that kind with list_connections and names one home for each. With no tool of a kind
+ * connected, the home is "handed over": the team hands over each finished piece, and the lead suggests the tool.
  *
  * Part 1, Task 8: before acceptance the lead works alone, hires nobody and fires no routine. So the cheap work comes
  * first: the entry's first look, posted as a comment, then what the plan needs from what the lead can reach now.
@@ -60,7 +61,16 @@ function planTaskDescription(businessFunctionId: string, answers: string | null,
     "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
     `Write the plan of this business function from those answers and the plan's current text. Use the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
     ...(deliveries.length > 0
-      ? [`Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kind}): ${delivery.purpose}`).join("\n")}`]
+      ? [
+          `Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kind}): ${delivery.purpose}`).join("\n")}`,
+          // Spec sections 7.1 and 8: make do, and suggest, never ask. A missing tool is a suggestion, not a question.
+          [
+            "When the organization connects no tool of a kind, do not ask the person which tool they use.",
+            'Name that home "handed over".',
+            "The team hands over each finished piece with hand_over, as a document the person can paste or publish.",
+            "Raise suggest_connection for that kind. Then go on without it.",
+          ].join(" "),
+        ]
       : []),
     `Save it with write_plan and businessFunctionId ${businessFunctionId}. Give the reason for the change.`,
     `Then propose a rule with propose_rule for each limit the person stated. Give businessFunctionId ${businessFunctionId} and a reason for each one.`,
