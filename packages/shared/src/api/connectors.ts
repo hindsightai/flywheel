@@ -312,8 +312,12 @@ export const PendingConnectCreate = z
   .object({
     provider: ConnectAggregator,
     identity: z.string().min(1).max(120),
-    /** A path in this app, such as `/c/acme/tasks/ACME-3`. A full URL is refused. */
-    returnPath: z.string().max(500).regex(/^\/[^/]/, "A path in this app"),
+    /**
+     * A path in this app, such as `/c/acme/tasks/ACME-3`. A full URL is refused. A browser reads a backslash as a
+     * slash and drops tabs and newlines, so the path has no backslash, no space and no control character, and no
+     * slash after the first one.
+     */
+    returnPath: z.string().max(500).regex(/^\/(?![\/\\])[^\\\x00-\x20]*$/, "A path in this app"),
   })
   .meta({ id: "PendingConnectCreate" });
 export type PendingConnectCreate = z.infer<typeof PendingConnectCreate>;

@@ -57,6 +57,9 @@ describe("a pending connect", () => {
   it("refuses a return path that leaves the app, and a tool the aggregator does not offer", async () => {
     expect((await create({ provider: "arcade", identity: "github", returnPath: "https://evil.example/x" })).status).toBe(400);
     expect((await create({ provider: "arcade", identity: "github", returnPath: "//evil.example/x" })).status).toBe(400);
+    expect((await create({ provider: "arcade", identity: "github", returnPath: "/\\evil.example/x" })).status).toBe(400);
+    expect((await create({ provider: "arcade", identity: "github", returnPath: "/\t/evil.example/x" })).status).toBe(400);
+    expect((await create({ provider: "arcade", identity: "github", returnPath: "javascript:x" })).status).toBe(400);
     expect((await create({ provider: "arcade", identity: "googleanalytics", returnPath: RETURN })).status).toBe(400);
   });
 
