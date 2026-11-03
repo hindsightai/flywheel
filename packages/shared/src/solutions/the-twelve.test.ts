@@ -730,6 +730,7 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "book-qualified-meetings": { reads: { booking: ["scheduling", "calendly"] }, deliveries: { email: "email", crm: "crm" } },
   "run-social-media": { reads: { "social-accounts": ["social-networks", null] }, deliveries: { "file-store": "file-storage" } },
   "write-and-send-the-newsletter": { reads: { sender: ["email-marketing", "mailchimp"] }, deliveries: {} },
+  "answer-support-tickets": { reads: { "help-desk": ["help-desk", "intercom"], email: ["email", "gmail"] }, deliveries: {} },
 };
 
 describe("the audit of the slots", () => {
