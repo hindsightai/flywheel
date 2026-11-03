@@ -322,11 +322,13 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", options: [{ provider: "google-analytics", label: "Google Analytics", signInUrl: "https://analytics.google.com" }] },
-      { key: "site", label: "Where your pages are published", purpose: "Publish the article. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
-      { key: "video-host", label: "Where your videos are published", purpose: "Publish the explainer video. Pick the tool that hosts it.", required: false, options: [{ provider: "video-host", label: "Video host", signInUrl: "" }] },
+      { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", options: [{ provider: "google-analytics", label: "Google Analytics", signInUrl: "https://analytics.google.com" }], kind: "web-analytics", suggested: "googleanalytics" },
     ],
   },
+  deliveries: [
+    { key: "site", kind: "website", label: "Where your pages are published", purpose: "Publish the article." },
+    { key: "video-host", kind: "video-hosting", label: "Where your videos are published", purpose: "Publish the explainer video." },
+  ],
 };
 
 export const PUBLISH_LONG_FORM_CONTENT = Solution.parse(definition);

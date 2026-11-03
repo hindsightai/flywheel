@@ -724,6 +724,7 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "run-a-youtube-channel": { reads: { google: ["video-hosting", "youtube"] }, deliveries: {} },
   "automate-seo-strategy": { reads: { "search-console": ["search-performance", "googlesearchconsole"] }, deliveries: { site: "website" } },
   "get-recommended-in-ai-tools": { reads: { chatgpt: ["ai-assistants", "chatgpt"] }, deliveries: { site: "website" } },
+  "publish-long-form-content": { reads: { "google-analytics": ["web-analytics", "googleanalytics"] }, deliveries: { site: "website", "video-host": "video-hosting" } },
 };
 
 describe("the audit of the slots", () => {
