@@ -59,7 +59,7 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     deliveries: [],
     startingWork: {
       asks: [{ key: "what-it-is-about", title: "What is the channel about, and in what format?", detail: "", ask: { verb: "do", instruction: "Say what it is about.", confirmLabel: "Save it", inWords: true }, blocks: true }],
-      // A slot is a capability with candidate tools. The person picks one during setup.
+      // A slot is a capability with candidate tools. The person picks one on the connect task.
       connections: [
         { key: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", needs: null, kind: "docs-and-wiki", suggested: null },
         { key: "video-builder", label: "A video build tool", required: false, purpose: "Render the video.", needs: null, kind: "video-hosting", suggested: null },

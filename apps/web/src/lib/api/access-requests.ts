@@ -63,9 +63,11 @@ export function useAllowWebForAccessRequest(companyId: string) {
 
 export function useDeclineAccessRequest(companyId: string) {
   const queryClient = useQueryClient();
+  const toastError = useErrorToast();
   return useMutation({
     mutationFn: (id: string) => decideAccessRequest(companyId, id, { status: "declined" }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onError: (err) => toastError(err),
   });
 }
 

@@ -52,6 +52,18 @@ describe("AccessRequestsList", () => {
     await waitFor(() => expect(calls.find((call) => call.url.endsWith("/decide"))?.body).toMatchObject({ status: "declined" }));
   });
 
+  it("declines a request with ways on Say no", async () => {
+    const { calls } = renderList([request({ account: "Plausible", identity: "plausibleanalytics", ways: { identity: "plausibleanalytics", name: "Plausible Analytics", logo: null, connected: false, ways: [{ kind: "browser", signInUrl: "https://plausible.io/login" }] } })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Say no" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/decide"))?.body).toEqual({ status: "declined" }));
+  });
+
+  it("declines a request with no tool and no kind on Say no", async () => {
+    const { calls } = renderList([request({ account: "YouTube Studio", ways: null, sameLogin: null })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Say no" }));
+    await waitFor(() => expect(calls.find((call) => call.url.endsWith("/decide"))?.body).toEqual({ status: "declined" }));
+  });
+
   it("draws a request with no tool and no kind as today: the account and the purpose", async () => {
     renderList([request({ account: "YouTube Studio", ways: null, sameLogin: null })]);
     const row = await screen.findByTestId(`access-request-${ids.accessRequest}`);

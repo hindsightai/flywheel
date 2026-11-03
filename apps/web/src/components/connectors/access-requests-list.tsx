@@ -14,7 +14,7 @@ import { WaysList } from "@/components/connectors/ways-list";
  *
  * A request that names a tool shows the tool's ways. A request that names a kind shows every tool of the kind.
  * When a saved login of the same account exists, the person is asked once whether that sign-in covers the site.
- * A request that names neither keeps the link to the connector browse.
+ * A request that names neither keeps the link to the connector browse. The person can say no to any request.
  */
 export function AccessRequestsList({ companyId, slug }: { companyId: string; slug: string }) {
   const t = useTranslations("connectors.asked");
@@ -88,6 +88,12 @@ function RequestRow({ companyId, slug, request }: { companyId: string; slug: str
           {ways.name !== request.account ? <ToolName tool={ways} /> : null}
           <WaysList tool={ways} onConnect={onConnect(ways)} busy={connectWay.busy || signIn.isPending} />
         </div>
+      )}
+      {/* The same-login question has its own No. Every other request gets one Say no, which declines it. */}
+      {request.sameLogin ? null : (
+        <Button size="sm" variant="ghost" className="self-start" disabled={busy} onClick={() => decline.mutate(request.id)}>
+          {t("decline")}
+        </Button>
       )}
     </li>
   );

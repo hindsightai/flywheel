@@ -1455,6 +1455,7 @@
       "sameLogin": "Use your {login} sign-in for {account} too?",
       "yes": "Yes",
       "no": "No",
+      "decline": "Say no",
       "connect": "Connect {account}"
     }
   },
@@ -3752,7 +3753,7 @@
     "tally": "{on} of {total} strategies · {agents, plural, one {# agent} other {# agents}}",
     "includeStrategy": "Include {name}",
     "output": "Output",
-    "needsConnections": "Needs {count, plural, one {# connection} other {# connections}}: {names}. You choose the tool for each during setup.",
+    "needsConnections": "Needs {count, plural, one {# connection} other {# connections}}: {names}. A task asks you to pick the tool for each.",
     "monthlyOutput": "Monthly output",
     "costLine": "{agents, plural, one {# agent} other {# agents}}, {money} per month.",
     "nothingSelected": "No strategies selected.",
@@ -3802,7 +3803,7 @@
     "reportsHeading": "What this team will improve",
     "homesLine": "{homes, plural, one {The lead picks 1 home for the work in the plan.} other {The lead picks # homes for the work in the plan.}}",
     "connectsHeading": "What the team connects",
-    "connectsDetail": "Each slot names a kind of tool. You pick the tool during setup.",
+    "connectsDetail": "Each line names a kind of tool. After you add this, a task asks you to connect each one. You pick the tool on that task.",
     "deliveryLine": "{kind}. The lead picks this in the plan."
   },
   "taskBoard": {
