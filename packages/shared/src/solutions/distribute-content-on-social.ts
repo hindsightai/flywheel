@@ -301,10 +301,12 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "social-accounts", label: "Where you post", purpose: "Post each approved version. Sign in to each channel this team posts to.", required: false, options: [{ provider: "social-network", label: "Social network", signInUrl: "" }] },
-      { key: "published-work", label: "Where your work is published", purpose: "Read each new piece. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
+      { key: "published-work", label: "Where your work is published", purpose: "Read each new piece. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }], kind: "website", suggested: null },
     ],
   },
+  deliveries: [
+    { key: "social-accounts", kind: "social-networks", label: "Where you post", purpose: "Post each approved version." },
+  ],
 };
 
 export const DISTRIBUTE_CONTENT_ON_SOCIAL = Solution.parse(definition);
