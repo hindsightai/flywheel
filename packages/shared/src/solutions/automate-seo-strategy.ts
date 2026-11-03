@@ -55,7 +55,7 @@ const definition: SolutionInput = {
     { key: "term-picked", name: "Term picked", ownerRole: "researcher", description: "The search term, with the evidence that people search it.", next: ["outline"] },
     { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"] },
-    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline, every claim checked.", next: ["published"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline.", next: ["published"] },
     { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, and in the publish record.", next: [] },
   ],
   /** Three a week, and no more than four finished pages waiting. */
@@ -110,7 +110,7 @@ const definition: SolutionInput = {
         measure: "Pages that rank",
         delivers: "Three pages a week, each from an outline the Editor approved.",
         ownerRole: "writer",
-        how: "Answer the searcher's question in the first paragraph. Follow the outline and the style guide. Source every claim from a primary source.",
+        how: "Answer the searcher's question in the first paragraph. Follow the outline and the style guide.",
         often: "Three pages a week.",
       },
       {
@@ -140,7 +140,7 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the pages, so the cadence holds.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide. Answer the question in the first paragraph, then give the reader what they came for. Every claim carries its source. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
+          "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide. Answer the question in the first paragraph, then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
       },
       {
         role: "reviewer",
@@ -287,7 +287,7 @@ const definition: SolutionInput = {
       title: "Style guide",
       writtenByRoles: ["editor"],
       writtenByThePerson: true,
-      template: ["# Style guide", "", "## Who reads this site", "", "## How we sound", "", "## Page shape", "", "## Words we do not use"].join("\n"),
+      template: ["# Style guide", "", "## Who reads this site", "", "## How we sound", "", "## Page shape", "", "## Words we do not use", "", "## Claims and sources", ""].join("\n"),
     },
     {
       key: "publish-record",

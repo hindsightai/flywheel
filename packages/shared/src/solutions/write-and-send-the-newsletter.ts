@@ -56,7 +56,7 @@ const definition: SolutionInput = {
   steps: [
     { key: "planned", name: "Planned", ownerRole: "editor", description: "What this issue carries, in order, approved before anybody writes.", next: ["drafted"] },
     { key: "drafted", name: "Drafted", ownerRole: "writer", description: "The subject line and the body, written against the plan.", next: ["review"] },
-    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read end to end: every link opened, every claim checked, the list named.", next: ["sent"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read end to end: every link opened, the list named.", next: ["sent"] },
     { key: "sent", name: "Sent", ownerRole: "editor", description: "Gone to the list, and in the send record.", next: [] },
   ],
   /** One issue a week, and no more than two finished issues waiting. */
@@ -113,14 +113,14 @@ const definition: SolutionInput = {
         measure: "Open rate",
         delivers: "The issue, written against the plan, with the subject line written last.",
         ownerRole: "writer",
-        how: "Write against the approved plan. Write the subject line last, in the words a reader would use for what they get. Open every link. Take every claim from a source you can point at.",
+        how: "Write against the approved plan. Write the subject line last, in the words a reader would use for what they get. Open every link.",
         often: "Each week.",
       },
       {
         measure: "Issues sent",
         delivers: "A pass or a send-back with the exact lines to change, on each issue.",
         ownerRole: "reviewer",
-        how: "Open every link. Check every claim, the subject line, the preview text and the list the issue goes to.",
+        how: "Open every link. Check the subject line, the preview text and the list the issue goes to.",
         often: "Each issue, before send day.",
       },
     ],
@@ -130,13 +130,13 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the issue and its subject line, against the plan.",
         charter:
-          "You are the Writer of the {{team_name}} team. You write the issue against the approved plan. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Take every claim from something you can point at. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
+          "You are the Writer of the {{team_name}} team. You write the issue against the approved plan. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
       },
       {
         role: "reviewer",
         reason: "A wrong list or a broken link cannot be recalled. So a second agent reads each issue.",
         charter:
-          "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check every claim, the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
+          "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
       },
     ],
     unknowns: [

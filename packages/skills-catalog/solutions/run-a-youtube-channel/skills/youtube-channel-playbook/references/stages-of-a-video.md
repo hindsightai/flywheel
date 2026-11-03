@@ -4,7 +4,7 @@ Five stages. Each one has an owner, and each one hands over something the next o
 
 ## Fact sheet
 
-The Researcher owns it. It leaves with every claim sourced, and with the claims the evidence does not support written down as cut.
+The Researcher owns it. It leaves with the claims the script may use, and with the claims the evidence does not support written down as cut.
 
 ## Script
 

@@ -61,9 +61,9 @@ const definition: SolutionInput = {
   steps: [
     { key: "topic-picked", name: "Topic picked", ownerRole: "content-lead", description: "The topic, the buyer question it answers, the search evidence and the format.", next: ["outline"] },
     { key: "outline", name: "Outline", ownerRole: "content-lead", description: "What the piece covers, in order, approved before anybody writes or builds.", next: ["draft", "video-cut"] },
-    { key: "draft", name: "Draft", ownerRole: "writer", description: "The article written against the outline and the style guide, every claim with its source.", next: ["review"] },
+    { key: "draft", name: "Draft", ownerRole: "writer", description: "The article written against the outline and the style guide.", next: ["review"] },
     { key: "video-cut", name: "Video cut", ownerRole: "video-producer", description: "The explainer video built from the outline and its article, rendered and watched end to end.", next: ["review"] },
-    { key: "review", name: "Review", ownerRole: "content-lead", description: "Read or watched against the outline and the style guide, every claim checked.", next: ["published"] },
+    { key: "review", name: "Review", ownerRole: "content-lead", description: "Read or watched against the outline and the style guide.", next: ["published"] },
     { key: "published", name: "Published", ownerRole: "content-lead", description: "Live on the site, and in the publish record.", next: [] },
   ],
   /** Three pieces a month, and no more than two finished pieces waiting. */
@@ -116,7 +116,7 @@ const definition: SolutionInput = {
         measure: "Long-form pieces published",
         delivers: "Two articles a month, each from an outline the lead approved.",
         ownerRole: "writer",
-        how: "Answer the buyer question in the first paragraph. Follow the outline and the style guide. Give each claim its source. Put the search term in the title and in one heading.",
+        how: "Answer the buyer question in the first paragraph. Follow the outline and the style guide. Put the search term in the title and in one heading.",
         often: "Two articles a month.",
       },
       {
@@ -140,7 +140,7 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Writes the articles, so the cadence holds.",
         charter:
-          "You are the Staff writer of the {{team_name}} team. You write each article against the approved outline and the style guide. Answer the buyer question in the first paragraph. Then give the reader each step and each fact the topic needs. Give each claim its source. Put the search term in the title and in one heading. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the lead.",
+          "You are the Staff writer of the {{team_name}} team. You write each article against the approved outline and the style guide. Answer the buyer question in the first paragraph. Then give the reader each step and each fact the topic needs. Follow the style guide on claims and sources. Put the search term in the title and in one heading. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the lead.",
       },
       {
         role: "video-producer",
@@ -190,7 +190,7 @@ const definition: SolutionInput = {
         "The Staff writer writes an article at Draft. The Video producer builds a video at Video cut.",
         "",
         "You read every article and watch every video before it goes out.",
-        "Check each claim against its source and the piece against the outline.",
+        "Check the piece against the outline and the style guide.",
         "Send back a piece that does not answer its buyer question in the first paragraph or the first minute.",
         "After the person approves the piece, publish it and add it to the publish record.",
         "",
@@ -212,7 +212,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Writes each article against the approved outline and the style guide, every claim with its source.",
+      job: "Writes each article against the approved outline and the style guide.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {
@@ -287,7 +287,7 @@ const definition: SolutionInput = {
       title: "Style guide",
       writtenByRoles: ["content-lead"],
       writtenByThePerson: true,
-      template: ["# Style guide", "", "## Who reads and watches", "", "## How we sound", "", "## Article shape", "", "## Video shape", "", "## Words we do not use"].join("\n"),
+      template: ["# Style guide", "", "## Who reads and watches", "", "## How we sound", "", "## Article shape", "", "## Video shape", "", "## Words we do not use", "", "## Claims and sources", ""].join("\n"),
     },
     {
       key: "publish-record",

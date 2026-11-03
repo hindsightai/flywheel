@@ -55,7 +55,7 @@ const definition: SolutionInput = {
   steps: [
     { key: "idea", name: "Idea", ownerRole: "planner", description: "What this post says, which network it is for, and which slot it fills.", next: ["drafted"] },
     { key: "drafted", name: "Drafted", ownerRole: "writer", description: "The words and the picture, written for that network.", next: ["review"] },
-    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the voice guide, every claim and every link checked.", next: ["scheduled"] },
+    { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the voice guide, every link checked.", next: ["scheduled"] },
     { key: "scheduled", name: "Scheduled", ownerRole: "publisher", description: "In the account and waiting for its slot.", next: [] },
   ],
   /** Three slots a day, and no more than six finished posts waiting. */
@@ -110,14 +110,14 @@ const definition: SolutionInput = {
         measure: "Engagement per post",
         delivers: "Each post, written for the network the Planner named.",
         ownerRole: "writer",
-        how: "Write in the voice the voice guide sets. Say one thing per post. Open every link you use. Take every claim from a source you can point at.",
+        how: "Write in the voice the voice guide sets. Say one thing per post. Open every link you use. Follow the voice guide on claims and sources.",
         often: "Three posts a day.",
       },
       {
         measure: "Engagement per post",
         delivers: "A pass or a send-back with the exact words to change, on each post.",
         ownerRole: "reviewer",
-        how: "Read each post against the voice guide. Open every link and check every claim, the picture and the handle.",
+        how: "Read each post against the voice guide. Open every link and check the picture and the handle.",
         often: "Each post, before the Planner signs off.",
       },
       {
@@ -134,7 +134,7 @@ const definition: SolutionInput = {
         role: "writer",
         reason: "Two agents write, because three slots a day is more than one writer finishes well.",
         charter:
-          "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, in the voice the voice guide sets. Say one thing. A post that says two things is two posts. Open every link you put in a post. Take every claim from something you can point at. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
+          "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, in the voice the voice guide sets. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
       },
       {
         role: "reviewer",
@@ -280,7 +280,7 @@ const definition: SolutionInput = {
       title: "Voice guide",
       writtenByRoles: ["planner"],
       writtenByThePerson: true,
-      template: ["# Voice guide", "", "## Who we talk to", "", "## How we sound", "", "## What we never say", "", "## Per network", ""].join("\n"),
+      template: ["# Voice guide", "", "## Who we talk to", "", "## How we sound", "", "## What we never say", "", "## Claims and sources", "", "## Per network", ""].join("\n"),
     },
     {
       key: "post-record",

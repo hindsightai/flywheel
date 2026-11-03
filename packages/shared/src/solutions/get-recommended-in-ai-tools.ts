@@ -54,7 +54,7 @@ const definition: SolutionInput = {
     { key: "question-picked", name: "Question picked", ownerRole: "ai-lead", description: "The tracked question this page is written to win, and why it comes next.", next: ["sources-read"] },
     { key: "sources-read", name: "Sources read", ownerRole: "researcher", description: "Each source an AI tool cites for the question, what it says and what it leaves out.", next: ["draft"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written to answer the question, every fact with its source.", next: ["review"] },
-    { key: "review", name: "Review", ownerRole: "ai-lead", description: "Read against the question and the cited sources, every claim checked.", next: ["published"] },
+    { key: "review", name: "Review", ownerRole: "ai-lead", description: "Read against the question and the cited sources.", next: ["published"] },
     { key: "published", name: "Published", ownerRole: "ai-lead", description: "Live on the site, and in the publish record.", next: [] },
   ],
   /** Two source pages a month, and no more than two finished pages waiting. */
@@ -171,7 +171,7 @@ const definition: SolutionInput = {
         "File one Source page task for it, with the question in the question field.",
         "The Researcher reads the cited sources at Sources read. The Writer writes the page at Draft.",
         "",
-        "You read every source page before it goes out. Check each claim against its source.",
+        "You read every source page before it goes out.",
         "Send back a page that does not answer its question in the first two sentences.",
         "After the person approves the page, publish it and add it to the publish record.",
         "",

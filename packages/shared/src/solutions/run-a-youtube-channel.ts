@@ -74,7 +74,7 @@ const definition: SolutionInput = {
    * builds, because a problem found after the build costs a full re-render.
    */
   steps: [
-    { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims about the real world, with a source for each one.", next: ["script"] },
+    { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims about the real world that the script may use.", next: ["script"] },
     { key: "script", name: "Script", ownerRole: "editor", description: "The hook and the narration. The Producer reviews it before anybody builds.", next: ["build"] },
     { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render. The Reviewer watches it, then the Producer.", next: ["upload"] },
     { key: "upload", name: "Upload", ownerRole: "publisher", description: "Uploaded and scheduled for its slot.", next: [] },
@@ -145,9 +145,9 @@ const definition: SolutionInput = {
     processes: [
       {
         measure: "Views per video",
-        delivers: "A ranked topic list with its evidence, and one fact sheet per video with a source for every claim.",
+        delivers: "A ranked topic list with its evidence, and one fact sheet per video.",
         ownerRole: "researcher",
-        how: "Rank topics by evidence of demand: searches, what wins on similar channels, and what nobody covers well. Source each claim from primary sources. Say plainly which ideas the evidence does not support.",
+        how: "Rank topics by evidence of demand: searches, what wins on similar channels, and what nobody covers well. Say plainly which ideas the evidence does not support.",
         often: "The topic list three times a week. One fact sheet per video.",
       },
       {
@@ -185,7 +185,7 @@ const definition: SolutionInput = {
         role: "researcher",
         reason: "Finds what people want and what is true, so no video rests on a guess.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You rank the topics and write the fact sheets. Each topic on your list carries its evidence: searches, wins on similar channels, and gaps nobody covers. Say plainly which ideas the evidence does not support. Every claim on a fact sheet carries its source, from a primary source where one exists. A claim you cannot source does not go on the sheet.",
+          "You are the Researcher of the {{team_name}} team. You rank the topics and write the fact sheets. Each topic on your list carries its evidence: searches, wins on similar channels, and gaps nobody covers. Say plainly which ideas the evidence does not support.",
       },
       {
         role: "editor",
@@ -214,7 +214,7 @@ const definition: SolutionInput = {
     ],
     good: [
       "Every slot the channel set has an approved video, or a written reason.",
-      "Every claim in a video has a source on its fact sheet.",
+      "Every claim in a video is on its fact sheet.",
       "Views a day grow week on week for 4 weeks.",
       "The person approves at least 2 of 3 videos with no change.",
     ],
@@ -251,7 +251,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Ranks topics with evidence, and writes the fact sheet with a source for every claim.",
+      job: "Ranks topics with evidence, and writes the fact sheet for each video.",
       toolsDenied: DENIED_TO_WORKERS,
     },
     {

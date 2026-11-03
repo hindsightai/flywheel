@@ -718,6 +718,35 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "look-for-investment-opportunities": { reads: { "data-source": ["market-data", null] }, deliveries: { "memo-store": "docs-and-wiki", email: "email" } },
 };
 
+/**
+ * Part 1, Task 11: the team follows the person's style guide on sources. No entry imposes a sourcing rule of ours.
+ *
+ * Two entries keep the claim check, because it is the whole job: a battlecard with a false claim fails its purpose,
+ * and so does an investment memo.
+ */
+describe("the sourcing rule", () => {
+  const KEEP = new Set(["watch-competitors", "look-for-investment-opportunities"]);
+  const IMPOSED = /every claim (carries|with) its source|source every claim|source each claim|give each claim its source|take every claim from|check (each|every) claim against its source|every claim checked|check every claim|a source for every claim|primary source|claim you cannot source/i;
+
+  it("leaves every entry but two with no sourcing rule of ours", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      if (KEEP.has(solution.key)) continue;
+      expect(JSON.stringify(solution), solution.key).not.toMatch(IMPOSED);
+    }
+  });
+
+  it("gives each style guide and voice guide a heading the person fills, Claims and sources", () => {
+    for (const key of ["automate-seo-strategy", "publish-long-form-content", "run-social-media"]) {
+      const guide = SOLUTIONS[key]!.documents.find((doc) => doc.key === "style-guide" || doc.key === "voice-guide")!;
+      expect(guide.template, key).toMatch(/\n## Claims and sources\n/);
+    }
+  });
+
+  it("keeps the claim check where it is the whole job", () => {
+    expect(JSON.stringify(SOLUTIONS["watch-competitors"])).toMatch(/every claim sourced/);
+  });
+});
+
 /** Spec §8: the level of each slot, and the asks that hold the start. A slot is required only when the function can do nothing without it. */
 const LEVELS: Record<string, { slots: Record<string, "required" | "recommended" | "suggested">; blocking: string[] }> = {
   "run-a-youtube-channel": { slots: { google: "required" }, blocking: ["what-the-channel-is-about"] },

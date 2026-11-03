@@ -28,9 +28,9 @@ Nothing is published late into a slot that has gone. Two videos are never publis
 
 ## Claims
 
-Every claim in a video comes from the fact sheet. Every claim in the fact sheet carries its source.
+Every claim in a video comes from the fact sheet.
 
-A claim nobody can source is cut before the script leaves the script stage. A video the channel has to take down costs the time of everybody who made it.
+A claim that is not on the fact sheet is cut before the script leaves the script stage. A video the channel has to take down costs the time of everybody who made it.
 
 ## What one person decides
 

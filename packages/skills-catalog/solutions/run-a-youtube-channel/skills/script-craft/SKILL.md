@@ -33,9 +33,9 @@ Cut a script that runs long. Do not speed up the narration. Decide which idea le
 
 ## Claims
 
-Every claim comes from the fact sheet, and the fact sheet carries the source. Write no number you cannot point at.
+Every claim comes from the fact sheet. Write no number that is not on it.
 
-A claim you want and cannot source goes back to the Researcher as a question, before the script is approved.
+A claim you want that is not on the fact sheet goes back to the Researcher as a question, before the script is approved.
 
 ## What to cut
 
@@ -45,4 +45,4 @@ Cut anything the picture already says. The narration and the picture do differen
 
 ## Handing it over
 
-The script leaves approved, with the opening settled and every claim sourced. Say what you cut and why, so the next script does not put it back.
+The script leaves approved, with the opening settled and every claim on the fact sheet. Say what you cut and why, so the next script does not put it back.
