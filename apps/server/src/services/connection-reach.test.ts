@@ -312,6 +312,20 @@ describe("list_connections", () => {
     expect(body.kind).toBeNull();
   });
 
+  it("with a kind, marks a tool the agent cannot reach as not connected", async () => {
+    const w = await world(["COMPOSIO_SEARCH_TOOLS"], { applicationKey: "composio", connectionName: "Composio" });
+    await snapshot(w.company.id, w.connection.id, "slack");
+    const slack = async () => {
+      const body = (await (await ctx.request("GET", "/api/v1/agents/me/connections?kind=team-chat", undefined, w.key)).json()) as AgentConnections;
+      return body.kind!.tools.find((tool) => tool.identity === "slack")!;
+    };
+    expect(await slack()).toMatchObject({ connected: true });
+    await w.scope("teams", [w.theirs.id], "slack");
+    const hidden = await slack();
+    expect(hidden.connected).toBe(false);
+    expect(JSON.stringify(hidden)).not.toContain(w.connection.id);
+  });
+
   it("with a kind, lists the tools of the kind that are not connected, with their ways", async () => {
     const w = await world();
     const body = (await (await ctx.request("GET", "/api/v1/agents/me/connections?kind=team-chat", undefined, w.key)).json()) as AgentConnections;

@@ -21,6 +21,7 @@ import {
   type AgentToolSwitch,
   type ConnectorDefinition,
   type ConnectorKindKey,
+  type KindTools,
   type ReachedConnection,
   type ToolScope,
   type ToolScopePut,
@@ -394,6 +395,24 @@ async function toolsOf(db: Executor, companyId: string, connection: { id: string
   return [...identities].map(toolNamed).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * The tools of a kind as this agent sees them. A connected way through a connection the agent cannot reach is
+ * dropped, so a tool the agent cannot use reads as not connected and names no connection. A direct or browser way
+ * counts when its connection is in reach. An aggregator way counts when the tool itself is in reach.
+ */
+function onlyReached(kind: KindTools, reached: readonly ReachedConnection[]): KindTools {
+  const toolsOn = new Map(reached.map((connection) => [connection.connectionId, new Set(connection.tools.map((tool) => tool.identity))]));
+  const tools = kind.tools.map((tool) => {
+    const ways = tool.ways.filter((way) => {
+      if (way.kind !== "connected") return true;
+      const held = way.connectionId ? toolsOn.get(way.connectionId) : undefined;
+      return held !== undefined && (way.through === "direct" || way.through === "browser" || held.has(tool.identity));
+    });
+    return { ...tool, ways, connected: ways[0]?.kind === "connected" };
+  });
+  return { ...kind, tools };
+}
+
 /** The person's settings: who can use each tool of a connection, and the switch that turns one agent off. */
 export function createConnectionReachService(deps: { db: Database; waysToConnect: WaysToConnectService }) {
   const { db } = deps;
@@ -508,11 +527,12 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
         const through: ReachedConnection["through"] =
           connection.applicationKey === "composio" || connection.applicationKey === "arcade" ? connection.applicationKey : sites ? "browser" : "direct";
         const tools = (await toolsOf(db, companyId, connection)).filter((tool) => reach.reaches(connection.id, tool.identity));
-        // A browser tool is reached only through its connection, so the connection's own scope fences it too.
+        // A sign-in tool has no scope of its own. The browser connection's own scope fences it: no tool of the
+        // connection in reach, no sign-in tool either.
         if (sites && tools.length > 0) {
           const signIns = ALL.filter((entry) => {
             const origin = originOf(entry.signInUrl);
-            return origin !== null && sites.has(origin) && reach.reaches(connection.id, entry.identity);
+            return origin !== null && sites.has(origin);
           });
           for (const entry of signIns) if (!tools.some((tool) => tool.identity === entry.identity)) tools.push(toolNamed(entry.identity));
         }
@@ -524,7 +544,7 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
           tools: tools.map((tool) => ({ identity: tool.identity, name: tool.name, kinds: kindsOf(tool.identity).map((found) => found.key) })),
         });
       }
-      return { connections: reached, kind: kind ? await deps.waysToConnect.toolsOfKind(companyId, kind, null) : null };
+      return { connections: reached, kind: kind ? onlyReached(await deps.waysToConnect.toolsOfKind(companyId, kind, null), reached) : null };
     },
 
     /** Turn one agent off or on for one tool. The tool's scope does not change. */
