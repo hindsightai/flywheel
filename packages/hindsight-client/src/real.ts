@@ -45,6 +45,9 @@ const StatsBody = z.object({
 });
 const ConfigBody = z.object({ config: z.record(z.string(), z.unknown()) });
 const TotalBody = z.object({ total: z.number().int().nonnegative() });
+const DocumentIdsBody = z.object({ items: z.array(z.object({ id: z.string() })) });
+/** How many documents listDocumentIds asks for in one page. */
+export const DOCUMENT_PAGE_SIZE = 100;
 const MentalModelBody = z.object({
   id: z.string(),
   name: z.string(),
@@ -187,6 +190,22 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         sdk.listDocuments({ client, signal, path: path(bankId), query: { tags: [...tags], tags_match: "all_strict", limit: 1 } }),
       );
       return parse("countDocuments", bankId, TotalBody, body).total;
+    },
+
+    async listDocumentIds(bankId, tags) {
+      const ids: string[] = [];
+      for (let offset = 0; ; offset += DOCUMENT_PAGE_SIZE) {
+        const body = await call("listDocumentIds", bankId, (signal) =>
+          sdk.listDocuments({ client, signal, path: path(bankId), query: { tags: [...tags], tags_match: "all_strict", limit: DOCUMENT_PAGE_SIZE, offset } }),
+        );
+        const page = parse("listDocumentIds", bankId, DocumentIdsBody, body).items;
+        ids.push(...page.map((item) => item.id));
+        if (page.length < DOCUMENT_PAGE_SIZE) return ids;
+      }
+    },
+
+    async deleteDocument(bankId, documentId) {
+      await call("deleteDocument", bankId, (signal) => sdk.deleteDocument({ client, signal, path: { bank_id: bankId, document_id: documentId } }), { okOn404: true });
     },
 
     async retain(bankId, items, options = {}) {

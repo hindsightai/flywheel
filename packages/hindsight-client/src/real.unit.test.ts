@@ -178,6 +178,50 @@ describe("createRealHindsight", () => {
     expect(calls[0]?.url.searchParams.get("limit")).toBe("1");
   });
 
+  it("listDocumentIds pages with limit and offset until a page is short, and returns every id", async () => {
+    const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ id: `doc-${from + i}` }));
+    const { fetch, calls } = scriptedFetch([
+      { status: 200, body: { items: page(0, 100), total: 150, limit: 100, offset: 0 } },
+      { status: 200, body: { items: page(100, 50), total: 150, limit: 100, offset: 100 } },
+    ]);
+    const ids = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).listDocumentIds("hos-acme", ["fn:x"]);
+    expect(ids).toEqual(page(0, 150).map((d) => d.id));
+    expect(calls.map((c) => [c.url.searchParams.get("limit"), c.url.searchParams.get("offset")])).toEqual([
+      ["100", "0"],
+      ["100", "100"],
+    ]);
+    expect(calls[0]?.url.pathname).toBe("/v1/default/banks/hos-acme/documents");
+    expect(calls[0]?.url.searchParams.getAll("tags")).toEqual(["fn:x"]);
+    expect(calls[0]?.url.searchParams.get("tags_match")).toBe("all_strict");
+  });
+
+  it("listDocumentIds asks for one more page when a full page ends the list", async () => {
+    const { fetch, calls } = scriptedFetch([
+      { status: 200, body: { items: Array.from({ length: 100 }, (_, i) => ({ id: `doc-${i}` })), total: 100, limit: 100, offset: 0 } },
+      { status: 200, body: { items: [], total: 100, limit: 100, offset: 100 } },
+    ]);
+    expect(await createRealHindsight({ baseUrl: "http://hs.test", fetch }).listDocumentIds("hos-acme", ["fn:x"])).toHaveLength(100);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("deleteDocument sends DELETE to the document path, and a 404 counts as done", async () => {
+    const { fetch, calls } = scriptedFetch([
+      { status: 200, body: { success: true, document_id: "fn-x/work 1", memory_units_deleted: 3 } },
+      { status: 404, body: { detail: "Document not found" } },
+    ]);
+    const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+    await expect(hs.deleteDocument("hos-acme", "fn-x/work 1")).resolves.toBeUndefined();
+    await expect(hs.deleteDocument("hos-acme", "fn-x/work 1")).resolves.toBeUndefined();
+    expect(`${calls[0]?.method} ${calls[0]?.url.pathname}`).toBe("DELETE /v1/default/banks/hos-acme/documents/fn-x%2Fwork%201");
+  });
+
+  it("deleteDocument throws HindsightError on a server failure", async () => {
+    const { fetch } = scriptedFetch([{ status: 500, body: { detail: "boom" } }]);
+    const err = await createRealHindsight({ baseUrl: "http://hs.test", fetch }).deleteDocument("hos-acme", "doc-1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HindsightError);
+    expect(err).toMatchObject({ operation: "deleteDocument", bankId: "hos-acme", status: 500 });
+  });
+
   it("getBankConfig reads the resolved config and nulls what is unset", async () => {
     const { fetch } = scriptedFetch([
       { status: 200, body: { bank_id: "hos-acme", config: { reflect_mission: "Ship videos", disposition_skepticism: 4, disposition_literalism: 2, disposition_empathy: 5 }, overrides: {} } },

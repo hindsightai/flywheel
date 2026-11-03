@@ -136,6 +136,16 @@ export interface HindsightBanks {
   /** Documents carrying every tag in `tags` (`tags_match: "all_strict"`, limit 1, reading `total`); throws HindsightError with status 404 for an unknown bank. */
   countDocuments(bankId: string, tags: readonly string[]): Promise<number>;
   /**
+   * The id of every document that carries every tag in `tags` (`tags_match: "all_strict"`). It reads page after page
+   * until a page is short. Throws HindsightError with status 404 for an unknown bank.
+   */
+  listDocumentIds(bankId: string, tags: readonly string[]): Promise<string[]>;
+  /**
+   * Deletes one document, with every memory unit Hindsight extracted from it. A 404 counts as done, so a second
+   * delete of the same document is safe.
+   */
+  deleteDocument(bankId: string, documentId: string): Promise<void>;
+  /**
    * `POST /memories` with `async: false` unless `options.async`; every item carries the OS-stamped tags and scopes.
    * An item with a document id replaces the document that has that id (`update_mode: "replace"`).
    */

@@ -10,8 +10,8 @@ export interface FakeBank {
   memoryDefense: MemoryDefense | null;
   /** `consolidation_strategies`, in order. */
   observationStrategies: ObservationStrategy[];
-  /** One entry per document: its tags. */
-  documents: string[][];
+  /** One entry per document that addDocument made: its id and its tags. */
+  documents: { id: string; tags: string[] }[];
   /** A count set by setMentalModels, added to the stored models by countMentalModels. */
   mentalModels: number;
   /** The models createMentalModel stored, by id. */
@@ -42,8 +42,8 @@ export interface FakeHindsight extends HindsightBanks {
   setUnreachable(reason: string | null): void;
   /** Forget every bank and recorded call and clear the unreachable flag. Call between tests. */
   reset(): void;
-  /** Test helper: a document with these tags exists in the bank (creating the bank if needed). */
-  addDocument(bankId: string, tags: readonly string[]): void;
+  /** Test helper: a document with these tags exists in the bank (creating the bank if needed). Returns its id. */
+  addDocument(bankId: string, tags: readonly string[]): string;
   setMentalModels(bankId: string, count: number): void;
   /** Test helper: writes a model's content as a refresh would, saving the earlier content in its history. */
   setMentalModelContent(bankId: string, id: string, content: string): void;
@@ -104,6 +104,12 @@ export function createFakeHindsight(): FakeHindsight {
     };
 
   let nextOperation = 1;
+  let nextDocument = 1;
+  /** Every document in the bank: the ones addDocument made, then each retained item with a document id. */
+  const documentsOf = (bank: FakeBank): { id: string; tags: string[] }[] => [
+    ...bank.documents,
+    ...bank.retained.flatMap((item) => (item.documentId === null ? [] : [{ id: item.documentId, tags: item.tags }])),
+  ];
   const operationId = () => `fake-op-${nextOperation++}`;
   /** existing(), then the model, or the 404 HindsightError Hindsight raises for an unknown model. */
   const existingModel = (operation: keyof HindsightBanks, bankId: string, id: string): FakeMentalModel => {
@@ -143,12 +149,15 @@ export function createFakeHindsight(): FakeHindsight {
       unreachable = null;
       modelDelayMs = null;
       nextOperation = 1;
+      nextDocument = 1;
     },
     addDocument(bankId, tags) {
       const bank = bankOrNew(bankId);
-      bank.documents.push([...tags]);
-      bank.stats.totalDocuments = bank.documents.length;
+      const id = `fake-document-${nextDocument++}`;
+      bank.documents.push({ id, tags: [...tags] });
+      bank.stats.totalDocuments = documentsOf(bank).length;
       banks.set(bankId, bank);
+      return id;
     },
     setMentalModels(bankId, count) {
       const bank = bankOrNew(bankId);
@@ -205,7 +214,21 @@ export function createFakeHindsight(): FakeHindsight {
       return bank.mentalModels + bank.models.size;
     },
     async countDocuments(bankId, tags) {
-      return existing("countDocuments", bankId).documents.filter((doc) => tags.every((tag) => doc.includes(tag))).length;
+      return documentsOf(existing("countDocuments", bankId)).filter((doc) => tags.every((tag) => doc.tags.includes(tag))).length;
+    },
+    async listDocumentIds(bankId, tags) {
+      return documentsOf(existing("listDocumentIds", bankId))
+        .filter((doc) => tags.every((tag) => doc.tags.includes(tag)))
+        .map((doc) => doc.id);
+    },
+    /** Like the real client, an unknown bank or document counts as done. */
+    async deleteDocument(bankId, documentId) {
+      touch("deleteDocument", bankId);
+      const bank = banks.get(bankId);
+      if (!bank) return;
+      bank.documents = bank.documents.filter((doc) => doc.id !== documentId);
+      bank.retained = bank.retained.filter((item) => item.documentId !== documentId);
+      bank.stats.totalDocuments = documentsOf(bank).length;
     },
     async retain(bankId, items) {
       touch("retain", bankId);
@@ -214,7 +237,7 @@ export function createFakeHindsight(): FakeHindsight {
       const replaced = new Set(items.map((item) => item.documentId).filter((id): id is string => id !== null));
       bank.retained = bank.retained.filter((item) => item.documentId === null || !replaced.has(item.documentId));
       bank.retained.push(...items.map((item) => ({ ...item, tags: [...item.tags], scopes: item.scopes.map((s) => [...s]), ...(item.entities ? { entities: [...item.entities] } : {}) })));
-      bank.stats.totalDocuments = bank.documents.length + bank.retained.filter((item) => item.documentId !== null).length;
+      bank.stats.totalDocuments = documentsOf(bank).length;
       bank.stats.lastMemoryWriteAt = new Date().toISOString();
       banks.set(bankId, bank);
     },

@@ -40,6 +40,31 @@ describe("createFakeHindsight", () => {
     await expect(hs.countDocuments("hos-nope", ["company"])).rejects.toMatchObject({ operation: "countDocuments", bankId: "hos-nope", status: 404 });
   });
 
+  it("lists the ids of every document that carries all the tags, retained or added", async () => {
+    const hs = createFakeHindsight();
+    const added = hs.addDocument("hos-acme", ["fn:x", "company"]);
+    hs.addDocument("hos-acme", ["fn:y", "company"]);
+    await hs.retain("hos-acme", [
+      { content: "Hook first.", tags: ["fn:x", "kind:work"], scopes: [["fn:x"]], documentId: "fn-x/work/1" },
+      { content: "No id.", tags: ["fn:x"], scopes: [["fn:x"]], documentId: null },
+    ]);
+    expect((await hs.listDocumentIds("hos-acme", ["fn:x"])).sort()).toEqual([added, "fn-x/work/1"].sort());
+    expect(await hs.countDocuments("hos-acme", ["fn:x"])).toBe(2);
+    await expect(hs.listDocumentIds("hos-nope", ["fn:x"])).rejects.toMatchObject({ operation: "listDocumentIds", bankId: "hos-nope", status: 404 });
+  });
+
+  it("deleteDocument removes one document by id, and a second delete or an unknown bank is done", async () => {
+    const hs = createFakeHindsight();
+    const added = hs.addDocument("hos-acme", ["fn:x"]);
+    await hs.retain("hos-acme", [{ content: "Hook first.", tags: ["fn:x"], scopes: [["fn:x"]], documentId: "fn-x/work/1" }]);
+    await hs.deleteDocument("hos-acme", added);
+    await hs.deleteDocument("hos-acme", "fn-x/work/1");
+    expect(await hs.listDocumentIds("hos-acme", ["fn:x"])).toEqual([]);
+    expect(hs.retained("hos-acme")).toEqual([]);
+    await expect(hs.deleteDocument("hos-acme", added)).resolves.toBeUndefined();
+    await expect(hs.deleteDocument("hos-nope", added)).resolves.toBeUndefined();
+  });
+
   it("reports zero stats for a fresh bank and live stats once it has content", async () => {
     const hs = createFakeHindsight();
     await hs.ensureBank({ bankId: "hos-acme", reflectMission: "", disposition });

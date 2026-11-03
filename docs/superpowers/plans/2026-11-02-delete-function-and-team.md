@@ -55,8 +55,12 @@ Not held by a foreign key:
    - **Order:** stop the work first, then delete the memory, then the rows. This follows the organization delete,
      which deletes the bank before the row: a Hindsight failure leaves the function in place, stopped, and the
      person can delete again. A second delete finds only the documents left, so it is safe to repeat.
-   - **Not checked yet:** whether Hindsight also drops the observations it consolidated from the deleted memory
-     units. Task 2 checks it against a real bank before the dialog says "what it learned goes".
+   - **Checked on 2026-11-02:** Hindsight drops the observations it consolidated from the deleted memory units.
+     On the local Hindsight, a throwaway bank got two documents tagged `fn:test`. Retain made 4 world facts.
+     Consolidation made 4 observations, tagged `fn:test`, with no document id. Two `deleteDocument` calls each
+     deleted 2 memory units. After them, the bank held 0 memory units, 0 observations and 0 documents. It still
+     held 0 after 20 more seconds. A third delete of the same id answered 404. The dialog can say "what it
+     learned goes".
 4. **The person confirms by typing the name.** The dialog shows the preview counts first.
 5. **Only a person can delete.** An agent key gets 403. No agent tool is added.
 6. **A team delete stops every function, deletes each function's memory, then deletes all rows in one
