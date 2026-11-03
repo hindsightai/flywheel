@@ -9,6 +9,7 @@ import {
   measures,
   pipelines,
   routines,
+  runs,
   rules,
   tasks,
   teams,
@@ -17,7 +18,7 @@ import {
 } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { Actor, RemovalPreview } from "@hindsight-os/shared";
-import { NotFoundError } from "../errors";
+import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { decideAccessRequest } from "../repos/access-requests";
 import { findCompanyById, lockCompany } from "../repos/companies";
@@ -43,6 +44,8 @@ export interface FunctionRemovalDeps {
   };
   runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
   tasks: { cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<boolean> };
+  /** How long the delete waits for a running run to end before it deletes memory. Tests set it short. */
+  runsEndWithinMs?: number;
 }
 
 type FunctionRow = typeof businessFunctions.$inferSelect;
@@ -159,8 +162,26 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     return agentIds;
   }
 
+  /**
+   * Stop the runs, and wait until none of them runs.
+   *
+   * A cancel only asks a running run to stop. Until it ends, it can still write memory under the function's tag.
+   * So the delete waits for the end before it deletes memory. A run that has not ended in time stops the delete.
+   * The function stays stopped, and a second delete tries again.
+   */
   async function cancelRuns(companyId: string, agentIds: string[]): Promise<void> {
     for (const id of agentIds) await deps.runs.cancelActiveForAgent(companyId, id, RUN_CANCEL_REASON);
+    if (agentIds.length === 0) return;
+    const until = Date.now() + (deps.runsEndWithinMs ?? 30_000);
+    for (;;) {
+      const [live] = await db
+        .select({ n: count() })
+        .from(runs)
+        .where(and(eq(runs.companyId, companyId), inArray(runs.agentId, agentIds), eq(runs.status, "running")));
+      if ((live?.n ?? 0) === 0) return;
+      if (Date.now() >= until) throw new ConflictError("A run of this work is still stopping. Delete again in a minute.", { running: live?.n ?? 0 });
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
   }
 
   /** Step 1 for one function: its own transaction, then the runs. After it, no run of the function starts. */

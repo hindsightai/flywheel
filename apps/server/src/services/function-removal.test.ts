@@ -72,14 +72,23 @@ describe("delete one business function", () => {
     expect(pendingAfter).toEqual([]);
   });
 
-  it("retires its agents, and asks a running run to stop", async () => {
+  it("retires its agents, asks a running run to stop, and deletes memory only after the run ends", async () => {
     const agentId = made.agentIds[0]!;
     await ctx.db.update(agents).set({ status: "active" }).where(eq(agents.id, agentId));
     const run = await startRun(ctx, companyId, agentId, made.taskIds[0]!);
-    await remove();
+    const doc = ctx.hindsight.addDocument(bankId, [fnTag(), "kind:work"]);
+    const removing = remove();
+    // The run is still running: the delete waits, and the memory is still there.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const [asked] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
+    expect(asked?.cancelRequestedAt).not.toBeNull();
+    expect(await ctx.hindsight.countDocuments(bankId, [fnTag()])).toBe(1);
+    // The run ends. The delete goes on.
+    await ctx.db.update(runs).set({ status: "cancelled", finishedAt: new Date() }).where(eq(runs.id, run.id));
+    await removing;
     for (const row of await agentsOf()) expect(row.status).toBe("retired");
-    const [after] = await ctx.db.select().from(runs).where(eq(runs.id, run.id));
-    expect(after?.cancelRequestedAt).not.toBeNull();
+    expect(await ctx.hindsight.countDocuments(bankId, [fnTag()])).toBe(0);
+    expect(doc).toBeDefined();
   });
 
   it("deletes every bank document and mental model tagged with the function, and keeps those of another function", async () => {
