@@ -172,6 +172,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["opus"],
       effort: "high",
+      webAccess: true,
       lead: true,
       job: "Owns the topic list, which piece comes next and in which format, the sign-off, the publish and the numbers.",
       charter: [

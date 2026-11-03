@@ -159,6 +159,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
+      webAccess: true,
       lead: true,
       job: "Owns every lead from the first message to the booked meeting: the writing, the replies and the chase.",
       charter: [

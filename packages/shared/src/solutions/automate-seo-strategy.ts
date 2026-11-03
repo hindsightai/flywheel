@@ -172,6 +172,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["opus"],
       effort: "high",
+      webAccess: true,
       lead: true,
       job: "Owns the plan: which terms to write for, the outline, the sign-off, the publish and the numbers.",
       charter: [

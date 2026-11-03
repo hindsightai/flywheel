@@ -326,6 +326,12 @@ export const SolutionRole = z
     /** One model per instance, in order. */
     models: z.array(z.string().min(1).max(60)).min(1).max(10),
     effort: Effort.default("medium"),
+    /**
+     * Whether the role reads the web with WebSearch and WebFetch. Left out, the hire preset decides.
+     *
+     * A lead whose first look reads a site needs it. Without it the run says "the permission is not granted".
+     */
+    webAccess: z.boolean().optional(),
     /** Exactly one role in a solution leads. */
     lead: z.boolean().default(false),
     /**

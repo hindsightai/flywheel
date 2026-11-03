@@ -304,7 +304,13 @@ export const AGENT_ROLE_CAPABILITIES: Record<AgentRole, RoleCapabilities> = {
  */
 export function harnessConfigForRole(role: AgentRole, config: Record<string, unknown>, supported: readonly string[]): Record<string, unknown> {
   const suggested = AGENT_ROLE_CAPABILITIES[role];
-  if (!supported.includes("webAccess") || "webAccess" in config) return config;
+  if (!supported.includes("webAccess")) {
+    if (!("webAccess" in config)) return config;
+    // A catalog role decided web access, and this harness has no such option. Drop the key, so it is not stray.
+    const { webAccess: _dropped, ...rest } = config;
+    return rest;
+  }
+  if ("webAccess" in config) return config;
   return { ...config, webAccess: suggested.webAccess };
 }
 

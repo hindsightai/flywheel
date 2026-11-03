@@ -79,6 +79,11 @@ describe("what a role needs to do its job", () => {
     expect(harnessConfigForRole("researcher", {}, ["model", "command"])).toEqual({});
     expect(harnessConfigForRole("researcher", {}, [])).toEqual({});
   });
+
+  /** A catalog role may decide web access. A harness with no such option still gets no stray key. */
+  it("drops a decided web access on a harness that has no such option", () => {
+    expect(harnessConfigForRole("pm", { webAccess: true, model: "opus" }, ["model"])).toEqual({ model: "opus" });
+  });
 });
 /**
  * A company with a Chief of Staff has no CEO, so every researcher she hired reported to nobody: their finished

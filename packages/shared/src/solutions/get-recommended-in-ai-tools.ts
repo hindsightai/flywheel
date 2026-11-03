@@ -157,6 +157,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["opus"],
       effort: "high",
+      webAccess: true,
       lead: true,
       job: "Owns the tracked questions, which page comes next, the sign-off, the publish and the citation count.",
       charter: [

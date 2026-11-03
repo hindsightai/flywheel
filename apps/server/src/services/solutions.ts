@@ -515,7 +515,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     const harnessFor = (hire: Hire) => {
       const model = modelForHire({ picked: input.harness?.model, role: hire.model, known: known.ids, fallback: known.defaultModel });
-      return { kind: harness.kind, config: { ...harness.config, ...(model ? { model } : {}), effort: hire.role.effort } };
+      return { kind: harness.kind, config: { ...harness.config, ...(model ? { model } : {}), effort: hire.role.effort, ...(hire.role.webAccess === undefined ? {} : { webAccess: hire.role.webAccess }) } };
     };
 
     /*
@@ -860,7 +860,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         name: fillVariables(role.name, values),
         title,
         charter: `# ${title}\n\n${suggestedCharter}\n\n## What you own\n${fillVariables(role.job, values)}`,
-        harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort } },
+        harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort, ...(role.webAccess === undefined ? {} : { webAccess: role.webAccess }) } },
       };
     }
     throw new ValidationError(`No role called ${roleKey} in your team's plan. The plan suggests: ${[...new Set(suggested)].join(", ") || "no role"}.`, { field: "roleKey" });

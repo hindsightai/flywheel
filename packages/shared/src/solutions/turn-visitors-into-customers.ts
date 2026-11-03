@@ -175,6 +175,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["opus"],
       effort: "high",
+      webAccess: true,
       lead: true,
       job: "Owns every test: the question, the arms, the number that decides, and the call at the end.",
       charter: [

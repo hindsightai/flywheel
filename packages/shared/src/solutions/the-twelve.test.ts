@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, SUGGESTED_CHARTER_MAX_CHARS, Solution, draftPlanOf, emptyPlanSections, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../api/solutions";
 import { slugify } from "../domain/slug";
-import { HOW_YOU_WORK } from "../domain/roles";
+import { AGENT_ROLE_CAPABILITIES, HOW_YOU_WORK } from "../domain/roles";
 import { SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
 import { connectionWorkTitle } from "./connection-work";
 import { CONNECTOR_KINDS, findKind } from "../connectors/kinds";
@@ -824,6 +824,17 @@ describe("the audit of the slots", () => {
         }
         expect(findKind(delivery.kind), `${entry.key}/${delivery.key}`).not.toBeNull();
       }
+    }
+  });
+});
+
+describe("the first look", () => {
+  /** A lead told to read a site first must be able to read the web. A run without it says "the permission is not granted". */
+  it("gives web access to the lead of every entry that has a first look", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      if (!solution.plan?.firstLook) continue;
+      const lead = solution.roles.find((role) => role.lead)!;
+      expect(lead.webAccess ?? AGENT_ROLE_CAPABILITIES[lead.role].webAccess, solution.key).toBe(true);
     }
   });
 });
