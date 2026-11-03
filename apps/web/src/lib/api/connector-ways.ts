@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConnectTaskView, ConnectorConnectResult, KindTools, PendingConnect, ToolWays, type PendingConnectCreate } from "@hindsight-os/shared";
+import { ConnectTaskView, ConnectorConnectResult, Id, KindTools, PendingConnect, ToolWays, type PendingConnectCreate } from "@hindsight-os/shared";
 import { ApiClientError, apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -60,12 +60,14 @@ export function useCreatePendingConnect(companyId: string) {
  * A pending connect and the tool's status now.
  *
  * With `poll`, it reads again every 3 seconds. A 404 means the connect expired or finished, so the poll stops.
+ * The id comes from the address, so the hook reads nothing when the id is not a uuid.
  */
 export function usePendingConnect(companyId: string, id: string | null, options: { poll?: boolean } = {}) {
+  const valid = id !== null && Id.safeParse(id).success;
   return useQuery({
     queryKey: queryKeys.pendingConnect(companyId, id ?? ""),
-    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pending-connects/${id}`, { schema: PendingConnect, signal }),
-    enabled: companyId !== "" && id !== null && id !== "",
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/pending-connects/${encodeURIComponent(id ?? "")}`, { schema: PendingConnect, signal }),
+    enabled: companyId !== "" && valid,
     retry: false,
     refetchInterval: (query) => {
       if (!options.poll) return false;
@@ -81,7 +83,7 @@ export function useFinishPendingConnect(companyId: string) {
   const client = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: (id: string) => apiFetch(`/companies/${companyId}/pending-connects/${id}/finish`, { method: "POST", schema: ConnectorConnectResult }),
+    mutationFn: (id: string) => apiFetch(`/companies/${companyId}/pending-connects/${encodeURIComponent(id)}/finish`, { method: "POST", schema: ConnectorConnectResult }),
     onSuccess: (result) => {
       if (result.status === "connected") {
         void client.invalidateQueries({ queryKey: queryKeys.toolConnections(companyId) });

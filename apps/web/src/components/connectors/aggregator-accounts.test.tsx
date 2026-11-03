@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AGGREGATOR_MESSAGE_CODES, AGGREGATOR_PROVIDERS, type AggregatorAccount, type PendingConnect } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
@@ -305,6 +305,8 @@ describe("a pending connect", () => {
   });
 
   it("on the sign-in way, sends the pending id with the start, and returns when the pending connect reads connected", async () => {
+    // The poll reads every 3 seconds. Fake timers move the clock, so the test does not wait for it.
+    jest.useFakeTimers({ advanceTimers: true });
     const opened: string[] = [];
     const originalOpen = window.open;
     window.open = ((url: string) => {
@@ -322,11 +324,15 @@ describe("a pending connect", () => {
       await userEvent.click(within(dialog).getByRole("button", { name: "Sign in with Arcade" }));
       await waitFor(() => expect(calls.find((call) => call.url.endsWith("/aggregators/arcade/oauth/start"))?.body).toEqual({ url: "https://api.arcade.dev/mcp/gw", pendingId: P1 }));
       expect(opened).toEqual(["https://cloud.arcade.dev/oauth/authorize?x=1"]);
-      await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-3"), { timeout: 5000 });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(3500);
+      });
+      await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-3"));
     } finally {
       window.open = originalOpen;
+      jest.useRealTimers();
     }
-  }, 10000);
+  });
 
   it("shows no dialog when the pending connect is gone", async () => {
     mockFetch([{ path: `${base}/pending-connects/${P1}`, status: 404, body: { error: { code: "not_found", message: "gone", requestId: "r" } } }]);
@@ -334,5 +340,13 @@ describe("a pending connect", () => {
     await screen.findByText("Composio");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reads no pending connect when the id in the address is not an id", async () => {
+    const calls = mockFetch([]);
+    renderWithProviders(<AggregatorAccounts companyId={ids.company} accounts={[account()]} pending="../../x" />, { company: co });
+    await screen.findByText("Composio");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls.filter((call) => call.url.includes("pending-connects") || call.url.includes("/x"))).toEqual([]);
   });
 });
