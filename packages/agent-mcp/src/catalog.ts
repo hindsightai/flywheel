@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, CLAIMS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, CLAIMS, CONNECTOR_KIND_KEYS, FIELD_KINDS, MEASURE_UNITS, PLAN_HEADINGS, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -197,7 +197,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "write_plan",
     title: "Write the plan",
     description:
-      "Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: \"What we are trying to achieve\", \"The measures that multiply into it\", \"The process for each measure\", \"The team\", \"What we do not know yet\", \"What good looks like\", \"Where the work is delivered\". Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the person accepts the plan. Each write is a revision with its reason. A revision after the person accepted the plan needs no approval.",
+      `Write the whole plan of your business function. Only the team lead may do this. Give businessFunctionId. Give body: the whole plan under its seven headings, in order: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give reason: what the person said, or what the numbers showed. Give name: the name of the function, in plain business words from its work. The function and its team take it when the person accepts the plan. Each write is a revision with its reason. A revision after the person accepted the plan needs no approval.`,
     input: { businessFunctionId: Id, body: z.string().min(1).max(20000), reason: z.string().min(1).max(500), name: z.string().trim().min(1).max(120).optional() },
     claims: [],
     sideEffect: "write",
