@@ -421,7 +421,7 @@ describe("TaskPage", () => {
       ...shared(),
       ...liveTask(taskDetail({ assignee: null, setupSlotKey: "analytics" })),
       { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [setup] } },
-      { path: `${base}/tasks/${ids.task1}/connect`, body: { taskId: ids.task1, slotKey: "analytics", label: "Analytics", purpose: "Read the visits.", picked: null, suggested: null, tools } },
+      { path: `${base}/tasks/${ids.task1}/connect`, body: { taskId: ids.task1, slotKey: "analytics", label: "Analytics", purpose: "Read the visits.", picked: null, suggested: null, tools, optional: false } },
       { path: `${base}/inbox`, body: inbox() },
     ]);
     open();
