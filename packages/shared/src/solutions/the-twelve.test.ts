@@ -723,6 +723,7 @@ describe("the Social distribution entry", () => {
 const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; deliveries: Record<string, string> }> = {
   "run-a-youtube-channel": { reads: { google: ["video-hosting", "youtube"] }, deliveries: {} },
   "automate-seo-strategy": { reads: { "search-console": ["search-performance", "googlesearchconsole"] }, deliveries: { site: "website" } },
+  "get-recommended-in-ai-tools": { reads: { chatgpt: ["ai-assistants", "chatgpt"] }, deliveries: { site: "website" } },
 };
 
 describe("the audit of the slots", () => {

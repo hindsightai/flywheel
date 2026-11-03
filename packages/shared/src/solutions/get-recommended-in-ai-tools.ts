@@ -301,10 +301,12 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "chatgpt", label: "ChatGPT", purpose: "Ask each tracked question and count the answers that cite us.", options: [{ provider: "chatgpt", label: "ChatGPT", signInUrl: "https://chatgpt.com" }] },
-      { key: "site", label: "Where your pages are published", purpose: "Publish the page. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
+      { key: "chatgpt", label: "ChatGPT", purpose: "Ask each tracked question and count the answers that cite us.", options: [{ provider: "chatgpt", label: "ChatGPT", signInUrl: "https://chatgpt.com" }], kind: "ai-assistants", suggested: "chatgpt" },
     ],
   },
+  deliveries: [
+    { key: "site", kind: "website", label: "Where your pages are published", purpose: "Publish the page." },
+  ],
 };
 
 export const GET_RECOMMENDED_IN_AI_TOOLS = Solution.parse(definition);
