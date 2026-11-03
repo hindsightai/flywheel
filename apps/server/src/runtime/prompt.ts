@@ -1,4 +1,4 @@
-import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
+import { CHARTER_DOCUMENT, CHARTER_MAX_CHARS, HOW_YOU_WORK, MISSION_MAX_CHARS, ORGANIZATION_MISSION_DOCUMENT, PLAN_HEADINGS, PLAN_MAX_CHARS, emptyPlanSections, WRITING_STYLE_INSTRUCTION, type AgentAbilities, type InteractionKind, type MeasureUnit, type TaskStatus, type WakeReason } from "@hindsight-os/shared";
 
 /** What a deliverable task holds, as the prompt names it. */
 export interface TaskDeliverable {
@@ -535,6 +535,8 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     if (p.byLead) {
       const write = input.tools === "mcp" ? `call write_plan with businessFunctionId ${p.businessFunctionId}` : `POST /api/v1/agents/me/plan with businessFunctionId ${p.businessFunctionId}`;
       lines.push(`To change it, ${write}. Send the whole body under the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}. Give the reason.`);
+      const delivery = PLAN_HEADINGS[PLAN_HEADINGS.length - 1];
+      if (delivery && emptyPlanSections(p.body).includes(delivery)) lines.push(`Fill ${JSON.stringify(delivery)}: name each work product, who reads it, and the tool it goes to. Call list_connections first. Save it with write_plan and a reason.`);
       if (p.accepted) lines.push(PLAN_ACCEPTED);
       else {
         const ask = input.tools === "mcp" ? "request_plan_approval" : "POST /api/v1/agents/me/plan/approval";

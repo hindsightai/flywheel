@@ -636,6 +636,15 @@ describe("the plan in the prompt", () => {
     expect(sectionOf(buildRunPrompt({ ...base, tools: "http", plan }).prompt)).toContain("POST /api/v1/agents/me/plan with businessFunctionId 01a1-fn");
   });
 
+  it("tells the lead to fill an empty delivery section, and nobody else", () => {
+    const last = PLAN_HEADINGS[PLAN_HEADINGS.length - 1]!;
+    const emptyDelivery = { ...plan, body: body.replace("Part 7.", "").replace(/### Next topics[^]*$/, "") };
+    const line = `Fill "${last}": name each work product, who reads it, and the tool it goes to. Call list_connections first. Save it with write_plan and a reason.`;
+    expect(sectionOf(buildRunPrompt({ ...base, plan: emptyDelivery }).prompt)).toContain(line);
+    expect(sectionOf(buildRunPrompt({ ...base, plan }).prompt)).not.toContain(`Fill "${last}"`);
+    expect(sectionOf(buildRunPrompt({ ...base, plan: { ...emptyDelivery, byLead: false } }).prompt)).not.toContain(`Fill "${last}"`);
+  });
+
   it("tells the lead to ask the person to accept a plan nobody accepted, and that nobody is hired before", () => {
     const section = sectionOf(buildRunPrompt({ ...base, plan: { ...plan, accepted: false } }).prompt);
     expect(section).toContain(PLAN_NOT_ACCEPTED);
