@@ -133,6 +133,16 @@ describe("ConnectPanel", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
   });
 
+  it("says the picked tool is connected, and offers no way to connect it again", async () => {
+    const connected = { ...analytics, connected: true, ways: [{ kind: "connected" as const, through: "composio" as const, connectionId: ids.connection }, { kind: "browser" as const, signInUrl: "https://analytics.google.com" }] };
+    renderPanel({ tools: { kind: "web-analytics", label: "Web analytics", tools: [connected, plausible] } });
+    expect(await screen.findByText("Google Analytics is connected")).toBeInTheDocument();
+    expect(screen.getByText("Connected through Composio")).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.queryByTestId("way-browser")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Connect|Sign in/ })).toBeNull();
+  });
+
   it("shows the error when the connect task does not load", async () => {
     renderPanel({}, [{ path: `${base}/tasks/${ids.task1}/connect`, status: 500, body: apiError("internal", "down") }]);
     expect(await screen.findByRole("alert")).toBeInTheDocument();

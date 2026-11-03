@@ -74,6 +74,8 @@ describe("waysToConnect", () => {
     const found = await ways("googleanalytics");
     expect(found.ways[0]).toEqual({ kind: "connected", through: "composio", connectionId });
     expect(found.connected).toBe(true);
+    // The tool is connected through Composio, so "connect through Composio" is not offered again.
+    expect(found.ways.some((way) => way.kind === "aggregator" && way.provider === "composio")).toBe(false);
   });
 
   it("reads a saved login on the tool's sign-in page as connected through the browser", async () => {

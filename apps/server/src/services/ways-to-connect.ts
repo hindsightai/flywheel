@@ -56,7 +56,9 @@ function waysOf(entry: ConnectorDefinition, held: Held): ToolWays {
   }
   const login = held.logins.get(originOf(entry.signInUrl) ?? "");
   if (login) ways.push({ kind: "connected", through: "browser", connectionId: login });
-  for (const provider of AGGREGATORS) if (entry.toolkits[provider]) ways.push({ kind: "aggregator", provider, held: held.aggregators.has(provider) });
+  // An aggregator the tool is already connected through is not offered again.
+  const through = new Set(ways.map((way) => (way.kind === "connected" ? way.through : null)));
+  for (const provider of AGGREGATORS) if (entry.toolkits[provider] && !through.has(provider)) ways.push({ kind: "aggregator", provider, held: held.aggregators.has(provider) });
   for (const method of entry.methods) ways.push({ kind: "direct", methodKey: method.key, label: method.label, auth: method.auth });
   if (entry.signInUrl) ways.push({ kind: "browser", signInUrl: entry.signInUrl });
   return { identity: entry.identity, name: entry.name, logo: entry.branding.logo ?? null, connected: ways[0]?.kind === "connected", ways };

@@ -1,4 +1,5 @@
 import type { ConnectorConnectResult } from "@hindsight-os/shared";
+import { createWaysToConnectService } from "./ways-to-connect";
 import { createCompany } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -100,6 +101,25 @@ describe("authorizing a catalogue entry inside an aggregator", () => {
 
     const result = await connect(companyId);
     expect(result).toMatchObject({ status: "authorization_required", messageCode: "authorization_required", authorizationUrl: "https://connect.composio.dev/link/abc123" });
+  });
+
+  it("reads a tool with an ACTIVE account as connected, though a second add hands back a new link", async () => {
+    const companyId = await withComposio();
+    answers({
+      data: {
+        results: {
+          slack: {
+            redirect_url: "https://connect.composio.dev/link/again",
+            accounts: [{ id: "ca_live", status: "ACTIVE", is_default: true }, { id: "ca_new", status: "INITIATED" }],
+          },
+        },
+      },
+    });
+
+    const result = await connect(companyId);
+    expect(result).toMatchObject({ status: "connected", messageCode: "connected", authorizationUrl: null });
+    const ways = await createWaysToConnectService({ db: ctx.db }).waysFor(companyId, "slack");
+    expect(ways.connected).toBe(true);
   });
 
   /**

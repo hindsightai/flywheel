@@ -868,6 +868,8 @@
       "heading": "Pick the tool",
       "waysHeading": "Ways to connect {tool}",
       "best": "Best way",
+      "connectedBadge": "Connected",
+      "isConnected": "{tool} is connected",
       "connectTool": "Connect {tool}",
       "connectedIt": "I connected it"
     }

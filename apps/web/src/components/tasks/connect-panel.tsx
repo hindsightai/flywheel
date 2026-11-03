@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Globe, Plug } from "lucide-react";
+import { ArrowRight, CheckCircle2, Globe, Plug } from "lucide-react";
 import type { ConnectWay, TaskDetail } from "@hindsight-os/shared";
 import { Button, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
 import { useConnectTask, usePickConnectTool } from "@/lib/api/connector-ways";
@@ -99,13 +99,25 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
               <ConnectorLogo slug={tool.identity} name={tool.name} logo={tool.logo} size={28} />
               <RadioGroupItem id={`connect-tool-${tool.identity}`} value={tool.identity} className="absolute right-3 top-3" />
               {/* The label covers the tile, so a click anywhere on it picks the tool. */}
-              <Label htmlFor={`connect-tool-${tool.identity}`} className="text-[13px] font-medium text-foreground after:absolute after:inset-0 after:cursor-pointer">
-                {tool.name}
-              </Label>
+              <div className="flex flex-col gap-0.5">
+                <Label htmlFor={`connect-tool-${tool.identity}`} className="text-[13px] font-medium text-foreground after:absolute after:inset-0 after:cursor-pointer">
+                  {tool.name}
+                </Label>
+                {tool.connected ? <span className="text-[12px] font-medium text-success">{t("connectedBadge")}</span> : null}
+              </div>
             </div>
           ))}
         </RadioGroup>
-        {picked ? (
+        {picked?.connected ? (
+          // The server reads the tool as connected. The panel says so, and offers no way to connect it again.
+          <div data-testid="connect-connected" className="flex items-center gap-3 rounded-[10px] border border-success/30 bg-success/5 px-3 py-2.5">
+            <CheckCircle2 className="size-5 shrink-0 text-success" aria-hidden />
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-foreground">{t("isConnected", { tool: picked.name })}</p>
+              {toolWays.map((option, at) => (option.kind === "connected" ? <p key={at} className="text-[12px] text-muted-foreground">{ways("connected", { through: option.through })}</p> : null))}
+            </div>
+          </div>
+        ) : picked ? (
           <div className="flex flex-col gap-2">
             <SectionLabel as="h3">{t("waysHeading", { tool: picked.name })}</SectionLabel>
             <RadioGroup value={way ? wayKey(way, wayAt) : ""} onValueChange={setChosenWay} aria-label={t("waysHeading", { tool: picked.name })} className="gap-2">
@@ -133,7 +145,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
           </div>
         ) : null}
       </div>
-      {picked && way && way.kind !== "connected" ? (
+      {picked && !picked.connected && way && way.kind !== "connected" ? (
         <div className="flex flex-wrap items-center gap-3 border-t border-border/60 bg-muted/40 px-5 py-3">
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {way.kind === "browser" && setupRequest ? (

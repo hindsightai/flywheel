@@ -383,6 +383,12 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
     // executed; authorize first" as an *errored* result whose only useful content is the sign-in URL. Reading
     // the error first would turn every Arcade authorization into a provider failure.
     const url = authorizationUrl(response, payloads, provider, toolkit);
+    // An account that is already ACTIVE wins over a new link. Composio answers a second "add" with a link for one
+    // more account, and the tool is connected all the same.
+    if (url && observed) {
+      await note("connected");
+      return answer("connected", "connected", { accounts });
+    }
     if (url) {
       // A sign-in that has not happened yet is genuinely not connected, and recording that is how a card stops
       // claiming a service the operator abandoned halfway through is live.
