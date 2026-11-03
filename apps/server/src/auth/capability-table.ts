@@ -85,6 +85,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "facts", "tasks:write"],
   ["POST", "business-functions", "agents:hire"],
   ["PATCH", "business-functions/{id}", "agents:hire"],
+  // A delete of a function or a team undoes a pick. It is the same hand that picks, and an agent key never reaches it.
+  ["DELETE", "business-functions/{id}", "agents:hire"],
   ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],
   // Part 6, Task 6.2: a number the function reports from now on. The same authority as a type.
   ["POST", "business-functions/{id}/measures", "agents:hire"],
@@ -256,6 +258,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "projects/{id}", "projects:write"],
   ["POST", "teams", "agents:hire"],
   ["PATCH", "teams/{id}", "agents:hire"],
+  ["DELETE", "teams/{id}", "agents:hire"],
   /**
    * P2: picking a solution is `agents:hire`, and it is the sharpest write in the table.
    *

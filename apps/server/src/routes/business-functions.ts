@@ -1,8 +1,10 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSlotDay, DeliverableTypeCreate, FunctionProgress, ProgressQuery } from "@hindsight-os/shared";
+import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSlotDay, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import { ForbiddenError } from "../errors";
 import type { BusinessFunctionService } from "../services/business-functions";
+import type { FunctionRemovalService } from "../services/function-removal";
 import type { ProgressService } from "../services/progress";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -10,6 +12,7 @@ import { errorResponse } from "./responses";
 export interface BusinessFunctionRouteDeps {
   businessFunctions: BusinessFunctionService;
   progress: ProgressService;
+  functionRemoval: FunctionRemovalService;
   currentActor: CurrentActorResolver;
 }
 
@@ -93,6 +96,28 @@ const r = {
     request: { params: CompanyScopedIdParam, query: ProgressQuery },
     responses: { 200: json("The function's progress", FunctionProgress), 400: errorResponse("Malformed id or window"), 404: notFound },
   }),
+  removal: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/business-functions/{id}/removal",
+    tags,
+    summary: "What a delete of the function removes: its agents, tasks, routines, measures, rules, documents and memory",
+    request: { params: CompanyScopedIdParam },
+    responses: { 200: json("What the delete removes", RemovalPreview), 400: errorResponse("Malformed id"), 403: errorResponse("Only a person can delete a function"), 404: notFound },
+  }),
+  remove: createRoute({
+    method: "delete",
+    path: "/api/v1/companies/{companyId}/business-functions/{id}",
+    tags,
+    summary: "Stop the function's work, delete its memory in the bank, then delete it. Closed tasks and runs stay",
+    request: { params: CompanyScopedIdParam },
+    responses: {
+      204: { description: "Deleted" },
+      400: errorResponse("Malformed id"),
+      403: errorResponse("Only a person can delete a function"),
+      404: notFound,
+      502: errorResponse("Hindsight unavailable; the function was kept, with its work stopped"),
+    },
+  }),
 };
 
 export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
@@ -114,6 +139,17 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   app.openapi(r.slots, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.businessFunctions.slotsOfDay(companyId, id, c.req.valid("query").day), 200);
+  });
+  app.openapi(r.removal, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.functionRemoval.preview(companyId, id), 200);
+  });
+  app.openapi(r.remove, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = await deps.currentActor(c);
+    if (actor.kind !== "user") throw new ForbiddenError("Only a person can delete a function");
+    await deps.functionRemoval.removeFunction(companyId, id, actor);
+    return c.body(null, 204);
   });
   app.openapi(r.progress, async (c) => {
     const { companyId, id } = c.req.valid("param");

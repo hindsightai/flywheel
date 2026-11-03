@@ -260,3 +260,29 @@ describe("the lead of a team declares a deliverable type", () => {
     expect((await ctx.request("POST", `${base()}/${made.businessFunctionId}/deliverable-types`, withoutReason)).status).toBe(201);
   });
 });
+
+describe("the delete of a business function", () => {
+  it("previews the counts, deletes the function, and then answers 404 for it", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel());
+    ctx.hindsight.addDocument([...ctx.hindsight.banks.keys()][0]!, [`fn:${made.slug}`]);
+    const preview = await ctx.request("GET", `${base()}/${made.id}/removal`);
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ name: "Generated Genius AI", agents: 0, openTasks: 0, memoryDocuments: 1, toolsToOrganization: [] });
+    expect((await ctx.request("DELETE", `${base()}/${made.id}`)).status).toBe(204);
+    expect((await ctx.request("GET", `${base()}/${made.id}`)).status).toBe(404);
+    expect((await ctx.request("DELETE", `${base()}/${made.id}`)).status).toBe(404);
+  });
+
+  it("refuses an agent key with 403 on the preview and on the delete", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel());
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { apiKey: { token: string } };
+    expect((await ctx.request("GET", `${base()}/${made.id}/removal`, undefined, asAgent(agent.apiKey.token))).status).toBe(403);
+    expect((await ctx.request("DELETE", `${base()}/${made.id}`, undefined, asAgent(agent.apiKey.token))).status).toBe(403);
+    expect((await ctx.request("GET", `${base()}/${made.id}`)).status).toBe(200);
+  });
+
+  it("answers 404 for an unknown function", async () => {
+    expect((await ctx.request("GET", `${base()}/${UNKNOWN_ID}/removal`)).status).toBe(404);
+    expect((await ctx.request("DELETE", `${base()}/${UNKNOWN_ID}`)).status).toBe(404);
+  });
+});

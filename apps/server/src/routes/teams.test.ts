@@ -1,4 +1,4 @@
-import { createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -81,5 +81,32 @@ describe("GET and PATCH .../teams", () => {
     expect((await ctx.request("PATCH", url, {})).status).toBe(400);
     expect((await ctx.request("PATCH", url, { slug: "new-slug" })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${UNKNOWN_ID}`, { name: "x" })).status).toBe(404);
+  });
+});
+
+describe("the delete of a team", () => {
+  it("previews the counts, deletes the team with its function, and then answers 404 for it", async () => {
+    const team = await createTeam(ctx, companyId);
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Media", slug: "media", traits: {}, deliverableTypes: [] });
+    const preview = await ctx.request("GET", `${base()}/${team.id}/removal`);
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ name: "Media Network", agents: 0, openTasks: 0, toolsToOrganization: [] });
+    expect((await ctx.request("DELETE", `${base()}/${team.id}`)).status).toBe(204);
+    expect((await ctx.request("GET", `${base()}/${team.id}`)).status).toBe(404);
+    expect((await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${fn.id}`)).status).toBe(404);
+    expect((await ctx.request("DELETE", `${base()}/${team.id}`)).status).toBe(404);
+  });
+
+  it("refuses an agent key with 403 on the preview and on the delete", async () => {
+    const team = await createTeam(ctx, companyId);
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { apiKey: { token: string } };
+    expect((await ctx.request("GET", `${base()}/${team.id}/removal`, undefined, asAgent(agent.apiKey.token))).status).toBe(403);
+    expect((await ctx.request("DELETE", `${base()}/${team.id}`, undefined, asAgent(agent.apiKey.token))).status).toBe(403);
+    expect((await ctx.request("GET", `${base()}/${team.id}`)).status).toBe(200);
+  });
+
+  it("answers 404 for an unknown team", async () => {
+    expect((await ctx.request("GET", `${base()}/${UNKNOWN_ID}/removal`)).status).toBe(404);
+    expect((await ctx.request("DELETE", `${base()}/${UNKNOWN_ID}`)).status).toBe(404);
   });
 });

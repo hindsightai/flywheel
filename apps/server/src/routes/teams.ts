@@ -1,12 +1,17 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Team, TeamCreate, TeamList, TeamPatch } from "@hindsight-os/shared";
+import { RemovalPreview, Team, TeamCreate, TeamList, TeamPatch } from "@hindsight-os/shared";
+import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import { ForbiddenError } from "../errors";
 import type { TeamService } from "../services/company-teams";
+import type { FunctionRemovalService } from "../services/function-removal";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface TeamRouteDeps {
   teams: TeamService;
+  functionRemoval: FunctionRemovalService;
+  currentActor: CurrentActorResolver;
 }
 
 const tags = ["Teams"];
@@ -53,6 +58,35 @@ const patchRoute = createRoute({
   responses: { 200: teamJson("Updated"), 400: errorResponse("Validation failed"), 404: errorResponse("Team or agent not found") },
 });
 
+const removalRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/teams/{id}/removal",
+  tags,
+  summary: "What a delete of the team removes: every function in it, its agents, and the tools only it can use",
+  request: { params: CompanyScopedIdParam },
+  responses: {
+    200: { description: "What the delete removes", content: { "application/json": { schema: RemovalPreview } } },
+    400: errorResponse("Malformed id"),
+    403: errorResponse("Only a person can delete a team"),
+    404: errorResponse("Not found"),
+  },
+});
+
+const removeRoute = createRoute({
+  method: "delete",
+  path: "/api/v1/companies/{companyId}/teams/{id}",
+  tags,
+  summary: "Stop the team's work, delete the memory of each function, then delete the team and its functions",
+  request: { params: CompanyScopedIdParam },
+  responses: {
+    204: { description: "Deleted" },
+    400: errorResponse("Malformed id"),
+    403: errorResponse("Only a person can delete a team"),
+    404: errorResponse("Not found"),
+    502: errorResponse("Hindsight unavailable; the team was kept, with its work stopped"),
+  },
+});
+
 export function teamRoutes(deps: TeamRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => c.json({ items: await deps.teams.list(c.req.valid("param").companyId) }, 200));
@@ -64,6 +98,17 @@ export function teamRoutes(deps: TeamRouteDeps) {
   app.openapi(patchRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.teams.patch(companyId, id, c.req.valid("json")), 200);
+  });
+  app.openapi(removalRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.functionRemoval.previewTeam(companyId, id), 200);
+  });
+  app.openapi(removeRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = await deps.currentActor(c);
+    if (actor.kind !== "user") throw new ForbiddenError("Only a person can delete a team");
+    await deps.functionRemoval.removeTeam(companyId, id, actor);
+    return c.body(null, 204);
   });
   return app;
 }
