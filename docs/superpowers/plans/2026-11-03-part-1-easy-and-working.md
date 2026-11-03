@@ -13,7 +13,7 @@ experiments (Part 4), the report and screens (Part 5).
 blocking asks hold the function in `setting_up`. A recommended slot still makes a connect task, but its request is
 marked `optional` and is left out of the start check and of "Waiting on you". The lead raises a suggested slot later
 with a new agent tool, which makes the same optional connect task. Optional connect tasks are listed as "Ways to do
-better". Before the plan is accepted, the lead does the cheap research and a spend cap holds.
+better". Before the plan is accepted, the lead does the cheap research. The existing gates bound the cost: one agent, no hires, no routines.
 
 **Tech stack:** Zod in `packages/shared`, Drizzle in `packages/db`, Hono and Vitest in `apps/server`, Next.js and
 Jest in `apps/web`, the agent tools in `packages/agent-mcp`.
@@ -35,13 +35,13 @@ Jest in `apps/web`, the agent tools in `packages/agent-mcp`.
 | `packages/shared/src/api/solutions.ts` | `SolutionConnection.level`, `unlocks`, `fallback`. `required` goes. |
 | `packages/shared/src/connectors/kinds.ts` | Kinds `keyword-research` and `search-results`. Semrush and Ahrefs leave `search-performance`. |
 | `packages/shared/src/solutions/*.ts` | Each slot gets a level, `unlocks` and `fallback`. The imposed source rule goes. |
-| `packages/db/src/schema.ts`, `packages/db/migrations/0041_*.sql` | `tasks.setup_slot` (jsonb), `function_milestones` table, `business_functions.pre_accept_budget_policy_id`. |
-| `apps/server/src/services/solutions.ts` | Install: no task for a suggested slot. A recommended slot's request is optional. Spend cap. Milestone `installed`. |
+| `packages/db/src/schema.ts`, `packages/db/migrations/0041_*.sql` | `tasks.setup_slot` (jsonb), `function_milestones` table. |
+| `apps/server/src/services/solutions.ts` | Install: no task for a suggested slot. A recommended slot's request is optional. Milestone `installed`. |
 | `apps/server/src/services/setup.ts` | The start check ignores optional requests. The plan task starts with early research. |
 | `apps/server/src/services/connect-tasks.ts` | The slot is read from `tasks.setup_slot` when the entry has none. |
 | `apps/server/src/services/improvements.ts` (new) | Lists optional connect tasks. `suggestConnection` makes one, with the 30-day guard. |
 | `apps/server/src/services/waiting.ts`, `services/inbox.ts` | Leave optional requests out. |
-| `apps/server/src/services/plans.ts` | Acceptance removes the spend cap and records the milestone. |
+| `apps/server/src/services/plans.ts` | Acceptance records the milestone. |
 | `apps/server/src/services/rule-holds.ts` | Offer after 5 clean approvals. "Stop asking me" retires the rule. |
 | `apps/server/src/services/milestones.ts` (new) | Records the first time a function reaches each milestone. |
 | `apps/server/src/routes/*` | `GET .../business-functions/{id}/improvements`, the stop-asking route, milestones on the function. |
@@ -162,11 +162,9 @@ journal, the snapshot, `packages/db/src/migrate.test.ts`.
     task that the lead raised. A task from an entry keeps reading its slot from the entry.
   - Table `function_milestones`: `companyId`, `businessFunctionId` (cascade delete), `key` (text), `reachedAt`
     (timestamptz), `detail` (jsonb, default `{}`). Primary key `(business_function_id, key)`.
-  - `business_functions.preAcceptBudgetPolicyId`: uuid, nullable, references `budget_policies.id` on delete set null.
-    Check the real name of the budget table in `schema.ts`.
 - [ ] **Step 2: Write the SQL** by hand and copy the snapshot, as was done for 0039 and 0040.
 - [ ] **Step 3: Run** `cd packages/db && pnpm test` and `pnpm db:migrate` from the root. Expect no drift.
-- [ ] **Step 4: Commit** `feat(db): the slot of a raised connect task, milestones, and the spend cap before a plan`.
+- [ ] **Step 4: Commit** `feat(db): the slot of a raised connect task, and milestones`.
 
 ### Task 4: Install, and the start check
 
@@ -253,18 +251,18 @@ journal, the snapshot, `packages/db/src/migrate.test.ts`.
 - [ ] **Step 3: Run** the web tests, `pnpm typecheck` and `pnpm lint:words`. Commit
   `feat(web): recommended tools wait under Ways to do better`.
 
-### Task 8: Work before the plan is accepted, and the spend cap
+### Task 8: Work before the plan is accepted
 
-**Files:** `apps/server/src/services/setup.ts` (`planTaskDescription`), `services/solutions.ts` (install),
-`services/plans.ts` (acceptance), `services/budgets.ts`. Tests beside each.
+**Files:** `apps/server/src/services/setup.ts` (`planTaskDescription`) and its test.
+
+No dollar cap. Cost estimates are wrong on a subscription harness, and a cap small enough to matter stops the lead
+before the plan exists. The gates that exist bound the cost before acceptance: only the lead works, nobody is hired,
+and no routine fires.
 
 - [ ] **Step 1: Failing tests:**
   - The plan task tells the lead to read the site first and post what it found as a comment on the plan task within
     its first run, before it writes the plan. It tells the lead to build the target list and the baseline from what it
     can reach now, and to name the tools that would make it better with `suggest_connection`.
-  - Install makes an agent budget policy on the lead with `PRE_ACCEPT_SPEND_CENTS` (1000, so $10) a month, and stores
-    its id on the function.
-  - Accepting the plan deletes that policy and clears the id. A function made by hand gets no policy.
 - [ ] **Step 2: Implement.** Keep the hire gate and the routine gate as they are. The lead works alone before
   acceptance, so this is the cheap work. The plan task lines, in order:
   1. Read the site at the address the person gave. Post what you found as a comment on this task: how many pages,
@@ -272,7 +270,7 @@ journal, the snapshot, `packages/db/src/migrate.test.ts`.
   2. Build what the plan needs from what you can reach now. Do not wait for a tool.
   3. When a tool would make the work better, say so with suggest_connection. Then go on without it.
   4. The existing lines: write the plan, propose rules, ask for acceptance, hire, file the first tasks.
-- [ ] **Step 3: Run** the tests. Commit `feat(server): the lead researches before the plan, under a spend cap`.
+- [ ] **Step 3: Run** the tests. Commit `feat(server): the lead researches before it writes the plan`.
 
 ### Task 9: The publish hold is easy to remove
 

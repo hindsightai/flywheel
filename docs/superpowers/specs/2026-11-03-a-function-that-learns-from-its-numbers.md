@@ -274,7 +274,8 @@ Proposed: split the work by cost.
 - **Acceptance starts the expensive work.** Hiring the full team, writing and publishing pages, and paid tools.
 - **Acceptance is one click,** shown as the milestone-2 moment: "Here is the plan. Start." The person can also change
   the plan in words first.
-- **A budget cap holds until acceptance,** so a plan nobody reads cannot spend much.
+- **No dollar cap.** Cost estimates are wrong on a subscription harness, and a small cap stops the lead before the
+  plan exists. The gates bound the cost: only the lead works, nobody is hired, and no routine fires.
 
 ### 7.5 Publish hold
 
@@ -328,7 +329,7 @@ Rules:
    them in the OS database. They are part of the plan and change with it.
 2. **Experiments.** Add the experiment log, with code that opens, checks and retains each one.
 3. **Plan acceptance.** Section 7.4: cheap, private work starts before acceptance. Acceptance starts the expensive
-   work. A budget cap holds until then.
+   work. No dollar cap: the hire and routine gates bound the cost.
 4. **Publish hold.** Keep it on by default. Add "Stop asking me for this". Offer to stop after 5 clean approvals.
 5. **Three levels.** Required, recommended and suggested, as in section 8. Only the site is required for SEO.
 6. **Import.** The server imports Search Console rows each day through the Composio connection when it is connected.
@@ -341,4 +342,3 @@ Rules:
 - The cost of daily imports and how long rows are kept.
 - Connectors other than Search Console.
 - The other eleven entries. Each needs its own record types, levels and fallbacks.
-- The budget cap amount before acceptance.
