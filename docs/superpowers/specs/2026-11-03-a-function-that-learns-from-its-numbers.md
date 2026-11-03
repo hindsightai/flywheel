@@ -219,7 +219,7 @@ of it, and the plan revision cites the lessons.
 - **What to stop.** Terms with no clicks after a set time. Kinds of action that lose.
 - **Where to look.** New queries and competitor terms enter the target list without a person.
 
-## 7. Confidence, in four milestones
+## 7. Confidence, in five milestones
 
 The person gains confidence in steps. Each step has its own moment, its own evidence and its own risk. The product
 must reach each one as fast as it can, and must never make the person feel the team is more work for them.
