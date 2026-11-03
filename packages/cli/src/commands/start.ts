@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
 import pc from "picocolors";
-import { childEnv, databaseUrl, hindsightUrl, readConfig, writeConfig, type InstanceConfig } from "../config";
+import { childEnv, databaseUrl, hindsightUrl, readConfig, WEB_HOSTNAME, webUrl, writeConfig, type InstanceConfig } from "../config";
 import { ensureHindsight } from "../hindsight";
 import { currentPaths, type InstancePaths } from "../home";
 import { LogFiles } from "../logs";
@@ -44,29 +44,8 @@ export async function httpAnswers(url: string, timeoutMs = 1500): Promise<boolea
   }
 }
 
-/**
- * The host the web app is given. Next writes the host it was started with into every URL it builds for itself, and
- * its own URL parser rewrites a loopback address to the name `localhost`: with HOSTNAME=127.0.0.1 the next-intl
- * rewrite comes back as `http://localhost:<port>/en` while the router compares it against `http://127.0.0.1:<port>/`.
- * The two origins differ, so the rewrite is taken for a rewrite to a different server and the page answers 307 to
- * itself — an endless redirect for anything that follows one, a browser included. `localhost` is the one spelling
- * that comes back out of that parser unchanged, so it is the one the web child is started with.
- */
-export const WEB_HOSTNAME = "localhost";
-
-/**
- * The address to hand a person, and the only one every part of this agrees on. `next dev` refuses to serve its own
- * development resources to a page whose origin it does not recognise, and `127.0.0.1` is not `localhost` by that
- * check however the name resolves — the IPv4 pin above decides which socket is bound, not which origin Next trusts.
- *
- * Printing the other spelling cost an operator a morning. The page answered 200, every script on it answered 403, so
- * nothing hydrated: the onboarding form showed the name they had typed, a Continue button that never enabled, and no
- * reason for either. `allowedDevOrigins` in apps/web/next.config.ts now accepts both spellings so a typed address
- * works too, but this is the one that has always worked and the one this command says out loud.
- */
-export function webUrl(port: number): string {
-  return `http://${WEB_HOSTNAME}:${port}`;
-}
+/** `WEB_HOSTNAME` and `webUrl` live in ../config, because `childEnv` hands the web address to the server. */
+export { WEB_HOSTNAME, webUrl } from "../config";
 
 /**
  * `localhost` is both loopback addresses, and Node binds whichever its resolver returns first — on macOS ::1, which

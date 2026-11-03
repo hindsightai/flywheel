@@ -84,7 +84,17 @@ const callbackPage = (heading: string, detail: string): string =>
   `div{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.125rem;margin:0 0 .5rem}p{margin:0;color:#a1a1aa}</style>` +
   `<div><h1>${heading}</h1><p>${detail}</p></div>`;
 
-export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connectorDirect?: ConnectorDirectService | undefined; pendingConnects?: Pick<PendingConnectsService, "findByState" | "finish"> | undefined }) {
+/** The return path as a URL on the web app, or null when it resolves to another origin. */
+function returnUrl(returnPath: string, webUrl: string): string | null {
+  try {
+    const url = new URL(returnPath, webUrl);
+    return url.origin === new URL(webUrl).origin ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connectorDirect?: ConnectorDirectService | undefined; pendingConnects?: Pick<PendingConnectsService, "findByState" | "finish"> | undefined; webUrl: string }) {
   const app = new OpenAPIHono<AppEnv>();
 
   /**
@@ -111,7 +121,10 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connec
             const result = await deps.pendingConnects.finish(pending.companyId, pending.id);
             // `connector-connect.ts` checked the link with `safeLink` before it became `authorizationUrl`.
             if (result.status === "authorization_required" && result.authorizationUrl) return c.redirect(result.authorizationUrl, 302);
-            if (result.status === "connected") return c.redirect(pending.returnPath, 302);
+            // The return path is a page of the web app. The web app has its own origin, so the path resolves
+            // against it. A path that resolves to any other origin gets the signed-in page.
+            const back = returnUrl(pending.returnPath, deps.webUrl);
+            if (result.status === "connected" && back) return c.redirect(back, 302);
           } catch {
             // The aggregator is signed in. The tool did not connect. The page says the first and stops.
           }

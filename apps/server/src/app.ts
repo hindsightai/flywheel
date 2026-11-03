@@ -876,7 +876,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", budgetRoutes({ budgets }));
   app.route("/", supervisorRoutes({ supervisor }));
   app.route("/", secretRoutes({ secrets, currentActor }));
-  app.route("/", aggregatorRoutes({ aggregators, connectorDirect, pendingConnects }));
+  app.route("/", aggregatorRoutes({ aggregators, connectorDirect, pendingConnects, webUrl: config.webUrl }));
   app.route("/", browserRoutes({ browsers, companies, principal, accessRequests, currentActor }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));

@@ -93,6 +93,30 @@ export function readEnvFile(file: string): Record<string, string> {
   return out;
 }
 
+/**
+ * The host the web app is given. Next writes the host it was started with into every URL it builds for itself, and
+ * its own URL parser rewrites a loopback address to the name `localhost`: with HOSTNAME=127.0.0.1 the next-intl
+ * rewrite comes back as `http://localhost:<port>/en` while the router compares it against `http://127.0.0.1:<port>/`.
+ * The two origins differ, so the rewrite is taken for a rewrite to a different server and the page answers 307 to
+ * itself — an endless redirect for anything that follows one, a browser included. `localhost` is the one spelling
+ * that comes back out of that parser unchanged, so it is the one the web child is started with.
+ */
+export const WEB_HOSTNAME = "localhost";
+
+/**
+ * The address to hand a person, and the only one every part of this agrees on. `next dev` refuses to serve its own
+ * development resources to a page whose origin it does not recognise, and `127.0.0.1` is not `localhost` by that
+ * check however the name resolves — the IPv4 pin in commands/start.ts decides which socket is bound, not which origin Next trusts.
+ *
+ * Printing the other spelling cost an operator a morning. The page answered 200, every script on it answered 403, so
+ * nothing hydrated: the onboarding form showed the name they had typed, a Continue button that never enabled, and no
+ * reason for either. `allowedDevOrigins` in apps/web/next.config.ts now accepts both spellings so a typed address
+ * works too, but this is the one that has always worked and the one this command says out loud.
+ */
+export function webUrl(port: number): string {
+  return `http://${WEB_HOSTNAME}:${port}`;
+}
+
 export function databaseUrl(config: InstanceConfig): string {
   return config.database.mode === "external" ? config.database.url : `postgresql://hos:hos@127.0.0.1:${config.database.port}/hindsight_os`;
 }
@@ -110,6 +134,8 @@ export function childEnv(paths: InstancePaths, config: InstanceConfig, processEn
     HOS_INSTANCE_DIR: paths.root,
     HOS_SERVER_PORT: String(config.server.port),
     HOS_WEB_PORT: String(config.web.port),
+    // The server sends a browser back to the web app after an OAuth sign-in. The API is on another port.
+    HOS_WEB_URL: webUrl(config.web.port),
     // PORT and HOSTNAME are the web server's own: they are set on that child alone, in commands/start.ts. The
     // process environment wins here, and a PORT or HOSTNAME already in the operator's shell would otherwise move
     // the web app off the address the rest of this command probes and prints.

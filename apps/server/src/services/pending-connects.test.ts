@@ -19,12 +19,14 @@ const fakeAuth: AuthFn = (async (provider, options) => {
 
 const ARCADE_URL = "https://api.arcade.dev/mcp/mine";
 const RETURN = "/c/acme/tasks/ACME-3";
+/** The web app. The API answers on `publicUrl`, a different origin. */
+const WEB = "https://app.hos.test";
 const GITHUB_SIGN_IN = "https://github.com/login/oauth/authorize?state=arcade-test";
 
 let ctx: TestContext;
 let companyId: string;
 beforeAll(async () => {
-  ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "pendingconnects", oauthAuth: fakeAuth });
+  ctx = await createTestContext({ publicUrl: "https://hos.test", webUrl: WEB }, { databaseSuffix: "pendingconnects", oauthAuth: fakeAuth });
 }, 120_000);
 beforeEach(async () => {
   await ctx.reset();
@@ -76,8 +78,20 @@ describe("a pending connect", () => {
     ctx.fakeMcp.answer("Github_ManageAuthorization", { result: { structuredContent: { results: { github: { toolkit: "github", status: "ACTIVE" } } } } });
     const back = await ctx.app.request(`/api/v1/oauth/callback?state=${state}&code=c`);
     expect(back.status).toBe(302);
-    expect(back.headers.get("location")).toBe(RETURN);
+    expect(back.headers.get("location")).toBe(WEB + RETURN);
     expect(await rows()).toHaveLength(0);
+  });
+
+  it("on the OAuth way, shows the signed-in page and does not redirect when the saved return path leaves the web app", async () => {
+    const id = ((await (await create({ provider: "arcade", identity: "github", returnPath: RETURN })).json()) as { id: string }).id;
+    // The database check lets this one through. A browser reads the backslash as a slash: `//evil.example/x`.
+    await ctx.db.update(pendingConnects).set({ returnPath: "/\\evil.example/x" }).where(eq(pendingConnects.id, id));
+    const state = await startArcadeSignIn(id);
+    ctx.fakeMcp.answer("Github_ManageAuthorization", { result: { structuredContent: { results: { github: { toolkit: "github", status: "ACTIVE" } } } } });
+    const back = await ctx.app.request(`/api/v1/oauth/callback?state=${state}&code=c`);
+    expect(back.status).toBe(200);
+    expect(back.headers.get("location")).toBeNull();
+    expect(await back.text()).toContain("Signed in");
   });
 
   it("on the API key way, finishes by its id in the same tab", async () => {

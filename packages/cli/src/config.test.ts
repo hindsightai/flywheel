@@ -36,6 +36,7 @@ test("childEnv maps the config to HOS_* variables and lets .env and the process 
   const env = childEnv(paths, config, { PATH: "/usr/bin", HOS_LOG_LEVEL: "warn" });
   assert.equal(env.HOS_SERVER_PORT, "4800");
   assert.equal(env.HOS_WEB_PORT, "3200");
+  assert.equal(env.HOS_WEB_URL, "http://localhost:3200", "the server sends a browser back to the web app here");
   assert.equal(env.PORT, undefined, "PORT and HOSTNAME are the web server's own; `start` pins them on that child");
   assert.equal(env.HOSTNAME, undefined);
   assert.equal(env.HOS_API_URL, "http://127.0.0.1:4800");

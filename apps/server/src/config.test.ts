@@ -32,6 +32,13 @@ describe("loadConfig", () => {
     }
   });
 
+  it("points at the web app on HOS_WEB_PORT, or on 3200, unless HOS_WEB_URL names it", () => {
+    expect(loadConfig(valid).webUrl).toBe("http://localhost:3200");
+    expect(loadConfig({ ...valid, HOS_WEB_PORT: "3300" }).webUrl).toBe("http://localhost:3300");
+    expect(loadConfig({ ...valid, HOS_WEB_PORT: "3300", HOS_WEB_URL: "https://hos.example/" }).webUrl).toBe("https://hos.example");
+    expect(() => loadConfig({ ...valid, HOS_WEB_URL: "not a url" })).toThrow(/HOS_WEB_URL/);
+  });
+
   it("treats empty-string values as unset", () => {
     const c = loadConfig({ ...valid, HOS_HINDSIGHT_API_KEY: "", HOS_HINDSIGHT_UI_URL: "", HOS_SERVER_PORT: "" });
     expect(c.hindsightApiKey).toBeUndefined();

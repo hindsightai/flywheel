@@ -30,6 +30,10 @@ const EnvSchema = z.object({
   HOS_STUB_MCP: z.enum(["0", "1"]).default("0"),
   /** What adapters hand agents as HOS_API_URL; defaults to this server's own port. */
   HOS_PUBLIC_URL: z.url().optional(),
+  /** The web app's port. The CLI sets it; `next dev` defaults to 3200. */
+  HOS_WEB_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  /** Where a browser finds the web app. The OAuth callback sends a person back here. Defaults to localhost on HOS_WEB_PORT. */
+  HOS_WEB_URL: z.url().optional(),
   /** Absolute path to a built hos-agent-mcp executable; unset runs the workspace's bin through tsx. */
   HOS_AGENT_MCP_BIN: z.string().min(1).optional(),
   /** `~/.hindsight-os/<instance>`: where the CLI keeps this instance's config, logs, and data. */
@@ -62,6 +66,8 @@ export interface Config {
   fakeAdapter: boolean;
   stubMcp: boolean;
   publicUrl: string;
+  /** The web app's origin, with no trailing slash. It is a different origin from `publicUrl`. */
+  webUrl: string;
   agentMcpBin: string | undefined;
   instanceDir: string | undefined;
   secretsKeyFile: string | undefined;
@@ -101,6 +107,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     fakeAdapter: e.HOS_FAKE_ADAPTER === "1",
     stubMcp: e.HOS_STUB_MCP === "1",
     publicUrl: (e.HOS_PUBLIC_URL ?? `http://localhost:${e.HOS_SERVER_PORT}`).replace(/\/+$/, ""),
+    webUrl: (e.HOS_WEB_URL ?? `http://localhost:${e.HOS_WEB_PORT ?? 3200}`).replace(/\/+$/, ""),
     agentMcpBin: e.HOS_AGENT_MCP_BIN,
     instanceDir: e.HOS_INSTANCE_DIR,
     secretsKeyFile: e.HOS_SECRETS_KEY_FILE,
