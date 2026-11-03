@@ -266,6 +266,8 @@ export function task(overrides: Partial<Task> = {}): Task {
     fields: {},
     stageId: null,
     enteredStageAt: null,
+    workProductId: null,
+    workProductStageId: null,
     waitingOn: null,
     waitingSince: null,
     resolution: null,

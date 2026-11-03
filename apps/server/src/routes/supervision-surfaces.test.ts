@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { aTypedTask, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /** P7 W5: the task monitor sentence, Check now, and the learnings feed. */
@@ -99,7 +99,7 @@ describe("the learnings feed", () => {
     const c = (await createCompany(ctx)) as { id: string };
     const team = await createTeam(ctx, c.id);
     const fn = await createBusinessFunction(ctx, c.id, { teamId: team.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
-    const card = (await createTask(ctx, c.id, { title: "Mem0 card", deliverableTypeId: fn.deliverableTypes[0]!.id })) as { id: string; identifier: string };
+    const card = (await aTypedTask(ctx, c.id, { title: "Mem0 card", deliverableTypeId: fn.deliverableTypes[0]!.id })) as { id: string; identifier: string };
     const plain = (await createTask(ctx, c.id, { title: "Tidy the notes" })) as { id: string };
     for (const id of [card.id, plain.id]) expect((await ctx.request("PATCH", `/api/v1/companies/${c.id}/tasks/${id}`, { status: "done" })).status).toBe(200);
     const feed = await (await ctx.request("GET", `/api/v1/companies/${c.id}/learnings`)).json();

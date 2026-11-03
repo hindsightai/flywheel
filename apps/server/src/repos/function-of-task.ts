@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, kpis, measures, pipelineStages, routineRuns, routines, tasks, teams, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, kpis, measures, pipelineStages, routineRuns, routines, tasks, teams, workProducts, type Executor } from "@hindsight-os/db";
 import { findSolution, type MeasureUnit } from "@hindsight-os/shared";
 import { COUNTS } from "./facts";
 
@@ -95,20 +95,22 @@ export interface DeliverableOfTask {
 }
 
 /**
- * Part 3: the type, the fields, the stage and the resolution of a task. Null for a task with no type.
+ * Spec 2026-11-03: the type, the fields and the stage of the task's work product, and the task's resolution. Null
+ * for a task with no work product.
  *
  * The prompt names these on the task, so the agent works the deliverable from the task alone.
  */
 export async function deliverableOfTask(db: Executor, companyId: string, taskId: string): Promise<DeliverableOfTask | null> {
   const [row] = await db
-    .select({ typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, fields: tasks.fields, stage: pipelineStages.name, resolution: tasks.resolution })
+    .select({ typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, fields: workProducts.fields, stage: pipelineStages.name, resolution: tasks.resolution })
     .from(tasks)
-    .innerJoin(deliverableTypes, eq(deliverableTypes.id, tasks.deliverableTypeId))
-    .leftJoin(pipelineStages, eq(pipelineStages.id, tasks.stageId))
+    .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
     .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
   if (!row) return null;
-  return { typeId: row.typeId, label: row.label, sendsOut: row.isDeliverable, fields: row.fields, stage: row.stage ?? null, resolution: row.resolution };
+  return { typeId: row.typeId, label: row.label, sendsOut: row.isDeliverable, fields: row.fields as Record<string, unknown>, stage: row.stage ?? null, resolution: row.resolution };
 }
 
 /**

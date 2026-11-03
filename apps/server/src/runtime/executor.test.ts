@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agents, businessFunctions, documents, newId, pipelineStages, taskActivity, tasks, teams } from "@hindsight-os/db";
 import { TaskCreate, isNeedsYou } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
+import { aTypedTask, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../test/fixtures";
 import { openThePlan } from "../test/open-the-plan";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -706,7 +706,7 @@ describe("what the team learned in the run prompt", () => {
     });
 
     it("carries What works, the model of the card's competitor and the model of the last person who decided, in that order", async () => {
-      const card = (await createTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: me(), status: "todo" })) as { id: string };
+      const card = (await aTypedTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: me(), status: "todo" })) as { id: string };
       expect(await modelAs(`entity-${functionId}-mem0`)).toBeDefined();
       await ctx.hindsight.createMentalModel(bankId, { id: `what-works-${functionId}`, name: "What works", sourceQuery: "q", tags: ["fn:battlecards"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
       await ctx.hindsight.createMentalModel(bankId, { id: `person-${ctx.operator.id}`, name: "What Chris sends back, and why", sourceQuery: "q", tags: [`person:${ctx.operator.id}`], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
@@ -728,7 +728,7 @@ describe("what the team learned in the run prompt", () => {
     });
 
     it("a missing model is left out, and a model with no content is left out", async () => {
-      const card = (await createTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: me(), status: "todo" })) as { id: string };
+      const card = (await aTypedTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: me(), status: "todo" })) as { id: string };
       expect(await modelAs(`entity-${functionId}-mem0`)).toBeDefined();
       // What works does not exist, and the Mem0 model has no content yet. Nobody decided a request.
       await run();
@@ -738,7 +738,7 @@ describe("what the team learned in the run prompt", () => {
     });
 
     it("a Hindsight failure leaves the section out, and the run goes on", async () => {
-      const card = (await createTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: me(), status: "todo" })) as { id: string };
+      const card = (await aTypedTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: me(), status: "todo" })) as { id: string };
       expect(await modelAs(`entity-${functionId}-mem0`)).toBeDefined();
       ctx.hindsight.setMentalModelContent(bankId, `entity-${functionId}-mem0`, "Mem0 raised its price in October.");
       ctx.hindsight.setUnreachable("down");

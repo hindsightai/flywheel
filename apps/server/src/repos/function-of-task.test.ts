@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, newId, rules, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rules, tasks } from "@hindsight-os/db";
 import { TaskCreate, TaskPatch } from "@hindsight-os/shared";
-import { createCompany, hireAgent } from "../test/fixtures";
+import { aWorkProduct, createCompany, hireAgent } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { deliverableOfTask, deliverableTypesOfTeam, filesTypeOfItsTeam, functionOfTask, scopeOfCall } from "./function-of-task";
 import { listActiveRules } from "./rules";
@@ -90,8 +90,10 @@ describe("the function a task works for", () => {
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     const battlecard = found!.deliverables[0]!.id;
+    // The counts still read the type on the task until Task 7 of the work products plan moves them to work products.
     for (const title of ["Paperclip", "Letta", "Zep"]) {
-      const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title, businessFunctionId: fn!.id, deliverableTypeId: battlecard, fields: { competitor: title, "what-changed": "Pricing" } }), operator);
+      const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title, businessFunctionId: fn!.id }), operator);
+      await ctx.db.update(tasks).set({ deliverableTypeId: battlecard, fields: { competitor: title, "what-changed": "Pricing" } }).where(eq(tasks.id, card.id));
       await ctx.services.tasks.patch(companyId, card.id, TaskPatch.parse({ status: "done" }), operator);
     }
     const again = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
@@ -103,15 +105,17 @@ describe("the function a task works for", () => {
   });
 });
 
-/** Task 3.9: the prompt names the task's type, fields, stage and resolution. */
+/** Task 3.9 and spec 2026-11-03: the prompt names the type, the fields and the stage of the task's work product. */
 describe("the deliverable a task is", () => {
-  it("answers the type, the fields, the stage and the resolution of a deliverable task, and null for a plain task", async () => {
+  it("answers the type, the fields and the stage of the task's work product and the task's resolution, and null for a plain task", async () => {
     const operator = { kind: "user", id: ctx.operator.id } as const;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
     const found = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     const battlecard = found!.deliverables[0]!;
-    const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Mem0", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0", "what-changed": "Pricing" } }), operator);
-    expect(await deliverableOfTask(ctx.db, companyId, card.id)).toMatchObject({ typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, resolution: null });
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0", fields: { competitor: "Mem0", "what-changed": "Pricing" } });
+    const card = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Check the Mem0 pricing", workProductId: workProduct.id }), operator);
+    const [stage] = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, workProduct.stageId!));
+    expect(await deliverableOfTask(ctx.db, companyId, card.id)).toMatchObject({ typeId: battlecard.id, label: battlecard.label, sendsOut: true, fields: { competitor: "Mem0", "what-changed": "Pricing" }, stage: stage!.name, resolution: null });
 
     const plain = await ctx.services.tasks.create(companyId, { title: "Loose", description: "", status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null }, operator);
     expect(await deliverableOfTask(ctx.db, companyId, plain.id)).toBeNull();

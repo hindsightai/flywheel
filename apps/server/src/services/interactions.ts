@@ -480,18 +480,24 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const open = task !== null && task.status !== "done" && task.status !== "cancelled";
       const again = payload.effect?.kind === "send_out" ? null : payload.effect?.kind === "complete_task" ? "request_review" : payload.effect?.kind === "accept_plan" ? "request_plan_approval" : "request_approval";
       const asked = task && open && again === null ? (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId) : row.requestedByAgentId;
-      // A deliverable sent back leaves its stage for the reworker's earlier one, so review runs again (run six).
-      const reworker = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note) : asked;
+      /*
+       * Spec 2026-11-03, rule 5: a held task sent back moves its work product back to the reworker's earlier stage,
+       * so review runs again (run six). That stage opens a task with the note, and the held task is cancelled. With
+       * no work product, or no stage to go back to, the held task itself is reworked.
+       */
+      const moved = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note) : null;
+      const reworker = moved?.agentId ?? asked;
       if (next === "revision_requested" && reworker) {
-        if (open) await deps.tasks.reworkWithin(tx, companyId, row.taskId, reworker, by);
+        if (open && !moved) await deps.tasks.reworkWithin(tx, companyId, row.taskId, reworker, by);
+        const reworkTaskId = moved?.taskId ?? (open ? row.taskId : null);
         await deps.wakes.enqueue(tx, {
           companyId,
           agentId: reworker,
-          taskId: open ? row.taskId : null,
+          taskId: reworkTaskId,
           reason: "commented",
           detail: `revision:${id}:${newId()}`,
           requestedBy: by,
-          payload: { interactionId: id, sentBack: { interactionId: id, taskId: row.taskId, identifier: task?.identifier ?? null, note, ...(again ? { again } : {}) } },
+          payload: { interactionId: id, sentBack: { interactionId: id, taskId: reworkTaskId ?? row.taskId, identifier: moved?.identifier ?? task?.identifier ?? null, note, ...(again ? { again } : {}) } },
         });
       }
       return repo.toTaskInteraction(updated);

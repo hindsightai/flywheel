@@ -180,7 +180,7 @@ import { createConnectionReachService } from "./services/connection-reach";
 import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
 import { createSupervisorService } from "./services/supervisor";
-import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam } from "./services/tasks";
+import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam, type TaskWorkProductSeam } from "./services/tasks";
 import { createWorkProductService } from "./services/work-products";
 import { createToolConnectionsService } from "./services/tool-connections";
 import { createToolActionRequestService } from "./services/tool-action-requests";
@@ -383,9 +383,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const holdsRef: TaskHoldSeam = { guardTaskWithin: async () => null };
   // The setup service is built after the tasks. Until then a cancelled task starts no function.
   const taskSetupRef: TaskSetupSeam = { startFunctionIfNothingOwed: async () => false };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef });
+  // The work product service needs the task create path, so it is built after the tasks and fills this seam in.
+  const workProductsRef: TaskWorkProductSeam = { afterTaskDoneWithin: notBuiltYet, choiceAfterDoneWithin: notBuiltYet, wouldSendOut: notBuiltYet, sendBackWithin: notBuiltYet };
+  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, memory, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, workProducts: workProductsRef });
   // Work products carry the stage. Entering a stage opens a task through the task create path.
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, tasks });
+  Object.assign(workProductsRef, { afterTaskDoneWithin: workProducts.afterTaskDoneWithin, choiceAfterDoneWithin: workProducts.choiceAfterDoneWithin, wouldSendOut: workProducts.wouldSendOut, sendBackWithin: workProducts.sendBackWithin });
   tasksRef.current = tasks;
   /**
    * Recurring work, and the clock or the webhook that starts it.
@@ -615,7 +618,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   /** Rules: one sentence from the person that every agent obeys. Picking a solution writes them. */
   const rules = createRuleService({ db: deps.db, log: deps.log });
   /** The hold a rule puts on a deliverable task. A held act waits on an `approve` request that carries it. */
-  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions });
+  const ruleHolds = createRuleHoldService({ db: deps.db, log: deps.log, requests: interactions, workProducts });
   holdsRef.guardTaskWithin = ruleHolds.guardTaskWithin;
   hireHoldsRef.current = createHireHolds({ requests: interactions });
   /**

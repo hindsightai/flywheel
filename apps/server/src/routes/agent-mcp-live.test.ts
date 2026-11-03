@@ -136,29 +136,30 @@ describe("the stdio MCP server against a served app", () => {
    * The battlecards run on 2026-10-30 wrote three cards as documents and published nothing. Now the agent files
    * the card with create_task, and done on it is the act the rule holds for the person.
    */
-  it("an agent files a deliverable task with create_task, and its done waits for a person's approval", async () => {
+  it("an agent's done on the last task before Published waits for a person's approval, and create_task takes no type", async () => {
     const base = `/api/v1/companies/${companyId}`;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Battlecards", variables: {} }, { kind: "user", id: ctx.operator.id });
     const types = (await (await ctx.request("GET", `${base}/business-functions/${made.businessFunctionId}`)).json()).deliverableTypes as Array<{ id: string; key: string }>;
     const battlecard = types.find((t) => t.key === "battlecard")!;
+    const by = { kind: "user" as const, id: ctx.operator.id };
+    const card = await ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.businessFunctionId, typeId: battlecard.id, title: "Mem0 battlecard", fields: { competitor: "Mem0" }, source: "person", by }));
+    // A person moves the card to the stage before Published. That stage opens the last task.
+    let opened = card.openedTask;
+    for (const toStageKey of ["drafted", "review"]) opened = (await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: card.workProduct.id, toStageKey, by }))).openedTask;
+    const cardId = opened!.id;
 
     const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
-    let cardId: string;
     try {
       const tools = (await client.listTools()).tools.map((t) => t.name);
       for (const name of tools) expect(name).not.toMatch(/case/);
 
-      // Run six: a filer that does not own the first stage gives the required fields only. The stages write the rest.
-      const filed = await client.callTool({ name: "hos_create_task", arguments: { title: "Mem0 battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0" } } });
-      expect(filed.isError).toBeFalsy();
-      const card = JSON.parse(text(filed));
-      expect(card).toMatchObject({ businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Mem0" } });
-      cardId = card.id;
-      // Run six: an agent sends a card out only from the stage it finishes in. A person moves it there here.
-      for (const stageKey of ["drafted", "review", "published"]) expect((await ctx.request("POST", `${base}/tasks/${card.id}/move`, { stageKey, note: "On." })).status).toBe(200);
+      // A task has no type. The refusal names the tool that makes a work product.
+      const typed = await client.callTool({ name: "hos_create_task", arguments: { title: "Zep battlecard", businessFunctionId: made.businessFunctionId, deliverableTypeId: battlecard.id, fields: { competitor: "Zep" } } });
+      expect(typed.isError).toBe(true);
+      expect(text(typed)).toContain("create_work_product");
 
       // The rule of this entry holds every card for the person. The refusal says so in a sentence.
-      const done = await client.callTool({ name: "hos_update_task", arguments: { taskId: card.id, status: "done", resolution: "The Mem0 card is ready for sellers." } });
+      const done = await client.callTool({ name: "hos_update_task", arguments: { taskId: cardId, status: "done", resolution: "The Mem0 card is ready for sellers." } });
       expect(done.isError).toBe(true);
       expect(text(done)).not.toContain("operator_only");
       expect(text(done)).toContain("waits for a person");
@@ -166,11 +167,11 @@ describe("the stdio MCP server against a served app", () => {
       await client.close();
     }
 
-    // The card stays open until a person approves. The `approve` request's yes sends it out.
-    const after = (await (await ctx.request("GET", `${base}/tasks/${cardId!}`)).json()) as { status: string };
+    // The task stays open until a person approves. The `approve` request's yes sends the card out.
+    const after = (await (await ctx.request("GET", `${base}/tasks/${cardId}`)).json()) as { status: string };
     expect(after.status).not.toBe("done");
-    const requests = (await (await ctx.request("GET", `${base}/tasks/${cardId!}/interactions`)).json()).items as Array<{ kind: string; status: string; payload: { effect?: { kind: string; taskId: string } } }>;
-    expect(requests.filter((r) => r.kind === "approve" && r.status === "pending").map((r) => r.payload.effect)).toEqual([{ kind: "send_out", taskId: cardId! }]);
+    const requests = (await (await ctx.request("GET", `${base}/tasks/${cardId}/interactions`)).json()).items as Array<{ kind: string; status: string; payload: { effect?: { kind: string; taskId: string } } }>;
+    expect(requests.filter((r) => r.kind === "approve" && r.status === "pending").map((r) => r.payload.effect)).toEqual([{ kind: "send_out", taskId: cardId }]);
   }, 30_000);
 
   it("without a run binding, a read works and a write comes back as an error the model can read, not a protocol failure", async () => {

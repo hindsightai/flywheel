@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BusinessFunctionList, Task, TaskList, Team, TeamList, WaitingQueue, type TaskMove, type TeamPatch } from "@hindsight-os/shared";
+import { BusinessFunctionList, Task, TaskList, Team, TeamList, WaitingQueue, type TeamPatch } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -72,13 +72,13 @@ export function useFunctionTasks(companyId: string, options: { enabled?: boolean
   });
 }
 
-/** A card dropped on a stage: the task moves along an edge of its function's stages. */
+/** A card dropped on a stage. The server no longer has this route: Task 8 moves the work product instead. */
 export function useMoveTaskToStage(companyId: string) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
     mutationFn: ({ taskId, stageId, note }: { taskId: string; stageId: string; note?: string }) =>
-      apiFetch(`/companies/${companyId}/tasks/${taskId}/move`, { method: "POST", body: { stageId, note: note ?? "" } satisfies TaskMove, schema: Task }),
+      apiFetch(`/companies/${companyId}/tasks/${taskId}/move`, { method: "POST", body: { stageId, note: note ?? "" }, schema: Task }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });

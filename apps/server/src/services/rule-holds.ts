@@ -1,5 +1,5 @@
-import { and, eq, exists, inArray, ne, or, sql } from "drizzle-orm";
-import { deliverableTypes, taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { deliverableTypes, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type HoldDecision, type Rule, type RuleSetting, type ToolRiskLevel } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -10,12 +10,15 @@ import { findTaskOfRun, type TaskRow } from "../repos/tasks";
 import { findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
+import type { WorkProductService } from "./work-products";
 
 export interface RuleHoldServiceDeps {
   db: Database;
   log: Logger;
   /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
   requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending">;
+  /** Spec 2026-11-03, rule 7: the hold sits on the task whose done would send its work product out. */
+  workProducts: Pick<WorkProductService, "wouldSendOut">;
 }
 
 /**
@@ -176,34 +179,37 @@ export function withOffer(record: repo.RuleRecord): Rule {
 }
 
 /**
- * Where a deliverable task sits in its function's sequence of that type.
+ * Where a held task's work product sits in its function's sequence of that type.
  *
- * The count is the deliverable tasks of the same type and function that went out or that a rule held, then this
- * task. A task with no type or work only adds to the identifier, so it cannot move the count.
+ * The count is the work products of the same type and function that went out, or that had a task a rule held,
+ * then this one. A task with no work product only adds to the identifier, so it cannot move the count.
  */
-export async function positionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; deliverableTypeId: string | null }): Promise<number | null> {
-  if (!task.businessFunctionId || !task.deliverableTypeId) return null;
+export async function positionOf(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null; workProductId: string | null }): Promise<number | null> {
+  if (!task.businessFunctionId || !task.workProductId) return null;
+  const [own] = await tx.select({ typeId: workProducts.typeId }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId))).limit(1);
+  if (!own) return null;
   const held = tx
     .select({ id: taskInteractions.id })
     .from(taskInteractions)
+    .innerJoin(tasks, sql`${taskInteractions.payload}->'effect'->>'taskId' = ${tasks.id}::text`)
     .where(
       and(
         eq(taskInteractions.companyId, companyId),
         eq(taskInteractions.kind, "approve"),
         sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`,
-        sql`${taskInteractions.payload}->'effect'->>'taskId' = ${tasks.id}::text`,
+        eq(tasks.workProductId, workProducts.id),
       ),
     );
   const [row] = await tx
     .select({ count: sql<number>`count(*)::int` })
-    .from(tasks)
+    .from(workProducts)
     .where(
       and(
-        eq(tasks.companyId, companyId),
-        eq(tasks.businessFunctionId, task.businessFunctionId),
-        eq(tasks.deliverableTypeId, task.deliverableTypeId),
-        ne(tasks.id, task.id),
-        or(eq(tasks.status, "done"), exists(held)),
+        eq(workProducts.companyId, companyId),
+        eq(workProducts.businessFunctionId, task.businessFunctionId),
+        eq(workProducts.typeId, own.typeId),
+        ne(workProducts.id, task.workProductId),
+        or(isNotNull(workProducts.sentOutAt), exists(held)),
       ),
     );
   return (row?.count ?? 0) + 1;
@@ -251,12 +257,12 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   async function decide(tx: Executor, companyId: string, rule: repo.RuleRow | null, taskId: string | null): Promise<HoldDecision> {
     if (!rule) return "allow";
     if (rule.setting?.sampleOneIn === undefined) return "wait";
-    const [task] = taskId === null ? [] : await tx.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId, deliverableTypeId: tasks.deliverableTypeId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+    const [task] = taskId === null ? [] : await tx.select({ id: tasks.id, businessFunctionId: tasks.businessFunctionId, workProductId: tasks.workProductId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
     return decideFor(tx, companyId, rule, task ?? null);
   }
 
   /** What one rule answers for this task. */
-  async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; deliverableTypeId: string | null } | null): Promise<HoldDecision> {
+  async function decideFor(tx: Executor, companyId: string, rule: repo.RuleRow | null, task: { id: string; businessFunctionId: string | null; workProductId: string | null } | null): Promise<HoldDecision> {
     if (!rule) return "allow";
     const sampleOneIn = rule.setting?.sampleOneIn;
     if (sampleOneIn === undefined) return "wait";
@@ -297,7 +303,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
   /**
    * Part 3, Task 3.3: the hold on done for a deliverable task, on the caller's transaction.
    *
-   * A deliverable task marked done goes out. An active `send_out_deliverable` rule of its function holds that. A
+   * The done of the last task before a terminal stage sends its work product out (spec 2026-11-03, rule 7). An
+   * active `send_out_deliverable` rule of its function holds that. A
    * person's act is never held, because the person is already here. Null when nothing holds the task.
    *
    * Task 3.14: on a hold it opens an `approve` request on the task, carrying the act, or it uses the one already
@@ -305,10 +312,15 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * and answers the refusal after its transaction commits.
    */
   async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null): Promise<TaskHold | null> {
-    if (actor?.kind !== "agent" || !task.businessFunctionId || !task.deliverableTypeId) return null;
-    const [type] = await tx.select({ isDeliverable: deliverableTypes.isDeliverable, label: deliverableTypes.label }).from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.id, task.deliverableTypeId))).limit(1);
-    // Only a deliverable goes out. Other work stays inside the organization, so no rule holds it here.
-    if (type?.isDeliverable !== true) return null;
+    if (actor?.kind !== "agent" || !task.businessFunctionId || !task.workProductId) return null;
+    // Only a done that sends a work product out is held. Other work stays inside the organization.
+    if (!(await deps.workProducts.wouldSendOut(tx, task))) return null;
+    const [type] = await tx
+      .select({ label: deliverableTypes.label })
+      .from(workProducts)
+      .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+      .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)))
+      .limit(1);
     const rule = await holdOf(tx, companyId, task.businessFunctionId);
     if (!rule) return null;
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
@@ -316,7 +328,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
     if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
 
-    const act = actWords(type.label);
+    const act = actWords(type?.label ?? null);
     const sentence = `${act} waits for a person. The rule says: ${rule.text}`;
     // What the agent reads. It names no request id: an agent copied the id into its task, and a person cannot use one.
     const refusal = `${sentence} The task stays in review and shows the person this request. You are woken when they approve. Do not block the task for it. Go on with your other work.`;

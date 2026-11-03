@@ -52,13 +52,17 @@ const taskShape = {
   routineRunId: Id.nullable(),
   /** Part 3: the business function this work belongs to. Null for a task under no function. */
   businessFunctionId: Id.nullable(),
-  /** Part 3: the declared type of this work. A task of a deliverable type is a deliverable. */
+  /** Retired: the work product carries the type. Null on every new task. Task 9 drops it. */
   deliverableTypeId: Id.nullable(),
   /** The values of the type's fields. Empty for a task with no type. */
   fields: TaskFields,
-  /** The stage of the function's pipeline the task is in, and when it entered it. */
+  /** Retired: the work product carries the stage. Null on every new task. Task 9 drops it. */
   stageId: Id.nullable(),
   enteredStageAt: z.iso.datetime().nullable(),
+  /** The work product this task is a step of. Null for a one-off task. */
+  workProductId: Id.nullable(),
+  /** The stage the work product was in when this task was created: the stage the task serves. */
+  workProductStageId: Id.nullable(),
   /** The party outside the organization this work waits on, and since when. */
   waitingOn: z.string().nullable(),
   waitingSince: z.iso.datetime().nullable(),
@@ -111,16 +115,19 @@ export const TaskCreate = z
     projectId: Id.nullable().default(null),
     parentTaskId: Id.nullable().default(null),
     dueDate: CalendarDate.nullable().default(null),
-    /** Part 3: the function, the type and the field values. A type alone names its function. */
+    /** Part 3: the function this work belongs to. */
     businessFunctionId: Id.nullable().default(null),
+    /** Retired: a task has no type. The server refuses a value and names create_work_product. */
     deliverableTypeId: Id.nullable().default(null),
     fields: TaskFields.default({}),
+    /** The work product this task is a step of. The task serves the work product's current stage. */
+    workProductId: Id.nullable().default(null),
   })
   .meta({ id: "TaskCreate" });
 export type TaskCreate = z.infer<typeof TaskCreate>;
 export type TaskCreateInput = z.input<typeof TaskCreate>;
 /** What a server-side create takes. The work fields are optional, so a caller that files no work names none. */
-export type TaskCreateArgs = Omit<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields"> & Partial<Pick<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields">>;
+export type TaskCreateArgs = Omit<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId"> & Partial<Pick<TaskCreate, "businessFunctionId" | "deliverableTypeId" | "fields" | "workProductId">>;
 
 /** The identifier is immutable; moving a task to another project keeps it (spec §5). */
 export const TaskPatch = z
@@ -146,21 +153,6 @@ export const TaskPatch = z
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
   .meta({ id: "TaskPatch" });
 export type TaskPatch = z.infer<typeof TaskPatch>;
-
-/** Part 3: move a task to a stage of its function. Name the stage by its key or by its id. */
-export const TaskMove = z
-  .object({
-    stageKey: z.string().trim().min(1).max(64).optional(),
-    stageId: Id.optional(),
-    /** What the stage the task leaves finished. */
-    note: z.string().max(2000).default(""),
-    /** Who outside the organization holds the work after the move. Null ends the wait. */
-    waitingOn: WaitingOn.nullable().optional(),
-  })
-  .strict()
-  .refine((move) => (move.stageKey === undefined) !== (move.stageId === undefined), "Give stageKey or stageId, and only one")
-  .meta({ id: "TaskMove" });
-export type TaskMove = z.infer<typeof TaskMove>;
 
 /** Query-string form of an actor: `agent:<id>` or `user:<id>`. Ids are minted lowercase, so the pattern is case-sensitive and renders cleanly into the OpenAPI `pattern`. */
 export const ActorParam = z

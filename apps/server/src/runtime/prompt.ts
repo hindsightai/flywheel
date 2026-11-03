@@ -593,6 +593,17 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "In the last round, approve it or cancel it. A child that needs another round needs a new brief.",
     );
   }
+  // Spec 2026-11-03, rule 4: the last task of a stage with two or more next stages is done. The stage owner chooses.
+  const choice = typeof payload.workProductChoice === "object" && payload.workProductChoice !== null ? (payload.workProductChoice as Record<string, unknown>) : null;
+  if (choice) {
+    const options = Array.isArray(choice.options) ? (choice.options as Array<Record<string, unknown>>).map((option) => String(option.name ?? option.key ?? "?")) : [];
+    lines.push(
+      "",
+      "## A work product waits for you to choose its next stage",
+      `${JSON.stringify(String(choice.title ?? "A work product"))} (workProductId ${String(choice.workProductId ?? "?")}) is in ${String(choice.stage ?? "your stage")}, and its last task, ${String(choice.identifier ?? "?")}, is done.`,
+      `It can go to ${options.join(" or ")}. Move it to one of them with move_work_product.`,
+    );
+  }
   // Part 5, Task 5.3: a deliverable closed after a bad outcome. The look-back is why the run exists.
   if (input.wakeReason === "look_back") lines.push(...lookBackSection(input, payload));
   for (const c of input.wakeComments) lines.push("", `${JSON.stringify(c.author)} wrote (${c.createdAt}):`, fence(c.body));

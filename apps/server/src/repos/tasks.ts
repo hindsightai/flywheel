@@ -30,6 +30,8 @@ export function toTask(row: TaskRow): Task {
     fields: row.fields,
     stageId: row.stageId,
     enteredStageAt: row.enteredStageAt ? row.enteredStageAt.toISOString() : null,
+    workProductId: row.workProductId,
+    workProductStageId: row.workProductStageId,
     waitingOn: row.waitingOn,
     waitingSince: row.waitingSince ? row.waitingSince.toISOString() : null,
     resolution: row.resolution,
@@ -119,6 +121,11 @@ export async function findTaskOfIdentity(db: Executor, companyId: string, delive
     .orderBy(asc(tasks.createdAt))
     .limit(1);
   return row ?? null;
+}
+
+/** The tasks of one work product, oldest first. */
+export async function listTasksOfWorkProduct(db: Executor, companyId: string, workProductId: string): Promise<TaskRow[]> {
+  return db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId))).orderBy(asc(tasks.createdAt), asc(tasks.id));
 }
 
 /** Spec §6 list filters; every member is optional and they combine with AND. */

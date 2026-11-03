@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, newId, pipelineStages, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documents, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { AGENT_ROLE_CHARTERS, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
 import { generateAgentKey } from "../auth/agent-keys";
 import { leadOfPipeline } from "../repos/function-of-task";
-import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../test/fixtures";
+import { boundAgent, createCompany, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { leadOfInstall, openThePlan } from "../test/open-the-plan";
 import { settleSetup } from "../test/setup-requests";
@@ -448,13 +448,6 @@ describe("a team with two functions", () => {
     return { first, second, leadOne, leadTwo };
   }
 
-  /** A key for the agent, bound to a new run of that agent on the task. */
-  async function keyOn(agentId: string, taskId: string) {
-    const generated = generateAgentKey();
-    await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
-    return boundAgent(generated.token, (await startRun(ctx, companyId, agentId, taskId)).id);
-  }
-
   it("sends each function's plan task to its own lead", async () => {
     const { first, second, leadOne, leadTwo } = await twoFunctions();
     await settleSetup(ctx, companyId, first.businessFunctionId);
@@ -480,45 +473,6 @@ describe("a team with two functions", () => {
     const refused = await ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: first.businessFunctionId, body: aPlan(), reason: "Mine." }, lead.auth);
     expect(refused.status).toBe(403);
     expect((await refused.json()).error.message).toBe(ONLY_THE_LEAD_WRITES_THE_PLAN);
-  });
-
-  it("lets only the function's lead or the team's lead hand the function's work on", async () => {
-    const { first, second, leadOne, leadTwo } = await twoFunctions();
-    const helper = (await hireAgent(ctx, companyId, { name: "Helper", title: "Helper" })) as { id: string };
-    const stagesOf = async (pipelineId: string) => ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, pipelineId));
-    const move = (taskId: string, body: Record<string, unknown>, headers: Record<string, string>) => ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${taskId}/move`, body, headers);
-
-    // tasks.ts, the stage hold: a task in a stage the Helper owns.
-    const inHeldStage = async (made: { businessFunctionId: string; pipelineId: string }, fromKey: string) => {
-      const from = (await stagesOf(made.pipelineId)).find((row) => row.key === fromKey)!;
-      await ctx.db.update(pipelineStages).set({ ownerAgentId: helper.id }).where(eq(pipelineStages.id, from.id));
-      const task = (await createTask(ctx, companyId, { title: "Work in a held stage", businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: helper.id } })) as { id: string };
-      await ctx.db.update(tasks).set({ stageId: from.id }).where(eq(tasks.id, task.id));
-      return task.id;
-    };
-    const two = await inHeldStage(second, "sources-read");
-    expect((await move(two, { stageKey: "draft", note: "Read." }, await keyOn(leadTwo, two))).status).toBe(200);
-    const byTeamLead = await inHeldStage(second, "question-picked");
-    expect((await move(byTeamLead, { stageKey: "sources-read", note: "Picked." }, await keyOn(leadOne, byTeamLead))).status).toBe(200);
-    const one = await inHeldStage(first, "term-picked");
-    expect((await move(one, { stageKey: "outline", note: "Picked." }, await keyOn(leadTwo, one))).status).toBe(403);
-
-    // tasks.ts, the hand-on for review: a step child the Helper holds, and a review stage the Helper owns.
-    const stepChild = async (made: { businessFunctionId: string; pipelineId: string }) => {
-      const review = (await stagesOf(made.pipelineId)).find((row) => row.key === "review")!;
-      await ctx.db.update(pipelineStages).set({ ownerAgentId: helper.id }).where(eq(pipelineStages.id, review.id));
-      const parent = (await createTask(ctx, companyId, { title: "The parent", businessFunctionId: made.businessFunctionId })) as { id: string };
-      const child = (await createTask(ctx, companyId, { title: "A step", businessFunctionId: made.businessFunctionId, parentTaskId: parent.id, assignee: { kind: "agent", id: helper.id } })) as { id: string };
-      return child.id;
-    };
-    const childTwo = await stepChild(second);
-    expect((await move(childTwo, { stageKey: "Review", note: "Done." }, await keyOn(leadTwo, childTwo))).status).toBe(200);
-    const childByTeamLead = await stepChild(second);
-    expect((await move(childByTeamLead, { stageKey: "Review", note: "Done." }, await keyOn(leadOne, childByTeamLead))).status).toBe(200);
-    const childOne = await stepChild(first);
-    const refused = await move(childOne, { stageKey: "Review", note: "Done." }, await keyOn(leadTwo, childOne));
-    expect(refused.status).toBe(403);
-    expect((await refused.json()).error.message).toBe("Only the agent that holds this task hands it on for review.");
   });
 
   it("lets the function's lead act as its lead, and refuses the other function's lead", async () => {

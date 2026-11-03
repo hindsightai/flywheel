@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { functionMilestones, tasks } from "@hindsight-os/db";
 import type { Actor } from "@hindsight-os/shared";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
+import { aWorkProduct, asAgent, stagesForType, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import { openThePlan } from "../test/open-the-plan";
 import { reach } from "./milestones";
@@ -88,12 +88,13 @@ describe("the milestones of a function", () => {
       traits: { reviewableOutput: true, hasStages: false, owedToAPerson: true },
       deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
     });
-    const agent = (await hireAgent(ctx, companyId, { role: "designer", name: "Publisher" })) as { apiKey: { token: string } };
-    const filed = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Why bridges stand up", businessFunctionId: fn.id, deliverableTypeId: fn.deliverableTypes[0]!.id });
-    const video = await filed.json();
-    const done = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${video.id}`, { status: "done" }, asAgent(agent.apiKey.token));
+    const agent = (await hireAgent(ctx, companyId, { role: "designer", name: "Publisher" })) as { id: string; apiKey: { token: string } };
+    // Spec 2026-11-03: the video goes Make, then Published. The done of the Make task sends it out.
+    await stagesForType(ctx, companyId, fn.deliverableTypes[0]!.id, [{ key: "make", name: "Make", ownerAgentId: agent.id }, { key: "published", name: "Published" }]);
+    const { workProduct, task: video } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Why bridges stand up" });
+    const done = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${video!.id}`, { status: "done" }, asAgent(agent.apiKey.token));
     expect(done.status, await done.clone().text()).toBe(200);
     const published = (await rowsOf(fn.id)).find((row) => row.key === "first_published");
-    expect(published!.detail).toMatchObject({ taskId: video.id });
+    expect(published!.detail).toMatchObject({ workProductId: workProduct.id, taskId: video!.id });
   });
 });

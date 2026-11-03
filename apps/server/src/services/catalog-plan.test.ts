@@ -102,7 +102,6 @@ describe("the work the lead files in its plan run", () => {
     await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
     return { made, lead };
   }
-  const typeOf = async (made: SolutionInstantiated) => (await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true))))[0]!;
 
   it("does not hang a task that names no parent under the plan task", async () => {
     const { made, lead } = await accepted();
@@ -112,20 +111,10 @@ describe("the work the lead files in its plan run", () => {
     expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
   });
 
-  it("does not hang a deliverable that names no parent under the plan task", async () => {
-    const { made, lead } = await accepted();
-    const type = await typeOf(made);
-    const res = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Battlecard: Mem0", parentTaskId: null, deliverableTypeId: type.id, fields: { competitor: "Mem0" } }, lead.auth);
-    expect(res.status, await res.clone().text()).toBe(201);
-    // UX fixes, Task 3: no standing task holds it either. It has no parent.
-    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
-  });
-
   it("hangs work under the task for the result when the lead names it", async () => {
     const { made, lead } = await accepted();
     const result = await resultTaskOf(made, lead.auth);
-    const type = await typeOf(made);
-    const card = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Battlecard: Zep", parentTaskId: result.id, deliverableTypeId: type.id, fields: { competitor: "Zep" } }, lead.auth);
+    const card = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Read the Zep pricing page", parentTaskId: result.id }, lead.auth);
     expect(card.status, await card.clone().text()).toBe(201);
     expect(((await card.json()) as { parentTaskId: string | null }).parentTaskId).toBe(result.id);
   });

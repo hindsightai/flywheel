@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { agents as agentsTable, newId, taskActivity, tasks as tasksTable } from "@hindsight-os/db";
 import { HindsightError, type RetainItem } from "@hindsight-os/hindsight-client";
-import { MeasureDefine, type Pipeline } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { DeliverableTypeCreate, MeasureDefine } from "@hindsight-os/shared";
+import { aTypedTask, aWorkProduct, stagesForType, asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 
 // Spec §7a and Part 5, through the fake: recall at run start, and each event retained once with a stable id.
@@ -254,12 +254,20 @@ describe("events of a deliverable", () => {
     });
     functionId = made.id;
     cardTypeId = made.deliverableTypes[0]!.id;
+    // Spec 2026-11-03: the card goes Draft, held by the writer, then Published. The Draft task's done sends it out.
+    await stagesForType(ctx, companyId, cardTypeId, [{ key: "draft", name: "Draft", ownerAgentId: agentId }, { key: "published", name: "Published" }]);
   });
-  /** A card the writer filed: the task's creator is the writer agent. */
+  /**
+   * The Draft task of a card the writer filed: the task's creator is the writer agent.
+   *
+   * The memory readers still read the type and the fields on the task until Task 7 of the work products plan moves
+   * them to the work product, so the task carries them too.
+   */
   const aCard = async () => {
-    const card = (await createTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" }, assignee: me() })) as { id: string; identifier: string };
-    await ctx.db.update(tasksTable).set({ createdByKind: "agent", createdById: agentId }).where(eq(tasksTable.id, card.id));
-    return card;
+    const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0", fields: { competitor: "Mem0" } });
+    await ctx.db.update(tasksTable).set({ createdByKind: "agent", createdById: agentId, deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } }).where(eq(tasksTable.id, task!.id));
+    await ctx.services.memory.createEntityModel(companyId, task!.id);
+    return task! as { id: string; identifier: string };
   };
   const holdEveryCard = () => ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every card for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
   const asWriter = async (taskId: string) => boundAgent(agentKey, (await startRun(ctx, companyId, agentId, taskId)).id);
@@ -280,23 +288,6 @@ describe("events of a deliverable", () => {
 
   /** Part 5, Task 5.5: the models of a deliverable's identity value and of the person who decides. */
   describe("the team's models", () => {
-    it("the first card for Mem0 creates What we know about Mem0; a second filing of Mem0 creates nothing; Zep gets its own", async () => {
-      const first = await ctx.request("POST", `${base()}/tasks`, { title: "Mem0 battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
-      expect(first.status).toBe(201);
-      const model = await modelAs(`entity-${functionId}-mem0`);
-      expect(model).toMatchObject({ name: "What we know about Mem0", tags: ["fn:battlecards", "competitor:mem0"], maxTokens: 1500, trigger: { refreshAfterConsolidation: true } });
-      expect(model?.sourceQuery).toContain("Mem0");
-      const made = createdModels();
-
-      const again = await ctx.request("POST", `${base()}/tasks`, { title: "Mem0 battlecard, again", deliverableTypeId: cardTypeId, fields: { competitor: "Mem0" } });
-      expect(again.status).toBe(200);
-      await settle();
-      expect(createdModels()).toBe(made);
-
-      expect((await ctx.request("POST", `${base()}/tasks`, { title: "Zep battlecard", deliverableTypeId: cardTypeId, fields: { competitor: "Zep" } })).status).toBe(201);
-      expect(await modelAs(`entity-${functionId}-zep`)).toMatchObject({ name: "What we know about Zep", tags: ["fn:battlecards", "competitor:zep"] });
-    });
-
     it("a task with no deliverable type creates no entity model", async () => {
       await createTask(ctx, companyId, { title: "Plain work", businessFunctionId: functionId });
       await settle();
@@ -415,7 +406,7 @@ describe("events of a deliverable", () => {
     expect(retainedWith("deliverable:")).toHaveLength(0);
   });
 
-  it("with no hold, the writer's done sends the card out as v1, and a second send-out after a reopen is v2", async () => {
+  it("with no hold, the writer's done sends the card out as v1, and a done after a reopen sends nothing out again", async () => {
     const card = await aCard();
     expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, await asWriter(card.id))).status).toBe(200);
     expect(await retainedAs(`deliverable:${card.id}:v1`)).toBeTruthy();
@@ -423,8 +414,9 @@ describe("events of a deliverable", () => {
     expect(retainedWith("review:")).toHaveLength(0);
     expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "todo" })).status).toBe(200);
     expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" })).status).toBe(200);
-    expect(await retainedAs(`deliverable:${card.id}:v2`)).toBeTruthy();
-    expect(retainedWith(`deliverable:${card.id}:`)).toHaveLength(2);
+    // The card is out. A work product goes out once.
+    await settle();
+    expect(retainedWith(`deliverable:${card.id}:`)).toHaveLength(1);
   });
 
   it("an agent other than the filer marks the card done: review r1 passes, in the filer's scope", async () => {
@@ -446,52 +438,6 @@ describe("events of a deliverable", () => {
     await settle();
     ctx.hindsight.setUnreachable(null);
     expect(ctx.hindsight.retained(bankId)).toHaveLength(0);
-  });
-
-  describe("in stages", () => {
-    beforeEach(async () => {
-      const made = (await (await ctx.request("POST", `${base()}/pipelines`, {
-        key: "cards",
-        name: "Cards",
-        stages: [
-          { key: "draft", name: "Draft", position: 0 },
-          { key: "review", name: "Review", position: 1 },
-        ],
-      })).json()) as Pipeline;
-      const draft = made.stages.find((s) => s.key === "draft")!;
-      const review = made.stages.find((s) => s.key === "review")!;
-      await ctx.request("PUT", `${base()}/pipelines/${made.id}/transitions`, { transitions: [{ fromStageId: draft.id, toStageId: review.id }, { fromStageId: review.id, toStageId: draft.id }] });
-      expect((await ctx.request("PATCH", `${base()}/business-functions/${functionId}`, { pipelineId: made.id })).status).toBe(200);
-    });
-    const move = async (taskId: string, body: Record<string, unknown>, headers: Record<string, string>) => ctx.request("POST", `${base()}/tasks/${taskId}/move`, body, headers);
-
-    it("the reviewer sends the card back to an earlier stage with a note: review r1 fails; a second send-back is r2", async () => {
-      const card = await aCard();
-      const writer = await asWriter(card.id);
-      // Part 8: a new card starts in the first stage.
-      expect((await move(card.id, { stageKey: "review", note: "Drafted." }, writer)).status).toBe(200);
-      const editor = await asReviewer(card.id);
-      expect((await move(card.id, { stageKey: "draft", note: "The pricing is two years old." }, editor)).status).toBe(200);
-      const failed = await retainedAs(`review:${card.id}:r1`);
-      expect(failed).toMatchObject({ tags: expect.arrayContaining(["agent:writer", "fn:battlecards", "kind:review"]), entities: ["competitor:mem0"] });
-      expect(failed?.content).toContain("failed and went back to Draft");
-      expect(failed?.content).toContain("The pricing is two years old.");
-
-      expect((await move(card.id, { stageKey: "review", note: "Fixed the pricing." }, writer)).status).toBe(200);
-      expect((await move(card.id, { stageKey: "draft", note: "Still no source." }, editor)).status).toBe(200);
-      expect(await retainedAs(`review:${card.id}:r2`)).toBeTruthy();
-      // The writer's own forward moves are not reviews.
-      expect(retainedWith(`review:${card.id}:`)).toHaveLength(2);
-    });
-
-    it("a move back with no note is not a review", async () => {
-      const card = await aCard();
-      const writer = await asWriter(card.id);
-      await move(card.id, { stageKey: "review" }, writer);
-      expect((await move(card.id, { stageKey: "draft" }, await asReviewer(card.id))).status).toBe(200);
-      await settle();
-      expect(retainedWith("review:")).toHaveLength(0);
-    });
   });
 
   /** Part 5, Task 5.3: a card that closed after a bad outcome wakes its agent to look back. */
@@ -544,23 +490,24 @@ describe("events of a deliverable", () => {
       expect(await lookBacks(reviewer.id)).toHaveLength(0);
     });
 
-    it("a card that failed review, then passed, wakes the agent that filed it", async () => {
-      const made = (await (await ctx.request("POST", `${base()}/pipelines`, { key: "cards", name: "Cards", stages: [{ key: "draft", name: "Draft", position: 0 }, { key: "review", name: "Review", position: 1 }] })).json()) as Pipeline;
-      const [draft, review] = [made.stages.find((st) => st.key === "draft")!, made.stages.find((st) => st.key === "review")!];
-      await ctx.request("PUT", `${base()}/pipelines/${made.id}/transitions`, { transitions: [{ fromStageId: draft.id, toStageId: review.id }, { fromStageId: review.id, toStageId: draft.id }] });
-      expect((await ctx.request("PATCH", `${base()}/business-functions/${functionId}`, { pipelineId: made.id })).status).toBe(200);
-      const card = await aCard();
-      const move = async (body: Record<string, unknown>, headers: Record<string, string>) => expect((await ctx.request("POST", `${base()}/tasks/${card.id}/move`, body, headers)).status).toBe(200);
-      const writer = await asWriter(card.id);
-      // Part 8: a new card starts in the first stage.
-      await move({ stageKey: "review", note: "Drafted." }, writer);
-      const editor = await asReviewer(card.id);
-      await move({ stageKey: "draft", note: "The pricing is two years old." }, editor);
-      await move({ stageKey: "review", note: "Fixed the pricing." }, writer);
-      expect((await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, editor)).status).toBe(200);
+    it("a card an agent moved back with a note, then sent out, wakes the agent that reworked it", async () => {
+      // Draft (the writer), Review (the editor), Published.
+      const fn = await ctx.services.businessFunctions.addDeliverableType(companyId, functionId, DeliverableTypeCreate.parse({ key: "brief", label: "Brief", isDeliverable: true, fields: [] }));
+      const typeId = fn.deliverableTypes.find((type) => type.key === "brief")!.id;
+      const stages = await stagesForType(ctx, companyId, typeId, [{ key: "draft", name: "Draft", ownerAgentId: agentId }, { key: "review", name: "Review", ownerAgentId: reviewer.id }, { key: "published", name: "Published" }]);
+      const { workProduct, task: draft } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 brief" });
+      const openIn = async (stageKey: string) => (await ctx.db.select().from(tasksTable).where(eq(tasksTable.workProductId, workProduct.id))).find((row) => row.workProductStageId === stages.get(stageKey) && row.status === "todo")!;
+      expect((await ctx.request("PATCH", `${base()}/tasks/${draft!.id}`, { status: "done" }, await asWriter(draft!.id))).status).toBe(200);
+      const review = await openIn("review");
+      await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey: "draft", by: { kind: "agent", id: reviewer.id }, note: "The pricing is two years old.", taskId: review.id }));
+      await ctx.db.update(tasksTable).set({ status: "cancelled" }).where(eq(tasksTable.id, review.id));
+      const rework = await openIn("draft");
+      expect((await ctx.request("PATCH", `${base()}/tasks/${rework.id}`, { status: "done" }, await asWriter(rework.id))).status).toBe(200);
+      const second = await openIn("review");
+      expect((await ctx.request("PATCH", `${base()}/tasks/${second.id}`, { status: "done" }, await asReviewer(second.id))).status).toBe(200);
       const woken = await lookBacks();
       expect(woken).toHaveLength(1);
-      expect(woken[0]).toMatchObject({ taskId: card.id, payload: { lookBack: { sendBacks: 0, failedReviews: 1, notes: [{ kind: "failed_review", note: "The pricing is two years old." }] } } });
+      expect(woken[0]).toMatchObject({ taskId: rework.id, payload: { lookBack: { sendBacks: 0, failedReviews: 1, notes: [{ kind: "failed_review", note: "The pricing is two years old." }] } } });
       expect(await lookBacks(reviewer.id)).toHaveLength(0);
     });
 

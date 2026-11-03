@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, deliverableTypes, taskInteractions } from "@hindsight-os/db";
 import type { Rule, RuleSetting, Task } from "@hindsight-os/shared";
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent } from "../test/fixtures";
+import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../test/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../test/harness";
 import * as rulesRepo from "../repos/rules";
 import { listOverdueRuleRequests } from "../repos/interactions";
@@ -38,7 +38,15 @@ const person = () => ({ kind: "user" as const, id: operatorId });
 const SEND_OUT = "Send out the short video";
 const HOLD_EVERY_ONE = "Hold every short video for my approval before it goes out.";
 
-/** The channel, with the one type a short video is. A short video is a deliverable. */
+/** The agent that owns the Make stage of the channel `theChannel` made last. */
+let maker: { id: string };
+
+/**
+ * The channel, with the one type a short video is. A short video is a deliverable.
+ *
+ * Spec 2026-11-03: the type has two stages. Make, owned by the Maker, then Published. The done of the Make task
+ * sends the video out, so that done is the one a rule holds.
+ */
 async function theChannel() {
   const made = await createBusinessFunction(ctx, companyId, {
     teamId,
@@ -47,14 +55,17 @@ async function theChannel() {
     traits: { reviewableOutput: true, hasStages: true, owedToAPerson: true },
     deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
   });
-  return { functionId: made.id, typeId: made.deliverableTypes[0]!.id };
+  const typeId = made.deliverableTypes[0]!.id;
+  maker = (await hireAgent(ctx, companyId, { role: "designer", name: "Maker" })) as { id: string };
+  await stagesForType(ctx, companyId, typeId, [{ key: "make", name: "Make", ownerAgentId: maker.id }, { key: "published", name: "Published" }]);
+  return { functionId: made.id, typeId };
 }
 
-/** One video task, filed under the function and its type. The identifier is the company's next task number. */
+/** One video: a work product in Make. Answers the Make task, whose done sends the video out. */
 async function aVideo(functionId: string, typeId: string, title = "Why bridges stand up"): Promise<Task> {
-  const res = await ctx.request("POST", `${base()}/tasks`, { title, businessFunctionId: functionId, deliverableTypeId: typeId });
-  if (res.status !== 201) throw new Error(`filing a video failed with ${res.status}: ${await res.text()}`);
-  return (await res.json()) as Task;
+  const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title });
+  if (!task) throw new Error("the Make stage opened no task");
+  return task;
 }
 
 /** An agent with a key, which is the only caller a rule holds. */
@@ -81,11 +92,10 @@ const pickTheChannel = () =>
     person(),
   );
 
-/** One video task, filed under the function's type. */
+/** One video task, in the function of its type. */
 const aVideoTask = async (typeId: string, title = "Why bridges stand up") => {
-  const res = await ctx.request("POST", `${base()}/tasks`, { title, deliverableTypeId: typeId });
-  if (res.status !== 201) throw new Error(`creating a video task failed with ${res.status}: ${await res.text()}`);
-  return (await res.json()) as Task;
+  const [type] = await ctx.db.select({ functionId: deliverableTypes.businessFunctionId }).from(deliverableTypes).where(eq(deliverableTypes.id, typeId));
+  return aVideo(type!.functionId, typeId, title);
 };
 
 /** The agent marks the task done, which sends a deliverable out. */
@@ -107,7 +117,7 @@ describe("where a deliverable sits", () => {
     await ctx.request("PATCH", `${base()}/tasks/${first.id}`, { status: "done" });
     const second = await aVideo(functionId, typeId, "Video 2");
     expect(await positionOf(ctx.db, companyId, second)).toBe(2);
-    expect(await positionOf(ctx.db, companyId, { id: second.id, businessFunctionId: functionId, deliverableTypeId: null })).toBeNull();
+    expect(await positionOf(ctx.db, companyId, { id: second.id, businessFunctionId: functionId, workProductId: null })).toBeNull();
   });
 });
 
@@ -466,10 +476,11 @@ describe("an agent marking a deliverable task done", () => {
     const res = await decide(requestId, "request-change", { note: "Shorter, please." });
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ status: "change_requested", result: { note: "Shorter, please." }, changesRequested: 1 });
-    // A person filed the task and nobody holds it, so the agent that asked reworks it. The task leaves review.
-    expect(await taskOf(video.id)).toMatchObject({ status: "todo", assignee: { kind: "agent", id: publisher.id } });
+    // Make is the first stage, so the video has no earlier stage to go back to. The Maker holds the task and reworks
+    // it. The task leaves review.
+    expect(await taskOf(video.id)).toMatchObject({ status: "todo", assignee: { kind: "agent", id: maker.id } });
 
-    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, publisher.id));
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, maker.id));
     const sentBack = wakes.find((wake) => wake.reason === "commented");
     expect(sentBack).toMatchObject({ taskId: video.id });
     expect(sentBack?.payload).toMatchObject({ sentBack: { interactionId: requestId, taskId: video.id, identifier: video.identifier, note: "Shorter, please." } });
@@ -590,6 +601,7 @@ describe("an agent marking a deliverable task done", () => {
         traits: { reviewableOutput: true },
         deliverableTypes: [{ key: "long-video", label: "Long video", isDeliverable: true, fields: [] }],
       });
+      await stagesForType(ctx, companyId, slow.deliverableTypes[0]!.id, [{ key: "make", name: "Make", ownerAgentId: maker.id }, { key: "published", name: "Published" }]);
       await writeHold(slow.id, { publishAfterHours: 72 }, "Hold every long video for three days before it goes out.");
       const { requestId: notYet } = await refused(slow.deliverableTypes[0]!.id, await aPublisher());
       await age(notYet, 48);
@@ -635,6 +647,7 @@ describe("an agent marking a deliverable task done", () => {
             return real.approveIfStillPending(...args);
           },
         },
+        workProducts: ctx.services.workProducts,
       });
       expect(await racing.sendOutOverdue(new Date())).toBe(0);
       expect(await requestOf(requestId)).toMatchObject({ status: "change_requested", result: { note: "Cut the first ten seconds.", effectState: "pending" } });

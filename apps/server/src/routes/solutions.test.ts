@@ -243,15 +243,6 @@ describe("no standing task", () => {
     expect((await functionOf(made.businessFunctionId)).standingTaskId).toBeNull();
   });
 
-  it("leaves a deliverable filed with no parent with no parent", async () => {
-    const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
-    const [type] = await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true)));
-    const identity = (type!.fields as Array<{ name: string; identity?: boolean }>).find((field) => field.identity)?.name ?? "competitor";
-    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Battlecard: Mem0", deliverableTypeId: type!.id, fields: { [identity]: "Mem0" } });
-    expect(res.status, await res.clone().text()).toBe(201);
-    expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
-  });
-
   /** An organization from before the change: its standing task loads, the function names it, and new work skips it. */
   it("keeps an old standing task loading and named on the function, and files no new work under it", async () => {
     const { body: made } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
@@ -262,8 +253,7 @@ describe("no standing task", () => {
     const list = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions`);
     const items = ((await list.json()) as { items: Array<{ id: string; standingTaskId: string | null }> }).items;
     expect(items.find((item) => item.id === made.businessFunctionId)?.standingTaskId).toBe(old.id);
-    const [type] = await ctx.db.select().from(deliverableTypes).where(and(eq(deliverableTypes.businessFunctionId, made.businessFunctionId), eq(deliverableTypes.isDeliverable, true)));
-    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Battlecard: Zep", deliverableTypeId: type!.id, fields: { competitor: "Zep" } });
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks`, { title: "Read the Zep pricing page", businessFunctionId: made.businessFunctionId });
     expect(res.status, await res.clone().text()).toBe(201);
     expect(((await res.json()) as { parentTaskId: string | null }).parentTaskId).toBeNull();
   });

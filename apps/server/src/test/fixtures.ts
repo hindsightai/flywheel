@@ -1,5 +1,6 @@
-import { connectionGrants, newId, toolApplications, toolConnections } from "@hindsight-os/db";
-import type { Run, RunOutcome, RunUsage, WakeReason, WakeupRequest } from "@hindsight-os/shared";
+import { connectionGrants, deliverableTypes, newId, tasks, toolApplications, toolConnections } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import type { Run, RunOutcome, RunUsage, Task, WakeReason, WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../auth/current-actor";
 import type { TestContext } from "./harness";
 
@@ -26,6 +27,63 @@ export const createTeam = (ctx: TestContext, companyId: string, body: Record<str
 
 export const createBusinessFunction = (ctx: TestContext, companyId: string, body: Record<string, unknown>) =>
   created(ctx, `/api/v1/companies/${companyId}/business-functions`, body) as Promise<{ id: string; slug: string; deliverableTypes: Array<{ id: string; key: string }> }>;
+
+// ---- Spec 2026-11-03: work products carry the type, the fields and the stage ----
+
+/**
+ * A task row that still carries a type and field values, as rows did before work products.
+ *
+ * Some readers (memory, facts, search, the plugin host) still read `tasks.deliverable_type_id` until Task 7 of the
+ * work products plan moves them. The route refuses a type on a task, so the fixture writes the row itself.
+ */
+export async function aTypedTask(ctx: TestContext, companyId: string, body: Record<string, unknown> & { deliverableTypeId: string; fields?: Record<string, unknown> }): Promise<Task> {
+  const { deliverableTypeId, fields, ...rest } = body;
+  // A type named its function.
+  const [type] = await ctx.db.select({ functionId: deliverableTypes.businessFunctionId }).from(deliverableTypes).where(eq(deliverableTypes.id, deliverableTypeId));
+  const businessFunctionId = (rest.businessFunctionId as string | undefined) ?? type?.functionId ?? null;
+  const task = (await createTask(ctx, companyId, { ...rest, businessFunctionId })) as Task;
+  await ctx.db.update(tasks).set({ deliverableTypeId, fields: fields ?? {} }).where(eq(tasks.id, task.id));
+  // The create of a typed task made the model of its identity value. The fixture does what the create did.
+  await ctx.services.memory.createEntityModel(companyId, task.id);
+  return { ...task, deliverableTypeId, fields: (fields ?? {}) as Task["fields"] };
+}
+
+/**
+ * Give a type its stages, in order. Each stage leads to the next, and the last stage is terminal. `edges` adds
+ * more transitions by stage key, such as a second way forward. Answers the stage ids by key.
+ */
+export async function stagesForType(
+  ctx: TestContext,
+  companyId: string,
+  typeId: string,
+  stages: Array<{ key: string; name?: string; ownerAgentId?: string | null }>,
+  edges: Array<[string, string]> = [],
+): Promise<Map<string, string>> {
+  const pipeline = await ctx.services.pipelines.createPipeline(
+    companyId,
+    {
+      key: `stages-${typeId.slice(-8)}`,
+      name: "Stages",
+      description: "",
+      intakeForm: [],
+      stages: stages.map((stage, index) => ({ key: stage.key, name: stage.name ?? stage.key, description: "", ownerAgentId: stage.ownerAgentId ?? null, isTerminal: index === stages.length - 1, slaMinutes: null, position: index })),
+    },
+    { kind: "user", id: ctx.operator.id },
+  );
+  const ids = new Map(pipeline.stages.map((stage) => [stage.key, stage.id]));
+  const pairs: Array<[string, string]> = [...stages.slice(0, -1).map((stage, index): [string, string] => [stage.key, stages[index + 1]!.key]), ...edges];
+  await ctx.services.pipelines.putTransitions(companyId, pipeline.id, pairs.map(([from, to]) => ({ fromStageId: ids.get(from)!, toStageId: ids.get(to)! })));
+  await ctx.db.update(deliverableTypes).set({ pipelineId: pipeline.id }).where(eq(deliverableTypes.id, typeId));
+  return ids;
+}
+
+/** A work product a person made, in the first stage of its type. Answers it and the task its first stage opened. */
+export async function aWorkProduct(ctx: TestContext, companyId: string, input: { functionId: string; typeId: string; title: string; fields?: Record<string, unknown> }) {
+  const outcome = await ctx.db.transaction((tx) =>
+    ctx.services.workProducts.createWithin(tx, { companyId, functionId: input.functionId, typeId: input.typeId, title: input.title, fields: input.fields ?? {}, source: "person", by: { kind: "user", id: ctx.operator.id } }),
+  );
+  return { workProduct: outcome.workProduct, task: outcome.openedTask };
+}
 
 // ---- P3: the agent door, the run binding, and the run lifecycle a governance test needs without a tick ----
 

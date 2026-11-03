@@ -1,5 +1,5 @@
 import type { Task, WaitingQueue } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
+import { aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { answerSetupRequest, setupRequestsOf } from "../test/setup-requests";
 
@@ -85,11 +85,12 @@ describe("waiting on you", () => {
     expect(question!.ageSeconds).toBeGreaterThanOrEqual(90 * 60 - 5);
   });
 
-  it("lists a deliverable a rule holds as a request to approve, on the deliverable task", async () => {
+  it("lists a deliverable a rule holds as a request to approve, on the task whose done sends it out", async () => {
     const fn = await makeFunction("Watch competitors", "watch-competitors");
     await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold every card for my approval.", act: "send_out_deliverable" }, person());
     const { agent, key } = await anAgentOnATask(fn.id);
-    const card = (await createTask(ctx, companyId, { title: "Mem0 battlecard", deliverableTypeId: fn.deliverableTypes[0]!.id, assignee: { kind: "agent", id: agent.id } })) as Task;
+    await stagesForType(ctx, companyId, fn.deliverableTypes[0]!.id, [{ key: "draft", name: "Draft", ownerAgentId: agent.id }, { key: "published", name: "Published" }]);
+    const card = (await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Mem0 battlecard" })).task!;
     const held = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, key);
     expect(held.status).toBe(409);
     const requestId = String((await held.json()).error.details.requestId);

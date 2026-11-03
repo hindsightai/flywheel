@@ -1,5 +1,5 @@
 import { MANAGER_MONTHLY_BUDGET_CENTS, type WaitingQueue } from "@hindsight-os/shared";
-import { boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
+import { aWorkProduct, boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -102,9 +102,10 @@ describe("GET .../overview", () => {
     // Task 3.14: a deliverable task marked done waits on an approve request when a rule holds it.
     await ctx.services.rules.create(companyId, { businessFunctionId: made.businessFunctionId, text: "Hold every card for my approval.", act: "send_out_deliverable" }, actor);
     const stopAt = async (competitor: string) => {
-      const card = await json<{ id: string }>("POST", "/tasks", { title: `${competitor} battlecard`, deliverableTypeId: battlecard.id, fields: { competitor, "what-changed": "The first card." } });
-      // Run six: an agent sends a card out only from the stage it finishes in. The person moves it there.
-      for (const stageKey of ["drafted", "review", "published"]) await ctx.request("POST", `${base()}/tasks/${card.id}/move`, { stageKey, note: "On." });
+      // Spec 2026-11-03: the person moves the card to Review. The done of the Review task would send it out.
+      const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: battlecard.id, title: `${competitor} battlecard`, fields: { competitor, "what-changed": "The first card." } });
+      let card = { id: "" };
+      for (const toStageKey of ["drafted", "review"]) card = (await ctx.db.transaction((tx) => ctx.services.workProducts.moveWithin(tx, { companyId, workProductId: workProduct.id, toStageKey, by: actor }))).openedTask!;
       const refused = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, boundAgent(writer.apiKey.token, run.id));
       return ((await refused.json()) as { error: { details: { requestId: string } } }).error.details.requestId;
     };

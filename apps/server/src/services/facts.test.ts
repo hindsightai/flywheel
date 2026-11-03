@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { facts, tasks } from "@hindsight-os/db";
+import { deliverableTypes, facts, tasks } from "@hindsight-os/db";
 import { MeasureDefine, TaskCreate, TaskPatch, type MeasureDefineInput } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -38,6 +38,17 @@ const define = (over: Partial<MeasureDefineInput> = {}) => ctx.services.facts.de
 
 /** One task, for the count `recount` takes from our own rows. A type alone names its function. */
 const taskIn = (title: string, work: { businessFunctionId?: string; deliverableTypeId?: string }) => TaskCreate.parse({ title, ...work });
+
+/**
+ * One task that carries a type, as tasks did before work products. The counts still read the type on the task until
+ * Task 7 of the work products plan moves them, and a task create refuses a type, so the row is written here.
+ */
+async function typedTask(title: string, typeId: string, actor: Parameters<typeof ctx.services.tasks.create>[2]) {
+  const [type] = await ctx.db.select({ functionId: deliverableTypes.businessFunctionId }).from(deliverableTypes).where(eq(deliverableTypes.id, typeId));
+  const task = await ctx.services.tasks.create(companyId, taskIn(title, { businessFunctionId: type!.functionId }), actor);
+  await ctx.db.update(tasks).set({ deliverableTypeId: typeId }).where(eq(tasks.id, task.id));
+  return task;
+}
 
 /** A function with one deliverable type, and the type's id. */
 async function aFunctionWithADeliverable(key: string, label: string) {
@@ -134,8 +145,8 @@ describe("recording a fact", () => {
       shorts.functionId,
       MeasureDefine.parse({ key: "work-items-resolved", name: "Work items resolved", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
     );
-    const first = await ctx.services.tasks.create(companyId, taskIn("Publish the Tuesday short", { deliverableTypeId: shorts.typeId }), operator);
-    await ctx.services.tasks.create(companyId, taskIn("Publish the Wednesday short", { deliverableTypeId: shorts.typeId }), operator);
+    const first = await typedTask("Publish the Tuesday short", shorts.typeId, operator);
+    await typedTask("Publish the Wednesday short", shorts.typeId, operator);
     await markDone(first.id, operator);
     const fact = await ctx.services.facts.recount(companyId, measure.id);
     // One of the two deliverable tasks is done, and nobody is behind the number: the server counted it.
@@ -166,11 +177,11 @@ describe("recording a fact", () => {
       await markDone(question.id, operator);
     }
     for (const title of ["Paperclip", "Acme", "Globex"]) {
-      const card = await ctx.services.tasks.create(companyId, taskIn(title, { deliverableTypeId: battlecard }), operator);
+      const card = await typedTask(title, battlecard, operator);
       await markDone(card.id, operator);
     }
     // A battlecard still open is not counted.
-    await ctx.services.tasks.create(companyId, taskIn("Initech", { deliverableTypeId: battlecard }), operator);
+    await typedTask("Initech", battlecard, operator);
     expect(await ctx.services.facts.recount(companyId, measure.id)).toMatchObject({ value: 3, source: "count" });
   });
 
@@ -197,7 +208,7 @@ describe("recording a fact", () => {
     const hired = (await hireAgent(ctx, companyId, { role: "general", name: "Writer" })) as { id: string };
     const writer = { kind: "agent", id: hired.id } as const;
     const sendToThePerson = async (title: string) => {
-      const card = await ctx.services.tasks.create(companyId, taskIn(title, { deliverableTypeId: battlecard }), writer);
+      const card = await typedTask(title, battlecard, writer);
       return ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, card.id, { title: `Send out: ${card.identifier}`, effect: { kind: "send_out", taskId: card.id } }, writer));
     };
     const clean = await sendToThePerson("Paperclip");
@@ -227,7 +238,7 @@ describe("recording a fact", () => {
     );
     const day = 86_400_000;
     for (const [index, days] of [2, 10, 30].entries()) {
-      const filed = await ctx.services.tasks.create(companyId, taskIn(`Invoice 204${index}`, { deliverableTypeId: invoices.typeId }), operator);
+      const filed = await typedTask(`Invoice 204${index}`, invoices.typeId, operator);
       await markDone(filed.id, operator);
       const createdAt = new Date(Date.now() - days * day);
       await ctx.db.update(tasks).set({ createdAt, completedAt: new Date(createdAt.getTime() + days * day) }).where(eq(tasks.id, filed.id));

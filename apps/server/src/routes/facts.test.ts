@@ -1,5 +1,5 @@
 import { MeasureDefine } from "@hindsight-os/shared";
-import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
+import { aTypedTask, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -138,7 +138,7 @@ describe("POST /api/v1/agents/me/facts", () => {
       MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }),
     );
     const typeId = fn.deliverableTypes[0]!.id;
-    const video = (await createTask(ctx, companyId, { title: "Why the sky is blue", deliverableTypeId: typeId, fields: { title: "Why the sky is blue", hook: "A question", topic: "Light" } })) as { id: string };
+    const video = (await aTypedTask(ctx, companyId, { title: "Why the sky is blue", deliverableTypeId: typeId, fields: { title: "Why the sky is blue", hook: "A question", topic: "Light" } })) as { id: string };
     videoId = video.id;
     // The first describe's function belongs to another team. A task of it is not this agent's work.
     otherTaskId = ((await createTask(ctx, companyId, { title: "Another team's work", businessFunctionId: functionId })) as { id: string }).id;

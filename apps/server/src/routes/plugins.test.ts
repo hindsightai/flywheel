@@ -6,7 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import { newId, pluginConfig, pluginJobSchedules, pluginLogs, plugins } from "@hindsight-os/db";
 import type { Plugin, PluginConfigValues, PluginDashboard, PluginJobRun, PluginWebhookDelivery } from "@hindsight-os/shared";
 import { beforeAll, beforeEach, afterAll, describe, expect, it } from "vitest";
-import { createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
+import { aTypedTask, createBusinessFunction, createCompany, createTask, createTeam } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 /**
@@ -262,7 +262,7 @@ describe("isolation", () => {
   it("tasks.list filters by deliverable type and by function, and the host has no cases.list", async () => {
     const team = await createTeam(ctx, companyId);
     const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
-    await createTask(ctx, companyId, { title: "Mem0 card", deliverableTypeId: fn.deliverableTypes[0]!.id });
+    await aTypedTask(ctx, companyId, { title: "Mem0 card", deliverableTypeId: fn.deliverableTypes[0]!.id });
     await createTask(ctx, companyId, { title: "Loose task" });
     const dir = fixturePlugin(
       "reader",
