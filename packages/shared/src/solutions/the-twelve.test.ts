@@ -291,7 +291,7 @@ describe("the twelve solutions", () => {
       const { asks, connections, begins } = solution.startingWork;
       expect(asks.length, solution.key).toBeGreaterThan(0);
       expect(asks.filter((ask) => ask.blocks).length, solution.key).toBe(1);
-      expect(connections.length, solution.key).toBeGreaterThan(0);
+      expect(connections.length + solution.deliveries.length, solution.key).toBeGreaterThan(0);
       // Task 9.4: the processes of the plan hold the first work. The lead files it after the person accepts.
       expect(begins, solution.key).toEqual([]);
       expect(solution.plan!.processes.length, solution.key).toBeGreaterThan(0);
@@ -735,6 +735,7 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "process-vendor-invoices": { reads: { accounting: ["accounting", "xero"], "invoice-inbox": ["email", "gmail"], bank: ["bank", null] }, deliveries: {} },
   "order-to-cash": { reads: { crm: ["crm", "hubspot"], bank: ["bank", "mercury"] }, deliveries: { email: "email", accounting: "accounting" } },
   "screen-and-schedule-job-applicants": { reads: { calendar: ["calendar", "googlecalendar"], email: ["email", "gmail"], "applicant-tracking": ["applicant-tracking", null] }, deliveries: {} },
+  "onboard-new-employees": { reads: {}, deliveries: { email: "email", calendar: "calendar", documents: "file-storage" } },
 };
 
 describe("the audit of the slots", () => {

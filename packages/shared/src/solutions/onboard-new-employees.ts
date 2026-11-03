@@ -278,12 +278,13 @@ const definition: SolutionInput = {
         ask: { verb: "do", instruction: "Say who grants each account a new person needs, by name.", confirmLabel: "I named them", inWords: true },
       },
     ],
-    connections: [
-      { key: "email", label: "Gmail", purpose: "Write to the new person, the manager and the vendor.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-      { key: "calendar", label: "Google Calendar", purpose: "Put the first week's meetings on the calendar.", options: [{ provider: "google-calendar", label: "Google Calendar", signInUrl: "https://calendar.google.com" }] },
-      { key: "documents", label: "Google Drive", purpose: "Hold the reading a new person gets.", required: false, options: [{ provider: "google-drive", label: "Google Drive", signInUrl: "https://drive.google.com" }] },
-    ],
+    connections: [],
   },
+  deliveries: [
+    { key: "email", kind: "email", label: "Where the messages are sent from", purpose: "Write to the new person, the manager and the vendor." },
+    { key: "calendar", kind: "calendar", label: "Where the meetings go", purpose: "Put the first week's meetings on the calendar." },
+    { key: "documents", kind: "file-storage", label: "Where the reading is kept", purpose: "Hold the reading a new person gets." },
+  ],
 };
 
 export const ONBOARD_NEW_EMPLOYEES = Solution.parse(definition);
