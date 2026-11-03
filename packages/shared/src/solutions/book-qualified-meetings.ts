@@ -284,11 +284,13 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "email", label: "Gmail", purpose: "Send the first message and the chases.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-      { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", options: [{ provider: "calendly", label: "Calendly", signInUrl: "https://calendly.com/app" }] },
-      { key: "crm", label: "Where your leads live", purpose: "Record the lead where the rest of the organization reads it. Pick one.", required: false, options: [{ provider: "crm", label: "CRM", signInUrl: "" }] },
+      { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", options: [{ provider: "calendly", label: "Calendly", signInUrl: "https://calendly.com/app" }], kind: "scheduling", suggested: "calendly" },
     ],
   },
+  deliveries: [
+    { key: "email", kind: "email", label: "Where the messages are sent from", purpose: "Send the first message and the chases." },
+    { key: "crm", kind: "crm", label: "Where your leads live", purpose: "Record the lead where the rest of the organization reads it." },
+  ],
 };
 
 export const BOOK_QUALIFIED_MEETINGS = Solution.parse(definition);
