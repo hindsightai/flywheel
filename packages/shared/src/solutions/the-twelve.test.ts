@@ -722,6 +722,7 @@ describe("the Social distribution entry", () => {
 /** §8: each slot of each entry, as read slot `[kind, suggested]` or as delivery `kind`. */
 const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; deliveries: Record<string, string> }> = {
   "run-a-youtube-channel": { reads: { google: ["video-hosting", "youtube"] }, deliveries: {} },
+  "automate-seo-strategy": { reads: { "search-console": ["search-performance", "googlesearchconsole"] }, deliveries: { site: "website" } },
 };
 
 describe("the audit of the slots", () => {

@@ -311,10 +311,12 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", options: [{ provider: "google-search-console", label: "Search Console", signInUrl: "https://search.google.com/search-console" }] },
-      { key: "site", label: "Where your pages are published", purpose: "Publish the page. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }] },
+      { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", options: [{ provider: "google-search-console", label: "Search Console", signInUrl: "https://search.google.com/search-console" }], kind: "search-performance", suggested: "googlesearchconsole" },
     ],
   },
+  deliveries: [
+    { key: "site", kind: "website", label: "Where your pages are published", purpose: "Publish the page." },
+  ],
 };
 
 export const AUTOMATE_SEO_STRATEGY = Solution.parse(definition);
