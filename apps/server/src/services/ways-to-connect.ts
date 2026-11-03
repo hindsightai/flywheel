@@ -1,0 +1,90 @@
+import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
+import { and, eq } from "drizzle-orm";
+import { aggregatorAccounts, browserIdentities, connectorAppSnapshots, toolApplications, toolConnections, type Executor } from "@hindsight-os/db";
+import { connectorIdentity, findKind, type ConnectAggregator, type ConnectorDefinition, type ConnectWay, type KindTools, type ToolWays } from "@hindsight-os/shared";
+import { NotFoundError } from "../errors";
+
+const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
+const BY_IDENTITY = new Map(ALL.map((entry) => [entry.identity, entry]));
+const AGGREGATORS: readonly ConnectAggregator[] = ["composio", "arcade"];
+
+const originOf = (url: string | null | undefined): string | null => {
+  if (!url) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+
+/** What the organization already holds, read once for a list of tools. */
+interface Held {
+  direct: Map<string, string>;
+  toolkits: Map<string, { connectionId: string; provider: string }>;
+  logins: Map<string, string>;
+  aggregators: Set<string>;
+}
+
+async function heldBy(db: Executor, companyId: string): Promise<Held> {
+  const [direct, snapshots, logins, accounts] = await Promise.all([
+    db.select({ id: toolConnections.id, name: toolConnections.name }).from(toolConnections).where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true))),
+    // A snapshot is per person. Any person of the organization counts.
+    db
+      .select({ toolkit: connectorAppSnapshots.toolkit, connectionId: connectorAppSnapshots.connectionId, provider: toolApplications.key })
+      .from(connectorAppSnapshots)
+      .innerJoin(toolConnections, eq(toolConnections.id, connectorAppSnapshots.connectionId))
+      .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+      .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.status, "connected"))),
+    db.select({ origins: browserIdentities.origins, connectionId: browserIdentities.connectionId }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId)),
+    db.select({ provider: aggregatorAccounts.provider }).from(aggregatorAccounts).where(and(eq(aggregatorAccounts.companyId, companyId), eq(aggregatorAccounts.status, "connected"))),
+  ]);
+  return {
+    direct: new Map(direct.map((row) => [connectorIdentity(row.name), row.id])),
+    toolkits: new Map(snapshots.map((row) => [row.toolkit.toLowerCase(), { connectionId: row.connectionId, provider: row.provider }])),
+    logins: new Map(logins.flatMap((row) => row.origins.map((origin) => [originOf(origin) ?? origin, row.connectionId] as const))),
+    aggregators: new Set(accounts.map((row) => row.provider)),
+  };
+}
+
+function waysOf(entry: ConnectorDefinition, held: Held): ToolWays {
+  const ways: ConnectWay[] = [];
+  const direct = held.direct.get(entry.identity);
+  if (direct) ways.push({ kind: "connected", through: "direct", connectionId: direct });
+  for (const toolkit of Object.values(entry.toolkits)) {
+    const found = held.toolkits.get(toolkit.toLowerCase());
+    if (found && (found.provider === "composio" || found.provider === "arcade")) ways.push({ kind: "connected", through: found.provider, connectionId: found.connectionId });
+  }
+  const login = held.logins.get(originOf(entry.signInUrl) ?? "");
+  if (login) ways.push({ kind: "connected", through: "browser", connectionId: login });
+  for (const provider of AGGREGATORS) if (entry.toolkits[provider]) ways.push({ kind: "aggregator", provider, held: held.aggregators.has(provider) });
+  for (const method of entry.methods) ways.push({ kind: "direct", methodKey: method.key, label: method.label, auth: method.auth });
+  if (entry.signInUrl) ways.push({ kind: "browser", signInUrl: entry.signInUrl });
+  return { identity: entry.identity, name: entry.name, logo: entry.branding.logo ?? null, connected: ways[0]?.kind === "connected", ways };
+}
+
+export function createWaysToConnectService(deps: { db: Executor }) {
+  const entryOf = (identity: string): ConnectorDefinition => {
+    const entry = BY_IDENTITY.get(identity);
+    if (!entry) throw new NotFoundError("No such tool in the catalogue", { identity });
+    return entry;
+  };
+  return {
+    /** Every way to connect one tool in one organization, best first. No way is hidden. */
+    async waysFor(companyId: string, identity: string): Promise<ToolWays> {
+      return waysOf(entryOf(identity), await heldBy(deps.db, companyId));
+    },
+
+    /** The tools of a kind: connected, then the suggested one, then the rest by name. */
+    async toolsOfKind(companyId: string, kindKey: string, suggested: string | null): Promise<KindTools> {
+      const kind = findKind(kindKey);
+      if (!kind) throw new NotFoundError("No such kind of tool", { kind: kindKey });
+      const held = await heldBy(deps.db, companyId);
+      const tools = kind.tools.map((tool) => ({ ...waysOf(entryOf(tool.identity), held), name: tool.name }));
+      const rank = (tool: ToolWays) => (tool.connected ? 0 : tool.identity === suggested ? 1 : 2);
+      tools.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+      return { kind: kind.key, label: kind.label, tools };
+    },
+  };
+}
+
+export type WaysToConnectService = ReturnType<typeof createWaysToConnectService>;

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ConnectorKindKey } from "../connectors/kinds";
+import { Id } from "../domain/slug";
 import { AggregatorProvider } from "./aggregators";
 
 /**
@@ -267,6 +269,33 @@ export const ConnectorConnectResult = z
   })
   .meta({ id: "ConnectorConnectResult" });
 export type ConnectorConnectResult = z.infer<typeof ConnectorConnectResult>;
+
+/** The aggregators a catalogue tool can be reached through. */
+export const ConnectAggregator = z.enum(["composio", "arcade"]).meta({ id: "ConnectAggregator" });
+export type ConnectAggregator = z.infer<typeof ConnectAggregator>;
+
+/** One way to connect one tool. `waysToConnect` lists them best first. */
+export const ConnectWay = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("connected"), through: z.enum(["composio", "arcade", "direct", "browser"]), connectionId: Id.nullable() }),
+    z.object({ kind: z.literal("aggregator"), provider: ConnectAggregator, held: z.boolean() }),
+    z.object({ kind: z.literal("direct"), methodKey: z.string().min(1).max(64), label: z.string().min(1).max(200), auth: ConnectorAuthKind }),
+    z.object({ kind: z.literal("browser"), signInUrl: z.url() }),
+  ])
+  .meta({ id: "ConnectWay" });
+export type ConnectWay = z.infer<typeof ConnectWay>;
+
+/** One tool and its ways. `connected` is true when the first way is `connected`. */
+export const ToolWays = z
+  .object({ identity: z.string().min(1).max(120), name: z.string().min(1).max(120), logo: z.string().nullable(), connected: z.boolean(), ways: z.array(ConnectWay) })
+  .meta({ id: "ToolWays" });
+export type ToolWays = z.infer<typeof ToolWays>;
+
+/** The tools of one kind: connected first, then the suggested one, then the rest by name. */
+export const KindTools = z
+  .object({ kind: ConnectorKindKey, label: z.string(), tools: z.array(ToolWays) })
+  .meta({ id: "KindTools" });
+export type KindTools = z.infer<typeof KindTools>;
 
 /**
  * Why a sweep of the aggregator's accounts can or cannot run.
