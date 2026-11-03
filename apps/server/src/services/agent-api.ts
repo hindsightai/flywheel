@@ -8,7 +8,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
-import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
+import { functionOfTask, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
 import { findPendingForTask } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -496,7 +496,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
-      await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
+      const said = await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
       for (const blockerId of blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: taskId, kind: "blocks" }, actor);
       // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
       const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
@@ -511,13 +511,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         });
       }
       const heldByRequest = (await findPendingForTask(db, p.companyId, taskId)) !== null;
+      /*
+       * Walk of 2026-11-03: a Reviewer blocked a draft and asked the Editor in a comment, and nothing woke the Editor.
+       * A block that waits on no task and no person is for the team to clear, so the function's lead wakes on the task.
+       * A lead that blocks its own work wakes nobody: that block goes to the supervisor and the person, as before.
+       */
+      const blocked = await findTask(db, p.companyId, taskId);
+      const leadId = !asks && open.length === 0 && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
+      const lead = leadId && leadId !== p.agentId ? await findAgent(db, p.companyId, leadId) : null;
       await db.transaction(async (tx) => {
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);
         const stall = open.length
           ? ({ cause: "dependency", params: { agent: who, blocker: open.map((b) => b.identifier).join(", ") } } as const)
-          : ({ cause: "agent_blocked", params: { agent: who, detail } } as const);
+          : ({ cause: "agent_blocked", params: { agent: who, detail, ...(lead ? { lead: lead.name } : {}) } } as const);
         if (!heldByRequest) await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
+        if (lead) await deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: lead.id, taskId, reason: "mentioned", detail: said.id, requestedBy: actor, payload: { commentIds: [said.id] } });
       });
       await mergeMarks(db, p.runId, { blocked: true });
       return deps.tasks.getPlain(p.companyId, taskId);

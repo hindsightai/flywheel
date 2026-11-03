@@ -288,7 +288,7 @@
     "restart_stopped": "A restart stopped this run twice, so it will not start again on its own. Nothing is wrong with {agent} or its setup. Retry it.",
     "completed_without_progress": "{agent} finished a run without changing this task; it will be nudged once more.",
     "stranded": "{agent} could not make progress here. Comment with guidance, reassign, or close the task.",
-    "agent_blocked": "{agent} is blocked: {detail}.",
+    "agent_blocked": "{agent} is blocked: {detail}. {lead} is asked to clear it.",
     "admission_lock": "{agent} could not be started after {attempts} tries and will not be tried again on its own. Start it from its page.",
     "no_harness": "{agent} has no way to run yet. Choose how it runs on the agent page.",
     "awaiting_reply": "{agent} is waiting on you: nothing else is scheduled for this task. Reply in the thread, or reassign it.",
@@ -333,7 +333,8 @@
   "blockedWithout": {
     "usage_refused": "{agent} did not start, because the usage check refused the run.",
     "daily_cost_cap": "{agent} has spent its daily limit. Work starts again tomorrow, or when you raise the limit on the agent's page.",
-    "daily_run_cap": "{agent} has reached its daily run limit. Work starts again tomorrow, or when you raise the limit on the agent's page."
+    "daily_run_cap": "{agent} has reached its daily run limit. Work starts again tomorrow, or when you raise the limit on the agent's page.",
+    "agent_blocked": "{agent} is blocked: {detail}."
   },
   "runs": {
     "working": "{agent} is working",

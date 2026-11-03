@@ -500,7 +500,7 @@ describe("deliverables as tasks", () => {
   it("block_task takes needsPerson and sends it to the server, false by default", async () => {
     const block = tool("block_task");
     expect(block.description).toContain("Set needsPerson to true only when the person must answer before you can go on.");
-    expect(block.description).toContain("Any other block stays on the task, and the person does not see it in Waiting on you.");
+    expect(block.description).toContain("Any other block wakes the lead of the task's business function, who clears it.");
     const { calls, api } = record();
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
     await block.call(z.object(block.input).parse({ reason: "Which plan do we compare against?", needsPerson: true }), api, env);

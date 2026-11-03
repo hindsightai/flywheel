@@ -116,3 +116,12 @@ describe("blocked reason sentences", () => {
     expect(renderBlockedSentence({ code: "daily_run_cap", params: { agent: "Guide Writer" }, since })).toBe("Guide Writer has reached its daily run limit. Work starts again tomorrow, or when you raise the limit on the agent's page.");
   });
 });
+
+describe("the sentence of a block the team clears", () => {
+  /** Walk of 2026-11-03: a block that names nobody to act left the person to guess who would clear it. */
+  it("names the lead the block went to, and reads as before without one", () => {
+    const since = "2026-11-03T20:20:42.000Z";
+    expect(renderBlockedSentence({ code: "agent_blocked", params: { agent: "Reviewer", detail: "The draft must go back to Draft", lead: "Editor" }, since })).toBe("Reviewer is blocked: The draft must go back to Draft. Editor is asked to clear it.");
+    expect(renderBlockedSentence({ code: "agent_blocked", params: { agent: "Writer", detail: "I need the brand guide" }, since })).toBe("Writer is blocked: I need the brand guide.");
+  });
+});

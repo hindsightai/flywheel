@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agentApiKeys } from "@hindsight-os/db";
+import { agentApiKeys, tasks } from "@hindsight-os/db";
+import { BusinessFunctionCreate } from "@hindsight-os/shared";
 import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
@@ -79,6 +80,26 @@ describe("agent action routes", () => {
     expect((await ctx.runtime.runs.get(companyId, runId)).marks).toMatchObject({ reviewRequested: true });
     expect((await thread()).some((i: { comment?: { body: string } }) => i.comment?.body === "Ready for a look.")).toBe(true);
   });
+  /** Walk of 2026-11-03: a Reviewer blocked a draft and asked the Editor in a comment. Nothing woke the Editor. */
+  it("block_task wakes the lead of the task's function with the reason, and names the lead on the task", async () => {
+    const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: editor.id, agentIds: [writer.id, editor.id] });
+    const fnId = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { leadAgentId: editor.id }));
+    await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
+    await me(`/tasks/${task.id}/block`, { reason: "The draft must go back to Draft." });
+    const wakes = (await ctx.runtime.wakes.list(companyId, editor.id)).items.filter((w) => w.taskId === task.id);
+    expect(wakes).toHaveLength(1);
+    expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer", lead: "Editor" } });
+  });
+
+  it("block_task by the lead itself wakes nobody else", async () => {
+    const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: writer.id, agentIds: [writer.id] });
+    const fnId = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { leadAgentId: writer.id }));
+    await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
+    await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
+    expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer" } });
+    expect((await getTask()).blockedReason.params.lead).toBeUndefined();
+  });
+
   it("block_task comments, sets the status to blocked, writes the agent's sentence, releases the checkout, and marks the run", async () => {
     await me(`/tasks/${task.id}/checkout`, {});
     const res = await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
