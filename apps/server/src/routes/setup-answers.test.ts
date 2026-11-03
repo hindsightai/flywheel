@@ -115,14 +115,14 @@ describe("answering a setup task", () => {
    * answer saved was the button label. An ask marked `inWords` carries that mark, and a yes needs the words.
    */
   it("asks for the words on a question answered in words, and refuses a yes with none", async () => {
-    const { task, request } = await setupTask("Who do we compete with?", { verb: "do", instruction: "Say which competitors to track.", confirmLabel: "Save the answer", inWords: true });
-    expect(request).toMatchObject({ kind: "confirmation", payload: { prompt: "Say which competitors to track.", acceptLabel: "Save the answer", inWords: true } });
+    const { task, request } = await setupTask("Which site is ours?", { verb: "do", instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true });
+    expect(request).toMatchObject({ kind: "confirmation", payload: { prompt: "Give the address of our site.", acceptLabel: "Save the answer", inWords: true } });
     const empty = await accept(request.id);
     expect(empty.status).toBe(400);
     expect((await empty.json()).error.details.field).toBe("note");
     expect((await taskRow(task.id)).status).not.toBe("done");
-    expect((await accept(request.id, "Mem0, Zep and Letta.")).status).toBe(200);
-    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "Mem0, Zep and Letta." });
+    expect((await accept(request.id, "https://hindsight.vectorize.io")).status).toBe(200);
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "https://hindsight.vectorize.io" });
   });
 
   it("keeps a chore a plain yes or no", async () => {

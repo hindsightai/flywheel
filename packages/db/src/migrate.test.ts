@@ -820,6 +820,46 @@ describe("0039 an open connect task names the kind", () => {
   });
 });
 
+describe("0040 a task a delivery home filed is closed", () => {
+  it("0040 closes an open task of a slot that became a delivery home, and its pending setup request, once", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing team', 'marketing-team')`;
+    const fn = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${fn}, ${c.id}, ${teamId}, 'Long form', 'long-form', 'publish-long-form-content')`;
+    const task = async (title: string, slot: string, n: number) => {
+      const id = newId();
+      await t.db.insert(tasks).values({ id, companyId: c.id, identifier: `ACME-${n}`, title, businessFunctionId: fn, setupSlotKey: slot });
+      return id;
+    };
+    const site = await task("Pick where your pages are published", "site", 1);
+    const analytics = await task("Connect web analytics", "google-analytics", 2);
+    const request = newId();
+    await t.sql`
+      insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload)
+      values (${request}, ${c.id}, ${site}, 'confirmation', 'pending', 'Pick where your pages are published', ${JSON.stringify({ setup: true, acceptLabel: "I connected it" })}::jsonb)`;
+
+    const statements = await customStatements("0040_close_delivery_slot_tasks.sql");
+    expect(statements).toHaveLength(1);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await t.sql<{ id: string; status: string; resolution: string | null }[]>`select id, status, resolution from hindsight_os.tasks where company_id = ${c.id}`;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(site)).toMatchObject({ status: "done", resolution: "Skipped. The lead picks where the work is delivered, in the plan." });
+    expect(byId.get(analytics)?.status).toBe("todo");
+    const [asked] = await t.sql<{ status: string }[]>`select status from hindsight_os.task_interactions where id = ${request}`;
+    expect(asked?.status).toBe("rejected");
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
 describe("0038 the plan's seventh heading", () => {
   async function aPlan(body: string) {
     const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };

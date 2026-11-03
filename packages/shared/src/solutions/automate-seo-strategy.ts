@@ -85,7 +85,7 @@ const definition: SolutionInput = {
     { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /**
-   * Part 9, Task 9.4: the draft plan the Editor starts from. The Editor fits it to the person's answers, and the
+   * Part 9, Task 9.4: the draft plan the Editor starts from. The Editor fits it to the site and its research, and the
    * person accepts it before anybody else is hired.
    */
   plan: {
@@ -103,7 +103,7 @@ const definition: SolutionInput = {
         measure: "Pages that rank",
         delivers: "A ranked list of search terms, each with its evidence and the page the site already has for it.",
         ownerRole: "researcher",
-        how: "Read the site's own pages first. Rank a term by the evidence that people search it. Add what ranks for it now and how hard those pages look to beat. Say which terms the evidence does not support. A term the site already answers is a page to improve.",
+        how: "Read the site's own pages first. Learn who reads the site and what it sells them. Research the subjects those readers search for. Rank a term by the evidence that people search it. Add what ranks for it now and how hard those pages look to beat. Say which terms the evidence does not support. A term the site already answers is a page to improve.",
         often: "Twice a week.",
       },
       {
@@ -134,7 +134,7 @@ const definition: SolutionInput = {
         role: "researcher",
         reason: "Picks the terms from evidence, so no page is written for a term nobody searches.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. A term the site already has a page for is a page to improve. Never suggest a second page for one term.",
+          "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. A term the site already has a page for is a page to improve. Never suggest a second page for one term.",
       },
       {
         role: "writer",
@@ -150,7 +150,8 @@ const definition: SolutionInput = {
       },
     ],
     unknowns: [
-      "Which subjects the site should be found for. The person's answer names them.",
+      "Who reads the site and what it sells them. The Researcher reads it on the site.",
+      "Which subjects the site should be found for. The Researcher's search research shows it.",
       "Which existing pages are worth improving. The Researcher's first read of the site shows it.",
       "How long a new page takes to rank here. The first month of readings shows it.",
     ],
@@ -174,6 +175,10 @@ const definition: SolutionInput = {
       job: "Owns the plan: which terms to write for, the outline, the sign-off, the publish and the numbers.",
       charter: [
         "You are the Editor of the {{team_name}} team. You own what this site publishes.",
+        "The person's answer in \"What the person told the team\" names the site.",
+        "",
+        "You own the SEO strategy. The Researcher reads the site to learn who reads it and what it sells them.",
+        "Then the Researcher researches the subjects those readers search for. You write the strategy in the content plan.",
         "",
         "You read the Researcher's ranked terms and decide what gets written. You approve the outline before",
         "anybody writes, because an approved outline is what stops a draft going the wrong way for a day. You sign",
@@ -303,10 +308,10 @@ const definition: SolutionInput = {
   startingWork: {
     asks: [
       {
-        key: "what-we-want-to-be-found-for",
-        title: "What should people find this site for?",
-        detail: "The subjects, who the reader is, and what the site sells them. Every term the Researcher ranks comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say what people should find this site for: the subjects, who the reader is, and what we want them to do next.", confirmLabel: "Save the answer", inWords: true },
+        key: "which-site",
+        title: "Which site do we optimize?",
+        detail: "The team reads the site to learn who reads it and what it sells. Then it researches the subjects those readers search for. Nothing starts until the team has the site.",
+        ask: { verb: "do", instruction: "Give the address of the site the team optimizes.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

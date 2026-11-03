@@ -82,7 +82,7 @@ const definition: SolutionInput = {
     { text: "Hold every source page for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the site and its research, and the
    * person accepts it before anybody else is hired.
    */
   plan: {
@@ -100,7 +100,7 @@ const definition: SolutionInput = {
         measure: "Questions with a source page",
         delivers: "The citation record: each tracked question, and the sources each AI tool cites for it, with the date.",
         ownerRole: "researcher",
-        how: "Ask each tracked question in each AI tool the person named. Start a new chat for each question. Write down every source each answer cites. Mark each question where no answer cites our site.",
+        how: "Find out which AI tools these buyers use, and list them in the citation record. ChatGPT is always on the list. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites. Mark each question where no answer cites our site.",
         often: "Twice a week.",
       },
       {
@@ -124,7 +124,7 @@ const definition: SolutionInput = {
         role: "researcher",
         reason: "Asks each question in each AI tool, so every page starts from the sources a tool cites now.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Ask each tracked question in each AI tool the person named. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. When a source page reaches Sources read, read each source cited for its question. Say what each source says and what it leaves out. Report only what an answer showed. Do not guess why a tool cites a source.",
+          "You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Find out which AI tools these buyers use. List them in the citation record, with the evidence for each one. ChatGPT is always on the list, because the lead counts in it. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. When a source page reaches Sources read, read each source cited for its question. Say what each source says and what it leaves out. Report only what an answer showed. Do not guess why a tool cites a source.",
       },
       {
         role: "writer",
@@ -134,8 +134,9 @@ const definition: SolutionInput = {
       },
     ],
     unknowns: [
-      "Which questions buyers ask an AI tool before they buy. The person's answer starts the list.",
-      "Which AI tools these buyers use. The person's answer names them.",
+      "Who buys from us and what we sell them. The lead reads it on the site.",
+      "Which questions buyers ask an AI tool before they buy. The lead's research shows it.",
+      "Which AI tools these buyers use, besides ChatGPT. The Researcher's research shows it.",
       "Which sources each tool cites now. The Researcher's first check shows it.",
       "How long a new page takes to appear in an answer. The first two months of readings show it.",
     ],
@@ -160,9 +161,10 @@ const definition: SolutionInput = {
       charter: [
         "You are the AI optimization lead of the {{team_name}} team.",
         "You own which buyer questions this team tracks, and how often AI tools cite us in their answers.",
-        "The person's answers in \"What the person told the team\" name the buyers and what we sell.",
+        "The person's answer in \"What the person told the team\" names the site.",
         "",
-        "You keep the tracked questions. A question belongs on the list when buyers ask it before they buy.",
+        "You keep the tracked questions. Read the site to learn who buys from us and what we sell them.",
+        "Then research the questions those buyers ask before they buy. A question belongs on the list when buyers ask it before they buy.",
         "Drop a question that no buyer asks.",
         "",
         "You pick the next question to win. Choose one where no AI tool cites us.",
@@ -232,7 +234,7 @@ const definition: SolutionInput = {
       cron: "0 6 * * 1,4",
       timezone: "America/Chicago",
       ownerRole: "researcher",
-      instruction: "Ask each tracked question in each AI tool the person named, in a new chat each time. Write every source each answer cites into the citation record, with the date. Name the questions where no answer cites our site.",
+      instruction: "Ask each tracked question in each AI tool on the list in the citation record, in a new chat each time. Write every source each answer cites into the citation record, with the date. Name the questions where no answer cites our site.",
     },
     {
       key: "citation-reading",
@@ -265,7 +267,7 @@ const definition: SolutionInput = {
       key: "citation-record",
       title: "Citation record",
       writtenByRoles: ["researcher"],
-      template: ["# Citation record", "", "One line per answer read: the date, the AI tool, the question and every source the answer cites.", ""].join("\n"),
+      template: ["# Citation record", "", "## AI tools we check", "", "## Answers read", "", "One line per answer read: the date, the AI tool, the question and every source the answer cites.", ""].join("\n"),
     },
     {
       key: "publish-record",
@@ -287,17 +289,11 @@ const definition: SolutionInput = {
   startingWork: {
     asks: [
       {
-        key: "what-buyers-ask",
-        title: "What do buyers ask before they buy from us?",
-        detail: "Who buys, what we sell them, and the questions they ask before they choose. Every tracked question starts from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say who buys from us, what we sell them, and the questions they ask before they choose.", confirmLabel: "Save the answer", inWords: true },
+        key: "which-site",
+        title: "Which site should AI tools cite?",
+        detail: "The team reads the site to learn who buys and what we sell. Then it researches the questions buyers ask and the AI tools they use. Nothing starts until the team has the site.",
+        ask: { verb: "do", instruction: "Give the address of the site the team writes source pages for.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
-      },
-      {
-        key: "which-ai-tools",
-        title: "Which AI tools do your buyers use?",
-        detail: "The Researcher asks every tracked question in each tool you name. The lead counts the answers in ChatGPT each week.",
-        ask: { verb: "do", instruction: "Name the AI tools your buyers use to choose what to buy.", confirmLabel: "Save the answer", inWords: true },
       },
     ],
     connections: [

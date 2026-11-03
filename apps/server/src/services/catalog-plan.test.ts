@@ -27,7 +27,7 @@ afterAll(() => ctx.close());
 const by = () => ({ kind: "user" as const, id: ctx.operator.id });
 const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
 
-const ANSWER = "Mem0, Zep and Letta. Public sources only. Never name a customer.";
+const ANSWER = "https://hindsight.vectorize.io. Public sources only. Never name a customer.";
 
 async function teamOf(made: SolutionInstantiated) {
   return ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.teamId, made.teamId)));
@@ -62,7 +62,7 @@ describe("the install of a catalog entry", () => {
   it("files only the setup tasks, and no work for any role", async () => {
     const made = await install();
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
-    expect(rows.map((row) => row.title).sort()).toEqual(["What may a seller say about a competitor?", "Who do we compete with, and who do sellers hear about?"].sort());
+    expect(rows.map((row) => row.title).sort()).toEqual(["What may a seller say about a competitor?", "Which site is ours?"].sort());
     for (const row of rows) expect(row.assigneeKind, row.title).toBeNull();
   });
 
@@ -151,8 +151,8 @@ describe("accepting the plan of a catalog team opens the work", () => {
 
     // The lead fits the draft to the answers, and the person accepts it.
     const draft = await lead.fitted();
-    const plan = draft.replace("Which competitors sellers meet most often. The person's answer names them.", "Which of Mem0, Zep and Letta sellers meet most often.");
-    expect((await lead.writePlan(plan, "The person named three competitors.")).status).toBe(200);
+    const plan = draft.replace("Which competitors buyers compare us with. The Analyst's research finds them.", "Which of Mem0, Zep and Letta buyers compare us with most often.");
+    expect((await lead.writePlan(plan, "The site research found three competitors.")).status).toBe(200);
     const request = await (await lead.requestApproval()).json();
     await ctx.services.interactions.accept(companyId, request.id, {}, by());
 

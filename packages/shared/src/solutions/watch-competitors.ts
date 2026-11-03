@@ -81,8 +81,8 @@ const definition: SolutionInput = {
     { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /**
-   * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to the person's answers, and the
-   * person accepts it before anybody else is hired. The team section suggests the Watcher and the Writer.
+   * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to our site, its own research and the
+   * person's answer, and the person accepts it before anybody else is hired. The team section suggests the Watcher and the Writer.
    */
   plan: {
     achieve: [
@@ -91,7 +91,7 @@ const definition: SolutionInput = {
     ],
     measures: [
       "Cards a seller trusts = competitors covered × claims that hold up on each card.",
-      "Competitors covered: competitors with a current card, out of the competitors the person named.",
+      "Competitors covered: competitors with a current card, out of the competitors on the competitor list.",
       "Claims that hold up: claims a second reader confirms on the cited page, out of all claims on the card.",
     ],
     processes: [
@@ -133,13 +133,14 @@ const definition: SolutionInput = {
       },
     ],
     unknowns: [
-      "Which competitors sellers meet most often. The person's answer names them.",
+      "What we sell and who buys it. The Analyst reads it on our site.",
+      "Which competitors buyers compare us with. The Analyst's research finds them.",
       "Which edition of each competitor a buyer compares us with. The Watcher's check finds out.",
       "Which claims no public page confirms. The check marks them as unverified.",
       "Which points on a card win a deal. The person's notes on sent-back cards show it.",
     ],
     good: [
-      "Every competitor the person named has a current card within 7 days.",
+      "Every competitor on the competitor list has a current card within 7 days.",
       "Every claim on a card opens to a page that supports it.",
       "The person approves at least 2 of 3 cards with no change.",
       "A change reaches its card within 7 days of the read.",
@@ -158,7 +159,10 @@ const definition: SolutionInput = {
       job: "Owns the card set: which competitors we track, what each card says, and the sign-off before it goes out.",
       charter: [
         "You are the Analyst of the {{team_name}} team. You own what our sellers say about our competitors.",
-        "The person's answers in \"What the person told the team\" name them.",
+        "The person's answers in \"What the person told the team\" name our site and what a seller may say.",
+        "",
+        "You keep the competitor list. Read our site to learn what we sell and who buys it.",
+        "Then research which competitors those buyers compare us with. Give each competitor its reason and its source.",
         "",
         "You decide which change gets a rewrite. A price change and a new product reach a seller the same week; a",
         "new page on their site may not need a card at all.",
@@ -277,10 +281,10 @@ const definition: SolutionInput = {
   startingWork: {
     asks: [
       {
-        key: "who-we-compete-with",
-        title: "Who do we compete with, and who do sellers hear about?",
-        detail: "The competitors, and which of them come up in a real call. The Watcher has nothing to read until this answer is here, so it blocks everything.",
-        ask: { verb: "do", instruction: "Say which competitors to track, and which ones customers actually bring up.", confirmLabel: "Save the answer", inWords: true },
+        key: "which-site",
+        title: "Which site is ours?",
+        detail: "The team reads our site to learn what we sell. Then it finds the competitors buyers compare us with. Nothing starts until the team has the site.",
+        ask: { verb: "do", instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
       {

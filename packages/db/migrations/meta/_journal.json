@@ -281,6 +281,13 @@
       "when": 1793669336132,
       "tag": "0039_connect_task_kind_title",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1793669396132,
+      "tag": "0040_close_delivery_slot_tasks",
+      "breakpoints": true
     }
   ]
 }

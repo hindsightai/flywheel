@@ -322,10 +322,10 @@ describe("an answered setup", () => {
     const base = `/api/v1/companies/${companyId}`;
     const questions = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).filter(({ request }) => !isConnectRequest(request));
     expect(questions.map(({ request }) => [request.title, request.kind, request.payload.inWords])).toEqual([
-      ["Who do we compete with, and who do sellers hear about?", "confirmation", true],
+      ["Which site is ours?", "confirmation", true],
       ["What may a seller say about a competitor?", "confirmation", true],
     ]);
-    const words = ["Mem0, Zep and Letta. Sellers hear about Mem0 most.", "Public sources only. Never name a customer."];
+    const words = ["https://hindsight.vectorize.io", "Public sources only. Never name a customer."];
     for (const [index, { request }] of questions.entries()) {
       expect((await ctx.request("POST", `${base}/interactions/${request.id}/accept`, { note: words[index] })).status).toBe(200);
     }

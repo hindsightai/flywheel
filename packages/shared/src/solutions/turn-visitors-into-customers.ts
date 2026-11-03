@@ -102,7 +102,7 @@ const definition: SolutionInput = {
     { text: "Ask me before you keep the winning arm and remove the other." },
   ],
   /**
-   * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to the person's answers, and the
+   * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to the site and its funnel, and the
    * person accepts it before anybody else is hired.
    */
   plan: {
@@ -120,7 +120,7 @@ const definition: SolutionInput = {
         measure: "Visitor to signup rate",
         delivers: "One test design at a time: the question, two arms, the one number that decides it, and the window.",
         ownerRole: "analyst",
-        how: "Read the funnel in the product analytics. Pick the step that loses the most visitors. Size the window from the traffic at that step, so it can tell the arms apart.",
+        how: "Find the step on the site that counts as becoming a customer, and name it in the plan. Read the funnel in the product analytics. Pick the step that loses the most visitors. Size the window from the traffic at that step, so it can tell the arms apart.",
         often: "One new test a week, at most two running.",
       },
       {
@@ -154,7 +154,7 @@ const definition: SolutionInput = {
       },
     ],
     unknowns: [
-      "Which step counts as becoming a customer. The person's answer names it.",
+      "Which step counts as becoming a customer. The Analyst finds it on the site and names it in this plan.",
       "Which step loses the most visitors. The Analyst's first read of the funnel shows it.",
       "How many visitors a window needs on this site. The traffic at each step decides it.",
     ],
@@ -179,6 +179,10 @@ const definition: SolutionInput = {
       charter: [
         "You are the Analyst of the {{team_name}} team. You find where visitors leave and test one fix",
         "at a time.",
+        "The person's answer in \"What the person told the team\" names the site.",
+        "",
+        "Read the site and the funnel to find the step that counts as becoming a customer.",
+        "Name that step and its event in the plan. The person accepts it before any test starts.",
         "",
         "Every test carries four things before it starts: the question, the two arms, the one number that decides",
         "it, and how long it runs. A test with two numbers has no answer, because the arms can win one each.",
@@ -283,10 +287,10 @@ const definition: SolutionInput = {
   startingWork: {
     asks: [
       {
-        key: "what-counts-as-a-customer",
-        title: "What step counts as becoming a customer?",
-        detail: "The one event a test is decided on: a signup, a trial, a paid plan. Every test reads this number, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say which step counts as becoming a customer, and where on the site it happens.", confirmLabel: "Save the answer", inWords: true },
+        key: "which-site",
+        title: "Which site do we test on?",
+        detail: "The Analyst reads the site to find the step that counts as becoming a customer. It names that step in the plan. Nothing starts until the team has the site.",
+        ask: { verb: "do", instruction: "Give the address of the site the team tests on.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

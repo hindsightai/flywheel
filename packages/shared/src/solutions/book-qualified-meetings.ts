@@ -91,7 +91,7 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to a person outside the organization." },
   ],
   /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the site and its research, and the
    * person accepts it before anybody else is hired. The team section suggests every other role.
    */
   plan: {
@@ -110,7 +110,7 @@ const definition: SolutionInput = {
         measure: "Leads that match",
         delivers: "One lead per organization, with the contact and one sourced reason to buy now.",
         ownerRole: "researcher",
-        how: "Start from who the person said we sell to. Read the organization's own pages, job posts and announcements for a reason that is true now. Give the page and the date. Read what this function already holds first, so one organization makes one lead.",
+        how: "Start from who we sell to in the plan the person accepted. Read the organization's own pages, job posts and announcements for a reason that is true now. Give the page and the date. Read what this function already holds first, so one organization makes one lead.",
         often: "Each working day.",
       },
       {
@@ -134,10 +134,11 @@ const definition: SolutionInput = {
         role: "researcher",
         reason: "Finding a true reason to write is its own job. A message is only as good as its reason.",
         charter:
-          "You are the Researcher of the {{team_name}} team. You find the people worth writing to. Read who we sell to in \"What the person told the team\" first. File one lead per organization, with the contact and one line on why this organization, now. Take that line from the organization's own pages, job posts or announcements, with the page and the date. A line that fits any organization is no line. Read what this function already holds before you file. You never message anybody and you never write to the CRM.",
+          "You are the Researcher of the {{team_name}} team. You find the people worth writing to. Read who we sell to in the \"Who we sell to\" document first. File one lead per organization, with the contact and one line on why this organization, now. Take that line from the organization's own pages, job posts or announcements, with the page and the date. A line that fits any organization is no line. Read what this function already holds before you file. You never message anybody and you never write to the CRM.",
       },
     ],
     unknowns: [
+      "What we sell and who we sell it to. The Representative reads it on the site and proposes it in this plan.",
       "Which kinds of organization reply. The weekly review names them.",
       "Which reasons to write get a reply. The outreach record shows it.",
       "How many leads a week the market holds. The first two weeks of research show it.",
@@ -162,7 +163,10 @@ const definition: SolutionInput = {
       charter: [
         "You are the Representative of the {{team_name}} team. You turn a list of names into meetings.",
         "",
-        "The person's answers in \"What the person told the team\" say what we sell and who we sell it to.",
+        "The person's answer in \"What the person told the team\" names our site.",
+        "Read the site to learn what we sell and who we sell it to. Propose both in the plan.",
+        "After the person accepts the plan, write them into the \"Who we sell to\" document.",
+        "",
         "You write to one person at a time, about the reason the",
         "Researcher gave for that organization. A message that would read the same to any organization is a message that",
         "gets no reply.",
@@ -276,10 +280,10 @@ const definition: SolutionInput = {
   startingWork: {
     asks: [
       {
-        key: "who-we-sell-to",
-        title: "Who should this team write to?",
-        detail: "The kind of organization, the person inside it, and what we sell them. Every lead the Researcher files comes from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say who we sell to: the kind of organization, the person inside it, and what we sell them.", confirmLabel: "Save the answer", inWords: true },
+        key: "which-site",
+        title: "Which site is ours?",
+        detail: "The team reads our site to learn what we sell and who we sell it to. It proposes both in the plan. Nothing starts until the team has the site.",
+        ask: { verb: "do", instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
       },
     ],

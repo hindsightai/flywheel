@@ -101,15 +101,15 @@ describe("InteractionCard", () => {
     const calls = open(
       interaction({
         kind: "confirmation",
-        title: "Who do we compete with?",
-        payload: { prompt: "Say which competitors to track.", details: "", acceptLabel: "Save the answer", rejectLabel: "Decline", rejectRequiresReason: false, inWords: true, setup: true },
+        title: "Which site is ours?",
+        payload: { prompt: "Give the address of our site.", details: "", acceptLabel: "Save the answer", rejectLabel: "Decline", rejectRequiresReason: false, inWords: true, setup: true },
       }),
     );
     const save = screen.getByRole("button", { name: "Save the answer" });
     expect(save).toBeDisabled();
-    await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), "Mem0, Zep and Letta.");
+    await userEvent.type(screen.getByRole("textbox", { name: "Your answer" }), "https://hindsight.vectorize.io");
     await userEvent.click(save);
-    await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))?.body).toEqual({ note: "Mem0, Zep and Letta." }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("accept"))?.body).toEqual({ note: "https://hindsight.vectorize.io" }));
   });
 
   it("keeps a plain confirmation a yes or no, with no text field", async () => {

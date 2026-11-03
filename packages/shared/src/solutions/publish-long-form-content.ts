@@ -1,7 +1,7 @@
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
- * Publish long-form content: write long-form articles and explainer videos from the search research.
+ * Publish long-form content: research what buyers search for, and write long-form articles and explainer videos.
  *
  * The function tracks a long-form piece and publishes it, so a person reads or watches the piece before it
  * goes out. That is the artifact preset.
@@ -32,7 +32,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Publish long-form content",
     functionName: "Content marketing",
-    oneLine: "Writes long-form articles and explainer videos from the search research, on a monthly schedule.",
+    oneLine: "Researches what buyers search for, and writes long-form articles and explainer videos on a monthly schedule.",
     forWho: "Somebody whose buyers search to learn before they buy, and find another seller's guide.",
     category: "marketing",
     icon: "file-text",
@@ -91,7 +91,7 @@ const definition: SolutionInput = {
     { text: "Hold every long-form piece for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
+   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the site and its research, and the
    * person accepts it before anybody else is hired.
    */
   plan: {
@@ -109,7 +109,7 @@ const definition: SolutionInput = {
         measure: "Visits per piece",
         delivers: "The topic list: each topic with its buyer question, its search evidence and its format.",
         ownerRole: "content-lead",
-        how: "Read the search research the person named. Rank each topic by the evidence that buyers search for it. Pick video when a buyer must see a screen or a sequence to understand it. Pick article for every other topic.",
+        how: "Read the site to learn who buys and what we sell. Research what those buyers search for. Rank each topic by the evidence that buyers search for it. Pick video when a buyer must see a screen or a sequence to understand it. Pick article for every other topic.",
         often: "Weekly.",
       },
       {
@@ -150,8 +150,8 @@ const definition: SolutionInput = {
       },
     ],
     unknowns: [
-      "Which questions buyers search to learn before they buy. The person's answer starts the topic list.",
-      "Which search research the organization already has. The person's answer names it.",
+      "Who buys from us and what we sell them. The lead reads it on the site.",
+      "Which questions buyers search to learn before they buy. The lead's search research shows it.",
       "Which topics a buyer must see on a screen. The first three months of visits show it.",
       "How long a new piece takes to bring visits here. The first two months of readings show it.",
     ],
@@ -175,9 +175,10 @@ const definition: SolutionInput = {
       job: "Owns the topic list, which piece comes next and in which format, the sign-off, the publish and the numbers.",
       charter: [
         "You are the Content lead of the {{team_name}} team. You own the long-form pieces this site publishes.",
-        "The person's answers in \"What the person told the team\" name the buyers and the search research.",
+        "The person's answer in \"What the person told the team\" names the site.",
         "",
-        "You keep the topic list. Read the search research the person named.",
+        "You keep the topic list. Read the site to learn who buys from us and what we sell them.",
+        "Then research what those buyers search for before they buy.",
         "A topic belongs on the list when the research shows that buyers search for it.",
         "Give each topic its buyer question, its search evidence and its format.",
         "Pick video when a buyer must see a screen or a sequence to understand the topic.",
@@ -252,7 +253,7 @@ const definition: SolutionInput = {
       cron: "0 9 1 * *",
       timezone: "America/Chicago",
       ownerRole: "content-lead",
-      instruction: "Read the search research the person named again. Add each new topic that buyers search for, with its buyer question, its evidence and its format. Drop each topic the research no longer supports.",
+      instruction: "Research again what buyers search for. Add each new topic that buyers search for, with its buyer question, its evidence and its format. Drop each topic the research no longer supports.",
     },
     {
       key: "analytics-reading",
@@ -279,7 +280,7 @@ const definition: SolutionInput = {
       title: "Topic list",
       writtenByRoles: ["content-lead"],
       writtenByThePerson: true,
-      template: ["# Topic list", "", "## Who our buyers are", "", "## Where the search research is", "", "## Next topics", "", "## What is working", "", "## Topics we stopped"].join("\n"),
+      template: ["# Topic list", "", "## Who our buyers are", "", "## What buyers search for", "", "## Next topics", "", "## What is working", "", "## Topics we stopped"].join("\n"),
     },
     {
       key: "style-guide",
@@ -308,17 +309,11 @@ const definition: SolutionInput = {
   startingWork: {
     asks: [
       {
-        key: "what-buyers-want-to-learn",
-        title: "What do buyers search to learn before they buy from us?",
-        detail: "Who buys, what we sell them, and what they want to learn before they choose. Every topic starts from this answer, so nothing starts until it is here.",
-        ask: { verb: "do", instruction: "Say who buys from us, what we sell them, and what they search to learn before they choose.", confirmLabel: "Save the answer", inWords: true },
+        key: "which-site",
+        title: "Which site do we publish on?",
+        detail: "The team reads the site to learn who buys and what we sell. Then it researches what buyers search for. Nothing starts until the team has the site.",
+        ask: { verb: "do", instruction: "Give the address of the site the team publishes on.", confirmLabel: "Save the answer", inWords: true },
         blocks: true,
-      },
-      {
-        key: "search-research",
-        title: "Where is the organization's search research?",
-        detail: "The lead picks each topic from the search research. Name the documents, the reports or the team that keeps the search terms.",
-        ask: { verb: "do", instruction: "Name where the organization keeps its search research, and the search terms it already ranks.", confirmLabel: "Save the answer", inWords: true },
       },
     ],
     connections: [
