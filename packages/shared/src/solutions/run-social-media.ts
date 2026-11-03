@@ -315,10 +315,12 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", required: false, options: [{ provider: "social-network", label: "Social network", signInUrl: "" }] },
-      { key: "file-store", label: "Google Drive", purpose: "Hold the pictures a post uses.", options: [{ provider: "google-drive", label: "Google Drive", signInUrl: "https://drive.google.com" }] },
+      { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", required: false, options: [{ provider: "social-network", label: "Social network", signInUrl: "" }], kind: "social-networks", suggested: null },
     ],
   },
+  deliveries: [
+    { key: "file-store", kind: "file-storage", label: "Where the pictures are kept", purpose: "Hold the pictures a post uses." },
+  ],
 };
 
 export const RUN_SOCIAL_MEDIA = Solution.parse(definition);
