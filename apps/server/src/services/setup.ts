@@ -44,13 +44,20 @@ const ANSWERS_QUOTED_MAX_CHARS = 8000;
 /**
  * The lead's plan task. An entry that names its deliveries gets one line for each, with its kind, so the lead
  * looks up the tools of that kind with list_connections and names one home for each.
+ *
+ * Part 1, Task 8: before acceptance the lead works alone, hires nobody and fires no routine. So the cheap work comes
+ * first: the entry's first look, posted as a comment, then what the plan needs from what the lead can reach now.
+ * The text names no domain. The first look is the entry's own. A team from nothing has none.
  */
-function planTaskDescription(businessFunctionId: string, answers: string | null, deliveries: readonly SolutionDelivery[]): string {
+function planTaskDescription(businessFunctionId: string, answers: string | null, deliveries: readonly SolutionDelivery[], firstLook: string | null): string {
   const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
   return [
     'Read the document "What the person told the team". It holds every answer the person gave.',
     // Part 6: the answer is the lead's first task, so the task carries it. A team from nothing has nothing else.
     ...(quoted ? [`What the person told the team:\n\n${quoted}`] : []),
+    ...(firstLook ? ["Before you write the plan, do the first look below. Post what you found as a comment on this task.", `First look: ${firstLook}`] : []),
+    "Build what the plan needs from what you can reach now. Do not wait for a tool.",
+    "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
     `Write the plan of this business function from those answers and the plan's current text. Use the seven headings: ${PLAN_HEADINGS.map((heading) => JSON.stringify(heading)).join(", ")}.`,
     ...(deliveries.length > 0
       ? [`Name where the work is delivered, one home for each of these. Call list_connections with each kind:\n\n${deliveries.map((delivery) => `- ${delivery.label} (kind ${delivery.kind}): ${delivery.purpose}`).join("\n")}`]
@@ -315,7 +322,7 @@ export function createSetupService(deps: SetupServiceDeps) {
       companyId,
       {
         title: PLAN_TASK_TITLE,
-        description: planTaskDescription(businessFunctionId, answers, solution?.deliveries ?? []),
+        description: planTaskDescription(businessFunctionId, answers, solution?.deliveries ?? [], solution?.plan?.firstLook ?? null),
         status: "todo",
         priority: 0,
         assignee: { kind: "agent", id: row.leadAgentId },

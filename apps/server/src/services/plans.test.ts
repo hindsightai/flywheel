@@ -133,6 +133,36 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).toContain('"Where the work is delivered"');
   });
 
+  /** Part 1, Task 8: before acceptance the lead does the cheap work. It reads first, then builds from what it can reach. */
+  it("tells the lead to do the entry's first look and post it before the plan, and to go on without a tool", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    await settleSetup(ctx, companyId, made.businessFunctionId, "https://example.com");
+    const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
+    const text = planTask!.description;
+    const order = [
+      "https://example.com",
+      "Before you write the plan, do the first look below. Post what you found as a comment on this task.",
+      "First look: Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.",
+      "Build what the plan needs from what you can reach now. Do not wait for a tool.",
+      "When a tool would make the work better, say so with suggest_connection. Then go on without it.",
+      "Write the plan of this business function",
+      "request_plan_approval",
+    ];
+    let last = -1;
+    for (const line of order) {
+      const at = text.indexOf(line);
+      expect(at, line).toBeGreaterThan(last);
+      last = at;
+    }
+  });
+
+  it("gives a team from nothing no first look, and still tells the lead to go on without a tool", async () => {
+    const { planTask } = await aTeamFromNothing();
+    expect(planTask.description).not.toContain("first look");
+    expect(planTask.description).toContain("Build what the plan needs from what you can reach now. Do not wait for a tool.");
+    expect(planTask.description).toContain("suggest_connection");
+  });
+
   it("names each home the entry's work is delivered to, with its kind, so the lead can look up the tools", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);

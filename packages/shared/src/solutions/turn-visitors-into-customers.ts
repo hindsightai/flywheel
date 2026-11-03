@@ -106,6 +106,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
+    firstLook: "Read the site at the address the person gave. Say what a visitor can sign up for, and each step from the first page to the signup.",
     achieve: [
       "Turn more of the visitors the site already has into customers.",
       "The measure: signups a week, read through PostHog, with the visitor to signup rate beside it.",

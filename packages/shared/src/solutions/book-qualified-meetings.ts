@@ -95,6 +95,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired. The team section suggests every other role.
    */
   plan: {
+    firstLook: "Read the site at the address the person gave. Say what it sells, who it sells to and how a buyer books a meeting now.",
     achieve: [
       "Book meetings with people who match who we sell to.",
       "The measure: qualified meetings booked each week.",

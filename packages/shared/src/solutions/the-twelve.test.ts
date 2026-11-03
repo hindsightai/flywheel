@@ -780,6 +780,12 @@ describe("the level of each slot", () => {
     }
   });
 
+  /** Part 1, Task 8: the lead's first research before the plan. It reads what the person gave. */
+  it("gives the SEO entry a first look at the site", () => {
+    expect(findSolution("automate-seo-strategy")!.plan?.firstLook).toBe("Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.");
+    expect(findSolution("start-from-nothing")!.plan?.firstLook).toBeUndefined();
+  });
+
   it("blocks the SEO entry only on the site", () => {
     const seo = findSolution("automate-seo-strategy")!;
     expect(seo.startingWork.asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(["which-site"]);

@@ -97,6 +97,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
+    firstLook: "Read the place where the organization publishes its work. Say what it published in the last month and who it is for.",
     achieve: [
       "Each piece the organization publishes reaches people on each channel the person named.",
       "The measure: engagement on our posts each week, read on each channel.",

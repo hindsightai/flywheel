@@ -89,6 +89,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
+    firstLook: "Read the site at the address the person gave. Say how many pages it has, who it is for, what it sells and the terms it seems to rank for.",
     achieve: [
       "Bring more visitors to the site from search, at no cost for each visitor.",
       "The measure: clicks from search a week, read in Search Console.",

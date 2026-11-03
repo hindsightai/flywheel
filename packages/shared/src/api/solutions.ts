@@ -530,6 +530,11 @@ export const SolutionDraftPlan = z
     team: z.array(SolutionTeamSuggestion).max(20).default([]),
     unknowns: z.array(z.string().trim().min(1).max(400)).max(10).default([]),
     good: z.array(z.string().trim().min(1).max(400)).max(10).default([]),
+    /**
+     * Part 1: the lead's first research, before it writes the plan. A sentence or two. The lead posts what it found
+     * as a comment on the plan task. An entry with no obvious first look leaves it out.
+     */
+    firstLook: z.string().trim().min(1).max(600).optional(),
   })
   .meta({ id: "SolutionDraftPlan" });
 export type SolutionDraftPlan = z.infer<typeof SolutionDraftPlan>;

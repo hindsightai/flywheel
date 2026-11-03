@@ -86,6 +86,7 @@ const definition: SolutionInput = {
    * person accepts it before anybody else is hired.
    */
   plan: {
+    firstLook: "Read the site at the address the person gave. Say what it sells, who buys it and which questions a buyer would ask an AI tool.",
     achieve: [
       "AI tools cite our site in their answers to more of the questions buyers ask.",
       "The measure: tracked questions whose ChatGPT answer cites us, out of all tracked questions.",
