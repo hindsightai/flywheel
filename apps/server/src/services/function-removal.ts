@@ -1,8 +1,10 @@
-import { and, count, eq, inArray, notInArray, or } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
 import {
   accessRequests,
   agents,
   businessFunctions,
+  connectorScopeTeams,
+  connectorScopes,
   documents,
   measures,
   pipelines,
@@ -22,6 +24,7 @@ import { findCompanyById, lockCompany } from "../repos/companies";
 import { deleteDocumentsByOwner } from "../repos/documents";
 import { deleteLinks } from "../repos/hindsight-links";
 import type { OrganizationBanks } from "../slots/banks";
+import { toolsOfConnection } from "./connection-reach";
 
 /**
  * The delete of a business function, and of a team.
@@ -43,6 +46,7 @@ export interface FunctionRemovalDeps {
 }
 
 type FunctionRow = typeof businessFunctions.$inferSelect;
+type TeamRow = typeof teams.$inferSelect;
 
 const CLOSED = ["done", "cancelled"] as const;
 const RUN_CANCEL_REASON = "The function was deleted";
@@ -63,6 +67,44 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   }
 
   const tagOf = (fn: FunctionRow) => `fn:${fn.slug}`;
+
+  async function requireTeam(executor: Executor, companyId: string, teamId: string): Promise<TeamRow> {
+    const [row] = await executor.select().from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
+    if (!row) throw new NotFoundError("Team not found", { companyId, teamId });
+    return row;
+  }
+
+  async function functionsOf(executor: Executor, companyId: string, teamId: string): Promise<FunctionRow[]> {
+    return executor.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId)));
+  }
+
+  /** The team's own agents that are not retired: its lead, and each agent of the team with no function or a function of the team. */
+  async function teamAgentIdsOf(executor: Executor, companyId: string, team: TeamRow, functionIds: string[]): Promise<string[]> {
+    const ofTeam = and(eq(agents.teamId, team.id), functionIds.length > 0 ? or(isNull(agents.businessFunctionId), inArray(agents.businessFunctionId, functionIds)) : isNull(agents.businessFunctionId));
+    const rows = await executor
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.companyId, companyId), notInArray(agents.status, ["retired"]), team.leadAgentId ? or(ofTeam, eq(agents.id, team.leadAgentId)) : ofTeam));
+    return rows.map((row) => row.id);
+  }
+
+  /** The scope rows of the tools that only this team can use. After the delete, the whole organization can use them. */
+  async function soleScopesOf(executor: Executor, companyId: string, teamId: string): Promise<{ connectionId: string; identity: string }[]> {
+    const mine = await executor
+      .select({ connectionId: connectorScopeTeams.connectionId, identity: connectorScopeTeams.identity })
+      .from(connectorScopeTeams)
+      .where(and(eq(connectorScopeTeams.companyId, companyId), eq(connectorScopeTeams.teamId, teamId)));
+    const sole: { connectionId: string; identity: string }[] = [];
+    for (const row of mine) {
+      const [other] = await executor
+        .select({ teamId: connectorScopeTeams.teamId })
+        .from(connectorScopeTeams)
+        .where(and(eq(connectorScopeTeams.connectionId, row.connectionId), eq(connectorScopeTeams.identity, row.identity), ne(connectorScopeTeams.teamId, teamId)))
+        .limit(1);
+      if (!other) sole.push(row);
+    }
+    return sole;
+  }
 
   /** The agents of the function that are not retired: its lead, and every agent with its id. */
   async function agentIdsOf(executor: Executor, companyId: string, fn: FunctionRow): Promise<string[]> {
@@ -236,6 +278,32 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     }
   }
 
+  /** The sum of the function counts, with the team's own agents and their open tasks counted once. */
+  async function countTeam(companyId: string, team: TeamRow): Promise<RemovalPreview> {
+    const fns = await functionsOf(db, companyId, team.id);
+    const agentIds = new Set(await teamAgentIdsOf(db, companyId, team, fns.map((fn) => fn.id)));
+    const total: RemovalPreview = { name: team.name, agents: 0, openTasks: 0, closedTasks: 0, routines: 0, measures: 0, rules: 0, documents: 0, memoryDocuments: 0, toolsToOrganization: [] };
+    for (const fn of fns) {
+      const counts = await countFunction(companyId, fn);
+      for (const id of counts.agentIds) agentIds.add(id);
+      total.closedTasks += counts.closedTasks;
+      total.routines += counts.routines;
+      total.measures += counts.measures;
+      total.rules += counts.rules;
+      total.documents += counts.documents;
+      total.memoryDocuments += await countMemory(companyId, fn);
+    }
+    total.agents = agentIds.size;
+    total.openTasks = (await openTaskIdsOf(db, companyId, fns.map((fn) => fn.id), [...agentIds])).length;
+    const names = new Set<string>();
+    for (const scope of await soleScopesOf(db, companyId, team.id)) {
+      const tools = await toolsOfConnection(db, companyId, scope.connectionId);
+      names.add(tools?.find((tool) => tool.identity === scope.identity)?.name ?? scope.identity);
+    }
+    total.toolsToOrganization = [...names].sort();
+    return total;
+  }
+
   return {
     stopFunction,
     forgetFunction,
@@ -259,6 +327,54 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
         await removeFunctionWithin(tx, companyId, await requireFunction(tx, companyId, functionId), by);
       });
       log.info("business function deleted", { companyId, businessFunctionId: functionId });
+    },
+
+    /** What a delete of the team removes. It reads and writes nothing. */
+    async previewTeam(companyId: string, teamId: string): Promise<RemovalPreview> {
+      await requireCompany(db, companyId);
+      return countTeam(companyId, await requireTeam(db, companyId, teamId));
+    },
+
+    /**
+     * Stop every function and the team's own agents, delete each function's memory, then delete every row in one
+     * transaction: each function, then the team's agents, then the tool scopes, then the team.
+     *
+     * A bank failure on any function stops the delete before a row goes. The team stays, with all its work stopped.
+     */
+    async removeTeam(companyId: string, teamId: string, by: Actor): Promise<void> {
+      await requireCompany(db, companyId);
+      const { fns, agentIds } = await db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
+        const team = await requireTeam(tx, companyId, teamId);
+        const fns = await functionsOf(tx, companyId, teamId);
+        const stopped = new Set<string>();
+        for (const fn of fns) for (const id of await stopFunctionWithin(tx, companyId, fn)) stopped.add(id);
+        for (const id of await teamAgentIdsOf(tx, companyId, team, fns.map((fn) => fn.id))) {
+          if (stopped.has(id)) continue;
+          await deps.agents.pauseWithin(tx, companyId, id, "manual");
+          stopped.add(id);
+        }
+        return { fns, agentIds: [...stopped] };
+      });
+      await cancelRuns(companyId, agentIds);
+      for (const fn of fns) await forgetFunction(companyId, fn);
+      await db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
+        const team = await requireTeam(tx, companyId, teamId);
+        const current = await functionsOf(tx, companyId, teamId);
+        const teamAgents = await teamAgentIdsOf(tx, companyId, team, current.map((fn) => fn.id));
+        for (const fn of current) await removeFunctionWithin(tx, companyId, fn, by);
+        await closeWorkWithin(tx, companyId, [], teamAgents, by);
+        for (const scope of await soleScopesOf(tx, companyId, teamId)) {
+          await tx
+            .update(connectorScopes)
+            .set({ scope: "organization", updatedAt: new Date() })
+            .where(and(eq(connectorScopes.companyId, companyId), eq(connectorScopes.connectionId, scope.connectionId), eq(connectorScopes.identity, scope.identity)));
+        }
+        await tx.delete(connectorScopeTeams).where(and(eq(connectorScopeTeams.companyId, companyId), eq(connectorScopeTeams.teamId, teamId)));
+        await tx.delete(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId)));
+      });
+      log.info("team deleted", { companyId, teamId, functions: fns.length });
     },
   };
 }

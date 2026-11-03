@@ -1,7 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, connectorScopeTeams, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { HindsightError } from "@hindsight-os/hindsight-client";
 import type { Actor, SolutionInstantiated } from "@hindsight-os/shared";
-import { createCompany, startRun } from "../test/fixtures";
+import { aConnection, createCompany, createTeam, hireAgent, startRun } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 
 let ctx: TestContext;
@@ -136,5 +137,129 @@ describe("delete one business function", () => {
     expect(preview.name.length).toBeGreaterThan(0);
     expect(await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId))).toHaveLength(1);
     expect((await routinesOf()).map((row) => row.enabled)).toEqual(enabledBefore);
+  });
+});
+
+describe("delete a team", () => {
+  let second: SolutionInstantiated;
+  beforeEach(async () => {
+    second = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, harness: { kind: "fake", model: null }, team: { kind: "existing", teamId: made.teamId } }, actor);
+  });
+
+  const removeTeam = () => ctx.services.functionRemoval.removeTeam(companyId, made.teamId, actor);
+  const functionIds = () => [made.businessFunctionId, second.businessFunctionId];
+  const functionsLeft = async () => (await ctx.db.select().from(businessFunctions).where(inArray(businessFunctions.id, functionIds()))).length;
+  const teamLeft = async () => (await ctx.db.select().from(teams).where(eq(teams.id, made.teamId))).length;
+  const everyAgent = () => ctx.db.select().from(agents).where(inArray(agents.id, [...made.agentIds, ...second.agentIds]));
+  const everyRoutine = () => ctx.db.select().from(routines).where(inArray(routines.id, [...made.routineIds, ...second.routineIds]));
+  const openTasks = async () =>
+    (await ctx.db.select().from(tasks).where(inArray(tasks.id, [...made.taskIds, ...second.taskIds]))).filter((row) => row.status !== "done" && row.status !== "cancelled").length;
+  /** A tool of this organization's connection, scoped to the teams given. */
+  const scopeTool = async (teamIds: string[]) => {
+    const { connection } = await aConnection(ctx, { companyId });
+    await ctx.db.insert(connectorScopes).values({ companyId, connectionId: connection.id, identity: "notion", scope: "teams" });
+    for (const teamId of teamIds) await ctx.db.insert(connectorScopeTeams).values({ companyId, connectionId: connection.id, identity: "notion", teamId });
+    return connection.id;
+  };
+
+  it("deletes both functions as one function delete does, and then the team row", async () => {
+    expect(second.teamId).toBe(made.teamId);
+    await removeTeam();
+    expect(await functionsLeft()).toBe(0);
+    expect(await teamLeft()).toBe(0);
+    expect(await everyRoutine()).toEqual([]);
+    expect(await ctx.db.select().from(pipelines).where(inArray(pipelines.id, [made.pipelineId, second.pipelineId]))).toEqual([]);
+    expect(await openTasks()).toBe(0);
+    for (const row of await everyAgent()) expect(row.status).toBe("retired");
+  });
+
+  it("retires the team lead and every agent of the team with no function", async () => {
+    const loose = (await hireAgent(ctx, companyId, { role: "engineer", name: "Loose" })) as { id: string };
+    await ctx.db.update(agents).set({ teamId: made.teamId, businessFunctionId: null }).where(eq(agents.id, loose.id));
+    const [team] = await ctx.db.select().from(teams).where(eq(teams.id, made.teamId));
+    await removeTeam();
+    const ids = [loose.id, ...(team?.leadAgentId ? [team.leadAgentId] : [])];
+    for (const row of await ctx.db.select().from(agents).where(inArray(agents.id, ids))) expect(row.status).toBe("retired");
+  });
+
+  it("gives a tool scoped to this team only back to the organization, and the preview names it", async () => {
+    const connectionId = await scopeTool([made.teamId]);
+    const preview = await ctx.services.functionRemoval.previewTeam(companyId, made.teamId);
+    expect(preview.toolsToOrganization).toEqual(["Notion"]);
+    await removeTeam();
+    const [scope] = await ctx.db.select().from(connectorScopes).where(eq(connectorScopes.connectionId, connectionId));
+    expect(scope?.scope).toBe("organization");
+  });
+
+  it("keeps the other team on a tool scoped to this team and another", async () => {
+    const other = await createTeam(ctx, companyId, { name: "Sales team", slug: "sales-team" });
+    const connectionId = await scopeTool([made.teamId, other.id]);
+    expect((await ctx.services.functionRemoval.previewTeam(companyId, made.teamId)).toolsToOrganization).toEqual([]);
+    await removeTeam();
+    const [scope] = await ctx.db.select().from(connectorScopes).where(eq(connectorScopes.connectionId, connectionId));
+    expect(scope?.scope).toBe("teams");
+    expect((await ctx.db.select().from(connectorScopeTeams).where(eq(connectorScopeTeams.connectionId, connectionId))).map((row) => row.teamId)).toEqual([other.id]);
+  });
+
+  it("leaves every row in place when one step of the transaction throws", async () => {
+    const open = await openTasks();
+    let calls = 0;
+    const retire = ctx.services.agents.retireWithin;
+    const spy = vi.spyOn(ctx.services.agents, "retireWithin").mockImplementation(async (tx, id, agentId) => {
+      calls += 1;
+      if (calls === 2) throw new Error("forced failure");
+      return retire(tx, id, agentId);
+    });
+    try {
+      await expect(removeTeam()).rejects.toThrow("forced failure");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toBe(2);
+    expect(await functionsLeft()).toBe(2);
+    expect(await teamLeft()).toBe(1);
+    expect(await everyRoutine()).toHaveLength(made.routineIds.length + second.routineIds.length);
+    expect(await openTasks()).toBe(open);
+    for (const row of await everyAgent()) expect(row.status).toBe("paused");
+  });
+
+  it("leaves every row of the team in place, with its work stopped, when the bank fails on the second function", async () => {
+    const list = ctx.hindsight.listDocumentIds.bind(ctx.hindsight);
+    let calls = 0;
+    const spy = vi.spyOn(ctx.hindsight, "listDocumentIds").mockImplementation(async (bank, tags) => {
+      calls += 1;
+      if (calls === 2) throw new HindsightError({ operation: "listDocumentIds", bankId: bank, message: "Hindsight unreachable" });
+      return list(bank, tags);
+    });
+    try {
+      await expect(removeTeam()).rejects.toMatchObject({ name: "HindsightError" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await functionsLeft()).toBe(2);
+    expect(await teamLeft()).toBe(1);
+    for (const row of await everyAgent()) expect(row.status).toBe("paused");
+    const left = await everyRoutine();
+    expect(left).toHaveLength(made.routineIds.length + second.routineIds.length);
+    for (const row of left) expect(row.enabled).toBe(false);
+    await removeTeam();
+    expect(await teamLeft()).toBe(0);
+  });
+
+  it("counts both functions and the team agents in the preview", async () => {
+    const first = await ctx.services.functionRemoval.preview(companyId, made.businessFunctionId);
+    const next = await ctx.services.functionRemoval.preview(companyId, second.businessFunctionId);
+    const preview = await ctx.services.functionRemoval.previewTeam(companyId, made.teamId);
+    expect(preview.routines).toBe(first.routines + next.routines);
+    expect(preview.measures).toBe(first.measures + next.measures);
+    expect(preview.documents).toBe(first.documents + next.documents);
+    expect(preview.agents).toBeGreaterThanOrEqual(Math.max(first.agents, next.agents));
+    expect(await teamLeft()).toBe(1);
+  });
+
+  it("answers 404 for a team that is already gone", async () => {
+    await removeTeam();
+    await expect(removeTeam()).rejects.toMatchObject({ status: 404 });
+    await expect(ctx.services.functionRemoval.previewTeam(companyId, made.teamId)).rejects.toMatchObject({ status: 404 });
   });
 });
