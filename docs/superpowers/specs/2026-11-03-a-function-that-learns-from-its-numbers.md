@@ -1,6 +1,6 @@
 # A function that learns from its numbers
 
-Date: 2026-11-03. An inventory and a gap analysis. It decides nothing until the person answers section 8.
+Date: 2026-11-03. An inventory and a gap analysis. It decides nothing until the person answers section 9.
 
 The running example is the SEO entry, `automate-seo-strategy`. Every finding comes from the code on `develop`.
 The analysis applies to every entry. A YouTube channel has videos and views. Sales has leads and stages. Support has
@@ -143,7 +143,24 @@ identity, and the readings it carries over time.
 - **Screens:** a generic table per record type, built from the schema: the identity, the fields, the latest reading,
   its change over 7 and 28 days, and a sparkline. No screen is written per entry.
 
-### 5.2 Why not a knowledge bank
+### 5.2 The schema is part of the plan, and it changes
+
+The record types are not fixed at install. The team changes them as it learns what to track.
+
+- **In the plan.** The plan gets a section, "What we track": each record type, its fields, and the readings it
+  carries. From a catalog entry, the lead starts from the entry's types and fits them to the site. From nothing, the
+  lead designs them from the person's first request. The person sees them in the plan, in words, beside the measures
+  they serve.
+- **Revisited after the plan starts.** The lead's first task after the plan is to check the types against the real
+  data. Search Console shows what the data holds. The lead adds what is missing and says why.
+- **Changed like the plan.** The lead adds a field, a record type or a reading with a reason. Each change is a new
+  schema version with the old one kept, the same as `kb_schemas.version` and `kb_history` in the knowledge banks. A
+  new field is empty on old records until the team fills it. A removed field keeps its old values. The change shows
+  in the plan history and goes to memory as a change, so a later lesson can name it.
+- **The person can change it too,** on the plan page, in words: "Track conversions for each page."
+- **Rules apply.** A person can add a rule that holds schema changes for approval. No rule holds them by default.
+
+### 5.3 Why not a knowledge bank
 
 The knowledge bank has the right schema language and a SQL view. It is the wrong store for this data:
 
@@ -155,7 +172,7 @@ The knowledge bank has the right schema language and a SQL view. It is the wrong
 So: take its field dialect and its schema versioning (`kb_schemas.version`, `extracted_version`, `kb_history`). Keep
 the rows in the OS database, beside `facts`.
 
-### 5.3 How this fits the five things
+### 5.4 How this fits the five things
 
 The data strategy holds five things: plan, rules, agents, tasks and memory. It keeps the numbers as measures. Record
 types extend the numbers. A reading gets a subject. The person still reads five things. The numbers now say which
@@ -202,34 +219,73 @@ of it, and the plan revision cites the lessons.
 - **What to stop.** Terms with no clicks after a set time. Kinds of action that lose.
 - **Where to look.** New queries and competitor terms enter the target list without a person.
 
-## 7. Autonomy, and the person's confidence
+## 7. Confidence, in four milestones
 
-The goal: the person answers one question, connects one tool, and then reads. The team asks again only when a rule
-the person wrote says so, or when something is wrong.
+The person gains confidence in steps. Each step has its own moment, its own evidence and its own risk. The product
+must reach each one as fast as it can, and must never make the person feel the team is more work for them.
 
-### 7.1 Defaults to change
+| Milestone | The person thinks | Evidence on screen | Target time |
+| --- | --- | --- | --- |
+| **1. Easy, and working** | "That was easy, and I can see it working." | One question answered. Agents visibly reading the site. First findings appear. | Under 5 minutes from picking the entry. |
+| **2. It knows what it is doing** | "This thing seems to know what it is doing." | A plan that names the person's own pages, buyers and terms. A target keyword list with a baseline. | The same hour. |
+| **3. It did real work** | "This thing did real work." | The first pages, published, following the plan, at an acceptable quality. | Day 1 to 3. |
+| **4. It is smart** | "It does what I would do with more time, or with an agency." | Opportunities ranked by gain. Experiments with predictions. The weekly report. | Week 1 to 2. |
+| **5. It works** | "It works." | Traffic and visitors rising. | Week 4 to 12. |
 
-1. Setup asks only for the site. Search Console stays a connection. The team works from web search until it is
-   connected.
-2. The first plan starts work at once. The person can read it and change it. Acceptance is no longer a gate.
-3. No default publish hold. The hold becomes an option the person can turn on during setup or later.
-4. The team asks only on an alarm: a large drop in clicks, a page removed from the index, a rule the person set.
+The product measures the time each organization takes to reach each milestone. That number is how we judge every
+change to setup.
 
-Items 2 and 3 reverse two earlier decisions. They are listed in section 8.
+### 7.1 Milestone 1: easy, and working
 
-### 7.2 What builds confidence
+The risk here is the feeling "this will make work for me". Today the setup card reads "3 of 5 settled, 2 wait on
+you", and "Waiting on you" counts setup items. That is the feeling.
 
-The person trusts the team when it can see three things: what the team did, what happened, and whether the team
-knew what would happen.
+- **One question.** The site. Nothing else blocks.
+- **Work starts at once.** Within a minute the team reads the site and posts what it found: how many pages, who the
+  site sells to, the terms it seems to rank for. The person sees agents working before setup is done.
+- **No setup checklist that counts against the person.** Suggestions are not "Waiting on you". See section 8.
+- **Make do.** Every capability has a fallback. Without Search Console, the team builds the baseline from web search
+  and the site's own pages. Without a site connector, the team hands over finished pages to paste.
 
-- **The weekly report**, written by code from the records and the experiments, with the lead's comment on top. The
-  same shape every week. Sent, not waited on.
-- **The experiment ledger.** Every action, its prediction, and its result. A win rate per kind of action.
-- **Prediction accuracy.** How often the lead's prediction came true. It should rise month by month. This is the
-  number that says the team learns.
-- **What the team changed and why.** Each plan revision beside the lessons that caused it.
+### 7.2 Milestones 2 to 4: real work
 
-### 7.3 The function page, as an agency report
+- **The plan** is the first finished product. It must be specific to the site, so it reads as earned. It is
+  reassurance, not proof.
+- **The first published pages** are the largest step. They must follow the plan, and the person must be able to see
+  that they do: each page names the term, the plan line it serves, and the evidence for the term.
+- **Strategic work** shows on the function page: the keyword table, the opportunities, the experiments and their
+  predictions, and the weekly report.
+
+### 7.3 Milestone 5: results
+
+SEO takes weeks to show clicks. The function page shows the leading signs first: impressions, then positions, then
+clicks. Each experiment that settles shows its result. The weekly report says what moved and why the team thinks so.
+
+### 7.4 Plan acceptance
+
+Open. Two costs pull against each other. A gate slows milestone 2. A wrong plan without a gate spends money and
+tokens on the wrong work.
+
+Proposed: split the work by cost.
+
+- **Before acceptance, the team does what the plan needs anyway.** It reads the site, builds the keyword list and
+  the baseline, and drafts the first outlines. This work is cheap, makes nothing public, and is visible at once.
+  It is what reaches milestones 1 and 2.
+- **Acceptance starts the expensive work.** Hiring the full team, writing and publishing pages, and paid tools.
+- **Acceptance is one click,** shown as the milestone-2 moment: "Here is the plan. Start." The person can also change
+  the plan in words first.
+- **A budget cap holds until acceptance,** so a plan nobody reads cannot spend much.
+
+### 7.5 Publish hold
+
+Keep "Hold every article for my approval" on by default. People do not trust the team yet. Make it easy to remove:
+
+- Each approval card has "Stop asking me for this". One click removes the rule, with an undo.
+- After 5 approvals in a row with no change, the product offers to stop holding, or to hold 1 in 5. Today the offer
+  comes after 20 (`services/rule-holds.ts`).
+- Setup shows the hold as a visible switch, on, so the person knows it exists.
+
+### 7.6 The function page, as an agency report
 
 Top to bottom:
 
@@ -238,25 +294,51 @@ Top to bottom:
 3. Records: keywords (rank now, 7-day and 28-day change, owning page), then pages (clicks, change).
 4. Experiments: running, and settled with their result.
 5. What the team learned, and what it changed because of it.
-6. The plan.
+6. The plan, with "What we track".
 
-## 8. Decisions for the person
+## 8. Required, recommended and suggested
 
-1. **Record types.** Add declared record types with readings per record, in the knowledge bank field dialect, stored
-   in the OS database. Yes or no.
-2. **Experiments.** Add the experiment ledger, with code that opens, checks and retains each one. Yes or no.
-3. **Plan acceptance.** Stop gating work on plan acceptance. This reverses 2026-11-02 section 2.1 "The person
-   accepts, and the work begins."
-4. **Publish hold.** Remove "Hold every article for my approval" as a default from SEO and from the other entries
-   that have one.
-5. **Import.** The server imports Search Console rows each day through the Composio connection, and agents stop
-   reading totals in a browser.
-6. **Order of work.** Proposed: record types and readings, then the import, then experiments, then the report and the
-   screens.
+Three levels for anything the team needs from the person: a connection, an answer, an access.
 
-## 9. What this document does not cover
+| Level | Blocks work | When it is shown | Counts in "Waiting on you" | SEO example |
+| --- | --- | --- | --- | --- |
+| **Required** | Yes | At setup. | Yes | The site. |
+| **Recommended** | No. The team uses a fallback. | At setup, as optional, with what it unlocks. | No | Search Console. |
+| **Suggested** | No | Later, when the team hits a limit it can name. | No | Semrush, Ahrefs, SerpAPI, a CMS connector. |
+
+Rules:
+
+- **An entry declares each connection's level, what it unlocks, and the fallback without it.** Required is rare.
+  Today every connection in `startingWork.connections` keeps the function in `setting_up` until it is settled. That
+  must change.
+- **A suggestion comes from evidence, at the moment it would help.** "I estimated search volume for 40 terms from web
+  search. Semrush gives real volumes, and the ranking would be better." It is attached to the work it improves.
+- **A suggestion says what it costs to ignore it,** in the team's own numbers where it can: hours of browser reading,
+  terms without a volume, a slower check.
+- **Suggestions collect in one place,** "Ways to do better", on the function page and the home page. They never
+  interrupt. They never count in "Waiting on you".
+- **Dismissed means dismissed.** The team does not raise the same suggestion again for 30 days, unless the cost it
+  names doubles.
+- **Connecting one later improves the work at once.** The team says what changed: "Search Console is connected. The
+  baseline now has real positions for 214 queries."
+
+## 9. Decisions for the person
+
+1. **Record types.** Add declared record types with readings per record. Use the knowledge-bank field format. Store
+   them in the OS database. They are part of the plan and change with it.
+2. **Experiments.** Add the experiment log, with code that opens, checks and retains each one.
+3. **Plan acceptance.** Section 7.4: cheap, private work starts before acceptance. Acceptance starts the expensive
+   work. A budget cap holds until then.
+4. **Publish hold.** Keep it on by default. Add "Stop asking me for this". Offer to stop after 5 clean approvals.
+5. **Three levels.** Required, recommended and suggested, as in section 8. Only the site is required for SEO.
+6. **Import.** The server imports Search Console rows each day through the Composio connection when it is connected.
+7. **Milestone timing.** Measure the time to each milestone for every organization.
+8. **Order of work.** Proposed: the three levels and the setup changes first, because they move milestone 1. Then
+   record types and readings, the import, experiments, and the report and screens.
+
+## 10. What this document does not cover
 
 - The cost of daily imports and how long rows are kept.
 - Connectors other than Search Console.
-- How record types change after install, and who may change them.
-- The other eleven entries. Each needs its own record types.
+- The other eleven entries. Each needs its own record types, levels and fallbacks.
+- The budget cap amount before acceptance.
