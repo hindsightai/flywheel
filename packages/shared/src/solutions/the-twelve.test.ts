@@ -726,6 +726,7 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "get-recommended-in-ai-tools": { reads: { chatgpt: ["ai-assistants", "chatgpt"] }, deliveries: { site: "website" } },
   "publish-long-form-content": { reads: { "google-analytics": ["web-analytics", "googleanalytics"] }, deliveries: { site: "website", "video-host": "video-hosting" } },
   "distribute-content-on-social": { reads: { "published-work": ["website", null] }, deliveries: { "social-accounts": "social-networks" } },
+  "turn-visitors-into-customers": { reads: { "product-analytics": ["product-analytics", "posthog"] }, deliveries: { site: "website" } },
 };
 
 describe("the audit of the slots", () => {
