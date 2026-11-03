@@ -146,8 +146,11 @@ charters or step descriptions that tell an agent to move a task.
 `lib/team-work.ts`, `components/nav-items.ts`, `components/shell/team-rail.tsx`, `messages/en.json`, Jest tests.
 
 - [ ] Build the screens in the spec, section 4, from the mock. Use the existing components and tokens.
-- [ ] The Task Board lanes become the five status columns with Board, List and By agent views. Drag between
-  columns sets the status.
+- [ ] The Task Board lanes become six columns: To do, In progress, In review, Waiting on you, Blocked, Done
+  today. "Waiting on you" is an `in_review` task with an open request to a person. "In review" is any other
+  `in_review` task. Board, List and By agent views. Drag between columns sets the status. A drag into
+  "Waiting on you" is not allowed; only a request puts a task there.
+- [ ] Task 5's task reads carry `waitsOnPerson: boolean` so the web does not work it out.
 - [ ] Run `pnpm lint:words`. Commit.
 
 ### Task 9: Drop the old columns

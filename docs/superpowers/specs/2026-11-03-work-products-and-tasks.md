@@ -63,8 +63,11 @@ As in the mock.
 - **Work:** one tab for each work product type in the team. Lanes are the type's stages. A card shows the
   title, one line from its fields, tasks done of tasks so far, the agent working on it now, and the flags
   Waiting on you and Blocked. A terminal-stage card shows its newest facts.
-- **Task Board:** columns To do, In progress, Waiting on you, Blocked, Done today. Views: Board, List,
-  By agent. Each card names its work product or says "One-off".
+- **Task Board:** columns To do, In progress, In review, Waiting on you, Blocked, Done today. Views: Board,
+  List, By agent. Each card names its work product or says "One-off". A task has a **status**, never a stage.
+  Both review columns hold `in_review` tasks. "Waiting on you" holds those with an open request to a person
+  (a pending `task_interactions` row for a person, or a person as assignee). "In review" holds the rest, which
+  wait on an agent.
 - **Work product page:** stage bar, Now box, the latest handed-over artifact, tasks grouped by the stage
   they served, "What happened", and a properties panel with the type's fields.
 - **Task page:** a "Part of" card names the work product, its stage, and what done does to it.
