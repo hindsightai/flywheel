@@ -10,6 +10,7 @@ import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repo
 import { scopeOfCall } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
+import { composioIdentitiesOf, connectorReach } from "./connection-reach";
 import { holdsToolCall, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -282,6 +283,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
      * fence it cannot see. Nothing here carries a credential; a connection's name is the most it says about one.
      */
     async listForAgent(companyId: string, agentId: string): Promise<AgentTool[]> {
+      // `effectiveTools` drops each tool out of the agent's scope, so this list drops them too.
       const [allowed, catalog] = await Promise.all([deps.toolProfiles.effectiveTools(companyId, agentId), deps.toolConnections.callableCatalog(companyId)]);
       const ids = new Set(allowed.map((entry) => entry.id));
       return catalog
@@ -356,7 +358,15 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       //    the agent nothing: between the read and the spend there is a place to stop.
       const { counters, targets } = await deps.toolPolicies.counters(input.companyId, target, now);
       const context = await deps.toolPolicies.decide(input.companyId, { agentId: input.agentId, catalogEntryId: found.row.id, counters, now });
-      const policyDecision = context.decision;
+      // §5.3: a Composio meta-tool serves every Composio tool, so its call is checked by the tools its slugs name.
+      const outOfScope =
+        found.applicationKey === "composio" && context.decision.decision !== "deny"
+          ? await (async () => {
+              const reach = await connectorReach(db, input.companyId, input.agentId);
+              return composioIdentitiesOf(input.arguments).some((identity) => !reach.reaches(found.row.connectionId, identity));
+            })()
+          : false;
+      const policyDecision = outOfScope ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
       // 2b. The team's rules. The order, first to last:
       //   1. A policy that blocks or limits the call wins. A rule never opens a call a policy closed.
       //   2. Guardrail 3 holds every call of a destructive tool, over every allow. A yes never earns trust.
@@ -398,7 +408,12 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       if (decision === "deny") {
         // Two refusals, two sentences: the fence a reviewed agent is behind is not the same thing as a rule the
         // operator wrote, and an agent that cannot tell them apart cannot say anything useful about either.
-        const message = reason === "tool_class_not_allowed" ? sentences.toolClassNotAllowed(input.name) : sentences.toolDenied(input.name);
+        const message =
+          reason === "tool_class_not_allowed"
+            ? sentences.toolClassNotAllowed(input.name)
+            : reason === "connection_out_of_scope"
+              ? sentences.connectionOutOfScope(input.name)
+              : sentences.toolDenied(input.name);
         await finish({ status: "denied" });
         await step(invocation.id, "denied", { reason });
         await audit({ companyId: input.companyId, type: "call_denied", outcome: "denied", actorKind: "agent", actorId: input.agentId, connectionId: found.row.connectionId, toolName: input.name, invocationId: invocation.id, reasonCode: reason, details: { policyIds } });

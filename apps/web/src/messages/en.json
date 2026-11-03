@@ -1508,7 +1508,8 @@
       "rate_limited": "Too many calls for now; the limit clears on its own.",
       "no_profile": "No rule allows this yet.",
       "tool_quarantined": "This tool is turned off.",
-      "tool_class_not_allowed": "This agent is under review and cannot use connected tools."
+      "tool_class_not_allowed": "This agent is under review and cannot use connected tools.",
+      "connection_out_of_scope": "This agent cannot use this tool."
     },
     "unnamedRule": "a rule",
     "unnamedProfile": "a profile",

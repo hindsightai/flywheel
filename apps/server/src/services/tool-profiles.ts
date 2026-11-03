@@ -22,6 +22,7 @@ import { findCompanyById } from "../repos/companies";
 import { findProject, projectIdsForAgent } from "../repos/projects";
 import { listEnabledPolicyInputs } from "../repos/tool-policies";
 import * as profiles from "../repos/tool-profiles";
+import { connectorReach, identityOfTool } from "./connection-reach";
 import type { CallableCatalogItem, ToolConnectionsService } from "./tool-connections";
 import type { TrustService } from "./trust";
 
@@ -335,15 +336,20 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
       const trust = await deps.trust.get(companyId, agentId);
       // The rules come from `repos/tool-policies.ts`, the same reader the policy layer's own decision uses: the
       // list of tools an agent is shown must be computed from the rulebook the call will be decided by.
-      const [catalog, policies, inputs] = await Promise.all([
+      const [catalog, policies, inputs, reach] = await Promise.all([
         deps.toolConnections.callableCatalog(companyId),
         listEnabledPolicyInputs(db, companyId),
         service.effectiveProfiles(companyId, agentId),
+        connectorReach(db, companyId, agentId),
       ]);
       const agent = { id: agentId, preset: trust.preset, boundary: trust.boundary };
       const now = new Date();
       return catalog
         .filter((item) => {
+          // §5.3: a direct or Arcade tool out of the agent's scope is not listed. A Composio meta-tool has no
+          // identity and stays listed, because one meta-tool serves every Composio tool.
+          const identity = identityOfTool(item.applicationKey, item.entry.toolName);
+          if (identity !== null && !reach.reaches(item.entry.connectionId, identity)) return false;
           const { decision } = decideToolAccess(snapshotFor(item, agent, policies, inputs, now));
           return decision === "allow" || decision === "require_approval";
         })

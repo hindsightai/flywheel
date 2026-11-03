@@ -146,7 +146,7 @@ function refused(response: unknown, payloads: Record<string, unknown>[]): boolea
  * equality carries that case; Arcade's catalogue slug (`slack-api`) and its tool prefix (`Slack`) are different
  * strings for one thing, which is what this is for.
  */
-const toolkitKey = (value: string): string => connectorIdentity(value.replace(/[-_]+/gu, " "));
+export const toolkitKey = (value: string): string => connectorIdentity(value.replace(/[-_]+/gu, " "));
 
 /** Whether this entry is about the toolkit we asked about, by the several names an aggregator gives it. */
 function names(entry: Record<string, unknown>, toolkit: string): boolean {

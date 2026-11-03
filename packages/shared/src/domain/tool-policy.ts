@@ -15,6 +15,9 @@ export const TOOL_DECISION_REASONS = [
   "rate_limited", "no_profile", "tool_quarantined", "tool_class_not_allowed",
   // A rule of the team holds the call. Only the invocation path gives it, never `decideToolAccess`.
   "rule_hold",
+  // The agent is not in the tool's scope, or the person turned the agent off for it. `decide` gives it for a direct
+  // or Arcade tool, before `decideToolAccess`. The invocation path gives it for a Composio call.
+  "connection_out_of_scope",
 ] as const;
 export type ToolDecisionReason = (typeof TOOL_DECISION_REASONS)[number];
 

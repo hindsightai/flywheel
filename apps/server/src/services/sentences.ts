@@ -27,6 +27,8 @@ export const sentences = {
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
   /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
   toolDenied: (tool: string) => `${tool} is not allowed for you. Ask the operator if you need it.`,
+  /** §5.3: the agent's team is not in the tool's scope, or the person turned the agent off for it. */
+  connectionOutOfScope: (tool: string) => `${tool} reaches a tool you cannot use. Ask the person to let your team use it.`,
   toolClassNotAllowed: (tool: string) => `${tool} is not one of the tools you may use while your work is being reviewed.`,
   argumentsChanged: () => "What was approved is not what was about to be sent, so nothing was sent.",
   /** 422 from PATCH /agents/{id}: the operator picked an environment this agent's coding tool cannot run in. */

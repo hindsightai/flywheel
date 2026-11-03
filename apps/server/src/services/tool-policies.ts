@@ -24,6 +24,7 @@ import { findConnection } from "../repos/tool-connections";
 import { insertAuditEvent } from "../repos/tool-audit-events";
 import * as policies from "../repos/tool-policies";
 import { consumeCounter, rateWindow, readCounts } from "../repos/tool-rate-limits";
+import { connectorReach, identityOfTool } from "./connection-reach";
 import type { ToolProfilesService } from "./tool-profiles";
 import type { TrustService } from "./trust";
 
@@ -72,6 +73,8 @@ export interface ToolDecisionContext {
   applicationKey: string;
   /** The harness-facing name (`notion__search_pages`); the snapshot carries the upstream one. */
   name: string;
+  /** §5.3: false when the tool is out of the agent's scope. A Composio meta-tool is always true here. */
+  reachable: boolean;
 }
 
 /** `ToolPolicy.name` is 120 characters, and a duplicate appends at most `" (copy 9)"`. */
@@ -143,6 +146,8 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
     // `trust.get` 404s an agent that is not in this company, which is the answer the test endpoint should give too.
     const trust = await deps.trust.get(companyId, input.agentId);
     const [profiles, enabled] = await Promise.all([deps.toolProfiles.effectiveProfiles(companyId, input.agentId), policies.listEnabledPolicyInputs(db, companyId)]);
+    const identity = identityOfTool(found.applicationKey, found.row.toolName);
+    const reachable = identity === null || (await connectorReach(db, companyId, input.agentId)).reaches(found.row.connectionId, identity);
     return {
       snapshot: {
         entry: {
@@ -167,6 +172,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       connectionName: found.connectionName,
       applicationKey: found.applicationKey,
       name: found.row.name,
+      reachable,
     };
   }
 
@@ -375,6 +381,8 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       input: { agentId: string; catalogEntryId: string; counters?: Readonly<Record<string, number>> | undefined; now?: Date | undefined },
     ): Promise<ToolDecisionContext> {
       const context = await snapshotFor(companyId, input);
+      // §5.3: a tool out of the agent's scope is refused before any profile or policy is read.
+      if (!context.reachable) return { ...context, decision: { decision: "deny", reason: "connection_out_of_scope", policyIds: [], profileIds: [] } };
       return { ...context, decision: decideToolAccess(context.snapshot) };
     },
 
