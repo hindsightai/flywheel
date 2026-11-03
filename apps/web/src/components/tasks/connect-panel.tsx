@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { ArrowRight, Globe, Plug } from "lucide-react";
 import type { ConnectWay, TaskDetail } from "@hindsight-os/shared";
 import { Button, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
 import { useConnectTask, usePickConnectTool } from "@/lib/api/connector-ways";
@@ -10,16 +11,20 @@ import { useAcceptInteraction, useTaskInteractions } from "@/lib/api/interaction
 import { useRouter } from "@/i18n/navigation";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { useConnectWay } from "@/components/connectors/use-connect-way";
-import { WaysList } from "@/components/connectors/ways-list";
+import { WayBody, wayTestId } from "@/components/connectors/ways-list";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
+
+/** The key of one way in the way picker. */
+const wayKey = (way: ConnectWay, at: number) => `${wayTestId(way)}-${at}`;
 
 /**
  * A connect task: the tools of the slot's kind, and the ways to connect the one the person picks.
  *
- * The suggested tool is picked until the person picks another. A pick is stored on the task. A connector way
- * closes the task when the server reads the tool as connected. Only the browser way has "I connected it": the
- * server cannot read a browser sign-in, so the person says so.
+ * The suggested tool is picked until the person picks another. A pick is stored on the task. The person then picks
+ * a way. The server puts the best way first, so the first way is picked until the person picks another. One button
+ * at the foot starts the picked way. A connector way closes the task when the server reads the tool as connected.
+ * Only the browser way has "I connected it": the server cannot read a browser sign-in, so the person says so.
  *
  * The browser way signs in on the organization's browser, so the agents can use the saved login. Setup raises a
  * sign-in request that names the task. "Sign in" starts that request's sign-in and opens the Browser tab. A task
@@ -27,6 +32,7 @@ import { CardSkeleton } from "@/components/page-skeleton";
  */
 export function ConnectPanel({ companyId, slug, task }: { companyId: string; slug: string; task: TaskDetail }) {
   const t = useTranslations("task.connect");
+  const ways = useTranslations("connectors.ways");
   const view = useConnectTask(companyId, task.id);
   const pick = usePickConnectTool(companyId, task.id);
   const connectWay = useConnectWay(companyId, slug, `/c/${slug}/tasks/${task.identifier}`);
@@ -37,25 +43,35 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   const router = useRouter();
   // The pick shows at once. The server stores it in the background.
   const [chosen, setChosen] = useState<string | null>(null);
+  const [chosenWay, setChosenWay] = useState<string | null>(null);
+  // The server lists the picked tool first. The tiles keep the order of the first load, so a tile does not move
+  // under the cursor after a pick.
+  const order = useRef<string[]>([]);
 
   if (view.isPending) return <CardSkeleton className="h-40" />;
   if (view.error) return <ErrorState error={view.error} onRetry={() => void view.refetch()} />;
   if (!view.data) return null;
-  const tools = view.data.tools.tools;
+  for (const tool of view.data.tools.tools) if (!order.current.includes(tool.identity)) order.current.push(tool.identity);
+  const tools = [...view.data.tools.tools].sort((a, b) => order.current.indexOf(a.identity) - order.current.indexOf(b.identity));
   const pickedIdentity = chosen ?? view.data.picked ?? view.data.suggested ?? tools[0]?.identity ?? null;
   const picked = tools.find((tool) => tool.identity === pickedIdentity) ?? tools[0] ?? null;
+  const toolWays = picked?.ways ?? [];
+  const wayAt = Math.max(0, toolWays.findIndex((way, at) => wayKey(way, at) === chosenWay));
+  const way = toolWays[wayAt] ?? null;
   // The setup request of a connect task. Its accept is "I connected it".
   const setupRequest = (interactions.data ?? []).find((interaction) => interaction.status === "pending" && interaction.kind === "confirmation") ?? null;
   // The sign-in request that setup raised for this task.
   const signInRequest = (accessRequests.data?.items ?? []).find((request) => request.status === "pending" && request.taskId === task.id) ?? null;
+  const busy = connectWay.busy || signIn.isPending;
 
   const choose = (identity: string) => {
     setChosen(identity);
+    setChosenWay(null);
     pick.mutate(identity);
   };
 
-  const onConnect = (way: ConnectWay) => {
-    if (!picked) return;
+  const onConnect = () => {
+    if (!picked || !way) return;
     // The browser way: the organization's browser opens at the sign-in page. The person signs in there, then says
     // so with "I connected it".
     if (way.kind === "browser") {
@@ -65,39 +81,71 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   };
 
   return (
-    <section aria-labelledby="connect-panel" data-testid="connect-panel" className="flex flex-col gap-4 rounded-[12px] border border-border/60 bg-card p-4">
-      <div>
-        <SectionLabel id="connect-panel">{t("heading")}</SectionLabel>
-        <p className="mt-2 text-[14px] font-medium text-foreground">{view.data.tools.label}</p>
-        <p className="text-[13px] leading-[19px] text-muted-foreground">{view.data.purpose}</p>
-      </div>
-      <RadioGroup value={picked?.identity ?? ""} onValueChange={choose} aria-label={t("heading")} className="gap-2">
-        {tools.map((tool) => (
-          <div key={tool.identity} className="flex items-center gap-2.5">
-            <RadioGroupItem id={`connect-tool-${tool.identity}`} value={tool.identity} />
-            <ConnectorLogo slug={tool.identity} name={tool.name} logo={tool.logo} size={20} />
-            <Label htmlFor={`connect-tool-${tool.identity}`} className="text-[13px] font-medium text-foreground">
-              {tool.name}
-            </Label>
+    <section aria-labelledby="connect-panel" data-testid="connect-panel" className="overflow-hidden rounded-[12px] border border-border/60 bg-card">
+      <div className="flex flex-col gap-5 p-5">
+        <div>
+          <SectionLabel id="connect-panel" className="[&_h2]:text-primary">
+            {t("heading")}
+          </SectionLabel>
+          <p className="mt-2 text-[18px] font-semibold tracking-[-0.01em] text-foreground">{view.data.tools.label}</p>
+          <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">{view.data.purpose}</p>
+        </div>
+        <RadioGroup value={picked?.identity ?? ""} onValueChange={choose} aria-label={t("heading")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {tools.map((tool) => (
+            <div
+              key={tool.identity}
+              className="relative flex min-h-[88px] flex-col justify-between gap-3 rounded-[10px] border border-border/60 bg-card p-3 transition-colors hover:border-border has-[[data-state=checked]]:border-foreground has-[[data-state=checked]]:ring-1 has-[[data-state=checked]]:ring-foreground"
+            >
+              <ConnectorLogo slug={tool.identity} name={tool.name} logo={tool.logo} size={28} />
+              <RadioGroupItem id={`connect-tool-${tool.identity}`} value={tool.identity} className="absolute right-3 top-3" />
+              {/* The label covers the tile, so a click anywhere on it picks the tool. */}
+              <Label htmlFor={`connect-tool-${tool.identity}`} className="text-[13px] font-medium text-foreground after:absolute after:inset-0 after:cursor-pointer">
+                {tool.name}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+        {picked ? (
+          <div className="flex flex-col gap-2">
+            <SectionLabel as="h3">{t("waysHeading", { tool: picked.name })}</SectionLabel>
+            <RadioGroup value={way ? wayKey(way, wayAt) : ""} onValueChange={setChosenWay} aria-label={t("waysHeading", { tool: picked.name })} className="gap-2">
+              {toolWays.map((option, at) => (
+                <div
+                  key={wayKey(option, at)}
+                  data-testid={wayTestId(option)}
+                  className="relative flex items-center gap-3 rounded-[10px] border border-border/60 bg-card px-3 py-2.5 transition-colors hover:border-border has-[[data-state=checked]]:border-primary/60 has-[[data-state=checked]]:bg-primary/[0.03]"
+                >
+                  {option.kind === "aggregator" ? null : (
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-muted text-muted-foreground">
+                      {option.kind === "browser" ? <Globe className="size-3.5" aria-hidden /> : <Plug className="size-3.5" aria-hidden />}
+                    </span>
+                  )}
+                  <Label htmlFor={`connect-way-${at}`} className="min-w-0 flex-1 cursor-pointer font-normal leading-[18px] after:absolute after:inset-0">
+                    <WayBody way={option} t={ways} />
+                  </Label>
+                  {at === 0 && option.kind !== "connected" ? (
+                    <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">{t("best")}</span>
+                  ) : null}
+                  <RadioGroupItem id={`connect-way-${at}`} value={wayKey(option, at)} className="relative" />
+                </div>
+              ))}
+            </RadioGroup>
           </div>
-        ))}
-      </RadioGroup>
-      {picked ? (
-        <div className="flex flex-col gap-2">
-          <SectionLabel as="h3">{t("waysHeading", { tool: picked.name })}</SectionLabel>
-          <WaysList
-            tool={picked}
-            onConnect={onConnect}
-            busy={connectWay.busy || signIn.isPending}
-            canConnect={(way) => way.kind !== "browser" || signInRequest !== null}
-            extra={(way) =>
-              way.kind === "browser" && setupRequest ? (
-                <Button size="sm" variant="outline" disabled={accept.isPending} onClick={() => accept.mutate({ interactionId: setupRequest.id, body: {} })}>
-                  {t("connectedIt")}
-                </Button>
-              ) : null
-            }
-          />
+        ) : null}
+      </div>
+      {picked && way && way.kind !== "connected" ? (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border/60 bg-muted/40 px-5 py-3">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {way.kind === "browser" && setupRequest ? (
+              <Button variant="outline" disabled={accept.isPending} onClick={() => accept.mutate({ interactionId: setupRequest.id, body: {} })}>
+                {t("connectedIt")}
+              </Button>
+            ) : null}
+            <Button disabled={busy || (way.kind === "browser" && signInRequest === null)} onClick={onConnect}>
+              {way.kind === "browser" ? ways("signInButton") : t("connectTool", { tool: picked.name })}
+              <ArrowRight className="size-4" aria-hidden />
+            </Button>
+          </div>
         </div>
       ) : null}
     </section>

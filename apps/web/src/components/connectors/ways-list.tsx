@@ -11,7 +11,7 @@ const PROVIDER_NAMES = { composio: "Composio", arcade: "Arcade" } as const;
 export const wayTestId = (way: ConnectWay) => (way.kind === "aggregator" ? `way-aggregator-${way.provider}` : `way-${way.kind}`);
 
 /** The host of a sign-in page, for the line "Sign in at analytics.google.com". */
-function hostOf(url: string): string {
+export function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {
@@ -60,7 +60,7 @@ export function WaysList({
   );
 }
 
-function WayBody({ way, t }: { way: ConnectWay; t: ReturnType<typeof useTranslations<"connectors.ways">> }) {
+export function WayBody({ way, t }: { way: ConnectWay; t: ReturnType<typeof useTranslations<"connectors.ways">> }) {
   switch (way.kind) {
     case "connected":
       return <span className="text-[13px] font-medium text-foreground">{t("connected", { through: way.through })}</span>;

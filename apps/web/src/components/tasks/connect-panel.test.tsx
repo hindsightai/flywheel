@@ -39,7 +39,7 @@ const renderPanel = (over: Partial<ConnectTaskView> = {}, extra: MockRoute[] = [
       body: { taskId: ids.task1, taskIdentifier: "ACME-3", browserId: BROWSER_ID, connectionId: ids.connection, identityId: BROWSER_ID },
     },
     { path: `${base}/tasks/${ids.task1}/connect`, body: view(over) },
-    { method: "PUT", path: `${base}/tasks/${ids.task1}/connect`, body: (body: { identity: string }) => view({ ...over, picked: body.identity }) },
+    { method: "PUT", path: `${base}/tasks/${ids.task1}/connect`, body: (body: { identity: string }) => view({ ...over, picked: body.identity, tools: { kind: "web-analytics", label: "Web analytics", tools: [plausible, analytics] } }) },
     { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [setupRequest] } },
     { method: "POST", path: `${base}/interactions/${ids.interaction}/accept`, body: { interaction: { ...setupRequest, status: "accepted" }, delivery: null } },
     { method: "POST", path: `${base}/pending-connects`, body: (body: Record<string, unknown>) => ({ ...body, id: PENDING_ID, status: "not_connected" }) },
@@ -65,19 +65,23 @@ describe("ConnectPanel", () => {
     await waitFor(() => expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ identity: "plausibleanalytics" }));
     expect(await screen.findByText("Sign in at plausible.io")).toBeInTheDocument();
     expect(screen.queryByText("Through Composio")).toBeNull();
+    // The server lists the picked tool first. The tiles keep their first order.
+    expect(screen.getAllByRole("radio").slice(0, 2).map((radio) => radio.id)).toEqual(["connect-tool-googleanalytics", "connect-tool-plausibleanalytics"]);
   });
 
-  it("offers I connected it only beside the browser way, and it answers the setup request", async () => {
+  it("picks the best way first, and offers I connected it only on the browser way, which answers the setup request", async () => {
     const { calls } = renderPanel();
-    const browser = await screen.findByTestId("way-browser");
-    expect(within(screen.getByTestId("way-aggregator-composio")).queryByRole("button", { name: "I connected it" })).toBeNull();
-    await userEvent.click(await within(browser).findByRole("button", { name: "I connected it" }));
+    expect(within(await screen.findByTestId("way-aggregator-composio")).getByRole("radio")).toBeChecked();
+    expect(screen.getByText("Best way")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "I connected it" })).toBeNull();
+    await userEvent.click(within(screen.getByTestId("way-browser")).getByRole("radio"));
+    await userEvent.click(await screen.findByRole("button", { name: "I connected it" }));
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/accept`))).toBe(true));
   });
 
   it("saves a pending connect and opens the aggregator setup when Composio is not held", async () => {
     const { calls } = renderPanel();
-    await userEvent.click(within(await screen.findByTestId("way-aggregator-composio")).getByRole("button", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Connect Google Analytics" }));
     await waitFor(() => expect(calls.find((call) => call.url.endsWith("/pending-connects"))?.body).toEqual({ provider: "composio", identity: "googleanalytics", returnPath: "/c/acme/tasks/ACME-3" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/connectors?pending=${PENDING_ID}`));
   });
@@ -96,7 +100,7 @@ describe("ConnectPanel", () => {
         { method: "POST", path: `${base}/connectors/googleanalytics/connect`, status: 200, body: { identity: "googleanalytics", provider: "composio", toolkit: "googleanalytics", status: "authorization_required", authorizationUrl: "https://connect.composio.dev/auth?x=1", accounts: [], messageCode: "authorization_required", messageParams: {} } },
       ]);
       renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics" })} />, { company: company() });
-      await userEvent.click(within(await screen.findByTestId("way-aggregator-composio")).getByRole("button", { name: "Connect" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Connect Google Analytics" }));
       await waitFor(() => expect(opened).toEqual(["https://connect.composio.dev/auth?x=1"]));
       expect(calls.find((call) => call.url.endsWith("/connectors/googleanalytics/connect"))?.body).toEqual({ provider: "composio" });
     } finally {
@@ -113,7 +117,8 @@ describe("ConnectPanel", () => {
     }) as typeof window.open;
     try {
       const { calls } = renderPanel();
-      await userEvent.click(within(await screen.findByTestId("way-browser")).getByRole("button", { name: "Sign in" }));
+      await userEvent.click(within(await screen.findByTestId("way-browser")).getByRole("radio"));
+      await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
       await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/access-requests/${ids.accessRequest}/sign-in`))?.body).toEqual({ url: "https://analytics.google.com" }));
       await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-3?tab=browser&browser=${BROWSER_ID}`));
       expect(opened).toEqual([]);
@@ -124,7 +129,8 @@ describe("ConnectPanel", () => {
 
   it("offers no browser sign-in when the task has no sign-in request", async () => {
     renderPanel({}, [{ path: `${base}/access-requests`, body: { items: [], browserConnectionId: null } }]);
-    expect(within(await screen.findByTestId("way-browser")).getByRole("button", { name: "Sign in" })).toBeDisabled();
+    await userEvent.click(within(await screen.findByTestId("way-browser")).getByRole("radio"));
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
   });
 
   it("shows the error when the connect task does not load", async () => {
@@ -143,7 +149,7 @@ describe("ConnectPanel", () => {
       }
       return mocked(input, init);
     }) as typeof fetch;
-    const button = within(await screen.findByTestId("way-aggregator-composio")).getByRole("button", { name: "Connect" });
+    const button = await screen.findByRole("button", { name: "Connect Google Analytics" });
     await userEvent.click(button);
     await waitFor(() => expect(button).toBeDisabled());
     await userEvent.click(button);

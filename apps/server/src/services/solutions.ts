@@ -154,6 +154,15 @@ export function instructionFor(connection: SolutionConnection): string {
   return [`Connect a tool for ${phrase}.`, ...(suggested ? [`The team suggests ${suggested}.`] : []), connection.purpose].join(" ");
 }
 
+/** The description of a connect task. It names the kind, and says when one way is a sign-in in the browser. */
+export function connectionDescription(connection: SolutionConnection): string {
+  const kind = findKind(connection.kind);
+  const phrase = kind?.phrase ?? connection.kind;
+  // One tool of the kind has a sign-in page, so one way is the browser. The person signs in there.
+  const browser = kind?.tools.some((tool) => SIGN_IN_URLS.has(tool.identity)) ? ` ${BROWSER_SIGN_IN}` : "";
+  return `${connection.purpose} Connect a tool for ${phrase}. The task lists the tools and the ways to connect each one.${browser}`;
+}
+
 /** The origin a saved login is matched on: the suggested tool's sign-in page. Null with no suggestion or no page. */
 export function originOfSlot(connection: SolutionConnection): string | null {
   const url = connection.suggested ? SIGN_IN_URLS.get(connection.suggested) : undefined;
@@ -408,14 +417,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
     for (const connection of connections) {
       // "Connect web analytics". The screen finds the task again by its slot key.
-      const title = connectionWorkTitle(connection);
-      const kind = findKind(connection.kind);
-      const phrase = kind?.phrase ?? connection.kind;
-      // One tool of the kind has a sign-in page, so one way is the browser. The person signs in there.
-      const browser = kind?.tools.some((tool) => SIGN_IN_URLS.has(tool.identity)) ? ` ${BROWSER_SIGN_IN}` : "";
       items.push({
-        title,
-        description: `${connection.purpose} Connect a tool for ${phrase}. The task lists the tools and the ways to connect each one.${browser}`,
+        title: connectionWorkTitle(connection),
+        description: connectionDescription(connection),
         ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
       });

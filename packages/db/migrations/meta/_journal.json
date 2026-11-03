@@ -274,6 +274,13 @@
       "when": 1793669276132,
       "tag": "0038_plan_delivery_heading",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1793669336132,
+      "tag": "0039_connect_task_kind_title",
+      "breakpoints": true
     }
   ]
 }

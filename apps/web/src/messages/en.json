@@ -867,6 +867,8 @@
     "connect": {
       "heading": "Pick the tool",
       "waysHeading": "Ways to connect {tool}",
+      "best": "Best way",
+      "connectTool": "Connect {tool}",
       "connectedIt": "I connected it"
     }
   },

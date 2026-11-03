@@ -775,6 +775,51 @@ describe("0037 who can reach a tool", () => {
   });
 });
 
+describe("0039 an open connect task names the kind", () => {
+  it("0039 renames an open task with its first title, and its pending setup request, once", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing team', 'marketing-team')`;
+    const fn = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${fn}, ${c.id}, ${teamId}, 'Long form', 'long-form', 'publish-long-form-content')`;
+    const task = async (title: string, status: "todo" | "done", n: number) => {
+      const id = newId();
+      await t.db.insert(tasks).values({ id, companyId: c.id, identifier: `ACME-${n}`, title, status, businessFunctionId: fn, setupSlotKey: "google-analytics", description: "Sign in at https://analytics.google.com." });
+      return id;
+    };
+    const open = await task("Connect Google Analytics", "todo", 1);
+    const done = await task("Connect Google Analytics", "done", 2);
+    const renamed = await task("Read our numbers", "todo", 3);
+    const request = newId();
+    await t.sql`
+      insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload)
+      values (${request}, ${c.id}, ${open}, 'confirmation', 'pending', 'Connect Google Analytics',
+        ${JSON.stringify({ setup: true, prompt: "Sign in to Google Analytics.", details: "Sign in at https://analytics.google.com.", acceptLabel: "I connected it" })}::jsonb)`;
+
+    const statements = await customStatements("0039_connect_task_kind_title.sql");
+    expect(statements).toHaveLength(1);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await t.sql<{ id: string; title: string; description: string | null }[]>`select id, title, description from hindsight_os.tasks where company_id = ${c.id}`;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    expect(byId.get(open)?.title).toBe("Connect web analytics");
+    expect(byId.get(open)?.description).toContain("Connect a tool for web analytics.");
+    expect(byId.get(done)?.title).toBe("Connect Google Analytics");
+    expect(byId.get(renamed)?.title).toBe("Read our numbers");
+    const [asked] = await t.sql<{ title: string; payload: Record<string, unknown> }[]>`select title, payload from hindsight_os.task_interactions where id = ${request}`;
+    expect(asked?.title).toBe("Connect web analytics");
+    expect(asked?.payload).toMatchObject({ setup: true, acceptLabel: "I connected it", prompt: "Connect a tool for web analytics. The team suggests Google Analytics. Read the visits to each long-form page." });
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
 describe("0038 the plan's seventh heading", () => {
   async function aPlan(body: string) {
     const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
