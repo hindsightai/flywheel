@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CONNECTOR_APPS_MESSAGE_CODES, type ConnectorAppSyncState, type ConnectorListItem } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
@@ -148,6 +148,19 @@ describe("connecting directly", () => {
   const apiKey = { key: "api_key", label: "Paste a Linear key", auth: "api_key" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: "https://mcp.linear.app/mcp", fields: [{ key: "apiKey", label: "Linear API key", type: "password" as const, required: true, secret: true }] };
   const signIn = { key: "sign_in", label: "Sign in to Linear", auth: "oauth" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: "https://mcp.linear.app/mcp", fields: [] };
   const result = (status: "connected" | "authorization_required", authorizationUrl: string | null = null) => ({ identity: "linear", provider: "direct", toolkit: "Linear", status, authorizationUrl, accounts: [], messageCode: status, messageParams: { service: "Linear" } });
+
+  /** The dialog of one tool lists every way to connect it, from the same function the setup page reads. */
+  it("lists the other ways to connect the tool in its dialog", async () => {
+    const analytics = direct([apiKey], { identity: "googleanalytics", slug: "googleanalytics", name: "Google Analytics" });
+    mockFetch([
+      ...routes({ items: [analytics], composio: false }),
+      { path: /\/connectors\/googleanalytics\/ways$/u, body: { identity: "googleanalytics", name: "Google Analytics", logo: null, connected: false, ways: [{ kind: "aggregator", provider: "composio", held: false }, { kind: "direct", methodKey: "api_key", label: "Paste a key", auth: "api_key" }] } },
+    ]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Through Composio")).toBeInTheDocument();
+  });
 
   /** A service nobody's aggregator offers, with a method of its own, is still connectable — that was the gap. */
   it("offers Connect on a service reached only by its own method, and sends the key as a value, never to the page", async () => {

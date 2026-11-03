@@ -1425,6 +1425,15 @@
       "stopped": "Stopped: {reason}",
       "until": "until {when}",
       "stop": "Stop"
+    },
+    "ways": {
+      "connected": "Connected through {through, select, composio {Composio} arcade {Arcade} direct {its own connection} other {the browser}}",
+      "through": "Through {provider, select, composio {Composio} other {Arcade}}",
+      "setUpFirst": "Set up {provider, select, composio {Composio} other {Arcade}} first",
+      "signIn": "Sign in at {host}",
+      "browserHint": "You sign in yourself. We never see the password.",
+      "connect": "Connect",
+      "signInButton": "Sign in"
     }
   },
   "tools": {
@@ -3766,7 +3775,11 @@
     "teamLinePlain": "{agents, plural, one {# agent} other {# agents}} ready to hire.",
     "runningCount": "{count, plural, one {# team} other {# teams}}",
     "goToExisting": "{count, plural, one {Go to the team you already built} other {Go to the teams you already built}}",
-    "reportsHeading": "What this team will improve"
+    "reportsHeading": "What this team will improve",
+    "homesLine": "{homes, plural, one {The lead picks 1 home for the work in the plan.} other {The lead picks # homes for the work in the plan.}}",
+    "connectsHeading": "What the team connects",
+    "connectsDetail": "Each slot names a kind of tool. You pick the tool during setup.",
+    "deliveryLine": "{kind}. The lead picks this in the plan."
   },
   "taskBoard": {
     "title": "Task Board",

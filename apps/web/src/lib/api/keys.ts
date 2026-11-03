@@ -166,6 +166,14 @@ export const queryKeys = {
   pluginManaged: (companyId: string, pluginKey: string) => ["plugins", "company", companyId, "managed", pluginKey] as const,
   /** P10b: the accounts an agent is waiting on. Under the company, so connecting an account refreshes it. */
   accessRequests: (companyId: string) => ["company", companyId, "access-requests"] as const,
+  /** The ways to connect one tool, and the tools of one kind. Under `connectors`, so a connect refreshes them. */
+  toolWays: (companyId: string, identity: string) => ["company", companyId, "connectors", "ways", identity] as const,
+  kindTools: (companyId: string, kind: string, suggested: string | null) => ["company", companyId, "connectors", "kind", kind, suggested] as const,
+  /** A connect task's slot and pick. Under the task, so a task refresh refreshes it. */
+  connectTask: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "connect"] as const,
+  pendingConnect: (companyId: string, id: string) => ["company", companyId, "pending-connects", id] as const,
+  toolScopes: (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "scopes"] as const,
+  agentToolSwitches: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "tool-switches"] as const,
   /** P6b W14: a company's exports and import jobs. */
   fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,

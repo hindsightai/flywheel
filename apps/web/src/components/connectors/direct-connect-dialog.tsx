@@ -7,6 +7,8 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { fieldErrors } from "@/lib/api/client";
 import { useErrorToast } from "@/lib/api/errors";
 import { useConnectConnector } from "@/lib/api/connectors";
+import { useToolWays } from "@/lib/api/connector-ways";
+import { WaysList } from "@/components/connectors/ways-list";
 import { Field, fieldControlProps } from "@/components/field";
 
 /**
@@ -27,6 +29,9 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
   const [serverUrl, setServerUrl] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const serverErrors = fieldErrors(connect.error);
+  // The other ways to connect the same tool, best first. The form below is the direct way, so the list leaves it out.
+  const ways = useToolWays(companyId, connector.identity, { enabled: open });
+  const otherWays = ways.data ? { ...ways.data, ways: ways.data.ways.filter((way) => way.kind !== "direct") } : null;
   if (!method) return null;
   const needsAddress = !method.serverUrl;
   const canSubmit = !connect.isPending && (!needsAddress || serverUrl.trim().length > 0) && method.fields.every((field) => !field.required || (values[field.key] ?? "").trim().length > 0);
@@ -66,6 +71,7 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
           <DialogTitle>{t("title", { service: connector.name })}</DialogTitle>
           <DialogDescription>{method.whenToUse ?? t(`how.${method.auth}`, { service: connector.name })}</DialogDescription>
         </DialogHeader>
+        {otherWays && otherWays.ways.length > 0 ? <WaysList tool={otherWays} /> : null}
         <form
           className="flex flex-col gap-3"
           onSubmit={(event) => {

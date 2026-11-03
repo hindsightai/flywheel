@@ -126,6 +126,16 @@ export const connectorEntry = (identity: string, methods: { key: string; label: 
   connected: false,
 });
 
+/** The tools of one kind, as the server answers: Google Analytics through Composio, not held, then Plausible Analytics. */
+export const kindTools = (kind = "web-analytics") => ({
+  kind,
+  label: "Web analytics",
+  tools: [
+    { identity: "googleanalytics", name: "Google Analytics", logo: null, connected: false, ways: [{ kind: "aggregator", provider: "composio", held: false }] },
+    { identity: "plausibleanalytics", name: "Plausible Analytics", logo: null, connected: false, ways: [{ kind: "browser", signInUrl: "https://plausible.io/login" }] },
+  ],
+});
+
 /**
  * Every route the catalog screens read.
  *
@@ -157,7 +167,7 @@ export const detectedHarness = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-export function catalogRoutes(options: { summaries?: SolutionSummary[]; solutions?: Solution[]; functions?: BusinessFunction[]; teams?: unknown[]; connectors?: Record<string, unknown[]>; harnesses?: unknown[]; recommended?: string | null } = {}): MockRoute[] {
+export function catalogRoutes(options: { summaries?: SolutionSummary[]; solutions?: Solution[]; functions?: BusinessFunction[]; teams?: unknown[]; connectors?: Record<string, unknown[]>; harnesses?: unknown[]; recommended?: string | null; kindTools?: Record<string, unknown> } = {}): MockRoute[] {
   const summaries = options.summaries ?? [summary(), invoiceSummary()];
   const solutions = options.solutions ?? [videoSolution(), invoiceSolution()];
   const connectors = options.connectors ?? {};
@@ -169,6 +179,14 @@ export function catalogRoutes(options: { summaries?: SolutionSummary[]; solution
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: options.functions ?? [] } },
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [] } },
     { path: new RegExp("/instance/harnesses"), body: { items: options.harnesses ?? [detectedHarness()], recommended: options.recommended === undefined ? "claude_local" : options.recommended } },
+    // The tools of a kind. Google Analytics through Composio, which the organization does not hold, and Plausible.
+    {
+      path: new RegExp(`/companies/${ids.company}/connector-kinds/[^/]+/tools`),
+      body: (_body: unknown, url: string) => {
+        const kind = /connector-kinds\/([^/]+)\/tools/.exec(url)?.[1] ?? "web-analytics";
+        return options.kindTools?.[kind] ?? kindTools(kind);
+      },
+    },
     {
       path: new RegExp(`/companies/${ids.company}/connectors\\?q=`),
       body: (_body: unknown, url: string) => {

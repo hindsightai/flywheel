@@ -335,4 +335,46 @@ describe("SolutionDetail", () => {
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "Go to the team you already built" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
   });
+
+  describe("what the team connects", () => {
+    /** One read slot and one delivery. The delivery is a home the lead picks, so setup does not count it. */
+    const withSlots = () =>
+      videoSolution({
+        startingWork: {
+          ...videoSolution().startingWork,
+          connections: [{ key: "analytics", label: "Analytics", required: true, purpose: "Read the visits.", needs: null, kind: "web-analytics", suggested: "googleanalytics" }],
+        },
+        deliveries: [{ key: "pages", kind: "website", label: "Where your pages are published", purpose: "Publish the page." }],
+      });
+
+    it("counts the read slots only, and says how many homes the lead picks", async () => {
+      render("publish-a-daily-video", { solutions: [withSlots()] });
+      expect(await screen.findByText(/1 account to connect/)).toBeInTheDocument();
+      expect(screen.getByText("The lead picks 1 home for the work in the plan.")).toBeInTheDocument();
+    });
+
+    it("lists a read slot by kind, with the tools of the kind and the Composio mark without Composio", async () => {
+      render("publish-a-daily-video", { solutions: [withSlots()] });
+      const slot = await screen.findByTestId("read-slot-analytics");
+      expect(within(slot).getByText("Web analytics")).toBeInTheDocument();
+      expect(await within(slot).findByText("Google Analytics")).toBeInTheDocument();
+      expect(within(slot).getByText("Plausible Analytics")).toBeInTheDocument();
+      expect(within(slot).getByRole("img", { name: "Composio" })).toBeInTheDocument();
+      // Nothing is installed yet, so the page offers no connect.
+      expect(within(slot).queryByRole("button")).toBeNull();
+    });
+
+    it("lists a delivery as one the lead picks in the plan, with its kind", async () => {
+      render("publish-a-daily-video", { solutions: [withSlots()] });
+      const home = await screen.findByTestId("delivery-pages");
+      expect(within(home).getByText("Where your pages are published")).toBeInTheDocument();
+      expect(within(home).getByText("Website and CMS. The lead picks this in the plan.")).toBeInTheDocument();
+    });
+
+    it("says no home line when the entry names no delivery", async () => {
+      render();
+      await screen.findByText("1 question to answer and 2 accounts to connect.");
+      expect(screen.queryByText(/The lead picks/)).toBeNull();
+    });
+  });
 });
