@@ -316,7 +316,9 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", kind: "search-performance", suggested: "googlesearchconsole" },
+      { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", kind: "search-performance", suggested: "googlesearchconsole", level: "recommended", unlocks: "Real clicks and positions for every query and page.", fallback: "The team estimates positions from web search and reads the site's own pages." },
+      { key: "keyword-data", label: "Keyword research", purpose: "Read search volume, difficulty and the terms competitors rank for.", kind: "keyword-research", suggested: null, level: "suggested", unlocks: "Real search volume and difficulty for each term.", fallback: "The team estimates demand from web search and Search Console impressions." },
+      { key: "search-results", label: "Search results", purpose: "Read the top results, their features and the questions people also ask.", kind: "search-results", suggested: null, level: "suggested", unlocks: "The top results and their features for each term, without a browser.", fallback: "The team reads the results in the browser." },
     ],
   },
   deliveries: [

@@ -416,6 +416,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null });
     }
     for (const connection of connections) {
+      // A suggested slot is not asked for at setup. The lead raises it later with suggest_connection.
+      if (connection.level === "suggested") continue;
       // "Connect web analytics". The screen finds the task again by its slot key.
       items.push({
         title: connectionWorkTitle(connection),

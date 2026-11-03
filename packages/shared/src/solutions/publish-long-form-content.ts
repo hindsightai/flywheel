@@ -317,7 +317,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", kind: "web-analytics", suggested: "googleanalytics" },
+      { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", kind: "web-analytics", suggested: "googleanalytics", level: "recommended", unlocks: "The visits to each long-form page, read each week.", fallback: "The team publishes and counts the pieces. It reads no visits until web analytics is connected." },
     ],
   },
   deliveries: [

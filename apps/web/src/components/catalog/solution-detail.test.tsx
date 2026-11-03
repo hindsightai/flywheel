@@ -342,7 +342,7 @@ describe("SolutionDetail", () => {
       videoSolution({
         startingWork: {
           ...videoSolution().startingWork,
-          connections: [{ key: "analytics", label: "Analytics", required: true, purpose: "Read the visits.", needs: null, kind: "web-analytics", suggested: "googleanalytics" }],
+          connections: [{ key: "analytics", label: "Analytics", level: "required", unlocks: "The visits.", fallback: "", purpose: "Read the visits.", needs: null, kind: "web-analytics", suggested: "googleanalytics" }],
         },
         deliveries: [{ key: "pages", kind: "website", label: "Where your pages are published", purpose: "Publish the page." }],
       });

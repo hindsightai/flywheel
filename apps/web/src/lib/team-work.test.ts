@@ -115,9 +115,9 @@ describe("platformOf", () => {
     expect(platformOf(findSolution("order-to-cash")!, "fn", [])).toBe("HubSpot");
   });
 
-  it("names nothing when the first slot is optional", () => {
+  it("names nothing when the first slot is not required", () => {
     const social = findSolution("run-social-media")!;
-    expect(social.startingWork.connections.map((slot) => slot.required)).toEqual([false]);
+    expect(social.startingWork.connections.map((slot) => slot.level)).toEqual(["recommended"]);
     expect(platformOf(social, "fn", [])).toBeNull();
   });
 });
@@ -134,6 +134,13 @@ describe("connectionStates", () => {
     const solution = videoSolution();
     const task = workProduct({ title: connectionWorkTitle(solution.startingWork.connections[0]!), setupSlotKey: null, businessFunctionId: functionIds.shorts });
     expect(connectionStates(solution, functionIds.shorts, [task])[0]).toMatchObject({ connected: false, task: null });
+  });
+
+  it("lists a suggested slot only when the lead raised it and a task exists", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    expect(connectionStates(seo, functionIds.shorts, []).map((state) => state.slot.key)).toEqual(["search-console"]);
+    const raised = workProduct({ setupSlotKey: "keyword-data", businessFunctionId: functionIds.shorts });
+    expect(connectionStates(seo, functionIds.shorts, [raised]).map((state) => state.slot.key)).toEqual(["search-console", "keyword-data"]);
   });
 });
 

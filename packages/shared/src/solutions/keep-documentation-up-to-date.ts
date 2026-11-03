@@ -304,7 +304,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", kind: "code", suggested: "github" },
+      { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", kind: "code", suggested: "github", level: "required", unlocks: "The team reads each merged change and finds the pages it touched." },
     ],
   },
   deliveries: [

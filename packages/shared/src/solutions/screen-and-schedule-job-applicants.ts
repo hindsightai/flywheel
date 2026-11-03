@@ -307,9 +307,9 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", kind: "calendar", suggested: "googlecalendar" },
-      { key: "email", label: "Gmail", purpose: "Offer the times and answer the applicant.", kind: "email", suggested: "gmail" },
-      { key: "applicant-tracking", label: "Where applications arrive", purpose: "Read the applications where they arrive. Pick one.", required: false, kind: "applicant-tracking", suggested: null },
+      { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", kind: "calendar", suggested: "googlecalendar", level: "recommended", unlocks: "The team reads the panel's free times and books each interview.", fallback: "The team proposes interview times. A person puts them on the calendar." },
+      { key: "email", label: "Gmail", purpose: "Offer the times and answer the applicant.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team offers the times and answers each applicant.", fallback: "The team writes each message to the applicant. A person sends it." },
+      { key: "applicant-tracking", label: "Where applications arrive", purpose: "Read the applications where they arrive. Pick one.", kind: "applicant-tracking", suggested: null, level: "recommended", unlocks: "The team reads each application where it arrives.", fallback: "The team screens the applications a person gives it." },
     ],
   },
 };

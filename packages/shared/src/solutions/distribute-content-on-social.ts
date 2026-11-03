@@ -301,8 +301,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "social-accounts", label: "Where you post", purpose: "Post each approved version, and read the engagement on each post. Sign in to each channel this team posts to.", required: false, kind: "social-networks", suggested: null },
-      { key: "published-work", label: "Where your work is published", purpose: "Read each new piece. Pick the tool the site runs on.", required: false, kind: "website", suggested: null },
+      { key: "social-accounts", label: "Where you post", purpose: "Post each approved version, and read the engagement on each post. Sign in to each channel this team posts to.", kind: "social-networks", suggested: null, level: "recommended", unlocks: "The team posts each approved version and reads the engagement on each post.", fallback: "The team writes each version and gives it to you to post." },
+      { key: "published-work", label: "Where your work is published", purpose: "Read each new piece. Pick the tool the site runs on.", kind: "website", suggested: null, level: "recommended", unlocks: "The team reads each new piece when it is published.", fallback: "The team reads the feed or the page you named." },
     ],
   },
 };

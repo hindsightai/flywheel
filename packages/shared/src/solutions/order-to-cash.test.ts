@@ -120,10 +120,11 @@ describe("order to cash", () => {
     // Task 2.1: the terms are an answer now. Before, they were a hole the pick never filled.
     expect(asks.map((ask) => ask.key)).toEqual(["our-payment-terms", "vendor-portal-sign-in"]);
     expect(asks.map((ask) => ask.ask.verb)).toEqual(["do", "do"]);
-    expect(asks.filter((ask) => ask.blocks)).toEqual([]);
-    expect(connections.map((connection) => [connection.key, connection.required])).toEqual([
-      ["crm", true],
-      ["bank", true],
+    // Each invoice is drafted on our terms, so the terms hold the start. A portal sign-in is per customer and waits.
+    expect(asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(["our-payment-terms"]);
+    expect(connections.map((connection) => [connection.key, connection.level])).toEqual([
+      ["crm", "required"],
+      ["bank", "required"],
     ]);
     expect(ORDER_TO_CASH.deliveries.map((delivery) => [delivery.key, delivery.kind])).toEqual([
       ["email", "email"],

@@ -435,6 +435,8 @@ const definition: SolutionInput = {
         // The account, in one word. The access request names it. The sentence belongs in `purpose`.
         label: "Google",
         purpose: "The channel lives under this login. The team creates it as a Brand Account, uploads to it, and reads its numbers.",
+        level: "required",
+        unlocks: "The team creates the channel, uploads each video and reads its numbers.",
        
         kind: "video-hosting",
         suggested: "youtube",

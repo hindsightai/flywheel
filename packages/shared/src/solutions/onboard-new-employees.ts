@@ -279,8 +279,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "email", label: "Gmail", purpose: "Read the accepted offers, and write to the new person, the manager and the vendor.", kind: "email", suggested: "gmail" },
-      { key: "calendar", label: "Google Calendar", purpose: "Read the start dates, and put the first week's meetings on the calendar.", kind: "calendar", suggested: "googlecalendar" },
+      { key: "email", label: "Gmail", purpose: "Read the accepted offers, and write to the new person, the manager and the vendor.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team reads each accepted offer and writes to the new person, the manager and the vendor.", fallback: "A person tells the team about each accepted offer. The team writes each message for a person to send." },
+      { key: "calendar", label: "Google Calendar", purpose: "Read the start dates, and put the first week's meetings on the calendar.", kind: "calendar", suggested: "googlecalendar", level: "recommended", unlocks: "The team reads the start dates and puts the first week's meetings on the calendar.", fallback: "The team lists the first week's meetings. A person puts them on the calendar." },
     ],
   },
   deliveries: [

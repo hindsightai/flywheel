@@ -283,7 +283,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "sender", label: "Mailchimp", purpose: "Send the issue to the list and read the open rate.", kind: "email-marketing", suggested: "mailchimp" },
+      { key: "sender", label: "Mailchimp", purpose: "Send the issue to the list and read the open rate.", kind: "email-marketing", suggested: "mailchimp", level: "required", unlocks: "The team sends each approved issue to the list and reads the open rate." },
     ],
   },
 };

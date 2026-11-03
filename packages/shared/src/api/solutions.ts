@@ -594,6 +594,10 @@ export const SolutionAsk = z
   .meta({ id: "SolutionAsk" });
 export type SolutionAsk = z.infer<typeof SolutionAsk>;
 
+/** How much a function needs a connection. See `SolutionConnection.level`. */
+export const ConnectionLevel = z.enum(["required", "recommended", "suggested"]);
+export type ConnectionLevel = z.infer<typeof ConnectionLevel>;
+
 /**
  * A tool the function reads from, by kind. It becomes a task owed to a person. The task lists every tool of the
  * kind.
@@ -605,7 +609,18 @@ export const SolutionConnection = z
     label: z.string().min(1).max(120),
     /** What the function needs it for. */
     purpose: z.string().min(1).max(500),
-    required: z.boolean().default(true),
+    /**
+     * How much the function needs the tool.
+     *
+     * `required`: the function can do nothing without it. Its task blocks the start and counts in "Waiting on you".
+     * `recommended`: asked for at setup, never blocking. The team uses the fallback until it is connected.
+     * `suggested`: not asked for at setup. The lead raises it with suggest_connection when the work shows it would help.
+     */
+    level: ConnectionLevel,
+    /** What the tool makes possible, in one sentence the person reads: "Real positions for every query." */
+    unlocks: z.string().min(1).max(300),
+    /** What the team does without it. Empty only for a required slot. */
+    fallback: z.string().max(300).default(""),
     /** The kind of tool the slot needs. The setup task offers every tool of the kind. */
     kind: ConnectorKindKey,
     /**
@@ -620,6 +635,9 @@ export const SolutionConnection = z
      * is the count the setup screen will actually show.
      */
     needs: Slug.nullable().default(null),
+  })
+  .superRefine((slot, ctx) => {
+    if (slot.level !== "required" && slot.fallback.trim().length === 0) ctx.addIssue({ code: "custom", path: ["fallback"], message: `Slot ${slot.key} is ${slot.level}, so it needs a fallback` });
   })
   .meta({ id: "SolutionConnection" });
 export type SolutionConnection = z.infer<typeof SolutionConnection>;
@@ -1062,7 +1080,10 @@ export interface SolutionTally {
   strategiesTotal: number;
   agents: number;
   assetsPerMonth: number;
-  /** The connections this scope actually needs. A slot whose strategy is off is not one of them. */
+  /**
+   * The connections this scope asks for at setup. A slot whose strategy is off is not one of them, and neither is a
+   * suggested slot: the lead raises that one later.
+   */
   connections: SolutionConnection[];
 }
 
@@ -1138,6 +1159,6 @@ export function tallySolution(solution: Solution, chosen: readonly string[] | nu
     }
   }
 
-  const connections = solution.startingWork.connections.filter((slot) => slot.needs === null || on.some((strategy) => strategy.key === slot.needs));
+  const connections = solution.startingWork.connections.filter((slot) => slot.level !== "suggested" && (slot.needs === null || on.some((strategy) => strategy.key === slot.needs)));
   return { strategiesOn: on.length, strategiesTotal: solution.strategies.length, agents, assetsPerMonth, connections };
 }

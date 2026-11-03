@@ -258,13 +258,16 @@ export interface ConnectionState {
  * The task carries the slot's key in `setupSlotKey`. A task with no key is one the migration could not match: the
  * screen shows that slot as not connected, as it shows a missing task. A declined connection closes its task with
  * a resolution that starts "Skipped.".
+ *
+ * A suggested slot makes no task at install. It is listed only after the lead raises it and a task exists.
  */
 export function connectionStates(solution: Solution | undefined, functionId: string, items: readonly Task[]): ConnectionState[] {
-  return (solution?.startingWork.connections ?? []).map((slot) => {
+  return (solution?.startingWork.connections ?? []).flatMap((slot) => {
     const item = items.find((candidate) => candidate.businessFunctionId === functionId && candidate.setupSlotKey === slot.key) ?? null;
+    if (slot.level === "suggested" && item === null) return [];
     const done = item !== null && item.status === "done";
     const skipped = done && isSkippedResolution(item.resolution);
-    return { slot, skippedAt: skipped ? (item.completedAt ?? item.updatedAt) : null, connected: done && !skipped, task: item };
+    return [{ slot, skippedAt: skipped ? (item.completedAt ?? item.updatedAt) : null, connected: done && !skipped, task: item }];
   });
 }
 
@@ -277,11 +280,11 @@ export function toolOfSlot(state: ConnectionState): string | null {
 /**
  * The platform a function publishes through: the tool of its first read slot.
  *
- * An optional first slot gets no chip. A slot the person skipped gets no chip: nothing went out on it.
+ * A first slot that is not required gets no chip. A slot the person skipped gets no chip: nothing went out on it.
  */
 export function platformOf(solution: Solution | undefined, functionId: string, items: readonly Task[]): string | null {
   const state = connectionStates(solution, functionId, items)[0];
-  return state && state.slot.required && state.skippedAt === null ? toolOfSlot(state) : null;
+  return state && state.slot.level === "required" && state.skippedAt === null ? toolOfSlot(state) : null;
 }
 
 /** The platform chip of one function, from its solution and the tasks it made. Null for no function. */

@@ -330,7 +330,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "data-source", label: "Where funding records come from", purpose: "Read funding records and filings. Pick one.", required: false, kind: "market-data", suggested: null },
+      { key: "data-source", label: "Where funding records come from", purpose: "Read funding records and filings. Pick one.", kind: "market-data", suggested: null, level: "recommended", unlocks: "The team reads funding records and filings from one source.", fallback: "The team reads public filings and news on the web." },
     ],
   },
   deliveries: [

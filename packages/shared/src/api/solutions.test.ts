@@ -192,7 +192,7 @@ describe("the install input", () => {
 
 describe("a slot names a kind", () => {
   const withSlot = (slot: Record<string, unknown>, deliveries: unknown[] = []) =>
-    Solution.safeParse({ ...WATCH_COMPETITORS, deliveries, startingWork: { ...WATCH_COMPETITORS.startingWork, connections: [{ key: "web", label: "Web analytics", purpose: "Read the visits.", options: [{ provider: "x", label: "X" }], ...slot }] } });
+    Solution.safeParse({ ...WATCH_COMPETITORS, deliveries, startingWork: { ...WATCH_COMPETITORS.startingWork, connections: [{ key: "web", label: "Web analytics", purpose: "Read the visits.", level: "required", unlocks: "The visits.", options: [{ provider: "x", label: "X" }], ...slot }] } });
 
   it("takes a kind and a suggested tool of that kind", () => {
     const parsed = withSlot({ kind: "web-analytics", suggested: "googleanalytics" });

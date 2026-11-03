@@ -309,9 +309,9 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "accounting", label: "Xero", purpose: "Read the bills awaiting payment and record the invoice.", kind: "accounting", suggested: "xero" },
-      { key: "invoice-inbox", label: "Gmail", purpose: "Read the invoices vendors send by email.", kind: "email", suggested: "gmail" },
-      { key: "bank", label: "Where the money leaves", purpose: "Confirm the money left. Without it, the accounting tool confirms the payment.", required: false, kind: "bank", suggested: null },
+      { key: "accounting", label: "Xero", purpose: "Read the bills awaiting payment and record the invoice.", kind: "accounting", suggested: "xero", level: "required", unlocks: "The team reads the bills awaiting payment and records each invoice." },
+      { key: "invoice-inbox", label: "Gmail", purpose: "Read the invoices vendors send by email.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team reads the invoices vendors send by email.", fallback: "The team works only the bills already in the accounting tool." },
+      { key: "bank", label: "Where the money leaves", purpose: "Confirm the money left. Without it, the accounting tool confirms the payment.", kind: "bank", suggested: null, level: "recommended", unlocks: "The team confirms from the bank that the money left.", fallback: "The accounting tool confirms the payment." },
     ],
   },
 };

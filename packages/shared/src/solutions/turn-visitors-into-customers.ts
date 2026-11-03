@@ -295,7 +295,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", kind: "product-analytics", suggested: "posthog" },
+      { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", kind: "product-analytics", suggested: "posthog", level: "recommended", unlocks: "The visitor to signup rate and the signup count for each test.", fallback: "The team reads the site and plans the tests. It cannot decide a test until product analytics is connected." },
     ],
   },
   deliveries: [

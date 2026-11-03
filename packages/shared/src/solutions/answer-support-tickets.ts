@@ -288,8 +288,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "help-desk", label: "Intercom", purpose: "Read the tickets and reply to the customer.", kind: "help-desk", suggested: "intercom" },
-      { key: "email", label: "Gmail", purpose: "Answer the customers who write by email rather than through the help desk.", required: false, kind: "email", suggested: "gmail" },
+      { key: "help-desk", label: "Intercom", purpose: "Read the tickets and reply to the customer.", kind: "help-desk", suggested: "intercom", level: "required", unlocks: "The team reads each ticket and replies to the customer." },
+      { key: "email", label: "Gmail", purpose: "Answer the customers who write by email rather than through the help desk.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team answers the customers who write by email.", fallback: "The team answers only the tickets in the help desk." },
     ],
   },
 };

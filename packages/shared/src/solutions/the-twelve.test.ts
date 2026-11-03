@@ -700,7 +700,7 @@ describe("the Social distribution entry", () => {
 /** §8: each slot of each entry, as read slot `[kind, suggested]` or as delivery `kind`. */
 const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; deliveries: Record<string, string> }> = {
   "run-a-youtube-channel": { reads: { google: ["video-hosting", "youtube"] }, deliveries: {} },
-  "automate-seo-strategy": { reads: { "search-console": ["search-performance", "googlesearchconsole"] }, deliveries: { site: "website" } },
+  "automate-seo-strategy": { reads: { "search-console": ["search-performance", "googlesearchconsole"], "keyword-data": ["keyword-research", null], "search-results": ["search-results", null] }, deliveries: { site: "website" } },
   "get-recommended-in-ai-tools": { reads: { chatgpt: ["ai-assistants", "chatgpt"] }, deliveries: { site: "website" } },
   "publish-long-form-content": { reads: { "google-analytics": ["web-analytics", "googleanalytics"] }, deliveries: { site: "website", "video-host": "video-hosting" } },
   "distribute-content-on-social": { reads: { "social-accounts": ["social-networks", null], "published-work": ["website", null] }, deliveries: {} },
@@ -717,6 +717,59 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "watch-competitors": { reads: {}, deliveries: { "where-sellers-read": "team-chat", "card-store": "docs-and-wiki" } },
   "look-for-investment-opportunities": { reads: { "data-source": ["market-data", null] }, deliveries: { "memo-store": "docs-and-wiki", email: "email" } },
 };
+
+/** Spec §8: the level of each slot, and the asks that hold the start. A slot is required only when the function can do nothing without it. */
+const LEVELS: Record<string, { slots: Record<string, "required" | "recommended" | "suggested">; blocking: string[] }> = {
+  "run-a-youtube-channel": { slots: { google: "required" }, blocking: ["what-the-channel-is-about"] },
+  "automate-seo-strategy": { slots: { "search-console": "recommended", "keyword-data": "suggested", "search-results": "suggested" }, blocking: ["which-site"] },
+  "get-recommended-in-ai-tools": { slots: { chatgpt: "recommended" }, blocking: ["which-site"] },
+  "publish-long-form-content": { slots: { "google-analytics": "recommended" }, blocking: ["which-site"] },
+  "distribute-content-on-social": { slots: { "social-accounts": "recommended", "published-work": "recommended" }, blocking: ["where-the-published-work-is"] },
+  "turn-visitors-into-customers": { slots: { "product-analytics": "recommended" }, blocking: ["which-site"] },
+  "book-qualified-meetings": { slots: { email: "recommended", booking: "recommended" }, blocking: ["which-site"] },
+  "run-social-media": { slots: { "social-accounts": "recommended" }, blocking: ["which-networks-and-what-about"] },
+  "write-and-send-the-newsletter": { slots: { sender: "required" }, blocking: ["what-the-newsletter-is-about"] },
+  "answer-support-tickets": { slots: { "help-desk": "required", email: "recommended" }, blocking: ["what-we-support-and-what-we-promise"] },
+  "keep-documentation-up-to-date": { slots: { code: "required" }, blocking: ["where-the-documentation-lives"] },
+  "process-vendor-invoices": { slots: { accounting: "required", "invoice-inbox": "recommended", bank: "recommended" }, blocking: ["who-approves-what"] },
+  "order-to-cash": { slots: { crm: "required", bank: "required" }, blocking: ["our-payment-terms"] },
+  "screen-and-schedule-job-applicants": { slots: { calendar: "recommended", email: "recommended", "applicant-tracking": "recommended" }, blocking: ["what-the-bar-is"] },
+  "onboard-new-employees": { slots: { email: "recommended", calendar: "recommended" }, blocking: ["what-a-new-person-needs"] },
+  "watch-competitors": { slots: {}, blocking: ["which-site"] },
+  "look-for-investment-opportunities": { slots: { "data-source": "recommended" }, blocking: ["what-the-rules-are"] },
+};
+
+describe("the level of each slot", () => {
+  it("gives every connection slot a level, what it unlocks and the fallback without it", () => {
+    for (const solution of Object.values(SOLUTIONS)) {
+      for (const slot of solution.startingWork.connections) {
+        const at = `${solution.key}/${slot.key}`;
+        expect(["required", "recommended", "suggested"], at).toContain(slot.level);
+        expect(slot.unlocks.length, at).toBeGreaterThan(0);
+        if (slot.level !== "required") expect(slot.fallback.length, at).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("blocks the SEO entry only on the site", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    expect(seo.startingWork.asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(["which-site"]);
+    expect(seo.startingWork.connections.filter((slot) => slot.level === "required")).toEqual([]);
+  });
+
+  it.each(Object.entries(LEVELS))("%s gives each slot the level it was given, and blocks only on what the first work needs", (key, want) => {
+    const entry = SOLUTIONS[key]!;
+    expect(Object.fromEntries(entry.startingWork.connections.map((slot) => [slot.key, slot.level]))).toEqual(want.slots);
+    expect(entry.startingWork.asks.filter((ask) => ask.blocks).map((ask) => ask.key)).toEqual(want.blocking);
+  });
+
+  it("refuses a slot that is not required and has no fallback", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    const slot = { ...seo.startingWork.connections[0]!, fallback: "" };
+    const parsed = Solution.safeParse({ ...seo, startingWork: { ...seo.startingWork, connections: [slot] } });
+    expect(parsed.success).toBe(false);
+  });
+});
 
 describe("the audit of the slots", () => {
   it.each(Object.entries(AUDIT))("%s names a kind on each read slot, and moves each delivery out of setup", (key, want) => {

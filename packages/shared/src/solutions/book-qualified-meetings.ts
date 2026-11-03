@@ -288,8 +288,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "email", label: "Gmail", purpose: "Send the first message and the chases, and read the replies.", kind: "email", suggested: "gmail" },
-      { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", kind: "scheduling", suggested: "calendly" },
+      { key: "email", label: "Gmail", purpose: "Send the first message and the chases, and read the replies.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team sends the first message and the chases, and reads the replies.", fallback: "The team finds the leads and writes each message. You send it." },
+      { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", kind: "scheduling", suggested: "calendly", level: "recommended", unlocks: "The team offers open times and counts the meetings booked.", fallback: "The team asks each lead for a time in the message." },
     ],
   },
   deliveries: [

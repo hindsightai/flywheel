@@ -296,8 +296,9 @@ const definition: SolutionInput = {
       {
         key: "our-payment-terms",
         title: "What payment terms do we give customers?",
-        detail: "The days a customer has to pay. The Collector chases against these terms, and only a person can say what the organization agreed.",
+        detail: "The days a customer has to pay. The Collector chases against these terms, and only a person can say what the organization agreed. Each invoice is drafted on these terms, so nothing starts until this answer is here.",
         ask: { verb: "do", instruction: "Say the payment terms we give customers.", confirmLabel: "Save the answer", inWords: true },
+        blocks: true,
       },
       {
         key: "vendor-portal-sign-in",
@@ -307,8 +308,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "crm", label: "HubSpot", purpose: "Watch for deals that closed.", kind: "crm", suggested: "hubspot" },
-      { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", kind: "bank", suggested: "mercury" },
+      { key: "crm", label: "HubSpot", purpose: "Watch for deals that closed.", kind: "crm", suggested: "hubspot", level: "required", unlocks: "The team finds each deal the hour it closes." },
+      { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", kind: "bank", suggested: "mercury", level: "required", unlocks: "The team takes each payment date from the bank." },
     ],
   },
   deliveries: [
