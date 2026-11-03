@@ -24,8 +24,22 @@ function hostOf(url: string): string {
  *
  * With no `onConnect`, the list draws no buttons. The setup page uses it so: nothing is installed yet.
  * `extra` draws more controls beside one way. The connect task puts "I connected it" beside the browser way.
+ * `busy` disables every button while a connect runs, so a second click makes no second connect. `canConnect`
+ * disables the button of a way the caller cannot start.
  */
-export function WaysList({ tool, onConnect, extra }: { tool: ToolWays; onConnect?: ((way: ConnectWay) => void) | undefined; extra?: ((way: ConnectWay) => React.ReactNode) | undefined }) {
+export function WaysList({
+  tool,
+  onConnect,
+  extra,
+  busy = false,
+  canConnect,
+}: {
+  tool: ToolWays;
+  onConnect?: ((way: ConnectWay) => void) | undefined;
+  extra?: ((way: ConnectWay) => React.ReactNode) | undefined;
+  busy?: boolean | undefined;
+  canConnect?: ((way: ConnectWay) => boolean) | undefined;
+}) {
   const t = useTranslations("connectors.ways");
   return (
     <ul className="flex flex-col gap-2">
@@ -34,7 +48,7 @@ export function WaysList({ tool, onConnect, extra }: { tool: ToolWays; onConnect
           <WayBody way={way} t={t} />
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {onConnect && way.kind !== "connected" ? (
-              <Button size="sm" variant={at === 0 ? "default" : "outline"} onClick={() => onConnect(way)}>
+              <Button size="sm" variant={at === 0 ? "default" : "outline"} disabled={busy || (canConnect ? !canConnect(way) : false)} onClick={() => onConnect(way)}>
                 {way.kind === "browser" ? t("signInButton") : t("connect")}
               </Button>
             ) : null}

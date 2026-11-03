@@ -2,13 +2,15 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ConnectTaskView } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { api, company, ids, interaction, taskDetail } from "@/test/fixtures";
-import { mockFetch } from "@/test/mock-fetch";
+import { accessRequest, api, company, ids, interaction, taskDetail } from "@/test/fixtures";
+import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { ConnectPanel } from "./connect-panel";
 
 const base = api(`/companies/${ids.company}`);
 const PENDING_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac31";
+const BROWSER_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac41";
+const signInRequest = accessRequest({ account: "Analytics", origins: ["https://analytics.google.com"], taskId: ids.task1 });
 
 const analytics = { identity: "googleanalytics", name: "Google Analytics", logo: null, connected: false, ways: [{ kind: "aggregator" as const, provider: "composio" as const, held: false }, { kind: "browser" as const, signInUrl: "https://analytics.google.com" }] };
 const plausible = { identity: "plausibleanalytics", name: "Plausible Analytics", logo: null, connected: false, ways: [{ kind: "browser" as const, signInUrl: "https://plausible.io/login" }] };
@@ -26,8 +28,16 @@ const view = (over: Partial<ConnectTaskView> = {}): ConnectTaskView => ({
 
 const setupRequest = interaction({ title: "Connect web analytics", requestedByAgentId: null, payload: { prompt: "Connect it.", details: "", acceptLabel: "I connected it", rejectLabel: "Skip for now" } });
 
-const renderPanel = (over: Partial<ConnectTaskView> = {}) => {
+const renderPanel = (over: Partial<ConnectTaskView> = {}, extra: MockRoute[] = []) => {
   const calls = mockFetch([
+    ...extra,
+    { path: `${base}/access-requests`, body: { items: [signInRequest], browserConnectionId: null } },
+    {
+      method: "POST",
+      path: `${base}/access-requests/${ids.accessRequest}/sign-in`,
+      status: 200,
+      body: { taskId: ids.task1, taskIdentifier: "ACME-3", browserId: BROWSER_ID, connectionId: ids.connection, identityId: BROWSER_ID },
+    },
     { path: `${base}/tasks/${ids.task1}/connect`, body: view(over) },
     { method: "PUT", path: `${base}/tasks/${ids.task1}/connect`, body: (body: { identity: string }) => view({ ...over, picked: body.identity }) },
     { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [setupRequest] } },
@@ -92,5 +102,51 @@ describe("ConnectPanel", () => {
     } finally {
       window.open = original;
     }
+  });
+
+  it("signs in on the organization's browser: it starts the sign-in of the task's request and opens the Browser tab", async () => {
+    const opened: string[] = [];
+    const original = window.open;
+    window.open = ((url: string) => {
+      opened.push(url);
+      return null;
+    }) as typeof window.open;
+    try {
+      const { calls } = renderPanel();
+      await userEvent.click(within(await screen.findByTestId("way-browser")).getByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(calls.find((call) => call.url.endsWith(`/access-requests/${ids.accessRequest}/sign-in`))?.body).toEqual({ url: "https://analytics.google.com" }));
+      await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/tasks/ACME-3?tab=browser&browser=${BROWSER_ID}`));
+      expect(opened).toEqual([]);
+    } finally {
+      window.open = original;
+    }
+  });
+
+  it("offers no browser sign-in when the task has no sign-in request", async () => {
+    renderPanel({}, [{ path: `${base}/access-requests`, body: { items: [], browserConnectionId: null } }]);
+    expect(within(await screen.findByTestId("way-browser")).getByRole("button", { name: "Sign in" })).toBeDisabled();
+  });
+
+  it("shows the error when the connect task does not load", async () => {
+    renderPanel({}, [{ path: `${base}/tasks/${ids.task1}/connect`, status: 500, body: apiError("internal", "down") }]);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("makes one pending connect when the person clicks Connect two times fast", async () => {
+    const { calls } = renderPanel();
+    const mocked = global.fetch;
+    // The pending connect does not answer, so the first click is still busy at the second click.
+    global.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST" && String(input).endsWith("/pending-connects")) {
+        calls.push({ method: "POST", url: String(input), body: JSON.parse(String(init.body)) });
+        return new Promise<Response>(() => {});
+      }
+      return mocked(input, init);
+    }) as typeof fetch;
+    const button = within(await screen.findByTestId("way-aggregator-composio")).getByRole("button", { name: "Connect" });
+    await userEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    await userEvent.click(button);
+    expect(calls.filter((call) => call.url.endsWith("/pending-connects"))).toHaveLength(1);
   });
 });

@@ -37,6 +37,20 @@ describe("WaysList", () => {
     expect(onConnect).toHaveBeenCalledWith({ kind: "direct", methodKey: "oauth", label: "Google sign-in", auth: "oauth" });
   });
 
+  it("disables the buttons while a connect is busy", () => {
+    renderWithProviders(<WaysList tool={tool([{ kind: "aggregator", provider: "composio", held: false }, { kind: "browser", signInUrl: "https://analytics.google.com" }])} onConnect={() => {}} busy />, { company: company() });
+    expect(screen.getAllByRole("button").map((button) => (button as HTMLButtonElement).disabled)).toEqual([true, true]);
+  });
+
+  it("disables only the ways the caller cannot start", () => {
+    renderWithProviders(
+      <WaysList tool={tool([{ kind: "aggregator", provider: "composio", held: false }, { kind: "browser", signInUrl: "https://analytics.google.com" }])} onConnect={() => {}} canConnect={(way) => way.kind !== "browser"} />,
+      { company: company() },
+    );
+    expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  });
+
   it("draws no buttons when the caller takes no connect", () => {
     renderWithProviders(<WaysList tool={tool([{ kind: "aggregator", provider: "composio", held: true }, { kind: "browser", signInUrl: "https://analytics.google.com" }])} />, { company: company() });
     expect(screen.queryByRole("button")).toBeNull();

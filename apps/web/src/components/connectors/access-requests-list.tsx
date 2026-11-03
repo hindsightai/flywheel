@@ -79,14 +79,14 @@ function RequestRow({ companyId, slug, request }: { companyId: string; slug: str
           {ways.tools.map((tool) => (
             <li key={tool.identity} className="flex flex-col gap-2">
               <ToolName tool={tool} />
-              <WaysList tool={tool} onConnect={onConnect(tool)} />
+              <WaysList tool={tool} onConnect={onConnect(tool)} busy={connectWay.busy || signIn.isPending} />
             </li>
           ))}
         </ul>
       ) : (
         <div className="flex flex-col gap-2">
           {ways.name !== request.account ? <ToolName tool={ways} /> : null}
-          <WaysList tool={ways} onConnect={onConnect(ways)} />
+          <WaysList tool={ways} onConnect={onConnect(ways)} busy={connectWay.busy || signIn.isPending} />
         </div>
       )}
     </li>
