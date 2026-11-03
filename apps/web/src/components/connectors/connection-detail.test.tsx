@@ -22,6 +22,8 @@ const routes = (over: MockRoute[] = []): MockRoute[] => [
   { path: `${connection}/catalog`, body: { items: entries() } },
   { path: `${connection}/grants`, body: { items: [connectionGrant({ kind: "organization" })] } },
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
+  { path: `${connection}/scopes`, body: { items: [{ identity: "notion", name: "Notion", scope: "organization", teamIds: [] }] } },
+  { path: `${base}/teams`, body: { items: [] } },
 ];
 
 const open = () => renderWithProviders(<ConnectionDetail connectionId={ids.connection} />, { company: co });
@@ -78,5 +80,16 @@ describe("a connection's detail page", () => {
     expect(await screen.findByText("Everyone in the organization")).toBeInTheDocument();
     await selectOption("Give an agent access", "Wren Ito");
     expect(await screen.findByText(refusal)).toBeInTheDocument();
+  });
+});
+
+describe("ConnectionDetail scope", () => {
+  /** The scope sits on the connection page. A connection of one tool shows the checkbox with no tool name above it. */
+  it("says who can use the connection's tool", async () => {
+    mockFetch(routes());
+    open();
+    const row = await screen.findByTestId("tool-scope-Notion");
+    expect(within(row).getByRole("checkbox", { name: "Available to every agent in the organization" })).toBeChecked();
+    expect(within(row).queryByText("Notion")).toBeNull();
   });
 });

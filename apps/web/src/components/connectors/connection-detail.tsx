@@ -12,6 +12,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { BrowserSettingsSection, browserProviderOf } from "@/components/connectors/browser-settings-section";
 import { CatalogTable } from "@/components/connectors/catalog-table";
 import { ConnectionGrants } from "@/components/connectors/connection-grants";
+import { ConnectionScope } from "@/components/connectors/connection-scope";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { companyHref } from "@/components/nav-items";
@@ -114,6 +115,9 @@ export function ConnectionDetail({ connectionId }: { connectionId: string }) {
       </section>
 
       {browserProviderOf(data) ? <BrowserSettingsSection companyId={company.id} connectionId={connectionId} provider={browserProviderOf(data)!} /> : null}
+
+      {/* Who can use each tool of the connection. Beside the grants, which say what each agent may call. */}
+      <ConnectionScope companyId={company.id} connectionId={connectionId} />
 
       {grants.isPending ? <TableSkeleton rows={2} /> : grants.error ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : <ConnectionGrants companyId={company.id} connectionId={connectionId} grants={grants.data} agents={agents.data ?? []} />}
 

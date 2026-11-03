@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AgentToolSwitch,
+  AgentToolSwitchList,
   ConnectionGrant,
   ConnectionGrantList,
   ToolApplicationList,
@@ -13,11 +15,14 @@ import {
   ToolPolicyList,
   ToolPolicyTestResult,
   ToolProfileList,
+  ToolScope,
+  ToolScopeList,
   type ConnectionGrantCreate,
   type ToolActionApprove,
   type ToolPolicyCreate,
   type ToolPolicyTest,
   type ToolRiskLevel,
+  type ToolScopePut,
 } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
@@ -219,4 +224,44 @@ export const useRejectToolAction = (companyId: string) => useToolMutation(compan
 
 export function useTestToolPolicies(companyId: string) {
   return useMutation({ mutationFn: (body: ToolPolicyTest) => testToolPolicies(companyId, body) });
+}
+
+// ---------------------------------------------------------------------------
+// Who can reach each tool: the scope of a tool on a connection, and the switch that turns one agent off for it.
+// ---------------------------------------------------------------------------
+
+export function useToolScopes(companyId: string, connectionId: string) {
+  return useQuery({
+    queryKey: queryKeys.toolScopes(companyId, connectionId),
+    queryFn: async ({ signal }) => (await apiFetch(`${connectionPath(companyId, connectionId)}/scopes`, { schema: ToolScopeList, signal })).items,
+  });
+}
+
+/** Set who can use one tool of a connection. The agents' tool lists change with it, so the company refreshes. */
+export function usePutToolScope(companyId: string, connectionId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ identity, body }: { identity: string; body: ToolScopePut }) => apiFetch(`${connectionPath(companyId, connectionId)}/scopes/${encodeURIComponent(identity)}`, { method: "PUT", body, schema: ToolScope }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+  });
+}
+
+export function useAgentToolSwitches(companyId: string, agentId: string) {
+  return useQuery({
+    queryKey: queryKeys.agentToolSwitches(companyId, agentId),
+    queryFn: async ({ signal }) => (await apiFetch(`/companies/${companyId}/agents/${agentId}/tool-switches`, { schema: AgentToolSwitchList, signal })).items,
+  });
+}
+
+/** Turn one agent off or on for one tool. The tool's scope does not change. The agent's tool list refreshes. */
+export function usePutAgentToolSwitch(companyId: string, agentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ connectionId, identity, on }: { connectionId: string; identity: string; on: boolean }) =>
+      apiFetch(`/companies/${companyId}/agents/${agentId}/tool-switches/${connectionId}/${encodeURIComponent(identity)}`, { method: "PUT", body: { on }, schema: AgentToolSwitch }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.agentToolSwitches(companyId, agentId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.toolsForAgent(companyId, agentId) });
+    },
+  });
 }
