@@ -4,6 +4,7 @@ import { slugify } from "../domain/slug";
 import { HOW_YOU_WORK } from "../domain/roles";
 import { SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "./index";
 import { connectionWorkTitle } from "./connection-work";
+import { CONNECTOR_KINDS, findKind } from "../connectors/kinds";
 
 /**
  * P6.1 task 1.2: the twelve solutions the catalog screen needs, checked as a set.
@@ -715,5 +716,32 @@ describe("the Social distribution entry", () => {
     expect(entry.roles.find((role) => role.lead)!.charter).toMatch(/already published/);
     expect(entry.startingWork.asks.map((ask) => ask.key)).toEqual(["where-the-published-work-is", "which-channels"]);
     expect(entry.identity.icon).not.toBe(findSolution("run-social-media")!.identity.icon);
+  });
+});
+
+/** §8: each slot of each entry, as read slot `[kind, suggested]` or as delivery `kind`. */
+const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; deliveries: Record<string, string> }> = {
+  "run-a-youtube-channel": { reads: { google: ["video-hosting", "youtube"] }, deliveries: {} },
+};
+
+describe("the audit of the slots", () => {
+  it.each(Object.entries(AUDIT))("%s names a kind on each read slot, and moves each delivery out of setup", (key, want) => {
+    const entry = SOLUTIONS[key]!;
+    expect(Object.fromEntries(entry.startingWork.connections.map((slot) => [slot.key, [slot.kind, slot.suggested]]))).toEqual(want.reads);
+    expect(Object.fromEntries(entry.deliveries.map((delivery) => [delivery.key, delivery.kind]))).toEqual(want.deliveries);
+  });
+
+  /** A delivery is where the lead puts the work. The lead picks the tool in the plan, so the entry names none. */
+  it("names no product in a delivery", () => {
+    const names = CONNECTOR_KINDS.flatMap((kind) => kind.tools.map((tool) => tool.name)).filter((name) => name.length >= 4);
+    for (const entry of Object.values(SOLUTIONS)) {
+      for (const delivery of entry.deliveries) {
+        for (const name of names) {
+          const word = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
+          expect(`${delivery.label} ${delivery.purpose}`, `${entry.key}/${delivery.key}`).not.toMatch(word);
+        }
+        expect(findKind(delivery.kind), `${entry.key}/${delivery.key}`).not.toBeNull();
+      }
+    }
   });
 });

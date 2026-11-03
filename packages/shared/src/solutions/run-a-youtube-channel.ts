@@ -437,6 +437,8 @@ const definition: SolutionInput = {
         label: "Google",
         purpose: "The channel lives under this login. The team creates it as a Brand Account, uploads to it, and reads its numbers.",
         options: [{ provider: "youtube", label: "Google", signInUrl: "https://accounts.google.com" }],
+        kind: "video-hosting",
+        suggested: "youtube",
       },
     ],
   },
