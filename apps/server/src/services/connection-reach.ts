@@ -69,10 +69,13 @@ export function composioToolkits(snapshotToolkits: readonly string[] = []): Comp
   return extra.length === 0 ? CATALOGUE_TOOLKITS : longestFirst([...CATALOGUE_TOOLKITS, ...extra]);
 }
 
+/** A tool of the `composio_search` toolkit. Only `COMPOSIO_SEARCH_TOOLS` of this prefix is a meta-tool. */
+const isSearchToolkitSlug = (upper: string): boolean => upper.startsWith("COMPOSIO_SEARCH_") && upper !== "COMPOSIO_SEARCH_TOOLS";
+
 /** The identity of a Composio tool slug, by the longest toolkit prefix. Null for a meta-tool or a slug of no known toolkit. */
 function slugIdentity(slug: string, toolkits: readonly ComposioToolkit[]): string | null {
   const upper = slug.toUpperCase();
-  if (upper.startsWith("COMPOSIO_")) return null;
+  if (upper.startsWith("COMPOSIO_") && !isSearchToolkitSlug(upper)) return null;
   return toolkits.find((toolkit) => upper.startsWith(toolkit.prefix))?.identity ?? null;
 }
 
@@ -98,7 +101,7 @@ export function identityOfTool(applicationKey: string, toolName: string): string
 
 /** Deep enough for any argument a person writes, shallow enough that a hostile one cannot hang a call. */
 const MAX_DEPTH = 16;
-const SLUG_KEYS = new Set(["tool_slug", "toolslug", "slug", "tool", "tool_slugs", "toolslugs", "slugs", "tool_name", "toolname"]);
+const SLUG_KEYS = new Set(["tool_slug", "toolslug", "slug", "tool", "tool_slugs", "toolslugs", "slugs", "tool_name", "toolname", "action", "action_name", "actionname"]);
 const TOOLKIT_KEYS = new Set(["toolkits", "toolkit", "toolkit_slug", "toolkitslug"]);
 const TOOLKIT_NAME_KEYS = ["name", "slug", "toolkit", "toolkit_slug", "toolkitslug"];
 
@@ -119,7 +122,7 @@ const looksLikeJson = (value: string): boolean => /^\s*[[{]/u.test(value);
  * The tool slugs a Composio call names, read from its arguments.
  *
  * Untested against live Composio: the shape of its execute meta-tool is not in this repository. So every value
- * under a key named tool_slug, toolSlug, slug, tool or tool_name counts, in any case, at any depth. A string in an
+ * under a key named tool_slug, toolSlug, slug, tool, tool_name, action or action_name counts, in any case, at any depth. A string in an
  * array under such a key counts. A string in a `tools` array, and the `name` of an object in it, counts. A string
  * that holds JSON is parsed and read the same way. A value under such a key that is not a string, an array or an
  * object, a key named like one whose JSON does not parse, and arguments deeper than the limit are `unparseable`.
@@ -254,7 +257,7 @@ export async function connectorReach(db: Executor, companyId: string, agentId: s
     return (scopeOf.get(at) ?? "organization") === "organization" || ofTeam.has(at);
   };
   const isOff = (connectionId: string, identity: string) => turnedOff.has(key(connectionId, identity));
-  const whyNot = (connectionId: string, identity: string) => (isOff(connectionId, identity) ? "off" : inScope(connectionId, identity) ? null : "scope");
+  const whyNot = (connectionId: string, identity: string) => (!inScope(connectionId, identity) ? "scope" : isOff(connectionId, identity) ? "off" : null);
   // A tool with no row is in reach. So the rows alone say whether a tool of the connection is out of reach.
   const named = [...scopes, ...off].map((row) => ({ connectionId: row.connectionId, identity: row.identity }));
   const constrainedOn = new Set(named.filter((row) => whyNot(row.connectionId, row.identity) !== null).map((row) => row.connectionId));
@@ -302,7 +305,7 @@ export function refusalOf(reach: Reach, call: ReachCall): ReachRefusal | null {
     return null;
   };
   const name = call.toolName.toUpperCase();
-  if (!name.startsWith("COMPOSIO_")) return each([slugIdentity(name, toolkits)]);
+  if (!name.startsWith("COMPOSIO_") || isSearchToolkitSlug(name)) return each([slugIdentity(name, toolkits)]);
   if (COMPOSIO_DISCOVERY.has(name)) return null;
   if (COMPOSIO_EXECUTE.has(name)) {
     if (call.args === undefined) return null;

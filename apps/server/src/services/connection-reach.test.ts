@@ -210,6 +210,29 @@ describe("a Composio connection with a tool out of the agent's reach", () => {
     expect((await w.call("GOOGLE_ANALYTICS_RUN_REPORT", {})).message).toContain("let your team use it");
   });
 
+  it("names the scope first when the agent is off and the team is out of scope", async () => {
+    const w = await constrained(["GOOGLE_ANALYTICS_RUN_REPORT"]);
+    await w.off("googleanalytics");
+    expect((await connectorReach(ctx.db, w.company.id, w.agent.id)).whyNot(w.connection.id, "googleanalytics")).toBe("scope");
+    expect((await w.call("GOOGLE_ANALYTICS_RUN_REPORT", {})).message).toContain("let your team use it");
+  });
+
+  it("resolves a COMPOSIO_SEARCH_ tool to the composio_search toolkit, and keeps COMPOSIO_SEARCH_TOOLS as discovery", async () => {
+    const w = await constrained(["COMPOSIO_SEARCH_NEWS", "COMPOSIO_SEARCH_TOOLS"]);
+    expect((await w.call("COMPOSIO_SEARCH_NEWS", {})).status).not.toBe("denied");
+    expect((await w.call("COMPOSIO_SEARCH_TOOLS", {})).status).not.toBe("denied");
+    await w.scope("teams", [w.theirs.id], "composiosearch");
+    expect((await w.call("COMPOSIO_SEARCH_NEWS", {})).status).toBe("denied");
+    expect((await w.call("COMPOSIO_SEARCH_TOOLS", {})).status).not.toBe("denied");
+  });
+
+  it("checks the target in an action or action_name argument", async () => {
+    const w = await constrained([EXECUTE]);
+    expect((await w.call(EXECUTE, { tools: [{ action: "GOOGLE_ANALYTICS_RUN_REPORT" }] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { ACTION_NAME: "GOOGLE_ANALYTICS_RUN_REPORT" })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { action_name: "GMAIL_SEND_EMAIL" })).status).not.toBe("denied");
+  });
+
   it("leaves an agent with every toolkit in reach as it was", async () => {
     const w = await composio([EXECUTE, WORKBENCH, MANAGE, "GOOGLE_ANALYTICS_RUN_REPORT"]);
     expect(await w.listed()).toHaveLength(4);
