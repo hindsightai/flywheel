@@ -297,6 +297,16 @@ export const KindTools = z
   .meta({ id: "KindTools" });
 export type KindTools = z.infer<typeof KindTools>;
 
+/** A connect task, as its page reads it: the slot, the tool the person picked, and the tools of the kind. */
+export const ConnectTaskView = z
+  .object({ taskId: Id, slotKey: z.string(), label: z.string(), purpose: z.string(), picked: z.string().nullable(), suggested: z.string().nullable(), tools: KindTools })
+  .meta({ id: "ConnectTaskView" });
+export type ConnectTaskView = z.infer<typeof ConnectTaskView>;
+
+/** The tool the person picks for a connect task, by catalogue identity. */
+export const ConnectTaskPick = z.object({ identity: z.string().min(1).max(120) }).meta({ id: "ConnectTaskPick" });
+export type ConnectTaskPick = z.infer<typeof ConnectTaskPick>;
+
 /**
  * Why a sweep of the aggregator's accounts can or cannot run.
  *

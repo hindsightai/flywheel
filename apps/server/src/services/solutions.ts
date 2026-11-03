@@ -145,6 +145,9 @@ const SIGN_IN_URLS = new Map((catalogue as { connectors: { identity: string; sig
  * What a connect task tells the person to do: connect a tool of the slot's kind. The task lists the tools and the
  * ways to connect each one, so the sentence names the kind and the suggested tool only.
  */
+/** What a connect task says when one way is a sign-in in the browser. */
+export const BROWSER_SIGN_IN = "One way is a sign-in in the browser this product opens. You sign in yourself, and we never see the password.";
+
 export function instructionFor(connection: SolutionConnection): string {
   const phrase = findKind(connection.kind)?.phrase ?? connection.kind;
   const suggested = connection.suggested ? kindToolName(connection.suggested) : null;
@@ -404,12 +407,15 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null });
     }
     for (const connection of connections) {
-      // "Connect web analytics". The screen finds the task again by its slot key, not by this title.
+      // "Connect web analytics". The screen finds the task again by its slot key.
       const title = connectionWorkTitle(connection);
-      const phrase = findKind(connection.kind)?.phrase ?? connection.kind;
+      const kind = findKind(connection.kind);
+      const phrase = kind?.phrase ?? connection.kind;
+      // One tool of the kind has a sign-in page, so one way is the browser. The person signs in there.
+      const browser = kind?.tools.some((tool) => SIGN_IN_URLS.has(tool.identity)) ? ` ${BROWSER_SIGN_IN}` : "";
       items.push({
         title,
-        description: `${connection.purpose} Connect a tool for ${phrase}. The task lists the tools and the ways to connect each one.`,
+        description: `${connection.purpose} Connect a tool for ${phrase}. The task lists the tools and the ways to connect each one.${browser}`,
         ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
       });

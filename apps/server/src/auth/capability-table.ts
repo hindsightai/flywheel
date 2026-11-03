@@ -115,6 +115,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "comments/{id}/reaction", "tasks:write"],
   ["POST", "connectors/apps/sync", "connections:configure"],
   ["POST", "connectors/{identity}/connect", "connections:configure"],
+  /** The person picks the tool a connect task will connect. Same hand as the connect. */
+  ["PUT", "tasks/{id}/connect", "connections:configure"],
   ["POST", "cost-events", "budgets:configure"],
   ["POST", "documents", "tasks:write"],
   ["DELETE", "documents/{id}", "tasks:write"],

@@ -5,7 +5,7 @@ import type { SolutionConnection } from "../api/solutions";
  * The title of the connect task one slot files: "Connect web analytics".
  *
  * The title names the kind, so it stays right whichever tool of the kind the person connects. A screen finds the
- * task by its slot key (`tasks.setup_slot_key`), not by this title.
+ * task by its slot key (`tasks.setup_slot_key`).
  */
 export function connectionWorkTitle(connection: Pick<SolutionConnection, "kind">): string {
   return `Connect ${findKind(connection.kind)?.phrase ?? connection.kind}`;

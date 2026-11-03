@@ -2,6 +2,8 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsight-os/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
+import type { Executor } from "@hindsight-os/db";
+import type { ConnectTasksService } from "../services/connect-tasks";
 import type { ConnectorAppsService } from "../services/connector-apps";
 import type { ConnectorConnectService } from "../services/connector-connect";
 import type { ConnectorDirectService } from "../services/connector-direct";
@@ -103,7 +105,7 @@ const appsSyncRoute = createRoute({
   responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Company not found") },
 });
 
-export function connectorRoutes(deps: { connectors: ConnectorsService; connectorConnect: ConnectorConnectService; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
+export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<ConnectTasksService, "connectedWithin">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(listRoute, async (c) => {
     const user = await deps.currentUser(c);
@@ -113,8 +115,10 @@ export function connectorRoutes(deps: { connectors: ConnectorsService; connector
     const { companyId, identity } = c.req.valid("param");
     const user = await deps.currentUser(c);
     const body = c.req.valid("json");
-    if ("provider" in body) return c.json(await deps.connectorConnect.connect(companyId, user.id, identity, body.provider), 200);
-    return c.json(await deps.connectorDirect.connect(companyId, identity, body), 200);
+    const result = "provider" in body ? await deps.connectorConnect.connect(companyId, user.id, identity, body.provider) : await deps.connectorDirect.connect(companyId, identity, body);
+    // §4.3: a connect task closes when the server reads its tool as connected.
+    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id });
+    return c.json(result, 200);
   });
   app.openapi(statusRoute, async (c) => {
     const { companyId, identity } = c.req.valid("param");

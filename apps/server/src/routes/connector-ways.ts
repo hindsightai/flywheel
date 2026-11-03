@@ -1,6 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { KindTools, ToolWays } from "@hindsight-os/shared";
+import { ConnectTaskPick, ConnectTaskView, KindTools, ToolWays } from "@hindsight-os/shared";
+import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
+import type { ConnectTasksService } from "../services/connect-tasks";
 import type { WaysToConnectService } from "../services/ways-to-connect";
 import { errorResponse } from "./responses";
 
@@ -28,7 +30,32 @@ const kindToolsRoute = createRoute({
   responses: { 200: { description: "The tools of the kind", content: { "application/json": { schema: KindTools } } }, 404: errorResponse("Company or kind not found") },
 });
 
-export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService }) {
+/** `{id}`, as every other task path names it. */
+const TaskParam = z.object({ companyId: z.uuid(), id: z.uuid() });
+
+const connectTaskRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/connect",
+  tags,
+  summary: "A connect task: its slot, the tool the person picked, and the tools of the slot's kind",
+  request: { params: TaskParam },
+  responses: { 200: { description: "The connect task", content: { "application/json": { schema: ConnectTaskView } } }, 404: errorResponse("Company or connect task not found") },
+});
+
+const connectTaskPickRoute = createRoute({
+  method: "put",
+  path: "/api/v1/companies/{companyId}/tasks/{id}/connect",
+  tags,
+  summary: "Pick the tool of the slot's kind that the person will connect",
+  request: { params: TaskParam, body: { required: true, content: { "application/json": { schema: ConnectTaskPick } } } },
+  responses: {
+    200: { description: "The connect task, with the pick", content: { "application/json": { schema: ConnectTaskView } } },
+    400: errorResponse("That tool does not do the job of this slot"),
+    404: errorResponse("Company or connect task not found"),
+  },
+});
+
+export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService; connectTasks: ConnectTasksService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(waysRoute, async (c) => {
     const { companyId, identity } = c.req.valid("param");
@@ -37,6 +64,15 @@ export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService 
   app.openapi(kindToolsRoute, async (c) => {
     const { companyId, kind } = c.req.valid("param");
     return c.json(await deps.waysToConnect.toolsOfKind(companyId, kind, c.req.valid("query").suggested ?? null), 200);
+  });
+  app.openapi(connectTaskRoute, async (c) => {
+    const { companyId, id: taskId } = c.req.valid("param");
+    return c.json(await deps.connectTasks.view(companyId, taskId), 200);
+  });
+  app.openapi(connectTaskPickRoute, async (c) => {
+    const { companyId, id: taskId } = c.req.valid("param");
+    const user = await deps.currentUser(c);
+    return c.json(await deps.connectTasks.pick(companyId, taskId, c.req.valid("json"), { kind: "user", id: user.id }), 200);
   });
   return app;
 }
