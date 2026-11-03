@@ -1093,7 +1093,7 @@ describe("only what is required holds a function in setup", () => {
 
   /** Run on 2026-11-03: the lead's first look said "the permission is not granted" for WebFetch and WebSearch. */
   it("hires the SEO lead with web access, so its first look can read the site", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, harness: { kind: "claude_local" } }, actor());
+    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, harness: { kind: "claude_local", model: null } }, actor());
     const [lead] = await ctx.db.select().from(agents).where(eq(agents.teamId, made.teamId));
     expect(lead?.harness?.config).toMatchObject({ webAccess: true });
   });
