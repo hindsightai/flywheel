@@ -545,11 +545,11 @@ every slot of every entry. Task 21 copies it into the migration.
 | 7 | `publish-long-form-content` | `google-analytics` | Connect Google Analytics | read | `web-analytics` | `googleanalytics` |
 | 7 | | `site` | Pick where your pages are published | delivery | `website` | |
 | 7 | | `video-host` | Pick where your videos are published | delivery | `video-hosting` | |
-| 8 | `distribute-content-on-social` | `social-accounts` | Pick where you post | delivery | `social-networks` | |
+| 8 | `distribute-content-on-social` | `social-accounts` | Pick where you post | read (posts and reads) | `social-networks` | null |
 | 8 | | `published-work` | Pick where your work is published | read | `website` | null |
 | 9 | `turn-visitors-into-customers` | `product-analytics` | Connect PostHog | read | `product-analytics` | `posthog` |
 | 9 | | `site` | Pick where your pages are published | delivery | `website` | |
-| 10 | `book-qualified-meetings` | `email` | Connect Gmail | delivery | `email` | |
+| 10 | `book-qualified-meetings` | `email` | Connect Gmail | read (sends and reads replies) | `email` | `gmail` |
 | 10 | | `booking` | Connect Calendly | read | `scheduling` | `calendly` |
 | 10 | | `crm` | Pick where your leads live | delivery | `crm` | |
 | 11 | `run-social-media` | `social-accounts` | Pick where you post | read (posts and reads) | `social-networks` | null |
@@ -569,8 +569,8 @@ every slot of every entry. Task 21 copies it into the migration.
 | 17 | `screen-and-schedule-job-applicants` | `calendar` | Connect Google Calendar | read | `calendar` | `googlecalendar` |
 | 17 | | `email` | Connect Gmail | read (reads and answers) | `email` | `gmail` |
 | 17 | | `applicant-tracking` | Pick where applications arrive | read | `applicant-tracking` | null |
-| 18 | `onboard-new-employees` | `email` | Connect Gmail | delivery | `email` | |
-| 18 | | `calendar` | Connect Google Calendar | delivery | `calendar` | |
+| 18 | `onboard-new-employees` | `email` | Connect Gmail | read (reads accepted offers) | `email` | `gmail` |
+| 18 | | `calendar` | Connect Google Calendar | read (reads accepted offers) | `calendar` | `googlecalendar` |
 | 18 | | `documents` | Connect Google Drive | delivery | `file-storage` | |
 | 19 | `watch-competitors` | `where-sellers-read` | Connect Slack | delivery | `team-chat` | |
 | 19 | | `card-store` | Connect Notion | delivery | `docs-and-wiki` | |
@@ -584,15 +584,11 @@ The labels and purposes of the deliveries. Each one names the home in the words 
 | --- | --- | --- |
 | every `site` | Where your pages are published | the slot's first sentence today ("Publish the page.", "Publish the article.", "Serve both arms of a test.") |
 | `publish-long-form-content/video-host` | Where your videos are published | Publish the explainer video. |
-| `distribute-content-on-social/social-accounts` | Where you post | Post each approved version. |
-| `book-qualified-meetings/email` | Where the messages are sent from | Send the first message and the chases. |
 | `book-qualified-meetings/crm` | Where your leads live | Record the lead where the rest of the organization reads it. |
 | `run-social-media/file-store` | Where the pictures are kept | Hold the pictures a post uses. |
 | `keep-documentation-up-to-date/docs-site` | Where your documentation is published | Publish the rewritten page. |
 | `order-to-cash/email` | Where invoices are sent from | Send the invoice and chase it. |
 | `order-to-cash/accounting` | Where invoices are filed | File the invoice. |
-| `onboard-new-employees/email` | Where the messages are sent from | Write to the new person, the manager and the vendor. |
-| `onboard-new-employees/calendar` | Where the meetings go | Put the first week's meetings on the calendar. |
 | `onboard-new-employees/documents` | Where the reading is kept | Hold the reading a new person gets. |
 | `watch-competitors/where-sellers-read` | Where sellers read | Publish the card where the people who sell will see it. |
 | `watch-competitors/card-store` | Where the cards are kept | Hold the cards, one per competitor. |
