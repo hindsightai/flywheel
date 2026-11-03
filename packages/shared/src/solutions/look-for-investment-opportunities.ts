@@ -330,11 +330,13 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "memo-store", label: "Notion", purpose: "Hold the memos and the rules.", options: [{ provider: "notion", label: "Notion", signInUrl: "https://notion.so" }] },
-      { key: "email", label: "Gmail", purpose: "Send the memo to the people who read it.", required: false, options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-      { key: "data-source", label: "Where funding records come from", purpose: "Read funding records and filings. Pick one.", required: false, options: [{ provider: "market-data", label: "Market data", signInUrl: "" }] },
+      { key: "data-source", label: "Where funding records come from", purpose: "Read funding records and filings. Pick one.", required: false, options: [{ provider: "market-data", label: "Market data", signInUrl: "" }], kind: "market-data", suggested: null },
     ],
   },
+  deliveries: [
+    { key: "memo-store", kind: "docs-and-wiki", label: "Where the memos are kept", purpose: "Hold the memos and the rules." },
+    { key: "email", kind: "email", label: "Where the memo is sent from", purpose: "Send the memo to the people who read it." },
+  ],
 };
 
 export const LOOK_FOR_INVESTMENT_OPPORTUNITIES = Solution.parse(definition);

@@ -735,6 +735,7 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "screen-and-schedule-job-applicants": { reads: { calendar: ["calendar", "googlecalendar"], email: ["email", "gmail"], "applicant-tracking": ["applicant-tracking", null] }, deliveries: {} },
   "onboard-new-employees": { reads: {}, deliveries: { email: "email", calendar: "calendar", documents: "file-storage" } },
   "watch-competitors": { reads: {}, deliveries: { "where-sellers-read": "team-chat", "card-store": "docs-and-wiki" } },
+  "look-for-investment-opportunities": { reads: { "data-source": ["market-data", null] }, deliveries: { "memo-store": "docs-and-wiki", email: "email" } },
 };
 
 describe("the audit of the slots", () => {
