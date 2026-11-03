@@ -465,7 +465,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const connectors = createConnectorsService({ db: deps.db, apps: connectorApps });
   // Every way to connect one tool, best first, and the tools of one kind.
   const waysToConnect = createWaysToConnectService({ db: deps.db });
-  const connectionReach = createConnectionReachService({ db: deps.db });
+  const connectionReach = createConnectionReachService({ db: deps.db, waysToConnect });
   // The connect task: its slot, the tool the person picked, and the close when that tool connects.
   const connectTasks = createConnectTasksService({ db: deps.db, waysToConnect, setup });
   const connectorConnect = createConnectorConnectService({ db: deps.db, log: deps.log, toolConnections, secrets, apps: connectorApps });
@@ -901,7 +901,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", toolActionRequestRoutes({ toolActionRequests, currentActor }));
   app.route("/", toolGatewayRoutes({ toolGateways }));
   app.route("/", publicMcpConnectionRoutes({ publicMcp, extras: publicMcpExtras }));
-  app.route("/", agentToolRoutes({ principal, toolInvocations, trust }));
+  app.route("/", agentToolRoutes({ principal, toolInvocations, connectionReach, trust }));
   // Outside /api/v1, and so outside the agent-surface guard: a gateway token is neither the operator nor an
   // agent key, and `mcp-gateway.ts` is the only place it is ever verified.
   app.route("/", mcpGatewayRoutes({ toolGateways }));

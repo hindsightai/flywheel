@@ -1,7 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentToolCall, AgentToolList, AgentToolResult } from "@hindsight-os/shared";
+import { AgentConnections, AgentToolCall, AgentToolList, AgentToolResult, ConnectorKindKey } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { ConnectionReachService } from "../services/connection-reach";
 import type { ToolInvocationsService } from "../services/tool-invocations";
 import type { TrustService } from "../services/trust";
 import { errorResponse } from "./responses";
@@ -14,6 +15,16 @@ const listRoute = createRoute({
   tags,
   summary: "The tools this agent may call, with the schema its harness needs",
   responses: { 200: { description: "Tools", content: { "application/json": { schema: AgentToolList } } }, 401: errorResponse("No or invalid agent key"), 403: errorResponse("Missing claim") },
+});
+
+/** §6.1: the connections this agent can reach. With a kind, also every tool of the kind and its ways. */
+const connectionsRoute = createRoute({
+  method: "get",
+  path: "/api/v1/agents/me/connections",
+  tags,
+  summary: "The connections this agent can reach, each with its tools and how the organization connected it",
+  request: { query: z.object({ kind: ConnectorKindKey.optional() }) },
+  responses: { 200: { description: "Connections", content: { "application/json": { schema: AgentConnections } } }, 401: errorResponse("No or invalid agent key"), 403: errorResponse("Missing claim") },
 });
 
 /**
@@ -37,6 +48,7 @@ const callRoute = createRoute({
 export interface AgentToolRouteDeps {
   principal: PrincipalResolver;
   toolInvocations: ToolInvocationsService;
+  connectionReach: Pick<ConnectionReachService, "listForAgent">;
   /** The outer fence. No claim, no invocation row: `decideToolAccess` is never reached. */
   trust: Pick<TrustService, "requireClaims">;
 }
@@ -49,6 +61,12 @@ export function agentToolRoutes(deps: AgentToolRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["tools:read"]);
     return c.json({ items: await deps.toolInvocations.listForAgent(p.companyId, p.agentId) }, 200);
+  });
+
+  app.openapi(connectionsRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["tools:read"]);
+    return c.json(await deps.connectionReach.listForAgent(p.companyId, p.agentId, c.req.valid("query").kind ?? null), 200);
   });
 
   app.openapi(callRoute, async (c) => {

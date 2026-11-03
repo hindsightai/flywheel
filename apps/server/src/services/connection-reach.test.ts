@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import type { AgentConnections } from "@hindsight-os/shared";
 import { agents, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
 import { aGrantedCatalog, createCompany, createTeam, type AGrantedCatalogOptions } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
@@ -174,5 +175,35 @@ describe("the person's settings", () => {
     const w = await world();
     await w.scope("teams", [w.theirs.id]);
     expect(await (await ctx.request("GET", `/api/v1/companies/${w.company.id}/agents/${w.agent.id}/tool-switches`)).json()).toEqual({ items: [] });
+  });
+});
+
+describe("list_connections", () => {
+  it("lists what an agent in a team can reach, and not the connection of another team", async () => {
+    const w = await world();
+    const read = async () => (await (await ctx.request("GET", "/api/v1/agents/me/connections", undefined, w.key)).json()) as AgentConnections;
+    expect((await read()).connections.map((c) => c.connectionId)).toEqual([w.connection.id]);
+    expect((await read()).connections[0]).toMatchObject({ through: "direct", tools: [{ identity: "notion", kinds: ["docs-and-wiki"] }] });
+    await w.scope("teams", [w.theirs.id]);
+    expect((await read()).connections).toEqual([]);
+  });
+
+  it("lists only the Composio tools the agent can reach", async () => {
+    const w = await world(["COMPOSIO_SEARCH_TOOLS"], { applicationKey: "composio", connectionName: "Composio" });
+    await snapshot(w.company.id, w.connection.id, "gmail");
+    await snapshot(w.company.id, w.connection.id, "google_analytics");
+    await w.scope("teams", [w.theirs.id], "googleanalytics");
+    const body = (await (await ctx.request("GET", "/api/v1/agents/me/connections", undefined, w.key)).json()) as AgentConnections;
+    expect(body.connections).toHaveLength(1);
+    expect(body.connections[0]).toMatchObject({ connectionId: w.connection.id, through: "composio" });
+    expect(body.connections[0]!.tools.map((tool) => tool.identity)).toEqual(["gmail"]);
+    expect(body.kind).toBeNull();
+  });
+
+  it("with a kind, lists the tools of the kind that are not connected, with their ways", async () => {
+    const w = await world();
+    const body = (await (await ctx.request("GET", "/api/v1/agents/me/connections?kind=team-chat", undefined, w.key)).json()) as AgentConnections;
+    expect(body.kind?.tools.map((tool) => tool.identity)).toEqual(expect.arrayContaining(["slack", "teams"]));
+    expect(body.kind?.tools.every((tool) => tool.connected === false)).toBe(true);
   });
 });

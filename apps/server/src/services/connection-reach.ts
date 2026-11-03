@@ -2,6 +2,7 @@ import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { ty
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   agents,
+  browserIdentities,
   connectorAgentOff,
   connectorAppSnapshots,
   connectorScopeTeams,
@@ -13,9 +14,20 @@ import {
   type Database,
   type Executor,
 } from "@hindsight-os/db";
-import { connectorIdentity, type AgentToolSwitch, type ConnectorDefinition, type ToolScope, type ToolScopePut } from "@hindsight-os/shared";
+import {
+  connectorIdentity,
+  kindsOf,
+  type AgentConnections,
+  type AgentToolSwitch,
+  type ConnectorDefinition,
+  type ConnectorKindKey,
+  type ReachedConnection,
+  type ToolScope,
+  type ToolScopePut,
+} from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
 import { toolkitKey } from "./connector-connect";
+import type { WaysToConnectService } from "./ways-to-connect";
 
 const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
 const BY_IDENTITY = new Map(ALL.map((entry) => [entry.identity, entry]));
@@ -116,6 +128,15 @@ export interface ConnectionTool {
   name: string;
 }
 
+const originOf = (url: string | null | undefined): string | null => {
+  if (!url) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+
 const toolNamed = (identity: string): ConnectionTool => ({ identity, name: BY_IDENTITY.get(identity)?.name ?? identity });
 
 /** One connection with the application it is of, or null when the organization has no such connection. */
@@ -162,7 +183,7 @@ async function toolsOf(db: Executor, companyId: string, connection: { id: string
 }
 
 /** The person's settings: who can use each tool of a connection, and the switch that turns one agent off. */
-export function createConnectionReachService(deps: { db: Database }) {
+export function createConnectionReachService(deps: { db: Database; waysToConnect: WaysToConnectService }) {
   const { db } = deps;
 
   async function requireTool(executor: Executor, companyId: string, connectionId: string, identity: string): Promise<ConnectionTool> {
@@ -243,6 +264,55 @@ export function createConnectionReachService(deps: { db: Database }) {
         }
       }
       return items;
+    },
+
+    /**
+     * §6.1: what `list_connections` answers. Each enabled connection with the tools the agent can reach, and how the
+     * organization connected it. A connection with saved logins also holds one tool per catalogue entry whose
+     * sign-in page is on a saved site. A connection with no tool the agent can reach is left out. With a kind,
+     * also every tool of the kind and its ways. Nothing is ranked here.
+     */
+    async listForAgent(companyId: string, agentId: string, kind: ConnectorKindKey | null): Promise<AgentConnections> {
+      await requireAgent(companyId, agentId);
+      const [reach, connections, logins] = await Promise.all([
+        connectorReach(db, companyId, agentId),
+        db
+          .select({ id: toolConnections.id, name: toolConnections.name, applicationKey: toolApplications.key })
+          .from(toolConnections)
+          .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+          .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)))
+          .orderBy(asc(toolConnections.name)),
+        db.select({ connectionId: browserIdentities.connectionId, origins: browserIdentities.origins }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId)),
+      ]);
+      const sitesOf = new Map<string, Set<string>>();
+      for (const login of logins) {
+        const sites = sitesOf.get(login.connectionId) ?? new Set<string>();
+        for (const origin of login.origins) sites.add(originOf(origin) ?? origin);
+        sitesOf.set(login.connectionId, sites);
+      }
+      const reached: ReachedConnection[] = [];
+      for (const connection of connections) {
+        const sites = sitesOf.get(connection.id);
+        const through: ReachedConnection["through"] =
+          connection.applicationKey === "composio" || connection.applicationKey === "arcade" ? connection.applicationKey : sites ? "browser" : "direct";
+        const tools = (await toolsOf(db, companyId, connection)).filter((tool) => reach.reaches(connection.id, tool.identity));
+        // A browser tool is reached only through its connection, so the connection's own scope fences it too.
+        if (sites && tools.length > 0) {
+          const signIns = ALL.filter((entry) => {
+            const origin = originOf(entry.signInUrl);
+            return origin !== null && sites.has(origin) && reach.reaches(connection.id, entry.identity);
+          });
+          for (const entry of signIns) if (!tools.some((tool) => tool.identity === entry.identity)) tools.push(toolNamed(entry.identity));
+        }
+        if (tools.length === 0) continue;
+        reached.push({
+          connectionId: connection.id,
+          name: connection.name,
+          through,
+          tools: tools.map((tool) => ({ identity: tool.identity, name: tool.name, kinds: kindsOf(tool.identity).map((found) => found.key) })),
+        });
+      }
+      return { connections: reached, kind: kind ? await deps.waysToConnect.toolsOfKind(companyId, kind, null) : null };
     },
 
     /** Turn one agent off or on for one tool. The tool's scope does not change. */

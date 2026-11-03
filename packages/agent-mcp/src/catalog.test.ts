@@ -14,11 +14,27 @@ describe("tool catalog", () => {
     for (const t of CATALOG) expect(t.description, t.name).not.toMatch(/\bBoss\b/);
   });
 
+  it("list_connections reads what the agent can reach, and names a kind when one is given", async () => {
+    const tool = CATALOG.find((t) => t.name === "list_connections")!;
+    expect(tool.sideEffect).toBe("read");
+    expect(tool.claims).toEqual(["tools:read"]);
+    expect(tool.description).not.toMatch(/YouTube|Stripe|Slack|Notion/);
+    const calls: { method: string; path: string }[] = [];
+    const api = (async (method: string, path: string) => {
+      calls.push({ method, path });
+      return { connections: [], kind: null };
+    }) as Parameters<typeof tool.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await tool.call({ kind: "crm" }, api, env);
+    await tool.call({}, api, env);
+    expect(calls).toEqual([{ method: "GET", path: "/api/v1/agents/me/connections?kind=crm" }, { method: "GET", path: "/api/v1/agents/me/connections" }]);
+  });
+
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
       "create_task", "update_task", "move_task", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "ask_user_questions", "request_approval",
-      "request_credential", "request_access",
+      "request_credential", "request_access", "list_connections",
       "company_status", "task_history", "run_transcript", "plan_tree", "supervisor_log",
       "wake_agent", "pause_agent", "resume_agent", "clear_agent_error", "cancel_run", "retry_run", "force_release", "raise_budget", "raise_agent_budget", "record_finding",
       "create_project",

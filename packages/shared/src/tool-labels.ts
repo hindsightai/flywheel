@@ -49,6 +49,7 @@ const COMPANY: Record<string, string> = {
   request_approval: "Asked for approval",
   request_credential: "Asked for a credential",
   request_access: "Asked for access to an account",
+  list_connections: "Listed the connections",
   company_status: "Read the company's status",
   task_history: "Read a task's history",
   run_transcript: "Read a run's transcript",
