@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { activity, agent, api, cmo, company, ids, liveRunItem, me, overview, overviewSeries, task, taskSummary, writer } from "@/test/fixtures";
-import { team, teamIds } from "@/components/teams/test-fixtures";
+import { improvement, team, teamIds } from "@/components/teams/test-fixtures";
 import { mockFetch, pendingFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import messages from "@/messages/en.json";
@@ -15,6 +15,7 @@ const routes = (data = overview()): MockRoute[] => [
   { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
   { path: `${base}/projects`, body: { items: [] } },
   { path: api("/me"), body: me() },
+  { path: `${base}/improvements`, body: { items: [] } },
 ];
 
 describe("OverviewPage", () => {
@@ -25,6 +26,16 @@ describe("OverviewPage", () => {
     expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
     expect(messages.nav.overview).toBe("Home");
     expect(messages.nav.home).toBe("Home");
+  });
+
+  /** Part 1: Home lists the ways to do better of the organization, under its own heading. Waiting on you keeps its count. */
+  it("lists the ways to do better of the organization, and leaves Waiting on you at its count", async () => {
+    mockFetch([{ path: `${base}/improvements`, body: { items: [improvement()] } }, ...routes()]);
+    renderWithProviders(<OverviewPage />, { company: company() });
+    const block = await screen.findByTestId("ways-to-do-better");
+    expect(within(block).getByRole("heading", { name: "Ways to do better" })).toBeInTheDocument();
+    expect(within(block).getByRole("link", { name: /Search Console/ })).toHaveAttribute("href", "/c/acme/tasks/MEDA-410");
+    expect(screen.getByText("Waiting on you").parentElement).toHaveTextContent("1");
   });
 
   it("shows tile skeletons while loading", () => {

@@ -1,4 +1,4 @@
-import { PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Kpi, type KpiReading, type LearnedModel, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion } from "@hindsight-os/shared";
+import { PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type Kpi, type KpiReading, type LearnedModel, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -473,6 +473,8 @@ export function teamRoutes(
     learned?: Record<string, LearnedModel[]>;
     /** Task 9.5: the plan of each function, by function id. A function left out answers a plan the lead has not written. */
     plans?: Record<string, BusinessFunctionPlan>;
+    /** Part 1: the ways to do better of the organization. Each function's list is its own share of them. */
+    improvements?: Improvement[];
   } = {},
 ): MockRoute[] {
   const items = options.tasks ?? [deliverable(), workProduct()];
@@ -481,7 +483,9 @@ export function teamRoutes(
   const readings = options.readings ?? { [functionIds.shorts]: youtubeReadings() };
   const measures = options.measures ?? { [functionIds.shorts]: youtubeMeasures() };
   const slots = options.slots ?? {};
+  const improvements = options.improvements ?? [];
   return [
+    { path: api(`/companies/${ids.company}/improvements`), body: { items: improvements } },
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
     { path: functionTasksPath, body: { items, nextCursor: null } },
@@ -508,9 +512,28 @@ export function teamRoutes(
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/plan`), body: options.plans?.[fn.id] ?? noPlan(fn.id) },
       // Task 5.6: nothing learned yet. `team-learned.test.tsx` draws the models.
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/learned`), body: { items: options.learned?.[fn.id] ?? [] } },
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/improvements`), body: { items: improvements.filter((item) => item.businessFunctionId === fn.id) } },
     ]),
   ];
 }
+
+/**
+ * Part 1: one way to do better. A recommended tool of the video function, on its own connect task.
+ */
+export const improvement = (overrides: Partial<Improvement> = {}): Improvement => ({
+  kind: "connection",
+  taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa1",
+  identifier: "MEDA-410",
+  businessFunctionId: functionIds.shorts,
+  label: "Search Console",
+  connectorKind: "search-performance",
+  unlocks: "Real positions and clicks for each query.",
+  fallback: "The team builds the baseline from web search.",
+  why: null,
+  cost: null,
+  createdAt: "2026-10-30T09:00:00.000Z",
+  ...overrides,
+});
 
 /** The one read of every task under a function. */
 export const functionTasksPath = api(`/companies/${ids.company}/tasks?inFunction=true&limit=200`);

@@ -15,4 +15,10 @@ describe("setupCounts", () => {
   ])("%s", (_name, item, context, expected) => {
     expect(setupCounts([item], context)).toEqual(expected);
   });
+
+  /** Part 1: a request that holds nothing is not setup the person owes. It is under "Ways to do better". */
+  it("leaves an optional setup task out of every count", () => {
+    const optional = workProduct({ setupOptional: true });
+    expect(setupCounts([optional], owed)).toEqual({ settled: 0, waitsOnYou: 0, agentOnIt: 0, blocked: 0, total: 0 });
+  });
 });

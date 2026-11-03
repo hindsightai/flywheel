@@ -6,7 +6,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
 import { pipeline, pipelineId, stage } from "@/components/pipelines/test-fixtures";
-import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct, youtubeReadings } from "@/components/teams/test-fixtures";
+import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, improvement, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct, youtubeReadings } from "@/components/teams/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
@@ -52,6 +52,24 @@ describe("BusinessFunctionPage", () => {
     expect(within(card).getByTestId("stat-approved")).toHaveTextContent("1");
     expect(within(card).getByTestId("stat-sent-back")).toHaveTextContent("0");
     expect(within(card).getByTestId("stat-waiting")).toHaveTextContent("1");
+  });
+
+  /** Part 1: the open setup tasks that hold nothing are ways to do better. They do not change what waits on the person. */
+  it("lists the ways to do better, each opening its task, and leaves Waiting on you at its count", async () => {
+    render("generated-genius-ai", { tasks: [deliverable()], changing: [], improvements: [improvement()] });
+    const block = await screen.findByTestId("ways-to-do-better");
+    expect(within(block).getByRole("heading", { name: "Ways to do better" })).toBeInTheDocument();
+    const row = within(block).getByRole("link", { name: /Search Console/ });
+    expect(row).toHaveTextContent("Unlocks: Real positions and clicks for each query.");
+    expect(row).toHaveTextContent("Until then: The team builds the baseline from web search.");
+    expect(row).toHaveAttribute("href", "/c/acme/tasks/MEDA-410");
+    expect(within(screen.getByTestId("final-approver")).getByTestId("stat-waiting")).toHaveTextContent("1");
+  });
+
+  it("draws no ways to do better when there are none", async () => {
+    render("generated-genius-ai");
+    expect(await screen.findByTestId("final-approver")).toBeInTheDocument();
+    expect(screen.queryByTestId("ways-to-do-better")).toBeNull();
   });
 
   /** Task 11: a measure nothing has read takes no tile. A tile with a reading shows its number and when it was read. */

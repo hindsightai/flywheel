@@ -868,7 +868,9 @@
       "connectedBadge": "Connected",
       "isConnected": "{tool} is connected",
       "connectTool": "Connect {tool}",
-      "connectedIt": "I connected it"
+      "connectedIt": "I connected it",
+      "notNow": "Not now",
+      "notAgain": "The team will not ask again for 30 days."
     }
   },
   "projects": {
@@ -3690,6 +3692,13 @@
     "day": "Day",
     "value": "Value",
     "readingsColumn": "Readings"
+  },
+  "improvements": {
+    "heading": "Ways to do better",
+    "unlocks": "Unlocks: {unlocks}",
+    "untilThen": "Until then: {fallback}",
+    "why": "Why: {why}",
+    "cost": "Without it: {cost}"
   },
   "learned": {
     "title": "What the team learned",

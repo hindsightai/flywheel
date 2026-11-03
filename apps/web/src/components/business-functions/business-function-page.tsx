@@ -21,6 +21,7 @@ import { PublishSlots } from "@/components/business-functions/publish-slots";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { WaysToDoBetter } from "@/components/improvements/ways-to-do-better";
 import { teamHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { DeliverableCard } from "@/components/teams/deliverable-card";
@@ -303,6 +304,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
               </ul>
             )}
           </section>
+
+          {/* Part 1: the open setup tasks that hold nothing. They never count in Waiting on you. */}
+          <WaysToDoBetter functionId={fn.id} />
 
           {/* Work products are a count behind one link to the board. They never appear beside a deliverable. */}
           <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5" data-testid="work-products">

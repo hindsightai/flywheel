@@ -52,6 +52,15 @@ describe("TaskBoardPage", () => {
     expect(columns.map((column) => within(column).getByRole("heading").textContent)).toEqual(["Triage", "Working", "Done"]);
   });
 
+  /** Part 1: an optional setup task has no assignee. It is under "Ways to do better", not on the board. */
+  it("leaves an optional setup task off the board", async () => {
+    const connect = open({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9d01", identifier: "MEDA-420", title: "Connect Search Console", setupSlotKey: "search-console", setupOptional: true });
+    render({ functions: [stagedFunction({ status: "setting_up" })], tasks: [open(), connect] });
+    expect(await screen.findByText("Fact sheet for the Ford video")).toBeInTheDocument();
+    expect(screen.getAllByTestId("board-card")).toHaveLength(1);
+    expect(screen.queryByText("Connect Search Console")).toBeNull();
+  });
+
   it("draws the four setup lanes while the function sets up", async () => {
     render({ functions: [stagedFunction({ status: "setting_up" })], tasks: [open()], groups: queueOf([open()]) });
     const columns = await screen.findAllByRole("region");

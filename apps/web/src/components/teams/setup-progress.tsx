@@ -19,11 +19,14 @@ interface SetupCounts {
  * queue holds it: a setup question or a sign-in the person has not answered. An open task that waits on
  * nobody and that no agent moves is counted in the total and in no state. A cancelled task is not setup any
  * more: it is in no state and not in the total.
+ *
+ * Part 1: an optional setup task holds nothing. It is in no state and not in the total. It is under "Ways to do
+ * better".
  */
 export function setupCounts(items: readonly Task[], context: CardContext = {}): SetupCounts {
   const counts: SetupCounts = { settled: 0, waitsOnYou: 0, agentOnIt: 0, blocked: 0, total: 0 };
   for (const item of items) {
-    if (item.status === "cancelled") continue;
+    if (item.status === "cancelled" || item.setupOptional) continue;
     counts.total += 1;
     const state = cardOf(item, context).state;
     if (state === "settled") counts.settled += 1;
@@ -37,10 +40,14 @@ export function setupCounts(items: readonly Task[], context: CardContext = {}): 
 /**
  * Setup progress, as `day-zero.html#team` draws it: the heading, "2 of 8 settled", a bar, the four counts, and
  * the sentence that says when the team starts on its own.
+ *
+ * It draws nothing when every task that holds the start is settled, or when there is none.
  */
 export function SetupProgress({ fn, items, context = {} }: { fn: BusinessFunction; items: readonly Task[]; context?: CardContext }) {
   const t = useTranslations("teams");
   const counts = setupCounts(items, context);
+  // Part 1: nothing the person owes is open. What is left holds nothing, so there is no setup to show.
+  if (counts.settled === counts.total) return null;
   const share = (count: number) => (counts.total === 0 ? 0 : (count / counts.total) * 100);
   const states = [
     { key: "settled", count: counts.settled, dot: "bg-success", label: t("stateSettled", { count: counts.settled }) },

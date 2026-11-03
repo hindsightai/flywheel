@@ -5,6 +5,7 @@ import { useRouter } from "@/i18n/navigation";
 import { accessRequest, api, company, ids, interaction, taskDetail } from "@/test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
+import { queryKeys } from "@/lib/api/keys";
 import { ConnectPanel } from "./connect-panel";
 
 const base = api(`/companies/${ids.company}`);
@@ -43,10 +44,11 @@ const renderPanel = (over: Partial<ConnectTaskView> = {}, extra: MockRoute[] = [
     { method: "PUT", path: `${base}/tasks/${ids.task1}/connect`, body: (body: { identity: string }) => view({ ...over, picked: body.identity, tools: { kind: "web-analytics", label: "Web analytics", tools: [plausible, analytics] } }) },
     { path: `${base}/tasks/${ids.task1}/interactions`, body: { items: [setupRequest] } },
     { method: "POST", path: `${base}/interactions/${ids.interaction}/accept`, body: { interaction: { ...setupRequest, status: "accepted" }, delivery: null } },
+    { method: "POST", path: `${base}/interactions/${ids.interaction}/reject`, body: { ...setupRequest, status: "rejected" } },
     { method: "POST", path: `${base}/pending-connects`, body: (body: Record<string, unknown>) => ({ ...body, id: PENDING_ID, status: "not_connected" }) },
   ]);
-  renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics" })} />, { company: company() });
-  return { calls };
+  const { client } = renderWithProviders(<ConnectPanel companyId={ids.company} slug="acme" task={taskDetail({ identifier: "ACME-3", setupSlotKey: "analytics" })} />, { company: company() });
+  return { calls, client };
 };
 
 describe("ConnectPanel", () => {
@@ -163,6 +165,28 @@ describe("ConnectPanel", () => {
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.queryByTestId("way-browser")).toBeNull();
     expect(screen.queryByRole("button", { name: /Connect|Sign in/ })).toBeNull();
+  });
+
+  /** Part 1: an optional connect task holds nothing. The person may decline it, and the team waits 30 days. */
+  it("offers Not now on an optional connect task, which declines the request and says the team will not ask again", async () => {
+    const { calls, client } = renderPanel({ optional: true });
+    const invalidate = jest.spyOn(client, "invalidateQueries");
+    await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST" && call.url.endsWith(`/interactions/${ids.interaction}/reject`))?.body).toEqual({ reason: "" }));
+    expect(await screen.findByText("The team will not ask again for 30 days.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+    // The row leaves the list of ways to do better, and the task reads again.
+    const prefixes = invalidate.mock.calls.map(([filters]) => (filters?.queryKey ?? []) as readonly unknown[]);
+    const covers = (key: readonly unknown[]) => prefixes.some((prefix) => prefix.length > 0 && prefix.every((part, at) => key[at] === part));
+    expect(covers(queryKeys.improvements(ids.company))).toBe(true);
+    expect(covers(queryKeys.functionImprovements(ids.company, "any-function"))).toBe(true);
+    expect(covers(queryKeys.taskByIdentifier(ids.company, "ACME-3"))).toBe(true);
+  });
+
+  it("offers no Not now on a connect task that holds the start", async () => {
+    renderPanel();
+    expect(await screen.findByRole("button", { name: "Connect Google Analytics" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
   });
 
   it("shows the error when the connect task does not load", async () => {

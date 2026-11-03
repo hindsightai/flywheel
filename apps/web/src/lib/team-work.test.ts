@@ -1,6 +1,6 @@
 import { connectionWorkTitle, findSolution, type Task } from "@hindsight-os/shared";
 import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
-import { connectionStates, platformOf, splitByTeam, waitingOnPerson } from "./team-work";
+import { connectionStates, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "./team-work";
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
 describe("waitingOnPerson", () => {
@@ -106,6 +106,29 @@ describe("boardCount", () => {
     ];
     const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [], changeRequestedTaskIds: [] }, now });
     expect(work!.boardCount).toBe(2);
+  });
+
+  /** Part 1: an optional setup task has no assignee. On the board it would sit with nobody to move it. */
+  it("leaves an optional setup task off the board and out of the count", () => {
+    const tasks = [
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a06", setupSlotKey: "search-console", setupOptional: true }),
+      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a07" }),
+    ];
+    const [work] = splitByTeam({ teams: [team()], functions: [fn], tasks, queue: { groups: [], changeRequestedTaskIds: [] }, now });
+    expect(work!.boardCount).toBe(1);
+    expect(onBoard(tasks[0]!, fn)).toBe(false);
+    expect(onBoard(tasks[1]!, fn)).toBe(true);
+  });
+});
+
+/** Part 1: a task made before migration 0042 reads `setupOptional` false. The list of ways to do better still names it. */
+describe("markOptional", () => {
+  it("marks a task the list of ways to do better names, and leaves the others as they are", () => {
+    const old = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a08", setupSlotKey: "search-console" });
+    const other = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a09" });
+    const [marked, kept] = markOptional([old, other], new Set([old.id]));
+    expect(marked!.setupOptional).toBe(true);
+    expect(kept).toBe(other);
   });
 });
 

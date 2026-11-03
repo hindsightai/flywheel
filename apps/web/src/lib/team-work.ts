@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
 import { findSolution, isSkippedResolution, kindToolName } from "@hindsight-os/shared";
 import { cardOf, foldVersions, identityFields, type AskVerb, type BoardCard } from "@/components/teams/board-lanes";
+import { useImprovements } from "@/lib/api/improvements";
 import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
 import { useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
 import { reviewsItsOutput, showsGallery } from "@/lib/traits";
@@ -151,8 +152,23 @@ export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingS
  * from the catalog entry when the type was stored before the flag existed. The board and the rail both read
  * this, so they count the same cards.
  */
-/** A task the board shows: every task of the function but its standing task, which is a container nobody works. */
-export const onBoard = (item: Task, fn: BusinessFunction): boolean => item.id !== fn.standingTaskId;
+/**
+ * A task the board shows: every task of the function but two. The standing task is a container nobody works. An
+ * optional setup task has no assignee, so on the board it would sit with nobody to move it. It is under "Ways to do
+ * better" instead.
+ */
+export const onBoard = (item: Task, fn: BusinessFunction): boolean => item.id !== fn.standingTaskId && !item.setupOptional;
+
+/**
+ * Part 1: mark each task the list of ways to do better names as optional.
+ *
+ * Migration 0042 added `setup_optional`, so a task made before it reads false. The list reads the request itself,
+ * so it still names that task. A task the list does not name is returned as it is.
+ */
+export function markOptional(items: readonly Task[], optionalIds: ReadonlySet<string>): Task[] {
+  if (optionalIds.size === 0) return [...items];
+  return items.map((item) => (item.setupOptional || !optionalIds.has(item.id) ? item : { ...item, setupOptional: true }));
+}
 
 export function boardCards(items: readonly Task[], fn: BusinessFunction, waiting: ReadonlySet<string>, changing: ReadonlySet<string>, verbs?: ReadonlyMap<string, AskVerb>): BoardCard[] {
   const identities = identityFields(fn.deliverableTypes, (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? undefined);
@@ -219,15 +235,21 @@ export function useTeamWork(companyId: string) {
   const tasks = useFunctionTasks(companyId);
   // The pending requests, and the tasks the person sent back for a change.
   const queue = useWaiting(companyId);
+  // Part 1: the open setup tasks that hold nothing. They mark the tasks made before `setupOptional` existed.
+  const improvements = useImprovements(companyId);
+  const marked = useMemo(
+    () => markOptional(tasks.data ?? [], new Set((improvements.data?.items ?? []).map((item) => item.taskId))),
+    [tasks.data, improvements.data],
+  );
   const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: tasks.data ?? [], queue: queue.data, now: Date.now() }),
-    [teams.data, functions.data, tasks.data, queue.data],
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data, now: Date.now() }),
+    [teams.data, functions.data, marked, queue.data],
   );
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
   return {
     teams: teams.data?.items ?? [],
     functions: functions.data?.items ?? [],
-    tasks: tasks.data ?? [],
+    tasks: marked,
     queue: queue.data,
     types,
     work,
@@ -238,6 +260,7 @@ export function useTeamWork(companyId: string) {
       void functions.refetch();
       void tasks.refetch();
       void queue.refetch();
+      void improvements.refetch();
     },
   };
 }

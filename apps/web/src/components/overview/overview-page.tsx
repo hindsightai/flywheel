@@ -16,6 +16,7 @@ import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { WaysToDoBetter } from "@/components/improvements/ways-to-do-better";
 import { AgentStrip } from "@/components/overview/agent-strip";
 import { OverviewCharts } from "@/components/overview/overview-charts";
 import { RecentTasks } from "@/components/overview/recent-tasks";
@@ -99,6 +100,8 @@ export function OverviewPage() {
         />
         <StatTile label={t("pendingApprovals")} value={data.pendingApprovals} sub={t("approvalsSub")} icon={<Gavel />} iconBadgeClassName="bg-warning/10 text-warning" />
       </div>
+      {/* Part 1: the ways to do better of every function. They never count in Waiting on you. */}
+      <WaysToDoBetter />
       <OverviewCharts companyId={company.id} createdAt={company.createdAt} />
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="flex flex-col gap-3" aria-labelledby="overview-activity">

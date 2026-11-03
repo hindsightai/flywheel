@@ -216,4 +216,10 @@ export const queryKeys = {
   plan: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "plan"] as const,
   /** Task 5.6: what one function's team learned, the mental models Hindsight writes. */
   learned: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "learned"] as const,
+  /**
+   * Part 1: ways to do better. The open setup tasks that hold nothing. Under the organization, so an answer to a
+   * request, which invalidates the whole organization, refreshes both lists.
+   */
+  improvements: (companyId: string) => ["company", companyId, "improvements"] as const,
+  functionImprovements: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "improvements"] as const,
 };

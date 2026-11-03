@@ -8,7 +8,7 @@ import type { ConnectWay, TaskDetail } from "@hindsight-os/shared";
 import { Button, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
 import { useConnectTask, usePickConnectTool } from "@/lib/api/connector-ways";
 import { useAccessRequests, useSignInForAccessRequest } from "@/lib/api/access-requests";
-import { useAcceptInteraction, useTaskInteractions } from "@/lib/api/interactions";
+import { useAcceptInteraction, useRejectInteraction, useTaskInteractions } from "@/lib/api/interactions";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
 import { ConnectionScope } from "@/components/connectors/connection-scope";
@@ -32,6 +32,9 @@ const wayKey = (way: ConnectWay, at: number) => `${wayTestId(way)}-${at}`;
  * The browser way signs in on the organization's browser, so the agents can use the saved login. Setup raises a
  * sign-in request that names the task. "Sign in" starts that request's sign-in and opens the Browser tab. A task
  * with no sign-in request cannot start one, so its "Sign in" is off.
+ *
+ * Part 1: an optional connect task holds nothing. Its foot has "Not now", which declines the setup request. The
+ * task closes, and the team does not ask for the same kind of tool for 30 days.
  */
 export function ConnectPanel({ companyId, slug, task }: { companyId: string; slug: string; task: TaskDetail }) {
   const t = useTranslations("task.connect");
@@ -43,6 +46,10 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   const client = useQueryClient();
   const interactions = useTaskInteractions(companyId, task.id);
   const accept = useAcceptInteraction(companyId);
+  // Part 1: "Not now" declines the setup request of an optional task. The answer invalidates the whole organization,
+  // so the task reads again and its row leaves "Ways to do better".
+  const decline = useRejectInteraction(companyId);
+  const [declined, setDeclined] = useState(false);
   const accessRequests = useAccessRequests(companyId);
   const signIn = useSignInForAccessRequest(companyId);
   const router = useRouter();
@@ -81,7 +88,10 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   const setupRequest = (interactions.data ?? []).find((interaction) => interaction.status === "pending" && interaction.kind === "confirmation") ?? null;
   // The sign-in request that setup raised for this task.
   const signInRequest = (accessRequests.data?.items ?? []).find((request) => request.status === "pending" && request.taskId === task.id) ?? null;
-  const busy = connectWay.busy || signIn.isPending;
+  const busy = connectWay.busy || signIn.isPending || decline.isPending;
+  const showsConnect = picked !== null && !picked.connected && way !== null && way.kind !== "connected";
+  // Only an optional task with its request still open can be declined here.
+  const showsNotNow = view.data.optional && setupRequest !== null && !declined;
   // The connection the picked tool is connected on. A browser sign-in holds no scope of its own here.
   const connectedOn = toolWays.flatMap((option) => (option.kind === "connected" && option.through !== "browser" && option.connectionId ? [option.connectionId] : []))[0] ?? null;
 
@@ -170,8 +180,21 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
           </div>
         ) : null}
       </div>
-      {picked && !picked.connected && way && way.kind !== "connected" ? (
+      {declined ? (
+        <div className="border-t border-border/60 bg-muted/40 px-5 py-3">
+          <p role="status" className="text-[13px] text-muted-foreground">
+            {t("notAgain")}
+          </p>
+        </div>
+      ) : null}
+      {!declined && (showsConnect || showsNotNow) ? (
         <div className="flex flex-wrap items-center gap-3 border-t border-border/60 bg-muted/40 px-5 py-3">
+          {showsNotNow && setupRequest ? (
+            <Button variant="ghost" disabled={busy} onClick={() => decline.mutate({ interactionId: setupRequest.id, body: { reason: "" } }, { onSuccess: () => setDeclined(true) })}>
+              {t("notNow")}
+            </Button>
+          ) : null}
+          {showsConnect && picked && way ? (
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {way.kind === "browser" && setupRequest ? (
               <Button variant="outline" disabled={accept.isPending} onClick={() => accept.mutate({ interactionId: setupRequest.id, body: {} })}>
@@ -183,6 +206,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
               <ArrowRight className="size-4" aria-hidden />
             </Button>
           </div>
+          ) : null}
         </div>
       ) : null}
     </section>

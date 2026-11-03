@@ -6,6 +6,7 @@ import {
   businessFunction,
   deliverable,
   functionIds,
+  improvement,
   kpi,
   kpiIds,
   kpiReading,
@@ -164,6 +165,23 @@ describe("TeamDashboard", () => {
       const panel = await screen.findByTestId("setup-progress");
       expect(panel).toHaveTextContent("1 of 4 settled");
       expect(panel).toHaveTextContent("1 waits on you");
+    });
+
+    /** Part 1: the site is answered and Search Console is open. Search Console holds nothing, so no card counts it. */
+    it("draws no setup panel when only optional setup tasks are open", async () => {
+      const site = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f47", identifier: "MEDA-405", status: "done", completedAt: "2026-10-30T02:00:00.000Z" });
+      const searchConsole = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f48", identifier: "MEDA-406", setupSlotKey: "search-console", setupOptional: true });
+      render({ functions: [stagedFunction({ status: "setting_up" })], tasks: [site, searchConsole], groups: [] });
+      expect(await screen.findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
+      expect(screen.queryByTestId("setup-progress")).toBeNull();
+    });
+
+    /** Part 1: a task made before migration 0042 reads `setupOptional` false. The list of ways to do better names it. */
+    it("counts a task the list of ways to do better names as optional", async () => {
+      render({ functions: [stagedFunction({ status: "setting_up" })], tasks: setupItems(), groups: [], improvements: [improvement({ taskId: asked, identifier: "MEDA-401" })] });
+      const panel = await screen.findByTestId("setup-progress");
+      await waitFor(() => expect(panel).toHaveTextContent("1 of 3 settled"));
+      expect(panel).toHaveTextContent("0 wait on you");
     });
 
     it("draws no setup panel for a function that is running", async () => {
