@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import { agents, connectorAgentOff, connectorScopeTeams, connectorScopes } from "@hindsight-os/db";
-import { aGrantedCatalog, createTeam, type AGrantedCatalogOptions } from "../test/fixtures";
+import { agents, connectorAgentOff, connectorAppSnapshots, connectorScopeTeams, connectorScopes, newId } from "@hindsight-os/db";
+import { aGrantedCatalog, createCompany, createTeam, type AGrantedCatalogOptions } from "../test/fixtures";
 import { createTestContext, type TestContext } from "../test/harness";
 import { composioIdentitiesOf, connectorReach, identityOfTool } from "./connection-reach";
 
@@ -115,5 +115,64 @@ describe("the identity of a tool", () => {
     expect(identityOfTool("arcade", "Slack_SendMessage")).toBe("slack");
     expect(identityOfTool("arcade", "Gmail.SendEmail")).toBe("gmail");
     expect(identityOfTool("composio", "COMPOSIO_MULTI_EXECUTE_TOOL")).toBeNull();
+  });
+});
+
+/** One Composio toolkit the connection holds, as the account sweep records it. */
+const snapshot = (companyId: string, connectionId: string, toolkit: string) =>
+  ctx.db.insert(connectorAppSnapshots).values({ id: newId(), companyId, connectionId, userId: ctx.operator.id, credentialKey: "mine", toolkit, status: "connected", accounts: [], checkedAt: new Date() });
+
+describe("the person's settings", () => {
+  const EXECUTE = "COMPOSIO_MULTI_EXECUTE_TOOL";
+
+  it("sets one tool's scope to two teams, and back to the organization", async () => {
+    const w = await world();
+    const base = `/api/v1/companies/${w.company.id}/tool-connections/${w.connection.id}/scopes`;
+    expect(await (await ctx.request("GET", base)).json()).toEqual({ items: [{ identity: "notion", name: "Notion", scope: "organization", teamIds: [] }] });
+    expect(await (await ctx.request("PUT", `${base}/notion`, { scope: "teams", teamIds: [w.mine.id, w.theirs.id] })).json()).toMatchObject({ scope: "teams", teamIds: expect.arrayContaining([w.mine.id, w.theirs.id]) });
+    expect(await (await ctx.request("PUT", `${base}/notion`, { scope: "organization" })).json()).toMatchObject({ scope: "organization", teamIds: [] });
+    expect((await ctx.request("PUT", `${base}/notion`, { scope: "teams", teamIds: [] })).status).toBe(400);
+  });
+
+  it("refuses a tool the connection does not hold, and a team of another organization", async () => {
+    const w = await world();
+    const base = `/api/v1/companies/${w.company.id}/tool-connections/${w.connection.id}/scopes`;
+    expect((await ctx.request("PUT", `${base}/gmail`, { scope: "organization" })).status).toBe(404);
+    const other = await createCompany(ctx, { name: "Other", slug: "other-org" });
+    const stranger = (await createTeam(ctx, other.id, { name: "Their team", slug: "their-team" })) as { id: string };
+    const refused = await ctx.request("PUT", `${base}/notion`, { scope: "teams", teamIds: [stranger.id] });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: { details: { field: string } } }).error.details.field).toBe("teamIds");
+    expect(await ctx.db.select().from(connectorScopes)).toEqual([]);
+  });
+
+  it("scopes one Composio tool apart from the others", async () => {
+    const w = await world([EXECUTE], { applicationKey: "composio", connectionName: "Composio" });
+    await snapshot(w.company.id, w.connection.id, "gmail");
+    await snapshot(w.company.id, w.connection.id, "google_analytics");
+    const base = `/api/v1/companies/${w.company.id}/tool-connections/${w.connection.id}/scopes`;
+    const listed = ((await (await ctx.request("GET", base)).json()) as { items: { identity: string }[] }).items.map((item) => item.identity);
+    expect(listed.sort()).toEqual(["gmail", "googleanalytics"]);
+    expect((await ctx.request("PUT", `${base}/googleanalytics`, { scope: "teams", teamIds: [w.theirs.id] })).status).toBe(200);
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "GOOGLE_ANALYTICS_RUN_REPORT", arguments: {} }] })).status).toBe("denied");
+    expect((await w.call(EXECUTE, { tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: {} }] })).status).not.toBe("denied");
+  });
+
+  it("lists the agent's tools with a switch, and the switch turns only that agent off", async () => {
+    const w = await world();
+    const path = `/api/v1/companies/${w.company.id}/agents/${w.agent.id}/tool-switches`;
+    const one = (on: boolean) => ({ items: [{ connectionId: w.connection.id, connectionName: "Notion", identity: "notion", name: "Notion", on }] });
+    expect(await (await ctx.request("GET", path)).json()).toEqual(one(true));
+    await ctx.request("PUT", `${path}/${w.connection.id}/notion`, { on: false });
+    expect(await (await ctx.request("GET", path)).json()).toEqual(one(false));
+    expect(await w.decide()).toMatchObject({ reason: "connection_out_of_scope" });
+    await ctx.request("PUT", `${path}/${w.connection.id}/notion`, { on: true });
+    expect((await w.decide()).decision).toBe("allow");
+  });
+
+  it("does not list a tool out of the agent's scope on its page", async () => {
+    const w = await world();
+    await w.scope("teams", [w.theirs.id]);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${w.company.id}/agents/${w.agent.id}/tool-switches`)).json()).toEqual({ items: [] });
   });
 });

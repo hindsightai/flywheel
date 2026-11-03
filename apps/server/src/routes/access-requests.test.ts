@@ -337,6 +337,44 @@ describe("an ask that names a tool or a kind", () => {
     expect(saved?.origins).toEqual(expect.arrayContaining(["https://accounts.google.com", "https://calendar.google.com"]));
   });
 
+  const useSavedLogin = (companyId: string, requestId: string, identityId: string) => ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${requestId}/use-saved-login`, { identityId });
+  const originsOf = async (identityId: string) => (await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.id, identityId)))[0]?.origins;
+
+  it("adds only the asked sites of the saved login's account, each once", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    const { identityId } = await aSavedLogin(company.id, "Google", ["https://accounts.google.com"]);
+    await ask(token, {
+      account: "Google Calendar",
+      purpose: "Book the interview.",
+      origins: ["https://calendar.google.com", "https://calendar.google.com/r/week", "https://accounts.google.com/signin", "https://app.hubspot.com"],
+    });
+    const request = await firstRequest(company.id);
+    expect((await useSavedLogin(company.id, request.id, identityId)).status).toBe(200);
+    expect(await originsOf(identityId)).toEqual(["https://accounts.google.com", "https://calendar.google.com"]);
+  });
+
+  it("adds no site that is not http or https", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    const { identityId } = await aSavedLogin(company.id, "Google", ["https://accounts.google.com"]);
+    await ask(token, { account: "Google Calendar", purpose: "Book the interview.", origins: ["https://calendar.google.com", "ftp://drive.google.com"] });
+    const request = await firstRequest(company.id);
+    expect((await useSavedLogin(company.id, request.id, identityId)).status).toBe(200);
+    expect(await originsOf(identityId)).toEqual(["https://accounts.google.com", "https://calendar.google.com"]);
+  });
+
+  it("refuses when the saved login would hold more than 12 sites, and changes nothing", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    const held = Array.from({ length: 11 }, (_, i) => `https://s${i}.google.com`);
+    const { identityId } = await aSavedLogin(company.id, "Google", held);
+    await ask(token, { account: "Google Calendar", purpose: "Book the interview.", origins: ["https://calendar.google.com", "https://drive.google.com"] });
+    const request = await firstRequest(company.id);
+    const refused = await useSavedLogin(company.id, request.id, identityId);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: { message: expect.stringContaining("12 sites") } });
+    expect(await originsOf(identityId)).toEqual(held);
+    expect((await firstRequest(company.id)).status).toBe("pending");
+  });
+
   it("refuses a saved login that the question did not name", async () => {
     const { company, token } = await anAgentWhoMayAsk();
     await aSavedLogin(company.id, "Google", ["https://accounts.google.com"]);

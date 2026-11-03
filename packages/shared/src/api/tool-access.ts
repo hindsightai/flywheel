@@ -306,3 +306,25 @@ export const McpJsonRpcRequest = z
 export type McpJsonRpcRequest = z.infer<typeof McpJsonRpcRequest>;
 /** One envelope for every method's answer, because JSON-RPC's own answer shape is `result` xor `error`. */
 export const McpJsonRpcResponse = z.record(z.string(), z.unknown()).meta({ id: "McpJsonRpcResponse" });
+
+// ---- §5.3: who can use each tool of a connection, and the switch that turns one agent off ----
+
+export const ConnectionScope = z.enum(["organization", "teams"]);
+export type ConnectionScope = z.infer<typeof ConnectionScope>;
+
+/** Who can use one tool of a connection. `teamIds` is empty unless the scope is `teams`. */
+export const ToolScope = z.object({ identity: z.string(), name: z.string(), scope: ConnectionScope, teamIds: z.array(Id) }).meta({ id: "ToolScope" });
+export type ToolScope = z.infer<typeof ToolScope>;
+export const ToolScopeList = z.object({ items: z.array(ToolScope) }).meta({ id: "ToolScopeList" });
+export const ToolScopePut = z
+  .object({ scope: ConnectionScope, teamIds: z.array(Id).max(50).default([]) })
+  .refine((put) => put.scope === "organization" || put.teamIds.length > 0, { path: ["teamIds"], message: "Pick at least one team" })
+  .meta({ id: "ToolScopePut" });
+export type ToolScopePut = z.infer<typeof ToolScopePut>;
+
+/** One tool an agent's scope reaches, and whether the person left the agent on for it. */
+export const AgentToolSwitch = z.object({ connectionId: Id, connectionName: z.string(), identity: z.string(), name: z.string(), on: z.boolean() }).meta({ id: "AgentToolSwitch" });
+export type AgentToolSwitch = z.infer<typeof AgentToolSwitch>;
+export const AgentToolSwitchList = z.object({ items: z.array(AgentToolSwitch) }).meta({ id: "AgentToolSwitchList" });
+export const AgentToolSwitchPut = z.object({ on: z.boolean() }).meta({ id: "AgentToolSwitchPut" });
+export type AgentToolSwitchPut = z.infer<typeof AgentToolSwitchPut>;

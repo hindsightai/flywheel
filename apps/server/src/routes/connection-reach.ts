@@ -1,0 +1,74 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { AgentToolSwitch, AgentToolSwitchList, AgentToolSwitchPut, ToolScope, ToolScopeList, ToolScopePut } from "@hindsight-os/shared";
+import type { AppEnv } from "../env";
+import type { ConnectionReachService } from "../services/connection-reach";
+import { CompanyScopedIdParam } from "./params";
+import { errorResponse } from "./responses";
+
+const tags = ["Tools"];
+
+/** The catalogue's own merge key: lower-case letters and digits, nothing else. */
+const Identity = z.string().min(1).max(120).regex(/^[a-z0-9]+$/u);
+const ScopeParam = z.object({ companyId: z.uuid(), id: z.uuid(), identity: Identity });
+const SwitchParam = z.object({ companyId: z.uuid(), id: z.uuid(), connectionId: z.uuid(), identity: Identity });
+
+const scopesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/tool-connections/{id}/scopes",
+  tags,
+  summary: "Who can use each tool of a connection",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "One scope per tool", content: { "application/json": { schema: ToolScopeList } } }, 404: errorResponse("Company or connection not found") },
+});
+
+const scopePutRoute = createRoute({
+  method: "put",
+  path: "/api/v1/companies/{companyId}/tool-connections/{id}/scopes/{identity}",
+  tags,
+  summary: "Set who can use one tool of a connection: the organization, or some teams",
+  request: { params: ScopeParam, body: { required: true, content: { "application/json": { schema: ToolScopePut } } } },
+  responses: {
+    200: { description: "The tool's scope", content: { "application/json": { schema: ToolScope } } },
+    400: errorResponse("No team was picked, or a team is not of this organization"),
+    404: errorResponse("Company, connection or tool not found"),
+  },
+});
+
+const switchesRoute = createRoute({
+  method: "get",
+  path: "/api/v1/companies/{companyId}/agents/{id}/tool-switches",
+  tags,
+  summary: "The tools the agent's scope reaches, each with the switch that turns the agent off for it",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "The agent's tools", content: { "application/json": { schema: AgentToolSwitchList } } }, 404: errorResponse("Company or agent not found") },
+});
+
+const switchPutRoute = createRoute({
+  method: "put",
+  path: "/api/v1/companies/{companyId}/agents/{id}/tool-switches/{connectionId}/{identity}",
+  tags,
+  summary: "Turn one agent off or on for one tool. The tool's scope does not change",
+  request: { params: SwitchParam, body: { required: true, content: { "application/json": { schema: AgentToolSwitchPut } } } },
+  responses: { 200: { description: "The switch", content: { "application/json": { schema: AgentToolSwitch } } }, 404: errorResponse("Company, agent, connection or tool not found") },
+});
+
+export function connectionReachRoutes(deps: { connectionReach: ConnectionReachService }) {
+  const app = new OpenAPIHono<AppEnv>();
+  app.openapi(scopesRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await deps.connectionReach.scopes(companyId, id) }, 200);
+  });
+  app.openapi(scopePutRoute, async (c) => {
+    const { companyId, id, identity } = c.req.valid("param");
+    return c.json(await deps.connectionReach.setScope(companyId, id, identity, c.req.valid("json")), 200);
+  });
+  app.openapi(switchesRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json({ items: await deps.connectionReach.agentSwitches(companyId, id) }, 200);
+  });
+  app.openapi(switchPutRoute, async (c) => {
+    const { companyId, id, connectionId, identity } = c.req.valid("param");
+    return c.json(await deps.connectionReach.setAgentSwitch(companyId, id, connectionId, identity, c.req.valid("json").on), 200);
+  });
+  return app;
+}
