@@ -307,9 +307,9 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", options: [{ provider: "google-calendar", label: "Google Calendar", signInUrl: "https://calendar.google.com" }] },
-      { key: "email", label: "Gmail", purpose: "Offer the times and answer the applicant.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-      { key: "applicant-tracking", label: "Where applications arrive", purpose: "Read the applications where they arrive. Pick one.", required: false, options: [{ provider: "applicant-tracking", label: "Hiring system", signInUrl: "" }] },
+      { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", options: [{ provider: "google-calendar", label: "Google Calendar", signInUrl: "https://calendar.google.com" }], kind: "calendar", suggested: "googlecalendar" },
+      { key: "email", label: "Gmail", purpose: "Offer the times and answer the applicant.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }], kind: "email", suggested: "gmail" },
+      { key: "applicant-tracking", label: "Where applications arrive", purpose: "Read the applications where they arrive. Pick one.", required: false, options: [{ provider: "applicant-tracking", label: "Hiring system", signInUrl: "" }], kind: "applicant-tracking", suggested: null },
     ],
   },
 };
