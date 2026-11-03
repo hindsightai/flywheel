@@ -10,7 +10,8 @@ import { z } from "zod";
  * `kinds.test.ts` fails when a kind names an identity that is not in `catalogue.json`.
  */
 export const CONNECTOR_KIND_KEYS = [
-  "web-analytics", "product-analytics", "search-performance", "website", "docs-and-wiki", "file-storage", "team-chat",
+  "web-analytics", "product-analytics", "search-performance", "keyword-research",
+  "search-results", "website", "docs-and-wiki", "file-storage", "team-chat",
   "email", "email-marketing", "calendar", "scheduling", "crm", "help-desk", "accounting", "bank", "payments", "code",
   "issue-tracking", "social-networks", "video-hosting", "applicant-tracking", "market-data", "ai-assistants",
 ] as const;
@@ -43,7 +44,9 @@ const tool = (identity: string, name: string): ConnectorKindTool => ({ identity,
 export const CONNECTOR_KINDS: readonly ConnectorKind[] = [
   { key: "web-analytics", label: "Web analytics", phrase: "web analytics", job: "Counts the visits to a site and where they come from.", tools: [tool("googleanalytics", "Google Analytics"), tool("plausibleanalytics", "Plausible Analytics"), tool("simpleanalytics", "Simple Analytics"), tool("posthog", "PostHog")] },
   { key: "product-analytics", label: "Product analytics", phrase: "product analytics", job: "Counts what people do inside a product.", tools: [tool("posthog", "PostHog"), tool("amplitude", "Amplitude"), tool("mixpanel", "Mixpanel"), tool("segment", "Segment")] },
-  { key: "search-performance", label: "Search performance", phrase: "search performance", job: "Reads the clicks and the position of a site in search.", tools: [tool("googlesearchconsole", "Google Search Console"), tool("bingwebmastertools", "Bing Webmaster Tools"), tool("semrush", "Semrush"), tool("ahrefs", "Ahrefs")] },
+  { key: "search-performance", label: "Search performance", phrase: "search performance", job: "Reads the clicks and the position of a site in search.", tools: [tool("googlesearchconsole", "Google Search Console"), tool("bingwebmastertools", "Bing Webmaster Tools")] },
+  { key: "keyword-research", label: "Keyword research", phrase: "keyword research", job: "Gives the searches, the difficulty and the competitors of a term.", tools: [tool("semrush", "Semrush"), tool("ahrefs", "Ahrefs"), tool("dataforseo", "DataForSEO"), tool("moz", "Moz")] },
+  { key: "search-results", label: "Search results", phrase: "search results", job: "Gives the results a search engine shows for a term.", tools: [tool("serpapi", "SerpApi"), tool("dataforseo", "DataForSEO"), tool("serper", "Serper")] },
   { key: "website", label: "Website and CMS", phrase: "website and CMS", job: "Holds and publishes the pages of a site.", tools: [tool("webflow", "Webflow"), tool("wordpresscom", "WordPress.com"), tool("wix", "Wix"), tool("contentful", "Contentful"), tool("sanity", "Sanity"), tool("shopify", "Shopify")] },
   { key: "docs-and-wiki", label: "Docs and wiki", phrase: "docs and wiki", job: "Holds the documents people read and edit together.", tools: [tool("notion", "Notion"), tool("confluence", "Confluence"), tool("googledocs", "Google Docs"), tool("coda", "Coda"), tool("outline", "Outline"), tool("sharepoint", "SharePoint")] },
   { key: "file-storage", label: "File storage", phrase: "file storage", job: "Holds files and folders.", tools: [tool("googledrive", "Google Drive"), tool("dropbox", "Dropbox"), tool("box", "Box"), tool("onedrive", "OneDrive"), tool("sharepoint", "SharePoint")] },
