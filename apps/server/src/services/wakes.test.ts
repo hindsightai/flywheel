@@ -26,7 +26,7 @@ describe("wake enqueue", () => {
     const wakes = await wakesFor(agent.id);
     expect(wakes).toHaveLength(1);
     expect(wakes[0]).toMatchObject({ reason: "assigned", status: "pending", taskId: task.id, requestedByKind: "user" });
-    expect(wakes[0]?.idempotencyKey).toBe(`assigned:${agent.id}:${task.id}:${task.id}`);
+    expect(wakes[0]?.idempotencyKey).toMatch(new RegExp(`^assigned:${agent.id}:${task.id}:${task.id}@`));
   });
 
   it("a second comment while the first wake is pending is coalesced into it, and the task says so", async () => {
@@ -158,7 +158,7 @@ describe("wake enqueue", () => {
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: { kind: "agent", id: agent.id } });
     wakes = await wakesFor(agent.id);
     expect(wakes.map((w) => w.status)).toEqual(["refused", "pending"]);
-    expect(wakes[1]?.idempotencyKey).toBe(`assigned:${agent.id}:${task.id}:${task.id}`);
+    expect(wakes[1]?.idempotencyKey).toMatch(new RegExp(`^assigned:${agent.id}:${task.id}:${task.id}@`));
   });
 
   it("closing the last child wakes the parent's agent once; closing a blocker wakes the blocked task's agent", async () => {

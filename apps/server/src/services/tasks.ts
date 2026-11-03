@@ -1252,7 +1252,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
 
         // Wake triggers, after the writes so the gates read the new state.
-        const assigneeChanged = changes.assigneeKind !== undefined;
+        // A re-save of the same assignee changes nothing, so it wakes nobody.
+        const assigneeChanged = changes.assigneeKind !== undefined && !(current.assigneeKind === updated.assigneeKind && current.assigneeId === updated.assigneeId);
         if (assigneeChanged && updated.assigneeKind === "agent" && updated.assigneeId && !isClosed(updated.status)) {
           const previousAgent = current.assigneeKind === "agent" ? current.assigneeId : null;
           await deps.wakes.enqueue(tx, {
@@ -1260,7 +1261,8 @@ export function createTaskService(deps: TaskServiceDeps) {
             agentId: updated.assigneeId,
             taskId: id,
             reason: previousAgent ? "reassigned" : "assigned",
-            detail: previousAgent ? `${previousAgent}>${updated.assigneeId}` : id,
+            // The time is in the key, so assigning the same agent a second time wakes it a second time.
+            detail: `${previousAgent ? `${previousAgent}>${updated.assigneeId}` : id}@${new Date().toISOString()}`,
             requestedBy: actor,
             payload: { mutation: "patch" },
           });
@@ -1366,7 +1368,9 @@ export function createTaskService(deps: TaskServiceDeps) {
             agentId: owner.id,
             taskId,
             reason: previousAgent ? "reassigned" : "assigned",
-            detail: previousAgent ? `${previousAgent}>${owner.id}` : taskId,
+            // The move's time is in the key. Without it a second review round had the first round's key, and the
+            // reviewer's wake was dropped as a duplicate (walk of 2026-11-03).
+            detail: `${previousAgent ? `${previousAgent}>${owner.id}` : taskId}@${at.toISOString()}`,
             requestedBy: actor,
             payload: { mutation: "move", stage: to.name, ...failedReview },
           });

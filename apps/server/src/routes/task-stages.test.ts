@@ -126,6 +126,19 @@ describe("moving a task", () => {
     expect((await wakesFor(ctx, companyId, editor.id)).filter((w) => w.taskId === task.id && w.reason === "assigned")).toHaveLength(1);
   });
 
+  /** Walk of 2026-11-03: the second review round reused the first round's wake key, so the reviewer never woke. */
+  it("wakes the review owner on every round, not only the first", async () => {
+    const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
+    const task = await card({ assignee: { kind: "agent", id: writer.id } });
+    await move(task.id, { stageKey: "draft" });
+    await move(task.id, { stageKey: "review" });
+    await move(task.id, { stageKey: "draft", note: "Two changes." });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: { kind: "agent", id: writer.id } });
+    await move(task.id, { stageKey: "review" });
+    const woken = (await wakesFor(ctx, companyId, editor.id)).filter((w) => w.taskId === task.id && w.reason === "reassigned");
+    expect(woken).toHaveLength(2);
+  });
+
   it("a stage with no owner leaves the assignee as it was", async () => {
     const writer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
     const task = await card({ assignee: { kind: "agent", id: writer.id } });
