@@ -510,6 +510,13 @@ export const tasks = hos.table(
     resolution: text("resolution"),
     /** Part 4: the number this work moves. An agent names one for a root task nobody asked for. */
     movesMeasureId: uuid("moves_measure_id").references((): AnyPgColumn => measures.id, { onDelete: "set null" }),
+    /**
+     * The catalog slot a connect task came from, by its key. A screen finds the task by this key, so a new title
+     * does not lose it. Null for every other task.
+     */
+    setupSlotKey: text("setup_slot_key"),
+    /** The tool the person picked for that slot, by catalogue identity. Null until the person picks one. */
+    setupToolIdentity: text("setup_tool_identity"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

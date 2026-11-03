@@ -253,6 +253,13 @@
       "when": 1793648225307,
       "tag": "0035_functional_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1793666173130,
+      "tag": "0036_connect_task_slot",
+      "breakpoints": true
     }
   ]
 }

@@ -599,21 +599,24 @@ describe("one person in open source", () => {
   });
 });
 
+/** The UPDATE statements of one migration file, in file order. */
+async function fillStatementsOf(fileName: string): Promise<string[]> {
+  const file = await readFile(join(MIGRATIONS_DIR, fileName), "utf8");
+  return file
+    .split("--> statement-breakpoint")
+    .map((s) =>
+      s
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter((s) => /^UPDATE\b/i.test(s));
+}
+
 describe("0035 functional teams", () => {
   /** The UPDATE statements of 0035, in file order. They fill the two columns and move the old SEO key. */
-  async function fillStatements(): Promise<string[]> {
-    const file = await readFile(join(MIGRATIONS_DIR, "0035_functional_teams.sql"), "utf8");
-    return file
-      .split("--> statement-breakpoint")
-      .map((s) =>
-        s
-          .split("\n")
-          .filter((line) => !line.trim().startsWith("--"))
-          .join("\n")
-          .trim(),
-      )
-      .filter((s) => /^UPDATE\b/i.test(s));
-  }
+  const fillStatements = (): Promise<string[]> => fillStatementsOf("0035_functional_teams.sql");
 
   it("0035 gives a function its lead and an agent its function, and fills both from the team", async () => {
     expect(await columnNames("business_functions")).toContain("lead_agent_id");
@@ -685,6 +688,50 @@ describe("0035 functional teams", () => {
         and ((kcu.table_name = 'business_functions' and kcu.column_name = 'lead_agent_id')
           or (kcu.table_name = 'agents' and kcu.column_name = 'business_function_id'))`;
     expect(rules.map((r) => r.delete_rule)).toEqual(["SET NULL", "SET NULL"]);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});
+
+describe("0036 a connect task carries its slot", () => {
+  it("0036 adds the slot key and the picked tool to a task", async () => {
+    expect(await columnNames("tasks")).toEqual(expect.arrayContaining(["setup_slot_key", "setup_tool_identity"]));
+  });
+
+  it("0036 fills the slot key from today's title, once, and only for the entry that wrote the title", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Finance team', 'finance-team')`;
+    const cash = newId();
+    const other = newId();
+    await t.sql`
+      insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key)
+      values (${cash}, ${c.id}, ${teamId}, 'Cash', 'cash', 'order-to-cash'), (${other}, ${c.id}, ${teamId}, 'Docs', 'docs', 'keep-documentation-up-to-date')`;
+    const task = async (functionId: string, title: string, n: number) => {
+      const id = newId();
+      await t.db.insert(tasks).values({ id, companyId: c.id, identifier: `ACME-${n}`, title, businessFunctionId: functionId });
+      return id;
+    };
+    const hubspot = await task(cash, "Connect HubSpot", 1);
+    const filed = await task(cash, "Pick where invoices are filed", 2);
+    const plan = await task(cash, "Write the plan", 3);
+    // The title belongs to order-to-cash. The same title on another entry's function gets no key.
+    const stray = await task(other, "Connect HubSpot", 4);
+
+    const statements = await fillStatementsOf("0036_connect_task_slot.sql");
+    expect(statements).toHaveLength(1);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const rows = await t.sql<{ id: string; setup_slot_key: string | null }[]>`select id, setup_slot_key from hindsight_os.tasks where company_id = ${c.id}`;
+    const keyOf = new Map(rows.map((row) => [row.id, row.setup_slot_key]));
+    expect(keyOf.get(hubspot)).toBe("crm");
+    expect(keyOf.get(filed)).toBe("accounting");
+    expect(keyOf.get(plan)).toBeNull();
+    expect(keyOf.get(stray)).toBeNull();
   });
 
   it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
