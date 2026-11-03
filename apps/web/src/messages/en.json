@@ -3360,7 +3360,9 @@
       "allPaused": "Open the agents",
       "paused": "Open the function",
       "stalled": "Open {lead}",
-      "stalledNoLead": "Open the agents"
+      "stalledNoLead": "Open the agents",
+      "wake": "Wake {lead}",
+      "woken": "{lead} is woken"
     },
     "causeWaiting": "{count, plural, one {1 work item waits on you} other {# work items wait on you}}",
     "causeWaitingDetail": "The team waits for your answer before it publishes.",

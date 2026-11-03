@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { agent, api, blocked, company, ids, liveRunItem, me, retiredAgent, writer } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -277,11 +278,17 @@ describe("TeamDashboard", () => {
      */
     it("says the team has stalled when work is open, nothing runs and nothing waits on you", async () => {
       const lead = agent({ id: ids.cmo, name: "Team lead" });
-      mockFetch([...routes({ groups: [], agents: [lead], teams: [team({ leadAgentId: ids.cmo, leadAgentName: "Team lead" })] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
+      const calls = mockFetch([
+        ...routes({ groups: [], agents: [lead], teams: [team({ leadAgentId: ids.cmo, leadAgentName: "Team lead" })] }),
+        { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
+        { method: "POST", path: api(`/companies/${ids.company}/agents/${ids.cmo}/wakeup`), status: 200, body: { wake: null, run: null, refused: null } },
+      ]);
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
       const why = await screen.findByTestId("why-nothing-runs");
       expect(why).toHaveTextContent("1 task is open. No agent runs and nothing waits on you. Wake Team lead to start it again.");
-      expect(within(why).getByRole("link", { name: "Open Team lead" })).toHaveAttribute("href", `/c/acme/agents/${ids.cmo}`);
+      // 2026-11-03: the sentence said wake and the button opened the agent's page. The button now wakes.
+      await userEvent.setup().click(within(why).getByRole("button", { name: "Wake Team lead" }));
+      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/agents/${ids.cmo}/wakeup`))).toBe(true));
     });
 
     /**
@@ -307,6 +314,7 @@ describe("TeamDashboard", () => {
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
       const why = await screen.findByTestId("why-nothing-runs");
       expect(why).toHaveTextContent("2 tasks are open. No agent runs and nothing waits on you. Wake Wren Ito to start it again.");
+      // A paused lead runs nothing when woken, so the bar opens its page to resume it.
       expect(within(why).getByRole("link", { name: "Open Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
     });
 

@@ -5,6 +5,8 @@ import { useTranslations } from "next-intl";
 import { isNeedsYou, type Agent } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { useWakeAgent } from "@/lib/api/agents";
+import { useCompany } from "@/components/company-context";
 import { boardCards, openCardCount, type TeamWork } from "@/lib/team-work";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { companyHref, functionHref, teamHref } from "@/components/nav-items";
@@ -15,7 +17,7 @@ export type WhyNothingRuns =
   | { key: "settingUpMany"; functions: number; count: number; href: string }
   | { key: "allPaused"; href: string }
   | { key: "paused"; fn: string; href: string }
-  | { key: "stalled"; count: number; lead: string | null; href: string };
+  | { key: "stalled"; count: number; lead: string | null; href: string; leadId: string | null; leadPaused: boolean };
 
 /**
  * The one reason nothing runs on this team, or null when something does.
@@ -49,7 +51,7 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
   const runs = liveAgentIds !== undefined && (mine.some((agent) => agent.runtime.runningRuns > 0) || work.team.agentIds.some((id) => liveAgentIds.has(id)));
   if (liveAgentIds !== undefined && !runs && work.boardCount > 0 && work.waitingCount === 0) {
     const lead = stalledLead(work, agents);
-    return { key: "stalled", count: work.boardCount, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents") };
+    return { key: "stalled", count: work.boardCount, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents"), leadId: lead?.id ?? null, leadPaused: lead?.paused ?? false };
   }
   return null;
 }
@@ -61,13 +63,13 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
  * open work. A paused lead comes first, because a paused lead runs nothing. A function with no lead of its own
  * uses the team's lead.
  */
-function stalledLead(work: TeamWork, agents: readonly Agent[]): { id: string; name: string | null } | null {
+function stalledLead(work: TeamWork, agents: readonly Agent[]): { id: string; name: string | null; paused: boolean } | null {
   const open = work.functions.filter((fn) => openCardCount(boardCards(work.items, fn, work.waitingTaskIds, work.changingTaskIds, work.waitingVerbs)) > 0);
   const leads = open.map((fn) => fn.leadAgentId ?? work.team.leadAgentId).filter((id): id is string => id !== null);
   const id = leads.find((lead) => agents.find((agent) => agent.id === lead)?.status === "paused") ?? leads[0] ?? work.team.leadAgentId;
   if (!id) return null;
   const name = agents.find((agent) => agent.id === id)?.name ?? (id === work.team.leadAgentId ? work.team.leadAgentName : null);
-  return { id, name: name ?? null };
+  return { id, name: name ?? null, paused: agents.find((agent) => agent.id === id)?.status === "paused" };
 }
 
 /**
@@ -98,11 +100,28 @@ export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
         <p className="min-w-0 text-[13px] font-medium text-foreground">{sentence}</p>
       </div>
-      <Button asChild size="sm">
-        <Link href={why.href}>
-          {why.key === "stalled" ? (why.lead ? t("whyNothingRunsAction.stalled", { lead: why.lead }) : t("whyNothingRunsAction.stalledNoLead")) : t(`whyNothingRunsAction.${why.key}`)}
-        </Link>
-      </Button>
+      {/* The sentence says wake, so the button wakes. A paused lead runs nothing when woken, so its page opens instead. */}
+      {why.key === "stalled" && why.leadId && why.lead && !why.leadPaused ? (
+        <WakeLead leadId={why.leadId} lead={why.lead} />
+      ) : (
+        <Button asChild size="sm">
+          <Link href={why.href}>
+            {why.key === "stalled" ? (why.lead ? t("whyNothingRunsAction.stalled", { lead: why.lead }) : t("whyNothingRunsAction.stalledNoLead")) : t(`whyNothingRunsAction.${why.key}`)}
+          </Link>
+        </Button>
+      )}
     </div>
+  );
+}
+
+/** Wakes the lead in one press. The bar goes away when its run starts. */
+function WakeLead({ leadId, lead }: { leadId: string; lead: string }) {
+  const t = useTranslations("teams");
+  const company = useCompany();
+  const wake = useWakeAgent(company.id, leadId);
+  return (
+    <Button size="sm" disabled={wake.isPending || wake.isSuccess} onClick={() => wake.mutate()}>
+      {wake.isSuccess ? t("whyNothingRunsAction.woken", { lead }) : t("whyNothingRunsAction.wake", { lead })}
+    </Button>
   );
 }
