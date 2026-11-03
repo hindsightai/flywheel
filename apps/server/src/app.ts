@@ -163,6 +163,7 @@ import { createInteractionService, type HeldCallSeam, type SetupAnswerSeam } fro
 import { createPlanService } from "./services/plans";
 import { createSetupService } from "./services/setup";
 import { createMemoryService } from "./services/memory";
+import { createFunctionRemovalService } from "./services/function-removal";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
 import { createCredentialSignal } from "./services/credential-signal";
@@ -391,6 +392,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
+  // The delete of a business function and of a team: stop the work, delete the memory, then delete the rows.
+  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
@@ -765,7 +768,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, supervision, companies, keys, blockers, trust, governance, interactions, bus, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, documents, environments, inbox, overview, activity, memory, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 

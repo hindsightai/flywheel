@@ -639,6 +639,9 @@ export function createAgentService(deps: AgentServiceDeps) {
      */
     retireWithin,
 
+    /** The in-transaction pause, for a caller that holds the company. Call `runs.cancelActiveForAgent` after the commit. */
+    pauseWithin,
+
     /** Spec §5: re-parents direct reports to the retiree's manager (or to nobody) in the same transaction. Idempotent. */
     async retire(companyId: string, id: string): Promise<Agent> {
       const row = await db.transaction(async (tx) => {
