@@ -164,19 +164,28 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     return enter(tx, moved, type, graph, to, by, note, taskId);
   }
 
-  /** The one forward stage a done task moves the work product to, or null when rule 4 does not move it. */
-  async function nextAfterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; next: repo.StageRow } | null> {
+  /**
+   * Where rule 4 stands after a done task: the work product, its type and graph, and the forward stages of its stage.
+   * Null when the task has no work product, the work product is out or has no stage, or another task of it is open.
+   */
+  async function afterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; stage: repo.StageRow; forward: repo.StageRow[] } | null> {
     if (!task.workProductId) return null;
     const workProduct = await repo.findWorkProduct(tx, task.companyId, task.workProductId, { lock: true });
     if (!workProduct || isOut(workProduct) || !workProduct.stageId) return null;
     if ((await repo.openTasksOf(tx, task.companyId, workProduct.id, task.id)).length > 0) return null;
     const type = await typeOf(tx, task.companyId, workProduct.typeId);
     const graph = await graphOf(tx, type);
-    if (!graph) return null;
-    const forward = forwardOf(graph, workProduct.stageId);
+    const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);
+    if (!graph || !stage) return null;
+    return { workProduct, type, graph, stage, forward: forwardOf(graph, stage.id) };
+  }
+
+  /** The one forward stage a done task moves the work product to, or null when rule 4 does not move it. */
+  async function nextAfterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; next: repo.StageRow } | null> {
+    const step = await afterDone(tx, task);
     // Rule 4: two or more forward transitions are a choice, and the stage owner makes it.
-    if (forward.length !== 1) return null;
-    return { workProduct, type, graph, next: forward[0]! };
+    if (!step || step.forward.length !== 1) return null;
+    return { workProduct: step.workProduct, type: step.type, graph: step.graph, next: step.forward[0]! };
   }
 
   return {
@@ -250,6 +259,35 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       const step = await nextAfterDone(tx, task);
       if (!step) return null;
       return moveTo(tx, step.workProduct, step.type, step.graph, step.next, false, by, null, task.id);
+    },
+
+    /**
+     * Rule 4: the last task of the stage is done, and the stage has two or more forward transitions. Answers the
+     * work product, its stage and the stages it can go to, so the stage owner is asked to choose. Null otherwise.
+     */
+    async choiceAfterDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<{ workProduct: repo.WorkProductRow; stage: repo.StageRow; options: repo.StageRow[] } | null> {
+      const step = await afterDone(tx, task);
+      if (!step || step.forward.length < 2) return null;
+      return { workProduct: step.workProduct, stage: step.stage, options: step.forward };
+    },
+
+    /**
+     * Rule 5 for a person's change request: the work product goes back to the latest earlier stage the reworker
+     * owns, else to the stage just before. The stages after it run again, review among them. Null when the work
+     * product is out, has no stage, or is in its first stage: then nothing moves.
+     */
+    async sendBackWithin(tx: Executor, input: { companyId: string; workProductId: string; reworkerAgentId: string | null; by: RequestActor | null; note: string; taskId: string | null }): Promise<WorkProductOutcome | null> {
+      const workProduct = await repo.findWorkProduct(tx, input.companyId, input.workProductId, { lock: true });
+      if (!workProduct || isOut(workProduct) || !workProduct.stageId) return null;
+      const type = await typeOf(tx, input.companyId, workProduct.typeId);
+      const graph = await graphOf(tx, type);
+      if (!graph) return null;
+      const at = graph.stages.findIndex((stage) => stage.id === workProduct.stageId);
+      const earlier = at < 0 ? [] : graph.stages.slice(0, at);
+      const to = [...earlier].reverse().find((stage) => input.reworkerAgentId !== null && stage.ownerAgentId === input.reworkerAgentId) ?? earlier.at(-1);
+      if (!to) return null;
+      const note = input.note.trim() ? input.note.trim() : null;
+      return moveTo(tx, workProduct, type, graph, to, true, input.by, note, input.taskId);
     },
 
     /**
