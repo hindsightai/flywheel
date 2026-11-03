@@ -3366,6 +3366,34 @@
     "nameHint": "The team has the name of its business function until you change it here.",
     "nameSave": "Rename the team"
   },
+  "removal": {
+    "functionSection": "Delete this function",
+    "functionSectionLine": "Stops the work of {name} and deletes it. You cannot undo a delete.",
+    "teamSection": "Delete this team",
+    "teamSectionLine": "Stops the work of {name}, then deletes the team and every function in it. You cannot undo a delete.",
+    "open": "Delete",
+    "title": "Delete {name}?",
+    "functionLead": "The delete stops the work of this function first. Then it removes these:",
+    "teamLead": "The delete stops the work of every function in this team first. Then it removes these:",
+    "counting": "Counting what the delete removes.",
+    "goes": {
+      "agents": "{count, plural, one {1 agent stops and retires.} other {# agents stop and retire.}}",
+      "openTasks": "{count, plural, one {1 open task is cancelled.} other {# open tasks are cancelled.}}",
+      "routines": "{count, plural, one {1 routine is deleted.} other {# routines are deleted.}}",
+      "measures": "{count, plural, one {1 measure is deleted.} other {# measures are deleted.}}",
+      "rules": "{count, plural, one {1 rule is deleted.} other {# rules are deleted.}}",
+      "documents": "{count, plural, one {1 document of its stages is deleted.} other {# documents of its stages are deleted.}}",
+      "memoryFunction": "{count, plural, =0 {The function has no memory documents.} one {1 memory document is deleted, with what the function learned from it.} other {# memory documents are deleted, with what the function learned from them.}}",
+      "memoryTeam": "{count, plural, =0 {The team has no memory documents.} one {1 memory document is deleted, with what the team learned from it.} other {# memory documents are deleted, with what the team learned from them.}}",
+      "tools": "Only this team can use {tools}. After the delete, the whole organization can use {count, plural, one {it} other {them}}."
+    },
+    "stays": "{count, plural, =0 {Run history stays.} one {1 closed task and the run history stay.} other {# closed tasks and the run history stay.}}",
+    "typeName": "Type {name} to confirm",
+    "confirm": "Delete {name}",
+    "deleting": "Deleting",
+    "cancel": "Cancel",
+    "deleted": "{name} is deleted"
+  },
   "businessFunction": {
     "cardEyebrow": "Business function",
     "running": "Running",

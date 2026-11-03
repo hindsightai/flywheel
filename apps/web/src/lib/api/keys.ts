@@ -188,6 +188,9 @@ export const queryKeys = {
   businessFunctions: (companyId: string) => ["company", companyId, "business-functions"] as const,
   businessFunction: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId] as const,
   waiting: (companyId: string) => ["company", companyId, "waiting"] as const,
+  /** What a delete of one function or one team removes. The dialog reads it each time it opens. */
+  functionRemoval: (companyId: string, functionId: string) => ["company", companyId, "business-functions", "one", functionId, "removal"] as const,
+  teamRemoval: (companyId: string, teamId: string) => ["company", companyId, "teams", "removal", teamId] as const,
   /** The catalog does not belong to a company: a solution is the same for everybody who reads it. */
   solutions: () => ["solutions"] as const,
   solution: (key: string) => ["solutions", "one", key] as const,
