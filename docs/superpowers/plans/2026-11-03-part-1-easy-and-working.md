@@ -18,6 +18,8 @@ better". Before the plan is accepted, the lead does the cheap research. The exis
 **Tech stack:** Zod in `packages/shared`, Drizzle in `packages/db`, Hono and Vitest in `apps/server`, Next.js and
 Jest in `apps/web`, the agent tools in `packages/agent-mcp`.
 
+**Order:** do Task 2 before Task 1. Task 1 names the kinds Task 2 adds.
+
 **Rules for every task:**
 - Write in Simplified Technical English (see `CLAUDE.md`): comments, test names, UI copy, commit messages.
 - Do not use the words objective, key result, assumption, workstream, Chief of Staff or company in new copy.
@@ -93,14 +95,15 @@ Use the export the file already uses for the list of entries.
  * `recommended`: asked for at setup, never blocking. The team uses the fallback until it is connected.
  * `suggested`: not asked for at setup. The lead raises it with suggest_connection when the work shows it would help.
  */
-level: z.enum(["required", "recommended", "suggested"]).default("recommended"),
+level: z.enum(["required", "recommended", "suggested"]),
 /** What the tool makes possible, in one sentence the person reads: "Real positions for every query." */
 unlocks: z.string().min(1).max(300),
 /** What the team does without it. Empty only for a required slot. */
 fallback: z.string().max(300).default(""),
 ```
 
-Add a `superRefine` line: a slot that is not required needs a fallback. Export the type `ConnectionLevel`.
+Give `level` no default, so each slot needs a decision. Add a `superRefine` line: a slot that is not required needs a
+fallback. Export the type `ConnectionLevel`.
 
 - [ ] **Step 4: Fill every entry.** For each slot in `packages/shared/src/solutions/*.ts`, set `level`, `unlocks`
   and `fallback`. Make a slot `required` only when the function can do nothing at all without it. Read each entry's
@@ -117,7 +120,17 @@ connections: [
 `keyword-research` and `search-results` come from Task 2, so do Task 2 first or in the same commit.
 
 - [ ] **Step 5: Fix every reader of `required`.** `grep -rn "\.required" apps/server/src apps/web/src | grep -i slot`.
-  The discovery screen counts connections: it now counts slots that are not `suggested`.
+  Known readers the grep may miss:
+  - `platformOf` in `apps/web/src/lib/team-work.ts` (about line 284) reads `slot.required`. Read `level === "required"`.
+  - The tally in `packages/shared/src/api/solutions.ts` (about line 1141) counts connections. Skip `suggested` slots.
+  - Fixtures with `required: true`: `apps/web/src/components/catalog/test-fixtures.ts` and `solution-detail.test.tsx`.
+- [ ] **Step 5b: Decide each slot.** Keep a slot `required` when the function cannot start without it. The review found
+  these: `run-a-youtube-channel` `google` (video hosting; the platform chip reads it), `keep-documentation-up-to-date`
+  `code`, `write-and-send-the-newsletter` `sender`, `order-to-cash` `bank`, `process-vendor-invoices` `accounting`,
+  `answer-support-tickets` `help-desk`. Read each one and confirm. List every decision in the commit message.
+- [ ] **Step 5c: Audit each ask's `blocks`.** `order-to-cash` has 2 asks and neither blocks. `run-a-youtube-channel`
+  has 2 of 3 that do not block. Five other entries have one each. A non-blocking ask becomes optional in Task 4 and is
+  listed under "Ways to do better" in Task 6. Set `blocks: true` on any ask the first work cannot do without.
 
 - [ ] **Step 6: Run** the shared tests and `pnpm typecheck`. Expect PASS and exit 0.
 
@@ -183,9 +196,17 @@ journal, the snapshot, `packages/db/src/migrate.test.ts`.
   - The request of a recommended slot, and of an ask with `blocks: false`, carries `optional: true`.
   - `startFunctionIfNothingOwed` adds `` sql`coalesce(${taskInteractions.payload}->>'optional', 'false') <> 'true'` ``
     to the owed query.
-  - A function with no blocking item starts at install, the same way a function that asks nothing starts now.
+  - A function with no blocking item starts at install. Today install always writes `setting_up`
+    (`services/solutions.ts` about line 617), and the `!owesThePerson` branch (about line 769) only assigns the plan.
+    Base `owesThePerson` on blocking items only. When nothing blocks, set `running` and run `catchUpRoutines` (export it
+    from `setup.ts`).
+  - Zod drops unknown keys: `ConfirmationPayload` in `packages/shared/src/api/interactions.ts` is a plain object, and
+    `setup: true` survives only because `raiseSetupWithin` (`services/interactions.ts` about line 586) adds it after the
+    parse. Give `raiseSetupWithin` an `{ optional }` option and add `optional: true` the same way.
   - An optional connect task that is answered later still closes and writes the answer. It does not start anything.
-- [ ] **Step 4: Run** the install, setup and connect-task tests. Expect PASS.
+- [ ] **Step 4: Update the tests that assert the old behaviour:** `setup-answers.test.ts` (about lines 178 to 227),
+  `solutions.test.ts` (about lines 291, 709, 717 and 889, including "one of four" and the task counts per entry).
+- [ ] **Step 4b: Run** the install, setup and connect-task tests. Expect PASS.
 - [ ] **Step 5: Commit** `feat(server): only what is required holds a function in setup`.
 
 ### Task 5: Optional requests leave "Waiting on you"
@@ -194,7 +215,10 @@ journal, the snapshot, `packages/db/src/migrate.test.ts`.
 
 - [ ] **Step 1: Failing test:** a function with a pending optional connect request has nothing in `waiting` and no
   inbox item for it. A blocking setup request is still listed.
-- [ ] **Step 2: Implement** the same `optional` filter in both. Keep one helper, `isOptionalRequest(payload)`, in
+- [ ] **Step 1b: Failing test:** the Search Console connect task also makes an access request
+  (`services/solutions.ts` about lines 762 to 764), and `inbox.ts` (about line 167) lists it as a decision. An access
+  request whose task is an optional connect task is not in the inbox and not in "Waiting on you".
+- [ ] **Step 2: Implement** the same `optional` filter in both, for interactions and for access requests. Keep one helper, `isOptionalRequest(payload)`, in
   `services/setup.ts` beside `isSetupRequest`, and use it in both places.
 - [ ] **Step 3: Run** the tests. Commit `fix(server): a recommended connection is not something the person owes`.
 
@@ -215,16 +239,24 @@ journal, the snapshot, `packages/db/src/migrate.test.ts`.
   - `connect-tasks` `view` works for a raised task: the slot comes from `setupSlot`.
 - [ ] **Step 2: Run.** Expect FAIL.
 - [ ] **Step 3: Implement.**
+  - A raised task sets both `setupSlotKey` and `setupSlot`. `slotOfRow` returns null when `setupSlotKey` is null, and
+    `connectedWithin` filters on `isNotNull(setupSlotKey)`. Add `setupSlot` to the `extra` parameter of
+    `tasks.createWithin` (`services/tasks.ts` about line 1008).
   - In `connect-tasks.ts`, `slotOfRow` returns `row.setupSlot` when the entry has no slot with that key.
+  - `list` also returns open optional asks (non-blocking setup questions), as rows of kind `ask`.
   - `suggestConnection` builds the slot from the entry's suggested slot when `slotKey` is given. Otherwise it builds
     it from the kind, with `unlocks` from `why`.
   - `why` and `cost` go in the request payload and in the task description. Cost is the team's own words, for
     example "40 terms have no volume figure".
   - The 30-day guard reads declined optional connect tasks of the kind. Declining is the existing reject path.
+- [ ] **Step 3b: Shared shapes.** Add `Improvement` (kind `connection` or `ask`, task id and identifier, label,
+  unlocks, fallback, why, cost) to `packages/shared/src/api/`. Add `setupOptional: boolean` to the `Task` API shape.
+  Add `optional: boolean` to `ConnectTaskView`.
 - [ ] **Step 4: Add the tool** `suggest_connection` to `packages/agent-mcp/src/catalog.ts`, with the input
   `{ businessFunctionId, slotKey?, kind?, why, cost }`. Its description: "Tell the person a tool would make this work
   better. Say what you could not do without it, and what it cost. It never blocks your work. Do not wait for it."
-  Give the tool to every role.
+  Give the tool to every role. Serve it on the agent route under `/api/v1/agents/me/...`, the same way the other agent
+  tools are served, and add it to the HTTP tool text in `apps/server/src/runtime/prompt.ts` (about line 542).
 - [ ] **Step 5: Route** `GET /api/v1/companies/{companyId}/business-functions/{id}/improvements`, and the same list
   for the whole organization at `GET /api/v1/companies/{companyId}/improvements`. Capability: the one that reads tasks.
 - [ ] **Step 6: Run** the tests and `pnpm typecheck`. Commit `feat: the lead suggests a tool, and the person sees
@@ -244,6 +276,9 @@ journal, the snapshot, `packages/db/src/migrate.test.ts`.
     fallback in use now, and the lead's reason when there is one. The row opens the connect task.
   - Home shows the same list for the organization, under its own heading, and "Waiting on you" stays at its count.
   - The connect panel of an optional task has "Not now". It declines the request. The row leaves the list.
+  - An optional setup task is not on the task board and not in `boardCount` (`apps/web/src/lib/team-work.ts` about
+    line 197). It has no assignee, so on the board it would sit with nobody to move it.
+  - The setup card reads `setupOptional` from each task (`setup-progress.tsx` about line 23 counts every task today).
 - [ ] **Step 2: Implement.** Copy, in STE:
   - Heading: "Ways to do better".
   - Row line two: "Unlocks: {unlocks}". Line three: "Until then: {fallback}".
@@ -265,8 +300,11 @@ and no routine fires.
     can reach now, and to name the tools that would make it better with `suggest_connection`.
 - [ ] **Step 2: Implement.** Keep the hire gate and the routine gate as they are. The lead works alone before
   acceptance, so this is the cheap work. The plan task lines, in order:
-  1. Read the site at the address the person gave. Post what you found as a comment on this task: how many pages,
-     who the site is for, and what it sells.
+  1. The entry's first research, from a new field `plan.firstLook` on `SolutionDraftPlan` (a sentence or two). The
+     general text names no domain. It says: "Before you write the plan, do the first look below. Post what you found as
+     a comment on this task." The SEO entry's `firstLook`: "Read the site at the address the person gave. Say how many
+     pages it has, who it is for and what it sells." A team from nothing has no `firstLook`: the lead reads the
+     person's request instead.
   2. Build what the plan needs from what you can reach now. Do not wait for a tool.
   3. When a tool would make the work better, say so with suggest_connection. Then go on without it.
   4. The existing lines: write the plan, propose rules, ask for acceptance, hire, file the first tasks.
@@ -283,8 +321,9 @@ and no routine fires.
     call it. It returns the rule, so the card can undo.
   - The card of a held deliverable shows "Stop asking me for this". After it, the card says "The team will publish
     without asking. Undo." Undo restores the rule.
-- [ ] **Step 2: Implement.** Use the existing retire and restore paths of rules if they exist. Read
-  `services/rules.ts` first.
+- [ ] **Step 2: Implement.** `services/rules.ts` (about line 102) refuses any change to a dropped rule, so there is no
+  restore path. Undo writes a new rule with the old text, act and setting, by the person. Update
+  `rule-holds.test.ts` (about lines 194 to 273), which asserts 20.
 - [ ] **Step 3: Run** the tests. Commit `feat: a person stops a publish hold from the card it holds`.
 
 ### Task 10: Milestones
@@ -330,4 +369,7 @@ in `packages/shared/src/solutions/`, and their tests.
 - The scrub step and the other seomachine techniques. They go into the SEO entry after Part 2, because the brief and
   the checklist read the record types.
 - Showing the milestones on a screen.
+- "The team says what changed" after a tool is connected later (spec section 8).
+- The publish hold as a visible switch at setup (spec 7.5). The card's "Stop asking me for this" is in Task 9.
+- Pages to paste when no site connector exists (spec 7.1).
 - The "cost doubled" exception to the 30-day guard. It needs numbers the team does not record until Part 2.
