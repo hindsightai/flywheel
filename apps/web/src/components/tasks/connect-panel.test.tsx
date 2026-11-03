@@ -23,6 +23,7 @@ const view = (over: Partial<ConnectTaskView> = {}): ConnectTaskView => ({
   picked: null,
   suggested: "googleanalytics",
   tools: { kind: "web-analytics", label: "Web analytics", tools: [analytics, plausible] },
+  optional: false,
   ...over,
 });
 

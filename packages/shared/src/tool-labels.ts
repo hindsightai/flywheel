@@ -29,6 +29,7 @@ const COMPANY: Record<string, string> = {
   propose_rule: "Proposed a rule",
   write_plan: "Wrote the plan",
   request_plan_approval: "Asked the person to accept the plan",
+  suggest_connection: "Suggested a tool",
   declare_deliverable_type: "Declared a deliverable type",
   declare_measure: "Declared a number to report",
   create_routine: "Created a routine",

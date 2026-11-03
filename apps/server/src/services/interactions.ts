@@ -580,7 +580,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * Part 1: a request that holds nothing carries `optional: true` as well: a recommended tool, or an ask that does
      * not block. The parse drops keys the payload schema does not name, so both marks are added after it.
      */
-    async raiseSetupWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate, options: { optional?: boolean } = {}): Promise<TaskInteraction> {
+    async raiseSetupWithin(tx: Executor, companyId: string, taskId: string, input: InteractionCreate, options: { optional?: boolean; why?: string; cost?: string } = {}): Promise<TaskInteraction> {
       const row = await repo.insertInteraction(tx, {
         id: newId(),
         companyId,
@@ -588,7 +588,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         kind: input.kind,
         status: "pending",
         title: input.title,
-        payload: { ...(input.payload as unknown as Record<string, unknown>), setup: true, ...(options.optional ? { optional: true } : {}) },
+        // Part 1: a tool the lead raised carries the lead's reason and what going without it costs.
+        payload: { ...(input.payload as unknown as Record<string, unknown>), setup: true, ...(options.optional ? { optional: true } : {}), ...(options.why ? { why: options.why } : {}), ...(options.cost ? { cost: options.cost } : {}) },
         requestedByAgentId: null,
         sourceRunId: null,
         idempotencyKey: null,

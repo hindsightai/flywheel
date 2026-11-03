@@ -88,6 +88,12 @@ export const ApiErrorCode = z.enum([
    * The count no longer earns it, or the product already asked and is waiting. So a decline changes nothing.
    */
   "no_offer",
+  /** 409: suggest_connection, while an open connect task asks for the same kind of tool. */
+  "already_suggested",
+  /** 409: suggest_connection, when the person declined the same kind of tool less than 30 days ago. */
+  "dismissed_recently",
+  /** 409: suggest_connection, when the organization already has a tool of the kind connected. */
+  "already_connected",
 ]);
 
 export const ApiError = z

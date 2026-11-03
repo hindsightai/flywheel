@@ -70,6 +70,8 @@ const taskShape = {
   setupSlotKey: z.string().nullable(),
   /** The tool the person picked for that slot, by catalogue identity. Null until the person picks one. */
   setupToolIdentity: z.string().nullable(),
+  /** Part 1: true for a setup task that holds nothing. It is under "Ways to do better", not on the board. */
+  setupOptional: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };

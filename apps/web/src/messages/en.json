@@ -2363,6 +2363,10 @@
         "done": "{agent} asked you to accept the plan",
         "tried": "{agent} tried to ask you to accept the plan"
       },
+      "suggestConnection": {
+        "done": "{agent} suggested a tool",
+        "tried": "{agent} tried to suggest a tool"
+      },
       "handOver": {
         "done": "{agent} handed over a deliverable",
         "tried": "{agent} tried to hand over a deliverable"

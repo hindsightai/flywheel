@@ -927,3 +927,13 @@ describe("0041 the slot of a raised connect task, and milestones", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+describe("0042 a setup task that holds nothing", () => {
+  it("0042 adds setup_optional to a task, false by default", async () => {
+    expect(await columnNames("tasks")).toContain("setup_optional");
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

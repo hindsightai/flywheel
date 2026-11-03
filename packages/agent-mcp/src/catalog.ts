@@ -214,6 +214,25 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     call: (a, api) => api("POST", "/api/v1/agents/me/plan/approval", a),
   }),
   /*
+   * Part 1, Task 6: a tool would make the work better. It becomes an optional connect task under "Ways to do
+   * better". It holds nothing, so the agent goes on without it. Every role may say so.
+   */
+  define({
+    name: "suggest_connection",
+    title: "Suggest a tool",
+    description: "Tell the person a tool would make this work better. Say what you could not do without it, and what it cost. It never blocks your work. Do not wait for it.",
+    input: {
+      businessFunctionId: Id,
+      slotKey: z.string().min(1).max(64).nullable().optional().describe("The key of a connection your function's entry names. Give this or kind."),
+      kind: z.enum(CONNECTOR_KIND_KEYS).nullable().optional().describe("The kind of tool. Give this or slotKey."),
+      why: z.string().trim().min(1).max(500).describe("What you could not do without the tool."),
+      cost: z.string().trim().min(1).max(500).describe("What going without it cost, in your own numbers."),
+    },
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/connection-suggestions", setOnly(a)),
+  }),
+  /*
    * Part 4: a number goes in as a reading, never as a table in a document. The server copies the deliverable's
    * choices onto the reading, so a number splits by what the team chose.
    */

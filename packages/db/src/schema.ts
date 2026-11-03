@@ -522,6 +522,11 @@ export const tasks = hos.table(
      * A task from an entry keeps reading its slot from the entry, by `setupSlotKey`.
      */
     setupSlot: jsonb("setup_slot").$type<SolutionConnection | null>(),
+    /**
+     * Part 1: true for a setup task that holds nothing: a recommended tool, a raised tool, or an ask that does not
+     * block. Its request carries `optional: true` too. The task says it so a screen can leave it off the board.
+     */
+    setupOptional: boolean("setup_optional").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

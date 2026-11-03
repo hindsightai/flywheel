@@ -299,7 +299,17 @@ export type KindTools = z.infer<typeof KindTools>;
 
 /** A connect task, as its page reads it: the slot, the tool the person picked, and the tools of the kind. */
 export const ConnectTaskView = z
-  .object({ taskId: Id, slotKey: z.string(), label: z.string(), purpose: z.string(), picked: z.string().nullable(), suggested: z.string().nullable(), tools: KindTools })
+  .object({
+    taskId: Id,
+    slotKey: z.string(),
+    label: z.string(),
+    purpose: z.string(),
+    picked: z.string().nullable(),
+    suggested: z.string().nullable(),
+    tools: KindTools,
+    /** Part 1: true when the task holds nothing. The person may say "Not now". */
+    optional: z.boolean(),
+  })
   .meta({ id: "ConnectTaskView" });
 export type ConnectTaskView = z.infer<typeof ConnectTaskView>;
 

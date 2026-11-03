@@ -743,6 +743,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
       "- PATCH /api/v1/companies/$HOS_COMPANY_ID/tasks/$HOS_TASK_ID  {\"status\": \"in_review\" | \"done\"}  when ready or finished.",
       "- POST /api/v1/companies/$HOS_COMPANY_ID/documents  {\"ownerKind\":\"task\",\"ownerId\":\"$HOS_TASK_ID\",\"title\":\"...\",\"body\":\"...\"}  to write a document.",
       "- GET /api/v1/agents/me/inbox for your other tasks.",
+      "- POST /api/v1/agents/me/connection-suggestions  {\"businessFunctionId\": \"...\", \"slotKey\" or \"kind\": \"...\", \"why\": \"...\", \"cost\": \"...\"}  when a tool would make the work better. Say what you could not do without it, and what it cost. It never blocks your work. Do not wait for it.",
       "Never write that a person approved, accepted or decided something. You only know what they wrote themselves.",
     );
   }

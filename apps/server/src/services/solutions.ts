@@ -761,7 +761,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
         actor,
         // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
-        { silentAssign: false, createdBy: SYSTEM_ACTOR, ...(connection ? { setupSlotKey: connection.key } : {}) },
+        { silentAssign: false, createdBy: SYSTEM_ACTOR, setupOptional: optional, ...(connection ? { setupSlotKey: connection.key } : {}) },
       );
       taskIds.push(task.id);
       await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask), { optional });

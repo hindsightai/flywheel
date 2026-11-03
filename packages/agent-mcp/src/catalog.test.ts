@@ -41,6 +41,7 @@ describe("tool catalog", () => {
       "propose_rule",
       "write_plan",
       "request_plan_approval",
+      "suggest_connection",
       "record_reading",
       "record_lookback",
       "read_progress",
@@ -119,6 +120,24 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/plan/approval", body: { businessFunctionId: fn } },
       { method: "POST", path: "/api/v1/agents/me/hires", body: { role: "researcher", rationale: "Parallel work.", charter: "# Researcher", taskId: "t1" } },
     ]);
+  });
+
+  /** Part 1, Task 6: a tool would make the work better. The agent says so, and goes on without it. */
+  it("suggest_connection reaches the agent route, is open to every role, and says it never blocks", async () => {
+    const tool = CATALOG.find((t) => t.name === "suggest_connection")!;
+    expect(tool.sideEffect).toBe("write");
+    expect(tool.claims).toEqual([]);
+    expect(tool.description).toBe("Tell the person a tool would make this work better. Say what you could not do without it, and what it cost. It never blocks your work. Do not wait for it.");
+    const fn = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
+    expect(z.object(tool.input).safeParse({ businessFunctionId: fn, slotKey: "keyword-data", why: "", cost: "x" }).success).toBe(false);
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as never;
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await tool.call(z.object(tool.input).parse({ businessFunctionId: fn, kind: "crm", slotKey: null, why: "No deal data.", cost: "12 leads have no stage." }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/connection-suggestions", body: { businessFunctionId: fn, kind: "crm", why: "No deal data.", cost: "12 leads have no stage." } }]);
   });
 
   /** Task 2.5: the lead proposes rules from the setup answers. Only the person makes a proposal a rule. */

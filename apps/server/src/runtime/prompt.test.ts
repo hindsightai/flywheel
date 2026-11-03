@@ -934,3 +934,12 @@ describe("the answer to a plan request", () => {
     expect(buildRunPrompt({ ...base, answers: [answer("rejected")] }).prompt).not.toContain(PLAN_OPENS_THE_WORK);
   });
 });
+
+/** Part 1, Task 6: an agent on HTTP has no tool list, so the prompt names the route of suggest_connection. */
+describe("suggest_connection on HTTP", () => {
+  it("names the route, and says the suggestion holds nothing", () => {
+    const prompt = buildRunPrompt({ ...base, tools: "http" as const }).prompt;
+    expect(prompt).toContain("POST /api/v1/agents/me/connection-suggestions");
+    expect(prompt).toContain("It never blocks your work. Do not wait for it.");
+  });
+});
