@@ -398,12 +398,14 @@ describe("TaskBoardPage", () => {
     expect(within(runs).getByRole("link", { name: "Open" })).toHaveAttribute("href", `/c/${company().slug}/tasks/MEMORY-12`);
   });
 
-  it("opens a deliverable on its review page and any other card on its task, and says so", async () => {
+  /** 2026-11-03: a blocked deliverable opened its review page, which does not say why the task is blocked. */
+  it("opens every card on its task, a deliverable too, and says so", async () => {
     const card = deliverable({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f33", identifier: "MEDA-389", stageId: stageIds.working, status: "in_progress", completedAt: null });
     render({ tasks: [open({ stageId: stageIds.working }), card] });
     const links = await screen.findAllByTestId("board-card").then((cards) => cards.map((one) => within(one).getByRole("link").getAttribute("href")));
-    expect(links).toContain(`/c/${company().slug}/review/${card.identifier}`);
+    expect(links).toContain(`/c/${company().slug}/tasks/${card.identifier}`);
     expect(links).toContain(`/c/${company().slug}/tasks/${workProduct().identifier}`);
-    expect(screen.getByText("A deliverable opens its review page. Any other card opens its task.")).toBeInTheDocument();
+    expect(links.some((href) => href?.includes("/review/"))).toBe(false);
+    expect(screen.getByText("A card opens its task.")).toBeInTheDocument();
   });
 });

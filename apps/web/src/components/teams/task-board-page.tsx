@@ -11,15 +11,13 @@ import { usePipelines } from "@/lib/api/pipelines";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useMoveTaskToStage } from "@/lib/api/teams";
 import { formatTime } from "@/lib/format";
-import { boardCards, isReviewable, onBoard, openCardCount, useTeamWork, type TypeIndex } from "@/lib/team-work";
-import { reviewsItsOutput } from "@/lib/traits";
+import { boardCards, onBoard, openCardCount, useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
-import { reviewHref } from "@/components/nav-items";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { TaskTree } from "@/components/tasks/task-tree";
 import { AFTER_SHOWN, afterOf, boardLanes, isBlocked, nextStages, shownStatus, type AskVerb, type BoardCard, type BoardLane } from "./board-lanes";
@@ -54,7 +52,7 @@ const DRAG_TYPE = "application/x-hos-task";
 export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("taskBoard");
-  const { work, types, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, isPending, error, refetch } = useTeamWork(company.id);
   const pipelines = usePipelines(company.id);
   // Warms the agents cache with the first request, so the names arrive with the cards and not one round trip later.
   useAgents(company.id);
@@ -127,7 +125,6 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
           waiting={team.waitingTaskIds}
           changing={team.changingTaskIds}
           verbs={team.waitingVerbs}
-          types={types}
           agentIds={team.team.agentIds}
           filter={filter}
           onFilter={setFilter}
@@ -165,7 +162,6 @@ function Board({
   waiting,
   changing,
   verbs,
-  types,
   agentIds,
   filter,
   onFilter,
@@ -184,7 +180,6 @@ function Board({
   changing: ReadonlySet<string>;
   /** What the person owes on each waiting task. */
   verbs: ReadonlyMap<string, AskVerb>;
-  types: TypeIndex;
   agentIds: readonly string[];
   filter: BoardFilter;
   onFilter: (next: BoardFilter) => void;
@@ -253,7 +248,7 @@ function Board({
         <div>
           {/* The heading counts the chosen function's open cards under the chip the person pressed. The rail counts the same. */}
           <h2 className="text-[20px] font-semibold text-foreground">{t(`heading.${filter}`, { count: openCardCount(shown) })}</h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">{reviewsItsOutput(fn) ? t("opensReview") : t("opensTask")}</p>
+          <p className="mt-1 text-[13px] text-muted-foreground">{t("opensTask")}</p>
         </div>
         <div className="flex rounded-md border border-border p-0.5" role="group" aria-label={t("grouping")}>
           {VIEWS.map((key) => (
@@ -317,8 +312,6 @@ function Board({
                         key={card.id}
                         card={card}
                         company={company}
-                        fn={fn}
-                        types={types}
                         dragging={dragging === card.id}
                         onDragStart={(event) => {
                           event.dataTransfer.setData(DRAG_TYPE, card.id);
@@ -401,16 +394,12 @@ function Column({
 function WorkCard({
   card,
   company,
-  fn,
-  types,
   dragging,
   onDragStart,
   onDragEnd,
 }: {
   card: BoardCard;
   company: { id: string; slug: string };
-  fn: BusinessFunction;
-  types: TypeIndex;
   dragging: boolean;
   onDragStart: (event: DragEvent<HTMLLIElement>) => void;
   onDragEnd: () => void;
@@ -420,8 +409,8 @@ function WorkCard({
   const label = useActorLabel(company.id);
   const { item } = card;
   const status = shownStatus(item);
-  // A deliverable a person looks at opens in the review screen. Every other card opens its own task. The subtitle says which.
-  const href = isReviewable(item, types, fn) ? reviewHref(company.slug, item.identifier) : `/c/${company.slug}/tasks/${item.identifier}`;
+  // Every card opens its task. The task says why it is blocked, and links to the deliverable's review page.
+  const href = `/c/${company.slug}/tasks/${item.identifier}`;
   const agentName = card.agentId ? label({ kind: "agent", id: card.agentId }) : null;
 
   return (

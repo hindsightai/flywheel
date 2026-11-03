@@ -3868,7 +3868,6 @@
       "waiting": "{count, plural, =0 {Nothing waits on you} one {1 waits on you} other {# wait on you}}",
       "blocked": "{count, plural, =0 {Nothing is blocked} one {1 is blocked} other {# are blocked}}"
     },
-    "opensReview": "A deliverable opens its review page. Any other card opens its task.",
     "opensTask": "A card opens its task.",
     "filterByFunction": "Filter by business function",
     "filterByState": "Filter the board",
