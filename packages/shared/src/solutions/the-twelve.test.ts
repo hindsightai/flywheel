@@ -733,6 +733,7 @@ const AUDIT: Record<string, { reads: Record<string, [string, string | null]>; de
   "answer-support-tickets": { reads: { "help-desk": ["help-desk", "intercom"], email: ["email", "gmail"] }, deliveries: {} },
   "keep-documentation-up-to-date": { reads: { code: ["code", "github"] }, deliveries: { "docs-site": "docs-and-wiki" } },
   "process-vendor-invoices": { reads: { accounting: ["accounting", "xero"], "invoice-inbox": ["email", "gmail"], bank: ["bank", null] }, deliveries: {} },
+  "order-to-cash": { reads: { crm: ["crm", "hubspot"], bank: ["bank", "mercury"] }, deliveries: { email: "email", accounting: "accounting" } },
 };
 
 describe("the audit of the slots", () => {

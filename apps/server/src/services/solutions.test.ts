@@ -490,14 +490,14 @@ describe("a case solution beside the video one", () => {
     );
   }, 60_000);
 
-  it("leaves two teams, two functions, two leads, eleven routines and ten setup tasks", async () => {
-    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 10 });
+  it("leaves two teams, two functions, two leads, eleven routines and eight setup tasks", async () => {
+    expect(await counts()).toEqual({ teams: 2, functions: 2, agents: 2, routines: 11, tasks: 8 });
     expect(cash.agentIds).toHaveLength(1);
     expect(cash.routineIds).toHaveLength(4);
     // The plan, the three declared documents and the answers.
     expect(cash.documentIds).toHaveLength(5);
-    // Two asks and four connector slots. Task 9.4: no work starts before the plan.
-    expect(cash.taskIds).toHaveLength(6);
+    // Two asks and two read slots. The two delivery homes make no task. Task 9.4: no work starts before the plan.
+    expect(cash.taskIds).toHaveLength(4);
   });
 
   /** Both functions' work is rows in `tasks`, each naming the function that owns it. */
@@ -506,16 +506,17 @@ describe("a case solution beside the video one", () => {
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
     // Each function's first work. UX fixes, Task 3: no standing task.
     expect(mine(video.businessFunctionId)).toBe(4);
-    expect(mine(cash.businessFunctionId)).toBe(6);
+    expect(mine(cash.businessFunctionId)).toBe(4);
     expect(rows.filter((row) => row.businessFunctionId === null)).toEqual([]);
     // Nothing waits on anybody outside yet: the wait is written when a deal reaches the customer.
     for (const row of rows) expect([row.waitingOn, row.waitingSince]).toEqual([null, null]);
   });
 
-  /** A slot with no sign-in page is a choice of tools. The task says pick, because there is nothing to connect yet. */
-  it("asks the person to pick a tool where the slot names no product", async () => {
+  /** A read slot makes a setup task. A delivery home makes none: the lead picks it in the plan. */
+  it("asks the person to connect each read slot, and makes no task for a delivery home", async () => {
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, cash.businessFunctionId)));
-    expect(rows.map((row) => row.title)).toEqual(expect.arrayContaining(["Connect HubSpot", "Pick where invoices are filed"]));
+    expect(rows.map((row) => row.title)).toEqual(expect.arrayContaining(["Connect HubSpot", "Connect Mercury"]));
+    expect(rows.map((row) => row.title)).not.toContain("Pick where invoices are filed");
   });
 
   /**

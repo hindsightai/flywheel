@@ -307,12 +307,14 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "crm", label: "HubSpot", purpose: "Watch for deals that closed.", options: [{ provider: "hubspot", label: "HubSpot", signInUrl: "https://app.hubspot.com/login" }] },
-      { key: "email", label: "Gmail", purpose: "Send the invoice and chase it.", options: [{ provider: "gmail", label: "Gmail", signInUrl: "https://mail.google.com" }] },
-      { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", options: [{ provider: "mercury", label: "Mercury", signInUrl: "https://app.mercury.com/login" }] },
-      { key: "accounting", label: "Where invoices are filed", purpose: "File the invoice.", required: false, options: [{ provider: "accounting", label: "Accounting system", signInUrl: "" }] },
+      { key: "crm", label: "HubSpot", purpose: "Watch for deals that closed.", options: [{ provider: "hubspot", label: "HubSpot", signInUrl: "https://app.hubspot.com/login" }], kind: "crm", suggested: "hubspot" },
+      { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", options: [{ provider: "mercury", label: "Mercury", signInUrl: "https://app.mercury.com/login" }], kind: "bank", suggested: "mercury" },
     ],
   },
+  deliveries: [
+    { key: "email", kind: "email", label: "Where invoices are sent from", purpose: "Send the invoice and chase it." },
+    { key: "accounting", kind: "accounting", label: "Where invoices are filed", purpose: "File the invoice." },
+  ],
 };
 
 export const ORDER_TO_CASH = Solution.parse(definition);

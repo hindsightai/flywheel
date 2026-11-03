@@ -115,7 +115,7 @@ describe("order to cash", () => {
     expect(byKey.get("chase-record")).toMatchObject({ writtenByRoles: ["collector"], writtenByThePerson: false });
   });
 
-  it("asks a person two things, needs four tools connected, and starts no work before the plan", () => {
+  it("asks a person two things, needs two tools connected, names two delivery homes, and starts no work before the plan", () => {
     const { asks, connections, begins } = ORDER_TO_CASH.startingWork;
     // Task 2.1: the terms are an answer now. Before, they were a hole the pick never filled.
     expect(asks.map((ask) => ask.key)).toEqual(["our-payment-terms", "vendor-portal-sign-in"]);
@@ -123,9 +123,11 @@ describe("order to cash", () => {
     expect(asks.filter((ask) => ask.blocks)).toEqual([]);
     expect(connections.map((connection) => [connection.key, connection.required])).toEqual([
       ["crm", true],
-      ["email", true],
       ["bank", true],
-      ["accounting", false],
+    ]);
+    expect(ORDER_TO_CASH.deliveries.map((delivery) => [delivery.key, delivery.kind])).toEqual([
+      ["email", "email"],
+      ["accounting", "accounting"],
     ]);
     expect(begins).toEqual([]);
   });
