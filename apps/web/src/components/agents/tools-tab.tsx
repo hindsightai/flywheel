@@ -9,6 +9,7 @@ import { useAgentTrust } from "@/lib/api/trust";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
+import { AgentConnections } from "@/components/agents/agent-connections";
 
 const RISK_TONE: Record<ToolRiskLevel, "neutral" | "warning" | "destructive"> = { read: "neutral", write: "warning", destructive: "destructive" };
 
@@ -33,7 +34,15 @@ export function ToolsTab({ companyId, agentId }: { companyId: string; agentId: s
   if (trust.error) return <ErrorState error={trust.error} onRetry={() => void trust.refetch()} />;
 
   if (trust.data.preset === "low_trust_review") return <p className="text-[13px] leading-[19px] text-muted-foreground">{t("agentReviewed")}</p>;
-  if (tools.data.length === 0) return <EmptyState icon={Wrench} title={t("agentEmpty")} description={t("agentHint")} />;
+  // The switches draw above the list, also when the list is empty: a tool switched off is not on it.
+  const switches = <AgentConnections companyId={companyId} agentId={agentId} />;
+  if (tools.data.length === 0)
+    return (
+      <div className="flex flex-col gap-6">
+        {switches}
+        <EmptyState icon={Wrench} title={t("agentEmpty")} description={t("agentHint")} />
+      </div>
+    );
 
   const names = new Map((connections.data ?? []).map((connection) => [connection.id, connection.name]));
   const groups = new Map<string, ToolCatalogEntry[]>();
@@ -45,6 +54,7 @@ export function ToolsTab({ companyId, agentId }: { companyId: string; agentId: s
 
   return (
     <div className="flex flex-col gap-4">
+      {switches}
       <p className="text-[12px] leading-[17px] text-muted-foreground">{t("agentHint")}</p>
       {[...groups].map(([connectionId, entries]) => (
         <section key={connectionId} className="flex flex-col gap-2">

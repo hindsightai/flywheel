@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { agentTrust, api, company, ids, toolCatalogEntry, toolConnection } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
@@ -7,7 +8,13 @@ import { ToolsTab } from "./tools-tab";
 const co = company();
 const base = api(`/companies/${co.id}`);
 
-const routes = (entries: unknown[], trust = agentTrust()): MockRoute[] => [
+const C1 = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac51";
+const GMAIL = { connectionId: C1, connectionName: "Composio", identity: "gmail", name: "Gmail", on: true };
+const ANALYTICS = { connectionId: C1, connectionName: "Composio", identity: "googleanalytics", name: "Google Analytics", on: true };
+
+const routes = (entries: unknown[], trust = agentTrust(), switches: unknown[] = []): MockRoute[] => [
+  { path: `${base}/agents/${ids.writer}/tool-switches`, body: { items: switches } },
+  { method: "PUT", path: new RegExp(`/agents/${ids.writer}/tool-switches/[^/]+/[a-z0-9]+$`), body: (body: { on: boolean }, url: string) => ({ ...(url.endsWith("/gmail") ? GMAIL : ANALYTICS), ...body }) },
   { path: `${base}/tool-profiles/effective/agents/${ids.writer}`, body: { items: entries } },
   { path: `${base}/agents/${ids.writer}/trust`, body: trust },
   { path: `${base}/tool-connections`, body: { items: [toolConnection()] } },
@@ -34,5 +41,28 @@ describe("the agent's Tools tab", () => {
     mockFetch(routes([]));
     open();
     expect(await screen.findByText("This agent has no tools yet. Give it access from a connection on the Apps page.")).toBeInTheDocument();
+  });
+
+  describe("the connectors the agent can reach", () => {
+    it("lists each tool the agent can reach under its connection, with a switch on by default", async () => {
+      mockFetch(routes([], agentTrust(), [GMAIL, ANALYTICS]));
+      open();
+      expect(await screen.findByText("Composio")).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Gmail" })).toBeChecked();
+      expect(screen.getByRole("switch", { name: "Google Analytics" })).toBeChecked();
+    });
+
+    it("turns one tool off for this agent only", async () => {
+      const calls = mockFetch(routes([], agentTrust(), [GMAIL, ANALYTICS]));
+      open();
+      await userEvent.click(await screen.findByRole("switch", { name: "Google Analytics" }));
+      await waitFor(() => expect(calls.find((call) => call.method === "PUT")).toMatchObject({ url: expect.stringContaining(`/tool-switches/${C1}/googleanalytics`), body: { on: false } }));
+    });
+
+    it("draws a tool that is off with its switch off", async () => {
+      mockFetch(routes([], agentTrust(), [{ ...GMAIL, on: false }]));
+      open();
+      expect(await screen.findByRole("switch", { name: "Gmail" })).not.toBeChecked();
+    });
   });
 });

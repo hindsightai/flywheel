@@ -1617,7 +1617,9 @@
     "send": "Save the credential",
     "approved": "The call went out exactly as you approved it.",
     "declined": "The call was not made.",
-    "answered": "{key} is stored."
+    "answered": "{key} is stored.",
+    "connectorsHeading": "Connectors",
+    "connectorsHint": "Turn one off and this agent stops using it. Other agents keep it."
   },
   "environments": {
     "title": "Environments",
