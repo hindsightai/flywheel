@@ -593,30 +593,9 @@ export const SolutionAsk = z
   .meta({ id: "SolutionAsk" });
 export type SolutionAsk = z.infer<typeof SolutionAsk>;
 
-/** A tool the function needs. It becomes a task owed to a person: somebody signs in once. */
 /**
- * One tool that can fill a slot.
- *
- * The catalogue holds 1,622 connectors and a capability is served by several of them, so a slot offers the
- * real alternatives and the person picks the one they already pay for.
- */
-export const SolutionConnectionOption = z
-  .object({
-    /** The provider, as the connector catalogue names it. */
-    provider: z.string().min(1).max(120),
-    label: z.string().min(1).max(120),
-    /** Where the person signs in to this one. Empty when the tool names no page. */
-    signInUrl: z.string().max(500).default(""),
-  })
-  .meta({ id: "SolutionConnectionOption" });
-export type SolutionConnectionOption = z.infer<typeof SolutionConnectionOption>;
-
-/**
- * A capability the process needs, and the tools that can fill it.
- *
- * A slot is a job to be done, not a product: `Video publishing`, used for `Upload the video and read the
- * comments`. The setup screen lists the tools that do that job and the person chooses. Until they choose,
- * nothing is connected and the work the slot feeds says so.
+ * A tool the function reads from, by kind. It becomes a task owed to a person. The task lists every tool of the
+ * kind.
  */
 export const SolutionConnection = z
   .object({
@@ -626,10 +605,8 @@ export const SolutionConnection = z
     /** What the function needs it for. */
     purpose: z.string().min(1).max(500),
     required: z.boolean().default(true),
-    /** The tools that can fill it. The person picks one on the setup screen. Task 23 removes it. */
-    options: z.array(SolutionConnectionOption).min(1).max(12).optional(),
     /** The kind of tool the slot needs. The setup task offers every tool of the kind. */
-    kind: ConnectorKindKey.optional(),
+    kind: ConnectorKindKey,
     /**
      * A tool of that kind, by catalogue identity, or null. The setup task lists it first unless another tool of
      * the kind is already connected.
@@ -798,7 +775,7 @@ export const Solution = z
     });
     // A suggestion is a tool of the slot's kind, or the setup task would list a tool that does another job.
     solution.startingWork.connections.forEach((slot, index) => {
-      if (slot.kind && slot.suggested !== null && !findKind(slot.kind)?.tools.some((tool) => tool.identity === slot.suggested)) {
+      if (slot.suggested !== null && !findKind(slot.kind)?.tools.some((tool) => tool.identity === slot.suggested)) {
         at(["startingWork", "connections", index, "suggested"], `${slot.suggested} is not a tool of ${slot.kind}`);
       }
     });

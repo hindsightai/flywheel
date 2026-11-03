@@ -291,7 +291,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", options: [{ provider: "posthog", label: "PostHog", signInUrl: "https://posthog.com" }], kind: "product-analytics", suggested: "posthog" },
+      { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", kind: "product-analytics", suggested: "posthog" },
     ],
   },
   deliveries: [

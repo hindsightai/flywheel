@@ -301,7 +301,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "published-work", label: "Where your work is published", purpose: "Read each new piece. Pick the tool the site runs on.", required: false, options: [{ provider: "cms", label: "Website builder", signInUrl: "" }], kind: "website", suggested: null },
+      { key: "published-work", label: "Where your work is published", purpose: "Read each new piece. Pick the tool the site runs on.", required: false, kind: "website", suggested: null },
     ],
   },
   deliveries: [

@@ -1005,7 +1005,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * `extra.silentAssign` skips only the `assigned` wake: a conversation the person starts gives the agent nothing to
    * answer yet, and the person speaks first. The `created` activity is written either way.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string } = {}): Promise<Task & { reused?: true }> {
     await validateActor(tx, deps.tenancy, companyId, input.assignee, "assignee");
     if (input.parentTaskId) await validateParent(tx, companyId, null, input.parentTaskId);
     if (input.parentTaskId && !input.deliverableTypeId) await reopenForRefreshWithin(tx, companyId, input.parentTaskId, actor);
@@ -1055,6 +1055,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       deliverableTypeId: work.deliverableTypeId,
       fields: work.fields,
       movesMeasureId: extra.movesMeasureId ?? null,
+      setupSlotKey: extra.setupSlotKey ?? null,
       ...(first ? { stageId: first.id, enteredStageAt: new Date() } : {}),
     });
     await record(tx, companyId, id, actor, {

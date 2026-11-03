@@ -307,8 +307,8 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "crm", label: "HubSpot", purpose: "Watch for deals that closed.", options: [{ provider: "hubspot", label: "HubSpot", signInUrl: "https://app.hubspot.com/login" }], kind: "crm", suggested: "hubspot" },
-      { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", options: [{ provider: "mercury", label: "Mercury", signInUrl: "https://app.mercury.com/login" }], kind: "bank", suggested: "mercury" },
+      { key: "crm", label: "HubSpot", purpose: "Watch for deals that closed.", kind: "crm", suggested: "hubspot" },
+      { key: "bank", label: "Mercury", purpose: "Confirm the money arrived. Nothing else may set a payment date.", kind: "bank", suggested: "mercury" },
     ],
   },
   deliveries: [

@@ -284,7 +284,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", options: [{ provider: "calendly", label: "Calendly", signInUrl: "https://calendly.com/app" }], kind: "scheduling", suggested: "calendly" },
+      { key: "booking", label: "Calendly", purpose: "Offer the times and read how many meetings are booked.", kind: "scheduling", suggested: "calendly" },
     ],
   },
   deliveries: [

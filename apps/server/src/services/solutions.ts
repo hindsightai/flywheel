@@ -1,3 +1,4 @@
+import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { agents as agentRows, businessFunctions as functionRows, pipelineStages, routines as routineRows, teams as teamRows, type Database, type Executor } from "@hindsight-os/db";
 import type { MemoryService } from "./memory";
@@ -12,6 +13,8 @@ import {
   installHiresOf,
   type Hire,
   connectionWorkTitle,
+  findKind,
+  kindToolName,
   slugify,
   solutionSummaries,
   rolesWanted,
@@ -29,7 +32,6 @@ import {
   type SolutionReport,
   type SolutionAsk,
   type SolutionConnection,
-  type SolutionConnectionOption,
   type SolutionInstantiate,
   type SolutionInstantiated,
   type SolutionRole,
@@ -136,44 +138,29 @@ interface StartingItem {
   connection: SolutionConnection | null;
 }
 
-/**
- * The tool a slot is filled by, once the person has chosen on the setup screen.
- *
- * Null while nobody has chosen. A slot with exactly one tool is already decided: there is nothing to choose
- * between, so the task names it.
- */
-export function chosenTool(connection: SolutionConnection, picks: Readonly<Record<string, string>>): SolutionConnectionOption | null {
-  const options = connection.options ?? [];
-  const picked = picks[connection.key];
-  if (picked) return options.find((option) => option.provider === picked) ?? null;
-  return options.length === 1 ? (options[0] ?? null) : null;
-}
+/** The sign-in page of a tool, by identity. Read once from the catalogue. */
+const SIGN_IN_URLS = new Map((catalogue as { connectors: { identity: string; signInUrl?: string | null }[] }).connectors.flatMap((entry) => (entry.signInUrl ? [[entry.identity, entry.signInUrl] as const] : [])));
 
 /**
- * What a connect task tells the person to do.
- *
- * With a tool chosen and a page to sign in on, it is answered in the browser this product runs: the ask opens
- * it at that page, the person signs in as themselves, and the password goes to the site. With no tool chosen
- * it is a choice first, and the task names what there is to choose between.
+ * What a connect task tells the person to do: connect a tool of the slot's kind. The task lists the tools and the
+ * ways to connect each one, so the sentence names the kind and the suggested tool only.
  */
-export function instructionFor(connection: SolutionConnection, picks: Readonly<Record<string, string>> = {}): string {
-  const tool = chosenTool(connection, picks);
-  if (!tool) return `${connection.label}: pick one and connect it. ${connection.purpose} Choose from ${(connection.options ?? []).map((option) => option.label).join(", ")}.`;
-  if (!tool.signInUrl) return `${connection.label}: connect ${tool.label}. ${connection.purpose}`;
-  return `Sign in to ${tool.label} at ${tool.signInUrl}, in the browser this product opens. We never see the password. ${connection.purpose}`;
+export function instructionFor(connection: SolutionConnection): string {
+  const phrase = findKind(connection.kind)?.phrase ?? connection.kind;
+  const suggested = connection.suggested ? kindToolName(connection.suggested) : null;
+  return [`Connect a tool for ${phrase}.`, ...(suggested ? [`The team suggests ${suggested}.`] : []), connection.purpose].join(" ");
 }
 
-/** The origin a saved login is matched on. Null when no tool is chosen, or the chosen one names no page. */
-export function originOfSlot(connection: SolutionConnection, picks: Readonly<Record<string, string>> = {}): string | null {
-  const tool = chosenTool(connection, picks);
-  if (!tool?.signInUrl) return null;
+/** The origin a saved login is matched on: the suggested tool's sign-in page. Null with no suggestion or no page. */
+export function originOfSlot(connection: SolutionConnection): string | null {
+  const url = connection.suggested ? SIGN_IN_URLS.get(connection.suggested) : undefined;
+  if (!url) return null;
   try {
-    return new URL(tool.signInUrl).origin;
+    return new URL(url).origin;
   } catch {
     return null;
   }
 }
-
 
 /**
  * The types the function gets, from TRACKS and PRODUCES.
@@ -417,15 +404,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       items.push({ title: fillVariables(ask.title, values), description: fillVariables(ask.detail, values), ask: request, connection: null });
     }
     for (const connection of connections) {
-      // One tool and no choice to make, so the task can name it. Several, and the person chooses first.
-      const tool = chosenTool(connection, {});
-      // One product with a page: "Connect Slack". A job with no product: "Pick where your leads live". A screen
-      // finds the task again by this title, so both read it from one function.
+      // "Connect web analytics". The screen finds the task again by its slot key, not by this title.
       const title = connectionWorkTitle(connection);
-      const where = tool?.signInUrl ? ` Sign in at ${tool.signInUrl}.` : "";
+      const phrase = findKind(connection.kind)?.phrase ?? connection.kind;
       items.push({
         title,
-        description: `${connection.purpose}${where} We never see the password: you sign in yourself, in the browser the product opens.`,
+        description: `${connection.purpose} Connect a tool for ${phrase}. The task lists the tools and the ways to connect each one.`,
         ask: { verb: "do", instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
         connection,
       });
@@ -760,7 +744,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
         actor,
         // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
-        { silentAssign: false, createdBy: SYSTEM_ACTOR },
+        { silentAssign: false, createdBy: SYSTEM_ACTOR, ...(connection ? { setupSlotKey: connection.key } : {}) },
       );
       taskIds.push(task.id);
       await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask));

@@ -246,7 +246,7 @@ describe("BusinessFunctionPage", () => {
   /** Task 6.4, B11: a connection the person skipped is no platform. The list says it was skipped, and when. */
   it("shows no platform chip and says when for a connection the person skipped", async () => {
     const slot = solution().startingWork.connections[0]!;
-    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
+    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), setupSlotKey: slot.key, deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
     render("generated-genius-ai", { tasks: [deliverable(), skipped] });
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(await screen.findByText("YouTube · Skipped on Oct 28, 2026")).toBeInTheDocument();

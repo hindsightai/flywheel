@@ -270,6 +270,8 @@ export function task(overrides: Partial<Task> = {}): Task {
     waitingSince: null,
     resolution: null,
     movesMeasureId: null,
+    setupSlotKey: null,
+    setupToolIdentity: null,
     createdAt: at,
     updatedAt: at,
     ...overrides,

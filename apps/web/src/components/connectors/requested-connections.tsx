@@ -5,7 +5,8 @@ import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useSolutionsByKey } from "@/lib/api/solutions";
 import { useBusinessFunctions, useFunctionTasks } from "@/lib/api/teams";
-import { connectionStates, type ConnectionState } from "@/lib/team-work";
+import { findKind } from "@hindsight-os/shared";
+import { connectionStates, toolOfSlot, type ConnectionState } from "@/lib/team-work";
 
 /**
  * P20: the connections the organization's functions asked for, before any aggregator.
@@ -37,7 +38,7 @@ export function RequestedConnections({ companyId, slug }: { companyId: string; s
       </div>
       <ul className="flex flex-col gap-2">
         {rows.map(({ fn, state }) => {
-          const tool = state.slot.options?.[0];
+          const tool = toolOfSlot(state) ?? findKind(state.slot.kind)?.label ?? state.slot.label;
           const open = !state.connected && state.skippedAt === null;
           return (
             <li key={`${fn.id}-${state.slot.key}`} data-testid={`requested-${state.slot.key}`} className="flex flex-wrap items-center gap-3 rounded-[12px] border border-border/60 bg-card px-4 py-3">
@@ -50,9 +51,9 @@ export function RequestedConnections({ companyId, slug }: { companyId: string; s
                   {fn.name} · {state.slot.purpose}
                 </p>
               </div>
-              {open && tool ? (
-                <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(tool.label)}`} className="text-[13px] font-medium text-primary hover:underline">
-                  {tool.signInUrl ? t("connect", { tool: tool.label }) : t("find")}
+              {open ? (
+                <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(tool)}`} className="text-[13px] font-medium text-primary hover:underline">
+                  {t("connect", { tool })}
                 </Link>
               ) : null}
               {/* The task holds the sign-in request. The person confirms the connection there, or skips it. */}

@@ -301,7 +301,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "chatgpt", label: "ChatGPT", purpose: "Ask each tracked question and count the answers that cite us.", options: [{ provider: "chatgpt", label: "ChatGPT", signInUrl: "https://chatgpt.com" }], kind: "ai-assistants", suggested: "chatgpt" },
+      { key: "chatgpt", label: "ChatGPT", purpose: "Ask each tracked question and count the answers that cite us.", kind: "ai-assistants", suggested: "chatgpt" },
     ],
   },
   deliveries: [

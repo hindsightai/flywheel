@@ -311,7 +311,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", options: [{ provider: "google-search-console", label: "Search Console", signInUrl: "https://search.google.com/search-console" }], kind: "search-performance", suggested: "googlesearchconsole" },
+      { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", kind: "search-performance", suggested: "googlesearchconsole" },
     ],
   },
   deliveries: [

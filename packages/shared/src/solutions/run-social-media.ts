@@ -315,7 +315,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", required: false, options: [{ provider: "social-network", label: "Social network", signInUrl: "" }], kind: "social-networks", suggested: null },
+      { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", required: false, kind: "social-networks", suggested: null },
     ],
   },
   deliveries: [

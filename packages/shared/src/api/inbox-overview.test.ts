@@ -27,6 +27,8 @@ const task = {
   waitingSince: null,
   resolution: null,
   movesMeasureId: null,
+  setupSlotKey: null,
+  setupToolIdentity: null,
   createdAt: "2026-10-18T00:00:00.000Z",
   updatedAt: "2026-10-18T00:00:00.000Z",
 };

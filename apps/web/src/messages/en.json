@@ -1144,7 +1144,6 @@
       "skipped": "Skipped",
       "notConnected": "Not connected",
       "connect": "Connect {tool}",
-      "find": "Find a tool",
       "openTask": "Open the task"
     },
     "accounts": {

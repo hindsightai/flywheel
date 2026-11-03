@@ -322,7 +322,7 @@ const definition: SolutionInput = {
       },
     ],
     connections: [
-      { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", options: [{ provider: "google-analytics", label: "Google Analytics", signInUrl: "https://analytics.google.com" }], kind: "web-analytics", suggested: "googleanalytics" },
+      { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", kind: "web-analytics", suggested: "googleanalytics" },
     ],
   },
   deliveries: [

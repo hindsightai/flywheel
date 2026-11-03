@@ -432,11 +432,10 @@ const definition: SolutionInput = {
     connections: [
       {
         key: "google",
-        // The capability, in two words. The work item's title is "Connect " and this, so a sentence here reads
-        // as "Connect The Google account the channel lives under". The sentence belongs in `purpose`.
+        // The account, in one word. The access request names it. The sentence belongs in `purpose`.
         label: "Google",
         purpose: "The channel lives under this login. The team creates it as a Brand Account, uploads to it, and reads its numbers.",
-        options: [{ provider: "youtube", label: "Google", signInUrl: "https://accounts.google.com" }],
+       
         kind: "video-hosting",
         suggested: "youtube",
       },

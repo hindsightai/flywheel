@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, Team, WaitingGroup, WaitingQueue } from "@hindsight-os/shared";
-import { connectionWorkTitle, findSolution, isSkippedResolution } from "@hindsight-os/shared";
+import { findSolution, isSkippedResolution, kindToolName } from "@hindsight-os/shared";
 import { cardOf, foldVersions, identityFields, type AskVerb, type BoardCard } from "@/components/teams/board-lanes";
 import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
 import { useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
@@ -253,32 +253,35 @@ export interface ConnectionState {
 }
 
 /**
- * Each connection slot of a function, read from the task that slot made at install.
+ * Each read slot of a function, read from the task that slot made at install.
  *
- * The task carries no slot key. Its title is the one `connectionWorkTitle` wrote, so the screen finds it by
- * that title. A declined connection closes its task with a resolution that starts "Skipped.".
+ * The task carries the slot's key in `setupSlotKey`. A task with no key is one the migration could not match: the
+ * screen shows that slot as not connected, as it shows a missing task. A declined connection closes its task with
+ * a resolution that starts "Skipped.".
  */
 export function connectionStates(solution: Solution | undefined, functionId: string, items: readonly Task[]): ConnectionState[] {
   return (solution?.startingWork.connections ?? []).map((slot) => {
-    const title = connectionWorkTitle(slot);
-    const item = items.find((candidate) => candidate.businessFunctionId === functionId && candidate.title === title) ?? null;
+    const item = items.find((candidate) => candidate.businessFunctionId === functionId && candidate.setupSlotKey === slot.key) ?? null;
     const done = item !== null && item.status === "done";
     const skipped = done && isSkippedResolution(item.resolution);
     return { slot, skippedAt: skipped ? (item.completedAt ?? item.updatedAt) : null, connected: done && !skipped, task: item };
   });
 }
 
+/** The tool a slot is filled by: the one the person picked, else the suggested one. Null when neither is known. */
+export function toolOfSlot(state: ConnectionState): string | null {
+  const identity = state.task?.setupToolIdentity ?? state.slot.suggested;
+  return identity ? kindToolName(identity) : null;
+}
+
 /**
- * The platform a function publishes through.
+ * The platform a function publishes through: the tool of its first read slot.
  *
- * No column holds it. The solution a function came from declares its connector slots, and the first one is
- * the account the work goes out on, so the chip names that. An optional first slot names a job and no
- * product, so it gets no chip. A later required slot holds files or reads numbers, so it gets no chip either.
- * A connection the person skipped is not real, so it gets no chip: nothing went out on it.
+ * An optional first slot gets no chip. A slot the person skipped gets no chip: nothing went out on it.
  */
 export function platformOf(solution: Solution | undefined, functionId: string, items: readonly Task[]): string | null {
   const state = connectionStates(solution, functionId, items)[0];
-  return state && state.slot.required && state.skippedAt === null ? state.slot.label : null;
+  return state && state.slot.required && state.skippedAt === null ? toolOfSlot(state) : null;
 }
 
 /** The platform chip of one function, from its solution and the tasks it made. Null for no function. */

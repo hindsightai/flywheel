@@ -66,6 +66,10 @@ const taskShape = {
   resolution: z.string().nullable(),
   /** Part 4: the measure this work moves. Null for work somebody asked for, a deliverable, or a child. */
   movesMeasureId: Id.nullable(),
+  /** The catalog slot a connect task came from. Null for every other task. */
+  setupSlotKey: z.string().nullable(),
+  /** The tool the person picked for that slot, by catalogue identity. Null until the person picks one. */
+  setupToolIdentity: z.string().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };

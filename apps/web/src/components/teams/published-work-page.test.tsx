@@ -38,7 +38,7 @@ describe("PublishedWorkPage", () => {
   /** Task 6.4, B11: the person skipped the connection, so nothing went out on it, and no card names it. */
   it("puts no platform chip on a card whose connection the person skipped", async () => {
     const slot = solution().startingWork.connections[0]!;
-    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped. YouTube is not connected." });
+    const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), setupSlotKey: slot.key, deliverableTypeId: null, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped. YouTube is not connected." });
     render({ tasks: [deliverable(), skipped] });
     const card = await screen.findByTestId("deliverable-card");
     expect(await within(card).findByText("Generated Genius AI")).toBeInTheDocument();

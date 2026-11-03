@@ -298,36 +298,15 @@ describe("the twelve solutions", () => {
     }
   });
 
-  /**
-   * A required slot that names one product with a sign-in page names it. The work item reads "Connect Slack".
-   * An optional slot may carry the job it does instead, such as "Where sellers read".
-   */
-  it("names the product on every required slot that has a sign-in page", () => {
-    for (const solution of Object.values(SOLUTIONS)) {
-      for (const slot of solution.startingWork.connections) {
-        const options = slot.options ?? [];
-        const tool = options.length === 1 ? options[0] : null;
-        if (slot.required && tool?.signInUrl) {
-          expect(slot.label, `${solution.key}/${slot.key}`).not.toMatch(/^(a|an|the|your|where)\b/i);
-          expect(tool.label, `${solution.key}/${slot.key}`).toBe(slot.label);
-        }
-      }
-    }
-  });
-
-  /**
-   * C6: ten entries had a slot that rendered "Connect Your CRM" with no page to sign in on. A slot names a
-   * product with its sign-in page, or it is optional and says the job it does, such as "Where your leads live".
-   */
-  it("give every slot a place to sign in, or make it optional with a job label", () => {
+  /** §3.2: a slot names a kind. The task title names the kind, so a new tool of the kind needs no new title. */
+  it("names a kind on every slot of every entry, and titles its task by the kind", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       for (const slot of solution.startingWork.connections) {
         const at = `${solution.key}/${slot.key}`;
-        if ((slot.options ?? []).every((option) => option.signInUrl !== "")) continue;
-        expect(slot.required, at).toBe(false);
-        expect(slot.label, at).not.toMatch(/^(a|an|the|your)\b/i);
-        for (const option of slot.options ?? []) expect(option.label, at).not.toMatch(/^(a|an|the|your|where)\b/i);
-        expect(connectionWorkTitle(slot), at).toMatch(/^Pick [a-z]/);
+        const kind = findKind(slot.kind);
+        expect(kind, at).not.toBeNull();
+        expect(connectionWorkTitle(slot), at).toBe(`Connect ${kind!.phrase}`);
+        expect("options" in slot, at).toBe(false);
       }
     }
   });

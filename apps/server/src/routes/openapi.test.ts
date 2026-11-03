@@ -887,7 +887,6 @@ describe("OpenAPI document", () => {
       "SolutionAsk",
       "SolutionBegin",
       "SolutionConnection",
-      "SolutionConnectionOption",
       "SolutionDelivery",
       "SolutionDocument",
       "SolutionDraftPlan",

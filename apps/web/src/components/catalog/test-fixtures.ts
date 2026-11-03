@@ -61,8 +61,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
       asks: [{ key: "what-it-is-about", title: "What is the channel about, and in what format?", detail: "", ask: { verb: "do", instruction: "Say what it is about.", confirmLabel: "Save it", inWords: true }, blocks: true }],
       // A slot is a capability with candidate tools. The person picks one during setup.
       connections: [
-        { key: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", needs: null, suggested: null, options: [{ provider: "airtable", label: "Airtable", signInUrl: "" }] },
-        { key: "video-builder", label: "A video build tool", required: false, purpose: "Render the video.", needs: null, suggested: null, options: [{ provider: "video-builder", label: "A video build tool", signInUrl: "" }] },
+        { key: "airtable", label: "Airtable", required: true, purpose: "Hold the plan.", needs: null, kind: "docs-and-wiki", suggested: null },
+        { key: "video-builder", label: "A video build tool", required: false, purpose: "Render the video.", needs: null, kind: "video-hosting", suggested: null },
       ],
       begins: [{ key: "read-the-channel", title: "Read the channel", ownerRole: "producer", instruction: "Read it.", afterSetup: false }],
     },
@@ -81,7 +81,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
     reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count" }],
     deliveries: [],
-    startingWork: { asks: [], connections: [{ key: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived.", needs: null, suggested: null, options: [{ provider: "bank", label: "Your bank", signInUrl: "" }] }], begins: [] },
+    startingWork: { asks: [], connections: [{ key: "bank", label: "Your bank", required: true, purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }], begins: [] },
     ...overrides,
   });
 

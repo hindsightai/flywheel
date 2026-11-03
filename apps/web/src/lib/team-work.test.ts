@@ -1,6 +1,6 @@
-import { findSolution, type Task } from "@hindsight-os/shared";
-import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
-import { platformOf, splitByTeam, waitingOnPerson } from "./team-work";
+import { connectionWorkTitle, findSolution, type Task } from "@hindsight-os/shared";
+import { businessFunction, deliverable, deliverableType, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
+import { connectionStates, platformOf, splitByTeam, waitingOnPerson } from "./team-work";
 
 /** One count of what waits on the person. The rail, the team tile and the board read it. */
 describe("waitingOnPerson", () => {
@@ -115,9 +115,35 @@ describe("platformOf", () => {
     expect(platformOf(findSolution("order-to-cash")!, "fn", [])).toBe("HubSpot");
   });
 
-  it("names nothing when the first slot is optional, even when a later slot is required", () => {
+  it("names nothing when the first slot is optional", () => {
     const social = findSolution("run-social-media")!;
-    expect(social.startingWork.connections.map((slot) => slot.required)).toEqual([false, true]);
+    expect(social.startingWork.connections.map((slot) => slot.required)).toEqual([false]);
     expect(platformOf(social, "fn", [])).toBeNull();
+  });
+});
+
+describe("connectionStates", () => {
+  it("finds the connect task by its slot key, whatever its title says", () => {
+    const solution = videoSolution();
+    const slot = solution.startingWork.connections[0]!;
+    const task = workProduct({ title: "An old title", setupSlotKey: slot.key, businessFunctionId: functionIds.shorts, status: "done", resolution: "Connected." });
+    expect(connectionStates(solution, functionIds.shorts, [task])[0]).toMatchObject({ connected: true, task: { id: task.id } });
+  });
+
+  it("finds no task when no task carries the slot key, as a missing task does today", () => {
+    const solution = videoSolution();
+    const task = workProduct({ title: connectionWorkTitle(solution.startingWork.connections[0]!), setupSlotKey: null, businessFunctionId: functionIds.shorts });
+    expect(connectionStates(solution, functionIds.shorts, [task])[0]).toMatchObject({ connected: false, task: null });
+  });
+});
+
+describe("platformOf, by the tool of the slot", () => {
+  it("names the tool the person picked, else the suggested tool", () => {
+    const solution = videoSolution();
+    const slot = solution.startingWork.connections[0]!;
+    const picked = workProduct({ setupSlotKey: slot.key, setupToolIdentity: "vimeo", businessFunctionId: functionIds.shorts });
+    expect(platformOf(solution, functionIds.shorts, [picked])).toBe("Vimeo");
+    const open = workProduct({ setupSlotKey: slot.key, setupToolIdentity: null, businessFunctionId: functionIds.shorts });
+    expect(platformOf(solution, functionIds.shorts, [open])).toBe("YouTube");
   });
 });

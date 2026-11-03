@@ -34,6 +34,8 @@ export function toTask(row: TaskRow): Task {
     waitingSince: row.waitingSince ? row.waitingSince.toISOString() : null,
     resolution: row.resolution,
     movesMeasureId: row.movesMeasureId,
+    setupSlotKey: row.setupSlotKey,
+    setupToolIdentity: row.setupToolIdentity,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

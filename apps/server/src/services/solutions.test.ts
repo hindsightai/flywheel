@@ -155,7 +155,7 @@ describe("picking a solution", () => {
 
   it("owes four tasks to a person: the one credential and the three questions", async () => {
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect Google", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
+    expect(owed.map(({ task }) => task.title).sort()).toEqual(["Connect video hosting", "What do you want the channel to reach?", "What is the channel about, and in what format?", "Which channel, under which handle?"]);
     // A setup task is the person's. No agent holds it, and it waits in todo for the answer.
     for (const { task } of owed) expect([task.assigneeKind, task.assigneeId, task.status], task.title).toEqual([null, null, "todo"]);
     // Every task names the function, which is what the Waiting on you queue groups by.
@@ -166,10 +166,9 @@ describe("picking a solution", () => {
   /** A decide is a question with the ask's options. A do is a confirmation with the ask's button and a decline. */
   it("asks each question with a request a screen can draw", async () => {
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
-    const connect = owed.find(({ task }) => task.title === "Connect Google")!;
+    const connect = owed.find(({ task }) => task.title === "Connect video hosting")!;
     expect(isConnectRequest(connect.request)).toBe(true);
     expect(connect.request).toMatchObject({ kind: "confirmation", requestedByAgentId: null, payload: { setup: true, acceptLabel: "I connected it", rejectLabel: "Decline" } });
-    expect(connect.task.description).toContain("We never see the password");
     const about = owed.find(({ task }) => task.title === "What is the channel about, and in what format?")!;
     expect(about.request.kind).toBe("questions");
     const question = (about.request.payload as { questions: { id: string; allowOther: boolean; options: unknown[] }[] }).questions[0];
@@ -177,6 +176,22 @@ describe("picking a solution", () => {
     expect(question?.options.length).toBeGreaterThan(0);
     // One request per setup task, and none on the work the team starts by itself.
     expect(owed).toHaveLength(4);
+  });
+
+  it("writes the slot key on each connect task, and no picked tool", async () => {
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    const connect = owed.find(({ task }) => task.title === "Connect video hosting")!;
+    const [row] = await ctx.db.select().from(tasks).where(eq(tasks.id, connect.task.id));
+    expect(row).toMatchObject({ setupSlotKey: "google", setupToolIdentity: null });
+  });
+
+  it("describes a connect task by the purpose and the kind, and suggests a tool", async () => {
+    const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
+    const connect = owed.find(({ task }) => task.title === "Connect video hosting")!;
+    expect(connect.task.description).toContain("The channel lives under this login.");
+    expect(connect.task.description).toContain("video hosting");
+    expect(connect.task.description).not.toContain("Sign in at");
+    expect((connect.request.payload as { prompt: string }).prompt).toBe("Connect a tool for video hosting. The team suggests YouTube. The channel lives under this login. The team creates it as a Brand Account, uploads to it, and reads its numbers.");
   });
 
   /**
@@ -189,7 +204,7 @@ describe("picking a solution", () => {
     const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     const titleOf = (taskId: string | null) => rows.find((row) => row.id === taskId)?.title ?? null;
-    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.taskId)])).toEqual([["Google", ["https://accounts.google.com"], "Connect Google"]]);
+    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.taskId)])).toEqual([["Google", ["https://accounts.google.com"], "Connect video hosting"]]);
     for (const ask of asks) expect(ask.status).toBe("pending");
   });
 
@@ -515,8 +530,9 @@ describe("a case solution beside the video one", () => {
   /** A read slot makes a setup task. A delivery home makes none: the lead picks it in the plan. */
   it("asks the person to connect each read slot, and makes no task for a delivery home", async () => {
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, cash.businessFunctionId)));
-    expect(rows.map((row) => row.title)).toEqual(expect.arrayContaining(["Connect HubSpot", "Connect Mercury"]));
-    expect(rows.map((row) => row.title)).not.toContain("Pick where invoices are filed");
+    expect(rows.map((row) => row.setupSlotKey)).toEqual(expect.arrayContaining(["crm", "bank"]));
+    expect(rows.map((row) => row.title)).toEqual(expect.arrayContaining(["Connect CRM", "Connect bank"]));
+    expect(rows.map((row) => row.setupSlotKey)).not.toContain("accounting");
   });
 
   /**
@@ -834,7 +850,7 @@ describe("the team starts working", () => {
     const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.createdByKind, row.title).toBe("system");
-    const begun = rows.find((row) => row.title === "Connect Google")!;
+    const begun = rows.find((row) => row.title === "Connect video hosting")!;
     const detail = await ctx.services.tasks.getByIdentifier(companyId, begun.identifier);
     expect(detail.createdBy?.kind).toBe("system");
     expect(detail.fromSolution).toEqual({ key: RUN_A_YOUTUBE_CHANNEL.key, name: RUN_A_YOUTUBE_CHANNEL.identity.name });

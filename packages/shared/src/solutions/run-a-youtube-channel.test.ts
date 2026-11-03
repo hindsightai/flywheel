@@ -158,7 +158,7 @@ describe("run a YouTube channel", () => {
     expect(asks.map((ask) => ask.key)).toEqual(["what-the-channel-is-about", "which-channel", "what-the-channel-should-reach"]);
     expect(asks.map((ask) => ask.blocks)).toEqual([true, false, false]);
     expect(connections.map((connection) => connection.key)).toEqual(["google"]);
-    expect((connections[0]?.options ?? []).map((option) => option.signInUrl)).toEqual(["https://accounts.google.com"]);
+    expect(connections[0]).toMatchObject({ kind: "video-hosting", suggested: "youtube" });
   });
 
   /** Task 9.4: no work starts before the person accepts the plan. The Producer files the first task of each process. */
