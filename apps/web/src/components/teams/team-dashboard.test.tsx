@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { agent, api, blocked, company, ids, liveRunItem, me } from "@/test/fixtures";
+import { agent, api, blocked, company, ids, liveRunItem, me, retiredAgent, writer } from "@/test/fixtures";
 import { mockFetch } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import {
@@ -473,5 +473,31 @@ describe("TeamDashboard routines", () => {
     render({ routines: [] });
     await screen.findByText("Published this week");
     expect(screen.queryByTestId("team-routines")).toBeNull();
+  });
+});
+
+describe("TeamDashboard agents and settings", () => {
+  const renderWith = (agents: ReturnType<typeof agent>[], live: { items: ReturnType<typeof liveRunItem>[] }) => {
+    mockFetch([...routes({ groups: [], agents, teams: [team({ agentIds: agents.map((one) => one.id) })] }), { path: api(`/companies/${ids.company}/runs/live`), body: live }]);
+    return renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+  };
+
+  it("links each agent of the team inside the team, and leaves out a retired one", async () => {
+    renderWith([agent(), writer(), retiredAgent()], { items: [] });
+    const agents = await screen.findByTestId("team-agents");
+    expect(await within(agents).findByRole("link", { name: "Wren Ito" })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}/overview`);
+    expect(within(agents).getByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
+    expect(within(agents).queryByRole("link", { name: /Old Hand/ })).toBeNull();
+  });
+
+  it("marks an agent with a running run", async () => {
+    renderWith([agent(), writer()], { items: [liveRunItem({ agent: { id: ids.writer, name: "Wren Ito", slug: "wren-ito" } })] });
+    expect(await screen.findByRole("link", { name: "Wren Ito, working now" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
+  });
+
+  it("opens the team settings from the page header", async () => {
+    render();
+    expect(await screen.findByRole("link", { name: "Team settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings");
   });
 });

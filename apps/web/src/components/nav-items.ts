@@ -86,14 +86,14 @@ export const RAIL_ITEMS: readonly NavItem[] = [
   { id: "needsYou", icon: CircleAlert, group: "rail", segment: "waiting" },
 ];
 
-/** The rows under one team, as UX spec section 4 draws the team menu. Settings sits apart, below the functions. */
+/** The rows under one team in the rail. The rail leaves out Waiting on you, because the organization row counts it. */
 export type TeamNavId = "teamDashboard" | "teamWaiting" | "teamBoard" | "teamPublished";
 
 /** Which number the row carries. Null for a row that carries none. */
 export type TeamNavCount = "waiting" | "board" | "published";
 
 /**
- * One row of the team menu.
+ * One row under a team.
  *
  * Every team gets the same four rows, so the rows are data and the team supplies the path. A row is dropped
  * when the traits say its page is absent: `needsGallery` takes Published work away from a team whose
@@ -187,7 +187,7 @@ export const functionHref = (slug: string, functionSlug: string): string => `/c/
 
 /**
  * Where the agent pages sit. Opened from a team, an agent page and its runs stay inside the team, so the rail
- * keeps the team menu. Without a team they sit in the settings area.
+ * keeps the team open. Without a team they sit in the settings area.
  */
 export const agentsHref = (slug: string, teamSlug?: string | undefined): string => (teamSlug ? `/c/${slug}/teams/${teamSlug}/agents` : `/c/${slug}/agents`);
 

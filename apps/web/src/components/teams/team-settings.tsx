@@ -23,7 +23,7 @@ import { TeamRules } from "@/components/teams/team-rules";
  * One team's settings: its rules, the plan of each business function and its routines, in the order of UX spec
  * section 5.9.
  *
- * UX spec section 4: the team menu ends with Settings, and this is that page. The dashboard keeps the work
+ * The Team settings button of the team dashboard opens this page. The dashboard keeps the work
  * and the progress. Other pages link here with `#plan` and `#rules`. The plan itself is on its own page.
  */
 export function TeamSettings({ teamSlug }: { teamSlug: string }) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, Clock, FilePlus, Loader, Send, Sparkles, Workflow } from "lucide-react";
+import { ArrowRight, Check, Clock, FilePlus, Loader, Send, Settings, Sparkles, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Agent, BusinessFunction, Routine, Task, WaitingQuestion, WaitingRule } from "@hindsight-os/shared";
 import {
@@ -148,7 +148,18 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
+      <PageHeader
+        title={t("title")}
+        crumbs={[{ label: team.team.name }]}
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link href={teamHref(company.slug, team.team.slug, "settings")}>
+              <Settings className="size-4" aria-hidden />
+              {t("settingsButton")}
+            </Link>
+          </Button>
+        }
+      />
 
       <header>
         <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
@@ -167,6 +178,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         <h2 className="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
           {team.team.name}
         </h2>
+        <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={liveAgentIds} />
       </header>
 
       {/* Setup, one panel per function that has not started. The counts are that function's own tasks. */}
@@ -734,5 +746,35 @@ function TeamRoutines({
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * The team's agents, one link each, under the team's name. A dot shows beside an agent while it has a running
+ * run. A retired agent does no work, so it gets no link. The agent opens inside the team.
+ */
+function TeamAgents({ slug, team, agents, working }: { slug: string; team: TeamWork; agents: readonly Agent[]; working: ReadonlySet<string> | undefined }) {
+  const t = useTranslations("teams");
+  const byId = new Map(agents.map((agent) => [agent.id, agent]));
+  const members = team.team.agentIds.map((id) => byId.get(id)).filter((agent): agent is Agent => agent !== undefined && agent.status !== "retired");
+  if (members.length === 0) return null;
+  return (
+    <div data-testid="team-agents" className="mt-3 flex flex-wrap items-center gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("agentsLabel")}</span>
+      {members.map((agent) => {
+        const runs = working?.has(agent.id) ?? false;
+        return (
+          <Link
+            key={agent.id}
+            href={teamHref(slug, team.team.slug, `agents/${agent.id}/overview`)}
+            aria-label={runs ? t("agentWorking", { name: agent.name }) : agent.name}
+            className="flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-[12px] text-foreground transition-colors hover:border-foreground/30"
+          >
+            {runs ? <span aria-hidden className="size-1.5 rounded-full bg-success" /> : null}
+            {agent.name}
+          </Link>
+        );
+      })}
+    </div>
   );
 }

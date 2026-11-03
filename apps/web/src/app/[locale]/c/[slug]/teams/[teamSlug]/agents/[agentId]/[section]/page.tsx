@@ -13,8 +13,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /**
- * Task 4: an agent opened from the team menu. UX spec section 4 says the rail inside a team shows the team
- * menu and nothing else, so this page draws no settings nav and the team menu marks the agent's row.
+ * Task 4: an agent opened from the team dashboard. The path stays inside the team, so this page draws no
+ * settings nav and the rail keeps the team open.
  */
 export default async function Page({ params }: { params: Params }) {
   const { locale, teamSlug, agentId, section } = await params;

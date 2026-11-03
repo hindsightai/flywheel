@@ -68,17 +68,14 @@
     "teamsSection": "Teams",
     "businessFunctions": "Business functions",
     "addTeam": "Add a team",
-    "allTeams": "All teams",
     "teamDashboard": "Dashboard",
     "teamWaiting": "Waiting on you",
     "teamBoard": "Task Board",
     "teamPublished": "Published work",
-    "teamPlan": "Plan",
-    "teamAgents": "Agents",
-    "agentWorking": "{name}, working now",
-    "workingNow": "working now",
     "paused": "paused",
-    "settingUp": "setup"
+    "settingUp": "setup",
+    "openTeam": "Open {name}",
+    "closeTeam": "Close {name}"
   },
   "palette": {
     "open": "Search",
@@ -3364,7 +3361,10 @@
     "nameSection": "Name",
     "nameLabel": "Team name",
     "nameHint": "The team has the name of its business function until you change it here.",
-    "nameSave": "Rename the team"
+    "nameSave": "Rename the team",
+    "settingsButton": "Team settings",
+    "agentsLabel": "Agents",
+    "agentWorking": "{name}, working now"
   },
   "removal": {
     "functionSection": "Delete this function",

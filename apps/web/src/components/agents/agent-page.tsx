@@ -59,7 +59,7 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
   if (!current) return <PageSkeleton />;
   const all = agents.data ?? [];
   const manager = all.find((candidate) => candidate.id === current.reportsToAgentId) ?? null;
-  // Opened from a team, the sections, the runs and the other agents stay inside the team, so the rail keeps the team menu.
+  // Opened from a team, the sections, the runs and the other agents stay inside the team, so the rail keeps the team open.
   const agentsRoot = agentsHref(company.slug, teamSlug);
   const base = `${agentsRoot}/${current.id}`;
 

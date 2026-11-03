@@ -10,7 +10,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return pageTitle(locale, "runs", "transcript");
 }
 
-/** A run opened from an agent inside the team. The path stays inside the team, so the rail keeps the team menu. */
+/** A run opened from an agent inside the team. The path stays inside the team, so the rail keeps the team open. */
 export default async function Page({ params }: { params: Params }) {
   const { locale, teamSlug, agentId, runId } = await params;
   setRequestLocale(locale);

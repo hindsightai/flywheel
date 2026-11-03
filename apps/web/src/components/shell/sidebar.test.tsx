@@ -1,6 +1,6 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { agent, api, company, ids, liveRunItem, me, profile, retiredAgent, writer } from "@/test/fixtures";
+import { api, company, ids, me, profile } from "@/test/fixtures";
 import { mockFetch, type MockRoute } from "@/test/mock-fetch";
 import { renderWithProviders } from "@/test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
@@ -51,12 +51,23 @@ describe("Sidebar, the top-level menu", () => {
     window.localStorage.clear();
   });
 
-  it("draws Search, Home, Waiting on you, the teams by name, Add a team and Settings, in that order", async () => {
+  it("draws Search, Home, Waiting on you, the teams with their rows, Add a team and Settings, in that order", async () => {
     renderSidebar("/c/acme/overview");
     expect(await screen.findByText("Acme Video")).toBeInTheDocument();
     expect(await within(nav()).findByRole("link", { name: "Video Production" })).toBeInTheDocument();
     const links = within(nav()).getAllByRole("link").map((link) => link.getAttribute("href"));
-    expect(links).toEqual(["/c/acme/overview", "/c/acme/waiting", "/c/acme/teams/video-production", "/catalog/acme", "/c/acme/settings"]);
+    // One team, so it is open: its rows sit between its name and Add a team.
+    expect(links).toEqual([
+      "/c/acme/overview",
+      "/c/acme/waiting",
+      "/c/acme/teams/video-production",
+      "/c/acme/teams/video-production",
+      "/c/acme/teams/video-production/board",
+      "/c/acme/teams/video-production/published",
+      "/c/acme/f/generated-genius-ai",
+      "/catalog/acme",
+      "/c/acme/settings",
+    ]);
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(within(nav()).getByText("Teams")).toBeInTheDocument();
     expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
@@ -71,14 +82,32 @@ describe("Sidebar, the top-level menu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("lists each team by name with a status dot, and draws no rows or functions under it", async () => {
+  it("draws each team with a status dot, and closes and opens it with the caret", async () => {
     renderSidebar("/c/acme/overview");
     const row = await within(nav()).findByRole("link", { name: "Video Production" });
     expect(row.querySelector("[aria-hidden]")).toHaveClass("rounded-full");
-    for (const gone of ["Dashboard", "Task Board", "Published work", "Routines", "Generated Genius AI"]) {
+    const user = userEvent.setup();
+    await user.click(within(nav()).getByRole("button", { name: "Close Video Production" }));
+    for (const gone of ["Dashboard", "Task Board", "Published work", "Generated Genius AI"]) {
       expect(within(nav()).queryByRole("link", { name: new RegExp(gone) })).toBeNull();
     }
-    expect(within(nav()).queryByText("Business functions")).toBeNull();
+    await user.click(within(nav()).getByRole("button", { name: "Open Video Production" }));
+    expect(within(nav()).getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
+  });
+
+  it("opens only the team the page is inside when there are several teams", async () => {
+    mockFetch(routes({ teams: [team(), team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f99", name: "Support", slug: "support", agentIds: [] })] }));
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production/board";
+    renderWithProviders(
+      <ShellProvider>
+        <Sidebar slug="acme" />
+      </ShellProvider>,
+      { company: company() },
+    );
+    expect(await within(nav()).findByRole("link", { name: /Task Board/ })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("button", { name: "Close Video Production" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav()).getByRole("button", { name: "Open Support" })).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav()).getAllByRole("link", { name: "Dashboard" })).toHaveLength(1);
   });
 
   it("leaves Agents, Connectors, Audit, the plugin pages and Recent tasks out of the rail", async () => {
@@ -120,44 +149,26 @@ describe("Sidebar, the top-level menu", () => {
   });
 });
 
-describe("Sidebar, the team menu", () => {
+describe("Sidebar, the rows under a team", () => {
   beforeEach(() => {
     resetRecentTasksCache();
     window.localStorage.clear();
   });
 
-  it("shows only the team menu inside a team: back, the name, four rows with counts, the plan, the agents, Settings", async () => {
+  it("keeps the whole rail inside a team: Search, Home, the organization queue, the teams and Settings", async () => {
     renderSidebar("/c/acme/teams/video-production");
-    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(within(nav()).queryByRole("link", { name: "Video Production" })).toBeNull();
-    expect(await within(nav()).findByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
-    const links = within(nav()).getAllByRole("link").map((link) => link.getAttribute("href"));
-    expect(links).toEqual([
-      "/c/acme/overview",
-      "/c/acme/teams/video-production",
-      "/c/acme/teams/video-production/waiting",
-      "/c/acme/teams/video-production/board",
-      "/c/acme/teams/video-production/published",
-      "/c/acme/f/generated-genius-ai/plan",
-      `/c/acme/teams/video-production/agents/${ids.cmo}/overview`,
-      "/c/acme/teams/video-production/settings",
-    ]);
-    expect(within(nav()).getByRole("link", { name: "All teams" })).toHaveAttribute("href", "/c/acme/overview");
-    expect(within(nav()).getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
-    // One word for the queue in both menus.
-    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveTextContent("Waiting on you1");
-    expect(within(nav()).queryByText(/Waiting on a person/)).toBeNull();
+    expect(await within(nav()).findByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/overview");
+    // One queue row, the organization's. The team has no row for it.
+    expect(within(nav()).getAllByRole("link", { name: /Waiting on you/ })).toHaveLength(1);
+    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/waiting");
     expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1");
-    // One function: the plan is one row, and no label lists the one function again.
-    expect(within(nav()).getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai/plan");
-    expect(within(nav()).queryByText("Business functions")).toBeNull();
-    expect(within(nav()).getByText("Agents")).toBeInTheDocument();
-    // The top-level menu is gone: no Search, no Home, no TEAMS list, no organization queue.
-    expect(within(nav()).queryByRole("button", { name: "Search" })).toBeNull();
-    expect(within(nav()).queryByText("Teams")).toBeNull();
-    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
-    expect(within(nav()).queryByRole("link", { name: "Add a team" })).toBeNull();
-    expect(within(nav()).queryByRole("link", { name: "Routines" })).toBeNull();
+    expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/c/acme/settings");
+    expect(within(nav()).getByRole("link", { name: "Add a team" })).toBeInTheDocument();
+    // No back row, no Plan row, no agents and no labels inside the team.
+    for (const gone of ["All teams", "Plan", "Casey Morgan"]) expect(within(nav()).queryByRole("link", { name: gone })).toBeNull();
+    for (const gone of ["Business functions", "Agents"]) expect(within(nav()).queryByText(gone)).toBeNull();
   });
 
   it("counts the open tasks beside Task Board", async () => {
@@ -167,22 +178,12 @@ describe("Sidebar, the team menu", () => {
     expect(row.textContent).toMatch(/^Task Board\d*$/);
   });
 
-  it("shows its team's menu on the plan page, with Plan marked", async () => {
+  it("marks the function row on the function's plan page", async () => {
     renderSidebar("/c/acme/f/generated-genius-ai/plan");
-    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings");
-    expect(within(nav()).queryByText("Teams")).toBeNull();
+    expect(await within(nav()).findByRole("link", { name: "Generated Genius AI" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("marks Settings on the team settings page", async () => {
-    renderSidebar("/c/acme/teams/video-production/settings");
-    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(within(nav()).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-  });
-
-  /** With several functions, each function row opens its function page, which leads with the plan. One Plan row would name one of them. */
-  it("lists the functions under Business functions, and draws no Plan row, when the team has more than one", async () => {
+  it("lists every function of the team under it", async () => {
     mockFetch(withFunctions(businessFunction(), sreFunction()));
     globalThis.__hosTestPathname = "/c/acme/f/keep-the-site-up";
     renderWithProviders(
@@ -193,8 +194,6 @@ describe("Sidebar, the team menu", () => {
     );
     expect(await within(nav()).findByRole("link", { name: "Keep the site up" })).toHaveAttribute("aria-current", "page");
     expect(within(nav()).getByRole("link", { name: "Generated Genius AI" })).toHaveAttribute("href", "/c/acme/f/generated-genius-ai");
-    expect(within(nav()).getByText("Business functions")).toBeInTheDocument();
-    expect(within(nav()).queryByRole("link", { name: "Plan" })).toBeNull();
   });
 
   /** Spec section 3: a function that was never going to fill a gallery gets no row for one. */
@@ -207,7 +206,7 @@ describe("Sidebar, the team menu", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(await within(nav()).findByRole("link", { name: "Plan" })).toHaveAttribute("href", "/c/acme/f/keep-the-site-up/plan");
+    expect(await within(nav()).findByRole("link", { name: "Keep the site up" })).toBeInTheDocument();
     expect(within(nav()).queryByRole("link", { name: /Published work/ })).toBeNull();
   });
 
@@ -226,7 +225,7 @@ describe("Sidebar, the team menu", () => {
       </ShellProvider>,
       { company: company() },
     );
-    expect(await within(nav()).findByRole("link", { name: "Plan" })).toBeInTheDocument();
+    expect(await within(nav()).findByRole("link", { name: "Generated Genius AI" })).toBeInTheDocument();
     expect(within(nav()).queryByRole("link", { name: /Published work/ })).toBeNull();
     // The type still leaves the organization, so the trait is the only reason the row is gone.
     expect(reviewsNothing.deliverableTypes.some((type) => type.isDeliverable)).toBe(true);
@@ -278,94 +277,11 @@ describe("Sidebar, the team menu", () => {
     expect(within(nav()).queryByRole("link", { name: "s weekly" })).toBeNull();
   });
 
-  it("is the icon rail when collapsed: back, the four rows, the plan, Settings", async () => {
+  it("is the icon rail inside a team too: the team is one icon, marked", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/teams/video-production");
-    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Plan" })).toBeInTheDocument());
-    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["All teams", "Dashboard", "Waiting on you", "Task Board", "Published work", "Plan", "Settings"]);
-    expect(within(nav()).queryByRole("heading")).toBeNull();
-  });
-});
-
-describe("Sidebar, the agents in the team menu", () => {
-  beforeEach(() => {
-    resetRecentTasksCache();
-    window.localStorage.clear();
-  });
-  afterEach(() => jest.useRealTimers());
-
-  const renderTeam = (agents: ReturnType<typeof agent>[], live: MockRoute["body"]) => {
-    mockFetch(routes({ teams: [team({ agentIds: agents.map((one) => one.id) })], agents, functions: [businessFunction(), sreFunction()] }, live));
-    globalThis.__hosTestPathname = "/c/acme/teams/video-production";
-    return renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-  };
-
-  const working = (id: string, name: string) => ({ items: [liveRunItem({ agent: { id, name, slug: name.toLowerCase() } })] });
-
-  it("lists the team's agents under one Agents label, after the rows of work and before the functions", async () => {
-    renderTeam([agent(), writer()], { items: [] });
-    const row = await within(nav()).findByRole("link", { name: "Wren Ito" });
-    expect(row).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}/overview`);
-    const labels = within(nav())
-      .getAllByRole("link")
-      .map((link) => link.textContent);
-    expect(labels.indexOf("Casey Morgan")).toBeGreaterThan(labels.findIndex((label) => label?.startsWith("Published work")));
-    expect(labels.indexOf("Wren Ito")).toBe(labels.indexOf("Casey Morgan") + 1);
-    expect(labels.indexOf("Generated Genius AI")).toBeGreaterThan(labels.indexOf("Wren Ito"));
-    // One flat group: the agent rows use the same row as the function rows.
-    expect(row.className).toBe(within(nav()).getByRole("link", { name: "Generated Genius AI" }).className);
-  });
-
-  it("keeps the team menu on an agent page inside the team, with the agent's row active", async () => {
-    mockFetch(routes({ agents: [agent(), writer()], teams: [team({ agentIds: [ids.cmo, ids.writer] })] }));
-    globalThis.__hosTestPathname = `/c/acme/teams/video-production/agents/${ids.writer}/charter`;
-    renderWithProviders(
-      <ShellProvider>
-        <Sidebar slug="acme" />
-      </ShellProvider>,
-      { company: company() },
-    );
-    expect(await within(nav()).findByRole("heading", { name: "Video Production" })).toBeInTheDocument();
-    expect(await within(nav()).findByRole("link", { name: "Wren Ito" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav()).getByRole("link", { name: "Casey Morgan" })).not.toHaveAttribute("aria-current");
-    expect(within(nav()).getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
-  });
-
-  it("leaves out an agent that is retired", async () => {
-    renderTeam([agent(), retiredAgent()], { items: [] });
-    expect(await within(nav()).findByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
-    expect(within(nav()).queryByRole("link", { name: /Old Hand/ })).toBeNull();
-  });
-
-  it("shows a dot beside an agent while it has a running run, and none beside an idle one", async () => {
-    renderTeam([agent(), writer()], working(ids.writer, "Wren Ito"));
-    expect(await within(nav()).findByRole("link", { name: "Wren Ito, working now" })).toBeInTheDocument();
-    expect(within(nav()).getByRole("img", { name: "working now" })).toHaveClass("rounded-full");
-    expect(within(nav()).getByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
-    expect(within(nav()).getAllByRole("img", { name: "working now" })).toHaveLength(1);
-  });
-
-  it("shows the dot when a run starts, without a reload", async () => {
-    jest.useFakeTimers({ advanceTimers: true });
-    let live: { items: ReturnType<typeof liveRunItem>[] } = { items: [] };
-    renderTeam([agent()], () => live);
-    expect(await within(nav()).findByRole("link", { name: "Casey Morgan" })).toBeInTheDocument();
-    live = working(ids.cmo, "Casey Morgan");
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(16_000);
-    });
-    expect(await within(nav()).findByRole("link", { name: "Casey Morgan, working now" })).toBeInTheDocument();
-  });
-
-  it("draws no agents in the icon rail", async () => {
-    window.localStorage.setItem("hos-sidebar", "collapsed");
-    renderTeam([agent()], working(ids.cmo, "Casey Morgan"));
-    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Published work" })).toBeInTheDocument());
-    expect(within(nav()).queryByRole("link", { name: /Casey Morgan/ })).toBeNull();
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Video Production" })).toBeInTheDocument());
+    expect(within(nav()).getAllByRole("link").map((link) => link.getAttribute("title"))).toEqual(["Home", "Waiting on you", "Video Production", "Settings"]);
+    expect(within(nav()).getByRole("link", { name: "Video Production" }).className).toContain("bg-accent");
   });
 });
