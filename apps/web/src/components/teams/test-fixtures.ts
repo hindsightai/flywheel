@@ -1,4 +1,4 @@
-import { PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type Kpi, type KpiReading, type LearnedModel, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
+import { PLAN_HEADINGS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type LearnedModel, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@/test/fixtures";
 import type { MockRoute } from "@/test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -477,6 +477,8 @@ export function teamRoutes(
     workProducts?: WorkProductListItem[];
     /** The work products a page opens one at a time. */
     workProductDetails?: WorkProductDetail[];
+    /** The tools of each connector kind, by kind key. A kind left out answers no tools, so nothing is connected. */
+    kindTools?: Record<string, KindTools>;
   } = {},
 ): MockRoute[] {
   const items = options.tasks ?? [deliverable(), workProduct()];
@@ -506,6 +508,13 @@ export function teamRoutes(
     ...(options.workProductDetails ?? []).map((detail) => ({ path: api(`/companies/${ids.company}/work-products/${detail.id}`), body: detail })),
     { path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}(\\?|$)`), body: (_: unknown, url: string) => ({ items: listed(url) }) },
     { path: api(`/companies/${ids.company}/improvements`), body: { items: improvements } },
+    {
+      path: new RegExp(`^${api(`/companies/${ids.company}/connector-kinds/`)}[^/]+/tools`),
+      body: (_: unknown, url: string) => {
+        const kind = decodeURIComponent(new URL(url, "http://localhost").pathname.split("/connector-kinds/")[1]!.split("/")[0]!);
+        return options.kindTools?.[kind] ?? { kind, label: kind, tools: [] };
+      },
+    },
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
     { path: functionTasksPath, body: { items, nextCursor: null } },

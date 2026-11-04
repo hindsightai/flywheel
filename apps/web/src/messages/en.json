@@ -3457,8 +3457,6 @@
     "statSentBack": "Sent back",
     "statWaiting": "Waiting on you",
     "showAllRules": "Show all {count} rules",
-    "runsOnItsOwn": "Runs on its own",
-    "ready": "Ready",
     "notFound": "No business function by that name",
     "notFoundDetail": "Pick one in the rail on the left.",
     "deliverable": "Deliverable",
@@ -3508,19 +3506,12 @@
     "seeAll": "See all",
     "nothingPublished": "Nothing is published yet",
     "nothingPublishedDetail": "A deliverable appears here after you approve it.",
-    "workProducts": "Work products",
-    "workProductsNote": "The team tracks these. They do not go out.",
-    "noWorkProducts": "None yet",
     "otherWork": "Other work",
     "whoApproves": "Who approves what",
     "approverLine": "{approver} approves every deliverable this function produces.",
     "rulesHere": "Rules here",
     "noRulesHere": "No rule applies here yet.",
     "seeRules": "See the rules",
-    "connections": "Connections",
-    "noConnections": "This function needs no connection.",
-    "openConnectors": "Connectors",
-    "connectionSkipped": "{label} · Skipped on {date}",
     "you": "You",
     "publishedColumn": "Published",
     "slotsHeading": "Publish slots: {day}, {zone}",
@@ -3530,7 +3521,32 @@
       "skipped": "Skipped",
       "open": "Open"
     },
-    "openWork": "Open Work"
+    "tools": {
+      "heading": "Connections",
+      "runsOnItsOwn": "Runs on its own",
+      "noConnections": "This function needs no connection.",
+      "ready": "Ready",
+      "level": {
+        "required": "Required",
+        "recommended": "Recommended",
+        "suggested": "The team asks for it"
+      },
+      "connected": "Connected: {tool}",
+      "notConnected": "Not connected",
+      "skipped": "Not connected. You skipped it on {date}.",
+      "connect": "Connect",
+      "without": "Without it: {without}",
+      "cannotStart": "The team cannot start without it.",
+      "why": "Why"
+    },
+    "workProductsBox": {
+      "heading": "Work products",
+      "type": "Type",
+      "inFlight": "In progress",
+      "waitingOnYou": "Waiting on you",
+      "doneThisWeek": "Done in 7 days",
+      "openWork": "Open Work"
+    }
   },
   "waiting": {
     "title": "Waiting on you",

@@ -6,7 +6,7 @@ import { mockFetch } from "@/test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@/test/render";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
-import { businessFunction, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, improvement, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct, youtubeReadings } from "@/components/teams/test-fixtures";
+import { businessFunction, typeIds, rule, ruleIds, commitmentSlot, commitmentSlotDay, deliverable, functionIds, improvement, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct, youtubeReadings } from "@/components/teams/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { BusinessFunctionPage } from "./business-function-page";
 
@@ -14,6 +14,10 @@ import { BusinessFunctionPage } from "./business-function-page";
 const sentOut = (overrides: Parameters<typeof workProductItem>[0] = {}) => workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString(), ...overrides });
 /** A fact sheet: a type the function tracks, open. */
 const factSheet = (id: string) => workProductItem({ id, title: "Ford fact sheet", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f12", key: "fact-sheet", label: "Fact sheet", isDeliverable: false }, stage: null });
+
+/** The video entry's required slot, and a recommended slot for Search Console. */
+const youtubeSlot = solution().startingWork.connections[0]!;
+const searchConsoleSlot = { key: "search-console", label: "Search Console", level: "recommended" as const, unlocks: "Real positions and clicks for each query.", fallback: "The team builds the baseline from web search.", purpose: "Queries and positions", needs: null, kind: "search-performance" as const, suggested: "googlesearchconsole" };
 
 const routes = (extra: Parameters<typeof teamRoutes>[0] = {}) => [
   { path: api("/me"), body: me() },
@@ -60,16 +64,56 @@ describe("BusinessFunctionPage", () => {
     expect(within(card).getByTestId("stat-waiting")).toHaveTextContent("1");
   });
 
-  /** Part 1: the open setup tasks that hold nothing are ways to do better. They do not change what waits on the person. */
-  it("lists the ways to do better, each opening its task, and leaves Waiting on you at its count", async () => {
-    render("generated-genius-ai", { tasks: [deliverable()], changing: [], improvements: [improvement()] });
-    const block = await screen.findByTestId("ways-to-do-better");
-    expect(within(block).getByRole("heading", { name: "Ways to do better" })).toBeInTheDocument();
-    const row = within(block).getByRole("link", { name: /Search Console/ });
-    expect(row).toHaveTextContent("Unlocks: Real positions and clicks for each query.");
-    expect(row).toHaveTextContent("Until then: The team builds the baseline from web search.");
-    expect(row).toHaveAttribute("href", "/c/acme/tasks/MEDA-410");
+  /** Part 1: a tool the team could use is one row of the connections block. It does not change what waits on the person. */
+  it("lists a recommended tool once, as not connected, with its Connect task, one line without it and the reason behind Why", async () => {
+    render("generated-genius-ai", { tasks: [deliverable()], changing: [], improvements: [improvement()], solution: { startingWork: { asks: [], connections: [youtubeSlot, searchConsoleSlot], begins: [] } } });
+    const block = await screen.findByTestId("function-tools");
+    expect(within(block).getByRole("heading", { name: "Connections" })).toBeInTheDocument();
+    const row = await within(block).findByTestId("tool-search-console");
+    expect(within(row).getByTestId("tool-state")).toHaveTextContent("Not connected");
+    expect(within(row).getByRole("link", { name: "Connect" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-410");
+    expect(row).toHaveTextContent("Without it: The team builds the baseline from web search.");
+    expect(within(row).getByText("Why").closest("details")).toHaveTextContent("Real positions and clicks for each query.");
+    // The tool is listed once, and no other block lists it.
+    expect(within(block).getAllByText("Search Console")).toHaveLength(1);
+    expect(screen.queryByTestId("ways-to-do-better")).toBeNull();
     expect(within(screen.getByTestId("final-approver")).getByTestId("stat-waiting")).toHaveTextContent("1");
+  });
+
+  it("names the connected tool and offers no Connect for it", async () => {
+    render("generated-genius-ai", { kindTools: { "video-hosting": { kind: "video-hosting", label: "Video hosting", tools: [{ identity: "youtube", name: "YouTube", logo: null, connected: true, ways: [] }] } } });
+    const row = await screen.findByTestId("tool-youtube");
+    await waitFor(() => expect(within(row).getByTestId("tool-state")).toHaveTextContent("Connected: YouTube"));
+    expect(within(row).queryByRole("link", { name: "Connect" })).toBeNull();
+    expect(within(row).queryByText(/Without it/)).toBeNull();
+  });
+
+  it("says a required tool is not connected when no tool of its kind is", async () => {
+    render("generated-genius-ai");
+    const row = await screen.findByTestId("tool-youtube");
+    expect(within(row).getByTestId("tool-state")).toHaveTextContent("Not connected");
+    expect(row).toHaveTextContent("The team cannot start without it.");
+    expect(within(row).getByRole("link", { name: "Connect" })).toHaveAttribute("href", "/c/acme/connectors?section=browse&q=YouTube");
+  });
+
+  /** A kind the lead raised that the entry does not name: its unlocks is the lead's reason, so the reason shows once. */
+  it("gives a raised kind its own row and never prints the same sentence twice", async () => {
+    const reason = "A connection to the site lets the Editor publish the approved page.";
+    const raised = improvement({ taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7fa3", identifier: "MEDA-412", label: "Website and CMS", connectorKind: "website", unlocks: reason, why: `${reason}  `, fallback: "The team goes on without it.", cost: "Each approved page needs one manual publish." });
+    render("generated-genius-ai", { improvements: [raised] });
+    const row = await screen.findByTestId("tool-raised-website");
+    expect(row).toHaveTextContent("Without it: Each approved page needs one manual publish.");
+    expect(within(row).getAllByText(reason)).toHaveLength(1);
+    expect(row.textContent!.split(reason)).toHaveLength(2);
+    expect(within(row).getByRole("link", { name: "Connect" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-412");
+  });
+
+  it("lists an open question that holds nothing under Ways to do better", async () => {
+    const ask = improvement({ kind: "ask", connectorKind: null, label: "Which cars come first?", unlocks: "The order of the first ten videos.", fallback: "" });
+    render("generated-genius-ai", { improvements: [ask, improvement()] });
+    const block = await screen.findByTestId("ways-to-do-better");
+    expect(within(block).getAllByRole("link")).toHaveLength(1);
+    expect(within(block).getByRole("link", { name: /Which cars come first/ })).toBeInTheDocument();
   });
 
   it("draws no ways to do better when there are none", async () => {
@@ -132,15 +176,27 @@ describe("BusinessFunctionPage", () => {
     expect(await screen.findByText("2 slots a day: 08:00, 18:00")).toBeInTheDocument();
   });
 
-  /** Spec section 5.3: the work products a function tracks are a count behind one link, never beside a deliverable. */
-  it("counts tracked work products behind one link to the Work page and keeps them out of the gallery", async () => {
-    render("generated-genius-ai", { workProducts: [sentOut(), factSheet(workProductIds.second), factSheet(workProductIds.third)] });
+  /** The work products box: per type that has stages, in progress, waiting on you and done in 7 days. */
+  it("counts the work products per type with stages, and links to the Work page", async () => {
+    const waiting = workProductItem({ id: workProductIds.second, flags: { waitingOnYou: true, blocked: false, blockedReason: null } });
+    const old = sentOut({ id: workProductIds.third, sentOutAt: "2026-01-01T09:00:00.000Z" });
+    render("generated-genius-ai", { workProducts: [sentOut(), workProductItem(), waiting, old, factSheet("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a04")] });
     const products = await screen.findByTestId("work-products");
-    expect(await within(products).findByText("Fact sheet")).toBeInTheDocument();
-    expect(within(products).getByText("2")).toBeInTheDocument();
+    const row = await within(products).findByTestId(`work-products-${typeIds.shortVideo}`);
+    expect(row).toHaveTextContent("Short video");
+    expect(within(row).getByTestId("in-flight")).toHaveTextContent("2");
+    expect(within(row).getByTestId("waiting-on-you")).toHaveTextContent("1");
+    expect(within(row).getByTestId("done-this-week")).toHaveTextContent("1");
+    // A fact sheet has no stages, so it takes no row.
+    expect(within(products).queryByText("Fact sheet")).toBeNull();
     expect(within(products).getByRole("link", { name: "Open Work" })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
-    // One card, and it is the sent-out video.
-    expect(screen.getAllByTestId("sent-out-card")).toHaveLength(1);
+  });
+
+  it("draws no work products box for a function with no type that has stages", async () => {
+    render("generated-genius-ai", { workProducts: [factSheet(workProductIds.second)] });
+    expect(await screen.findByTestId("final-approver")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("function-tools")).toBeInTheDocument());
+    expect(screen.queryByTestId("work-products")).toBeNull();
   });
 
   /** Spec section 3: the deliverables block is absent, not empty. */
@@ -148,7 +204,7 @@ describe("BusinessFunctionPage", () => {
     render("keep-the-site-up", { functions: [sreFunction()], tasks: [] });
     expect(await screen.findByRole("heading", { name: "Keep the site up" })).toBeInTheDocument();
     expect(screen.queryByText("Published work")).toBeNull();
-    expect(screen.getByText("Work products")).toBeInTheDocument();
+    expect(screen.queryByTestId("work-products")).toBeNull();
   });
 
   /** The same function and the same short video type. Only `reviewableOutput` takes the block away. */
@@ -278,7 +334,7 @@ describe("BusinessFunctionPage", () => {
     const skipped = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", identifier: "MEDA-392", title: connectionWorkTitle(slot), setupSlotKey: slot.key, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." });
     render("generated-genius-ai", { tasks: [deliverable(), skipped], workProducts: [sentOut()] });
     expect(await screen.findByRole("heading", { name: "Generated Genius AI" })).toBeInTheDocument();
-    expect(await screen.findByText("YouTube · Skipped on Oct 28, 2026")).toBeInTheDocument();
+    expect(await screen.findByText("Not connected. You skipped it on Oct 28, 2026.")).toBeInTheDocument();
     expect(await screen.findByTestId("sent-out-card")).toBeInTheDocument();
     expect(screen.queryByTestId("platform-chip")).toBeNull();
   });
